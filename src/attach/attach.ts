@@ -189,10 +189,14 @@ export function hubOrigin(url: string): string {
   return u.origin;
 }
 
-type JwkPublic = { kty: "EC"; crv: "P-256"; x: string; y: string };
+// mlkem: the hub's ML-KEM-768 public key (hybrid sealing, transport-key.ts); absent on an older hub or pin.
+type JwkPublic = { kty: "EC"; crv: "P-256"; x: string; y: string; mlkem?: string };
 const asPublicKey = (v: unknown): JwkPublic | undefined =>
-  isObj(v) && v.kty === "EC" && v.crv === "P-256" && typeof v.x === "string" && typeof v.y === "string" ? { kty: "EC", crv: "P-256", x: v.x, y: v.y } : undefined;
-const sameKey = (a: JwkPublic, b: JwkPublic): boolean => a.x === b.x && a.y === b.y;
+  isObj(v) && v.kty === "EC" && v.crv === "P-256" && typeof v.x === "string" && typeof v.y === "string"
+    ? { kty: "EC", crv: "P-256", x: v.x, y: v.y, ...(typeof v.mlkem === "string" && /^[A-Za-z0-9_-]+$/.test(v.mlkem) ? { mlkem: v.mlkem } : {}) }
+    : undefined;
+// The P-256 point always; the ML-KEM key too once both sides have one (a pin from before hybrid sealing has none).
+const sameKey = (a: JwkPublic, b: JwkPublic): boolean => a.x === b.x && a.y === b.y && (a.mlkem === undefined || b.mlkem === undefined || a.mlkem === b.mlkem);
 
 async function post(link: { base: string; fetch: typeof fetch; token?: string }, path: string, body: unknown): Promise<{ status: number; data: Record<string, unknown> }> {
   let res: Response;
@@ -247,6 +251,12 @@ export async function checkedKey(core: Pick<Core, "vault">, link: Pick<HubLink, 
   const h = await hello(link.base, link.fetch);
   if (!h.transport_key) throw new AttachError("The hub did not show its key (its vault may be locked), so no key was sent to it. Try again once the hub's vault is open.");
   if (!sameKey(pinned, h.transport_key)) throw new AttachError(`Stopped: ${keyChangedMessage(link.base)}. No key was sent to it.`, [`${BRAND.cli} attach ${link.base}`]);
+  // A pin made before hybrid sealing: take the hub's ML-KEM key beside the pinned P-256 point and keep it pinned from now on.
+  if (pinned.mlkem === undefined && h.transport_key.mlkem !== undefined) {
+    const upgraded = { ...pinned, mlkem: h.transport_key.mlkem };
+    await core.vault.kvSet(HUB_NS, "hub_key", JSON.stringify(upgraded));
+    return upgraded;
+  }
   return pinned;
 }
 

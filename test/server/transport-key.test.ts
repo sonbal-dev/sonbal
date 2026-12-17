@@ -28,9 +28,11 @@ describe("transport key (design 6.11)", () => {
     const { vault, redactor } = await vaultAt();
     const tk = await TransportKey.open(vault, redactor);
     const jwk = tk.publicJwk();
-    expect(jwk).toEqual({ kty: "EC", crv: "P-256", x: expect.any(String), y: expect.any(String) });
+    expect(jwk).toEqual({ kty: "EC", crv: "P-256", x: expect.any(String), y: expect.any(String), mlkem: expect.any(String) });
     const ctx = sealContext("echo", "token");
-    const s = await seal(jwk, VALUE, ctx);
+    // a key without the ML-KEM half (an older hub) gets the classical envelope
+    const { mlkem: _drop, ...classical } = jwk;
+    const s = await seal(classical, VALUE, ctx);
     expect(s.v).toBe(1);
     expect(Buffer.from(s.iv, "base64url").length).toBe(12);
     expect(Buffer.from(s.ct, "base64url").length).toBe(Buffer.byteLength(VALUE) + 16);
@@ -59,6 +61,35 @@ describe("transport key (design 6.11)", () => {
     expect(refused("plain value").code).toBe("malformed");
     // no message carries the ciphertext
     for (const e of [refused({ ...s, ct: flip(s.ct) }), refused({ ...s, v: 2 })]) expect(e.message).not.toContain(s.ct.slice(0, 12));
+  });
+
+  it("a hub with an ML-KEM-768 key gets a hybrid envelope (v2) that needs both halves", async () => {
+    const { vault, redactor } = await vaultAt();
+    const tk = await TransportKey.open(vault, redactor);
+    const jwk = tk.publicJwk() as JsonWebKey & { mlkem: string };
+    expect(Buffer.from(jwk.mlkem, "base64url").length).toBe(1184);
+    const ctx = sealContext("echo", "token");
+    const s = await seal(jwk, VALUE, ctx) as Sealed & { kem: string };
+    expect(s.v).toBe(2);
+    expect(Buffer.from(s.kem, "base64url").length).toBe(1088);
+    expect(JSON.stringify(s)).not.toContain("fakeKeyValue");
+    expect(tk.open(s, ctx)).toBe(VALUE);
+    const refused = (x: unknown): SealError => {
+      try { tk.open(x, ctx); } catch (e) { return e as SealError; }
+      throw new Error("opened");
+    };
+    // a changed KEM ciphertext, a missing one, or a downgrade to v1 does not open
+    expect(refused({ ...s, kem: flip(s.kem, 5) }).code).toBe("failed");
+    const { kem: _k, ...noKem } = s;
+    expect(refused(noKem).code).toBe("malformed");
+    expect(refused({ ...noKem, v: 1 }).code).toBe("failed");
+    // the ML-KEM private key is in the vault, registered for masking, and survives a reopen
+    const again = await TransportKey.open(vault, redactor);
+    expect((again.publicJwk() as { mlkem: string }).mlkem).toBe(jwk.mlkem);
+    expect(again.open(await seal(jwk, VALUE, ctx), ctx)).toBe(VALUE);
+    const stored = vault.kvGet("_internal.server", "transport_key_mlkem")?.value ?? "";
+    const priv = (JSON.parse(stored) as { priv: string }).priv;
+    expect(redactor.redact(`x ${priv} y`)).not.toContain(priv);
   });
 
   it("a key slot cannot be built from a connector holding a line break", () => {

@@ -88,7 +88,7 @@ describe("attach", () => {
     expect(hub.nodes.authenticate(token)?.name).toBe("Desk PC");
     expect(hub.nodes.authenticate(token)?.hub_url).toBe(hub.base);   // the address this PC uses: its links are built on it
     const pinned = JSON.parse(s.pc.vault.kvGet(HUB_NS, "hub_key")!.value);
-    expect(pinned).toEqual({ kty: "EC", crv: "P-256", x: expect.any(String), y: expect.any(String) });
+    expect(pinned).toEqual({ kty: "EC", crv: "P-256", x: expect.any(String), y: expect.any(String), mlkem: expect.any(String) });
 
     // Step 4: fred moved; echo clashed (the hub's copy stays); mine waited for its connector (step 5) and then moved.
     expect(r.keys.moved.sort()).toEqual(["fred.default.api_key", "mine.default.api_key"]);
@@ -462,6 +462,24 @@ describe("the PC's CLI while attached", () => {
     expect(r).toMatchObject({ ok: false });
     expect(r.error).toContain("the hub's key changed");
     expect(hubValue("fred.default.api_key")).toBeUndefined();
+  });
+
+  it("a pin from before hybrid sealing takes the hub's ML-KEM key and keys still arrive; a changed ML-KEM key is refused", async () => {
+    const s = await setup();
+    const local = run(s.pc, s.deps.fetch);
+    await attach(s.opts({ keys: "skip", connectors: "skip" }), s.deps);
+    const full = JSON.parse(s.pc.vault.kvGet(HUB_NS, "hub_key")!.value) as Record<string, string>;
+    const { mlkem, ...old } = full;
+    await s.pc.vault.kvSet(HUB_NS, "hub_key", JSON.stringify(old));
+    expect(await local("secret-set", { connector: "fred", field: "api_key", value: "fakeTypedFredKey1357" })).toMatchObject({ ok: true });
+    expect(hubValue("fred.default.api_key")).toBe("fakeTypedFredKey1357");
+    expect(JSON.parse(s.pc.vault.kvGet(HUB_NS, "hub_key")!.value).mlkem).toBe(mlkem);
+    // the P-256 point stays, the ML-KEM key is another one: refused like any changed key
+    await hub.core.vault.kvDelete("_internal.server", "transport_key_mlkem");
+    const r = await local("secret-set", { connector: "fred", field: "api_key", value: "fakeTypedFredKey2468" });
+    expect(r).toMatchObject({ ok: false });
+    expect(r.error).toContain("the hub's key changed");
+    expect(hubValue("fred.default.api_key")).toBe("fakeTypedFredKey1357");
   });
 
   it("the hub refuses the plain secret-set and path commands over the link", async () => {

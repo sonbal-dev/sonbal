@@ -142,7 +142,8 @@ Requests whose `Host` is not the public host, a listed LAN host, or `127.0.0.1`/
 port are refused.
 
 **Key entry.** A tunnel ends TLS at its provider, so on the public address the admin page encrypts each key in
-your browser to a key pair only the hub holds (ECDH P-256, HKDF-SHA256, AES-256-GCM), and the hub refuses keys
+your browser to a key pair only the hub holds (hybrid ECDH P-256 + ML-KEM-768, HKDF-SHA256, AES-256-GCM; a browser
+or Node without ML-KEM falls back to ECDH P-256 alone), and the hub refuses keys
 sent there unencrypted: the tunnel provider never sees a key in plain form. Browsers can encrypt only on HTTPS
 (or `localhost`), so on a plain-HTTP LAN host the page sends keys as typed; those requests stay on your network
 and never cross the tunnel. With `server.secret_entry: lan_only`, keys cannot be entered through the public
@@ -360,7 +361,8 @@ In order, `attach`:
    same major); otherwise it stops with "update the hub" or "update this PC", before the code is used;
 2. pairs: the hub gives the PC a node id, a device token (the hub keeps only its hash) and its transport public
    key, which the PC pins;
-3. sends the keys. Each value is sealed on the PC to the hub's pinned key (ECDH P-256, as in key entry, step 3),
+3. sends the keys. Each value is sealed on the PC to the hub's pinned key (the same hybrid scheme as key entry, step 3;
+   a pin made before ML-KEM-768 was added takes the hub's ML-KEM key on the next send),
    so no plain key value crosses the link or the tunnel. Before each sending step the PC compares the hub's
    current key with the pinned one and stops with "the hub's key changed" if they differ. A key whose connector
    the hub does not have is not sent, unless that connector is being moved too;

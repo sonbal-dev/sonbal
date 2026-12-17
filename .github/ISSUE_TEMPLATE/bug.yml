@@ -21,7 +21,7 @@ body:
     id: version
     attributes:
       label: Sonbal version and OS
-      placeholder: "sonbal status: version 0.1.0, build ...; Windows 11"
+      placeholder: "sonbal status: version 0.1.1, build ...; Windows 11"
   - type: textarea
     id: output
     attributes:

@@ -69,7 +69,8 @@ to retry and which other source to try. `help()` lists the topics.
 ## Security model and limits
 
 - Keys never leave your machine (or your hub); they are masked in answers and logs, and every call is recorded in the
-  audit log.
+  audit log. A key sent to a hub (from the admin page or an attached PC) is sealed end to end with hybrid ECDH P-256 +
+  ML-KEM-768, so it stays protected even if one of the two is broken later ([docs/remote.md](docs/remote.md)).
 - Sonbal allows by default and lets you restrict: writes, extensions, private addresses, saving files and more can be
   set and locked on the admin page (`sonbal open`).
 - Trade approval guards against the assistant acting on its own. It does not guard against other programs running with

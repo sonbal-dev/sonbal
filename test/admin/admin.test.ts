@@ -308,7 +308,7 @@ describe("server mode", () => {
     const k = await h.req("GET", "/api/transport-key", { cookie });
     expect(k.status).toBe(200);
     const { jwk } = JSON.parse(k.body);
-    expect(jwk).toEqual({ kty: "EC", crv: "P-256", x: expect.any(String), y: expect.any(String) });
+    expect(jwk).toEqual({ kty: "EC", crv: "P-256", x: expect.any(String), y: expect.any(String), mlkem: expect.any(String) });
     expect(JSON.parse((await h.req("GET", "/api/transport-key", { cookie })).body).jwk).toEqual(jwk);
 
     // through the public host (the tunnel) a plain value is refused and nothing is stored

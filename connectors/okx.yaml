@@ -1,0 +1,70 @@
+sonbal: 1
+id: okx
+kind: http
+title: OKX (v5 API)
+category: crypto
+docs: https://www.okx.com/docs-v5/en/#public-data-rest-api
+notes: "No key: public data. GET /api/v5/public/funding-rate?instId=BTC-USDT-SWAP (fundingRate for fundingTime; prevFundingTime/nextFundingTime give the interval); /api/v5/public/funding-rate-history; /api/v5/public/open-interest?instType=SWAP; /api/v5/market/ticker?instId=BTC-USDT; /api/v5/market/candles. code other than \"0\" is reported as an error with msg. With keys (API key, secret and passphrase from okx.com > API), private paths are signed in the core: /api/v5/account/balance, /account/positions, /trade/orders-pending, /trade/fills, /asset/balances and the rest of the v5 private API. Orders, cancels, amends, transfers and withdrawals (/api/v5/trade/*, /asset/transfer, /asset/withdrawal) are trades and wait for the user's approval; send them with send. GET /api/v5/trade/order looks an order up."
+
+hosts:
+  default: https://www.okx.com
+
+credentials:
+  api_key: { label: API key, required: false, env: [OKX_API_KEY] }
+  api_secret: { label: Secret key, required: false, env: [OKX_API_SECRET] }
+  passphrase: { label: Passphrase (set when the key was made), required: false, env: [OKX_API_PASSPHRASE] }
+effects:
+  - { match: { method: "POST|PUT|DELETE", path: "/api/v5/trade/*" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/api/v5/asset/transfer" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/api/v5/asset/withdrawal*" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/api/v5/finance/*" }, effect: trade }
+money: true
+headers_allowed: []
+cache: { ttl: 3 }
+limits:
+  enforce: "10/2s"
+  documented: "public/funding-rate: 10 requests/2 s per IP + instrument; code 50011 / 429. okx.com/docs-v5 (checked 2026-11-17)"
+errors:
+  - { when: { exists: code, ne: { code: "0" } }, message: "OKX {{code}}: {{msg}}" }
+health: { path: /api/v5/public/time }
+
+tools:
+  - name: funding_rate
+    description: "Current funding rate of a perpetual swap (fundingRate applies at fundingTime; nextFundingTime gives the interval)."
+    input:
+      instId: { type: string, required: true, description: "e.g. BTC-USDT-SWAP" }
+    request:
+      path: /api/v5/public/funding-rate
+      params: { instId: "{{instId|upper}}" }
+    result: { rows: data }
+  - name: ticker
+    description: "Last price, best bid/ask and 24 h volume of one instrument."
+    input:
+      instId: { type: string, required: true, description: "e.g. BTC-USDT (spot) or BTC-USDT-SWAP" }
+    request:
+      path: /api/v5/market/ticker
+      params: { instId: "{{instId|upper}}" }
+    result: { rows: data }
+  - name: balance
+    description: "Trading account balance with keys (data[0].details[]: ccy, eq, cashBal, availBal, frozenBal, upl, eqUsd; totalEq in USD)."
+    input:
+      ccy: { type: string, description: "Currencies, comma-separated, e.g. BTC,USDT; all when omitted" }
+    request:
+      path: /api/v5/account/balance
+      params: { ccy: "{{ccy|upper}}" }
+  - name: positions
+    description: "Open positions with keys (instId, posSide, pos, avgPx, markPx, upl, lever, liqPx, margin)."
+    input:
+      instType: { type: string, description: "MARGIN, SWAP, FUTURES or OPTION; all when omitted" }
+    request:
+      path: /api/v5/account/positions
+      params: { instType: "{{instType|upper}}" }
+    result: { rows: data }
+  - name: open_orders
+    description: "Open orders with keys (instId, ordId, clOrdId, side, ordType, px, sz, accFillSz, state)."
+    input:
+      instType: { type: string, description: "SPOT, MARGIN, SWAP, FUTURES or OPTION; all when omitted" }
+    request:
+      path: /api/v5/trade/orders-pending
+      params: { instType: "{{instType|upper}}" }
+    result: { rows: data }

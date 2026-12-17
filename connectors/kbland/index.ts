@@ -1,0 +1,229 @@
+// kbland_series: one KB부동산 time series sheet in full, as a table of dates by the columns asked for. The published xlsx
+// (주간 아파트 시계열, 월간 주택 시계열, 월간 오피스텔 시계열) is the source: the newest file from the 통계 자료실 list, kept in
+// memory until a newer one is listed. The 데이터허브 JSON (data-api.kbland.kr) answers only when the file cannot be
+// read, for the weekly apartment sale/jeonse indices, and the answer says so.
+import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
+import { validateInput } from "../../src/connectors/input.js";
+import type { InputField } from "../../src/connectors/schema.js";
+import { RAW_BYTES, type Envelope } from "../../src/core/types.js";
+import { convert } from "../../src/web/convert/index.js";
+
+const INPUT: Record<string, InputField> = {
+  cycle: { type: "string", default: "weekly", enum: ["weekly", "monthly"], description: "weekly: 주간 아파트 시계열; monthly: 월간 주택 (or officetel) 시계열" },
+  kind: { type: "string", default: "housing", enum: ["housing", "officetel"], description: "monthly only: housing (월간 주택 시계열) or officetel (월간 오피스텔 시계열)" },
+  sheet: { type: "string", default: "매매지수", description: "Part of the sheet name, e.g. weekly 매매지수, 전세지수, 매수우위, 매매증감; monthly 매매APT, 전세APT, 매매종합, PIR, 매수우위, 평균매매, 중위매매, 전월세전환율; officetel 매매가격지수, 임대수익률. A wrong name lists the sheets." },
+  columns: { type: "string", default: "전국", description: "Comma-separated parts of column labels, e.g. 전국,서울,강남구 or 서울 / 매수우위지수. Each picks every column whose label contains it (labels join the header rows with /)." },
+  from: { type: "string", description: "First date, YYYY-MM-DD (weekly) or YYYY-MM (monthly)" },
+  to: { type: "string", description: "Last date" },
+  source: { type: "string", default: "auto", enum: ["auto", "excel", "json"], description: "auto: the xlsx, and the 데이터허브 JSON only when the xlsx fails (weekly 매매지수/전세지수); excel or json: that one only" },
+};
+
+const MAX_COLUMNS = 40;
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const clean = (s: string): string => s.replace(/\s+/g, " ").trim();
+const pad = (n: number): string => String(n).padStart(2, "0");
+
+/** Downloaded workbooks by file name (a newer file has a new name), at most a few. */
+const files = new Map<string, Uint8Array>();
+
+interface FileEntry { 파일경로: string; 파일명: string; 원본파일명: string; 등록일시?: string; 기준년월일?: string; 자료구분?: string; 제목?: string }
+
+/** The newest time-series file of the kind asked for, from the 통계 자료실 list. */
+async function latestFile(ctx: ConnectorContext, cycle: string, kind: string): Promise<FileEntry | Envelope> {
+  const today = new Date(ctx.now());
+  const from = new Date(today.getTime() - 62 * 86_400_000);
+  const day = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  const env = await ctx.get("kbland", "/land-extra/statistics/reference", {
+    params: { "주월간구분": cycle === "weekly" ? "0" : "1", "기준년월시작일": day(from), "기준년월종료일": day(today) },
+  });
+  if (!env.ok) return env;
+  const body = isObj(env.data) && isObj(env.data.dataBody) && isObj(env.data.dataBody.data) ? env.data.dataBody.data : {};
+  const series = (Array.isArray(body["시계열"]) ? body["시계열"] : []) as FileEntry[];
+  const want = cycle === "weekly" ? (e: FileEntry) => /주간/.test(`${e.자료구분 ?? ""}${e.제목 ?? ""}${e.원본파일명}`)
+    : kind === "officetel" ? (e: FileEntry) => /오피스텔/.test(`${e.자료구분 ?? ""}${e.원본파일명}`)
+      : (e: FileEntry) => /월간/.test(`${e.자료구분 ?? ""}${e.원본파일명}`) && !/오피스텔/.test(`${e.자료구분 ?? ""}${e.원본파일명}`);
+  const picked = series.filter(want).sort((a, b) => String(b.등록일시 ?? "").localeCompare(String(a.등록일시 ?? "")))[0];
+  if (!picked) return { ok: false, cause: "upstream_error", error: `KB부동산 lists no ${cycle} ${cycle === "monthly" ? kind : "apartment"} time-series file (시계열) now.`, next_steps: ["kbland_files shows what is listed."] };
+  return picked;
+}
+
+async function download(ctx: ConnectorContext, f: FileEntry): Promise<Uint8Array | Envelope> {
+  const hit = files.get(f.파일명);
+  if (hit) return hit;
+  const env = await ctx.get("kbland", "/land-extra/statistics/getfiledown", {
+    params: { urlpath: `${f.파일경로}/${f.파일명}`, filename: f.원본파일명 }, cacheTtl: 0,
+  });
+  if (!env.ok) return env;
+  const bytes = isObj(env.data) ? (env.data as Record<PropertyKey, unknown>)[RAW_BYTES] : undefined;
+  if (!(bytes instanceof Uint8Array)) return { ok: false, cause: "upstream_error", error: `KB부동산 did not send ${f.원본파일명} as a file.` };
+  if (files.size >= 3) files.delete(files.keys().next().value!);
+  files.set(f.파일명, bytes);
+  return bytes;
+}
+
+/** A date cell: weekly dates come as YYYY-MM-DD; monthly as '86.1, '00.1, 2011.1, or a bare month after its year. */
+function dateOf(cell: string, year: number | undefined, monthly: boolean): { date: string; year: number } | undefined {
+  const s = cell.replace(/[\s']/g, "");
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return { date: monthly ? `${m[1]}-${m[2]}` : `${m[1]}-${m[2]}-${m[3]}`, year: Number(m[1]) };
+  m = /^(\d{2}|\d{4})\.(\d{1,2})$/.exec(s);
+  if (m) {
+    let y = Number(m[1]);
+    if (m[1]!.length === 2) y += y <= 50 ? 2000 : 1900;
+    const mo = Number(m[2]);
+    if (mo >= 1 && mo <= 12) return { date: `${y}-${pad(mo)}`, year: y };
+  }
+  m = /^(\d{1,2})$/.exec(s);
+  if (m && year !== undefined && monthly) {
+    const mo = Number(m[1]);
+    if (mo >= 1 && mo <= 12) return { date: `${year}-${pad(mo)}`, year };
+  }
+  return undefined;
+}
+
+const numeric = (s: string): boolean => s.trim() !== "" && Number.isFinite(Number(s));
+const latin = (s: string): boolean => /[A-Za-z]/.test(s) && !/[가-힣]/.test(s);
+/** A header cell that names something: not a note above the table such as "(전국 시군구 통계는 ... 확인가능합니다.)". */
+const naming = (s: string): boolean => { const t = clean(s); return t !== "" && t.length <= 30 && !/^\(.*\)$/.test(t) && !/확인|참고|자료/.test(t); };
+/** An Excel error value (#N/A, #DIV/0!, ...): no value, and no row label either. */
+const excelError = (s: string): boolean => /^#[A-Z/0!?]+/.test(s.trim());
+
+/**
+ * Column labels from the header rows above the data, joined with " / ". English rows are skipped; in every row but the
+ * last, a blank cell takes the text to its left (a merged parent such as a region over its sub-columns).
+ */
+function labels(head: string[][], width: number): string[] {
+  const rows = head.map((r) => r.map((c) => (naming(c) ? c : "")))
+    .filter((r) => r.slice(1).some((c) => c.trim() !== "") && !r.slice(1).filter((c) => c.trim()).every(latin));
+  const out: string[] = [];
+  for (let col = 1; col < width; col++) {
+    const parts: string[] = [];
+    rows.forEach((r, idx) => {
+      let v = r[col] ?? "";
+      if (v.trim() === "" && idx < rows.length - 1) for (let k = col - 1; k >= 1; k--) if ((r[k] ?? "").trim() !== "") { v = r[k]!; break; }
+      const t = clean(v);
+      if (t && !parts.includes(t)) parts.push(t);
+    });
+    out.push(parts.join(" / "));
+  }
+  return out;
+}
+
+async function fromExcel(ctx: ConnectorContext, a: Record<string, unknown>): Promise<Envelope> {
+  const cycle = String(a.cycle), kind = String(a.kind);
+  const f = await latestFile(ctx, cycle, kind);
+  if ("ok" in f) return f as Envelope;
+  const bytes = await download(ctx, f);
+  if (!(bytes instanceof Uint8Array)) return bytes;
+  const want = String(a.sheet);
+  // In the convert worker (its time limit, and the parsers stay out of the daemon bundle).
+  const sheet = (await convert("xlsx", bytes, { baseUrl: "", mode: "full", contentType: XLSX_TYPE, sheet: want })).sheet!;
+  const monthly = cycle === "monthly";
+  const grid = sheet.rows;
+  const width = Math.max(0, ...grid.map((r) => r.length));
+  let year: number | undefined;
+  let first = -1;
+  const data: Array<{ date: string; row: string; cells: string[] }> = [];
+  let lastDate: string | undefined;
+  const inTable: Array<{ after: string | undefined; text: string }> = [];
+  for (let i = 0; i < grid.length; i++) {
+    const r = grid[i]!;
+    const d = dateOf(r[0] ?? "", year, monthly && first >= 0);
+    const values = r.slice(1);
+    if (d && values.some(numeric)) {
+      if (first < 0) first = i;
+      year = d.year; lastDate = d.date;
+      const rowLabel = values.filter((c) => c.trim() && !numeric(c) && !excelError(c)).map(clean).join(" ");
+      data.push({ date: d.date, row: rowLabel, cells: values });
+    } else if (first >= 0 && (r[0] ?? "").trim() === "" && values.some(numeric) && lastDate) {
+      // Several rows for one date (e.g. PIR by income quintile): kept, each with its own row label.
+      data.push({ date: lastDate, row: values.filter((c) => c.trim() && !numeric(c) && !excelError(c)).map(clean).join(" "), cells: values });
+    } else if (first >= 0 && (r[0] ?? "").trim() !== "") {
+      // A note inside or under the table (e.g. the 2022-11 sample change): skipped, and kept for the answer's note.
+      const t = clean(r.filter((c) => c.trim()).join(" "));
+      if (t && !/^\d+$/.test(t)) inTable.push({ after: lastDate, text: t });
+    }
+  }
+  // Notes followed by more data are breaks inside the series; notes after the last row are the sheet's footnotes.
+  const breaks = inTable.filter((n) => n.after !== undefined && n.after !== lastDate);
+  if (first < 0) return { ok: false, cause: "upstream_error", error: `${sheet.name}: no dated rows were found (the sheet's layout is not a time series this tool reads).`, next_steps: ["read_url the file with save_original and read the sheet directly."] };
+  const labs = labels(grid.slice(0, first), width);
+  const asked = String(a.columns).split(",").map((s) => clean(s)).filter(Boolean);
+  const cols: number[] = [];
+  const flatParts = labs.map((l) => l.split(" / ").map((p) => p.replace(/\s/g, "")));
+  for (const q of asked) {
+    const parts = q.split("/").map((p) => clean(p).replace(/\s/g, "")).filter(Boolean);
+    // A label part equal to each asked part wins (전국 is the column 전국, not every column under a note naming 전국).
+    const exact = flatParts.map((fp, k) => (parts.every((p) => fp.includes(p)) ? k : -1)).filter((k) => k >= 0);
+    const loose = flatParts.map((fp, k) => (parts.every((p) => fp.join("/").includes(p)) ? k : -1)).filter((k) => k >= 0);
+    for (const k of exact.length ? exact : loose) if (!cols.includes(k)) cols.push(k);
+  }
+  if (cols.length === 0) {
+    const names = [...new Set(labs.filter(Boolean))];
+    return { ok: false, cause: "bad_request", error: `${sheet.name}: no column matches ${asked.join(", ")}. Columns: ${names.slice(0, 120).join("; ")}${names.length > 120 ? `; ... (${names.length})` : ""}` };
+  }
+  const picked = cols.slice(0, MAX_COLUMNS);
+  const from = typeof a.from === "string" ? a.from : undefined, to = typeof a.to === "string" ? a.to : undefined;
+  const kept = data.filter((d) => (!from || d.date >= from.slice(0, d.date.length)) && (!to || d.date <= to.slice(0, d.date.length)));
+  const multi = kept.some((d) => d.row !== "");
+  const rows = kept.map((d) => [d.date, ...(multi ? [d.row] : []), ...picked.map((k) => (numeric(d.cells[k] ?? "") ? Number(d.cells[k]) : null))]);
+  const title = clean(grid[0]?.find((c) => c.trim()) ?? "");
+  const notes = [`${f.원본파일명} (KB부동산 통계 자료실, 등록 ${String(f.등록일시 ?? "?").slice(0, 10)}), sheet ${sheet.name}: ${data.length} dated rows in the sheet`];
+  for (const b of breaks.slice(0, 3)) notes.push(`note in the sheet after ${b.after}: ${b.text.slice(0, 200)}`);
+  if (cols.length > MAX_COLUMNS) notes.push(`${cols.length} columns matched; the first ${MAX_COLUMNS} are shown: name them more narrowly`);
+  return {
+    ok: true, source: "KB부동산 (xlsx)", connector: "kbland", file: f.원본파일명, sheet: sheet.name, title,
+    frequency: cycle === "weekly" ? "weekly" : "monthly", unit: "as the sheet states (title)",
+    data: { columns: ["date", ...(multi ? ["row"] : []), ...picked.map((k) => labs[k]!)], rows },
+    note: notes.join("; "),
+  } as Envelope;
+}
+
+/** The 데이터허브 JSON: weekly apartment sale (01) or jeonse (02) index of the top regions. */
+async function fromJson(ctx: ConnectorContext, a: Record<string, unknown>): Promise<Envelope> {
+  const sheet = String(a.sheet);
+  const code = /전세/.test(sheet) ? "02" : /매매/.test(sheet) ? "01" : undefined;
+  if (String(a.cycle) !== "weekly" || code === undefined || !/지수/.test(sheet)) {
+    return { ok: false, cause: "bad_request", error: "the 데이터허브 JSON covers only the weekly apartment 매매지수 and 전세지수." };
+  }
+  const env = await ctx.get("kbland", "/bfmstat/weekMnthlyHuseTrnd/priceIndex", {
+    params: { "기간": "5", "매매전세코드": code, "매물종별구분": "01", "월간주간구분코드": "02", "지역코드": "", "조회시작일자": "", "조회종료일자": "", type: "false", "메뉴코드": "1" },
+  });
+  if (!env.ok) return env;
+  const body = isObj(env.data) && isObj(env.data.dataBody) && isObj(env.data.dataBody.data) ? env.data.dataBody.data : {};
+  const dates = (Array.isArray(body["날짜리스트"]) ? body["날짜리스트"] : []).map((d) => `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6, 8)}`);
+  const regions = (Array.isArray(body["데이터리스트"]) ? body["데이터리스트"] : []) as Array<{ 지역명: string; dataList: number[] }>;
+  const asked = String(a.columns).split(",").map(clean).filter(Boolean);
+  const picked = regions.filter((r) => asked.some((q) => r.지역명.includes(q) || q.includes(r.지역명)));
+  if (picked.length === 0) return { ok: false, cause: "bad_request", error: `no region matches ${asked.join(", ")}; regions: ${regions.map((r) => r.지역명).join(", ")}` };
+  const from = typeof a.from === "string" ? a.from : undefined, to = typeof a.to === "string" ? a.to : undefined;
+  // dataList has one more number than dates: the last week's change, which is left out.
+  const rows = dates.map((d, i) => [d, ...picked.map((r) => r.dataList[i] ?? null)]).filter((r) => (!from || String(r[0]) >= from) && (!to || String(r[0]) <= to));
+  return {
+    ...env, source: "KB부동산 데이터허브 JSON (data-api.kbland.kr, unofficial)", frequency: "weekly",
+    data: { columns: ["date", ...picked.map((r) => r.지역명)], rows },
+    note: `데이터허브 JSON (about the last ${dates.length} weeks, 업데이트 ${String(body["업데이트일자"] ?? "?")}), not the full xlsx: top regions only`,
+  };
+}
+
+export const kbland: ConnectorModule = {
+  tools: {
+    series: {
+      description: "A KB부동산 time series in full from the newest published xlsx (주간 아파트, 월간 주택, 월간 오피스텔 시계열): one sheet, the columns asked for, as {columns: [date, ...], rows}. Weekly back to 2008, monthly back to 1986 (sheet by sheet). The file is downloaded once and kept until a newer one is listed. A wrong sheet or column name lists the choices.",
+      input: INPUT,
+      async handler(args, ctx) {
+        const v = validateInput(INPUT, args);
+        if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
+        const a = v.value;
+        if (a.source === "json") return fromJson(ctx, a);
+        let excel: Envelope;
+        try { excel = await fromExcel(ctx, a); } catch (e) { excel = { ok: false, cause: "upstream_error", error: `the xlsx could not be read: ${(e as Error).message}` }; }
+        if (excel.ok || a.source === "excel" || excel.cause === "bad_request") return excel;
+        const json = await fromJson(ctx, a);
+        if (!json.ok) return excel;
+        return { ...json, note: `${String(json.note)}; the xlsx failed (${String(excel.error)}), so this came from the JSON` };
+      },
+    },
+  },
+};

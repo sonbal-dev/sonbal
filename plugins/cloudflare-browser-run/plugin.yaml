@@ -1,0 +1,21 @@
+# A Sonbal renderer plugin: read_url renders pages in Cloudflare Browser Run (the /content quick action), with your
+# own Cloudflare account. Install: sonbal plugin add plugins/cloudflare-browser-run
+id: cloudflare-browser-run
+kind: web_renderer
+label: Cloudflare Browser Run
+entry: index.mjs
+network: remote
+timeout_ms: 120000
+keys:
+  account_id:
+    label: Cloudflare account ID
+    secret: false
+    help: The 32-character id in the dashboard's URL or on the Workers & Pages overview.
+  api_token:
+    label: API token
+    help: "A custom API token with the permission Account > Browser Rendering > Edit (Browser Run)."
+  daily_minutes:
+    label: Browser minutes a day (optional)
+    secret: false
+    required: false
+    help: "Stop for the day after this many browser minutes (default 10, the Workers Free plan's daily limit). 0: no limit."

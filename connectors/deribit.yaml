@@ -1,0 +1,41 @@
+sonbal: 1
+id: deribit
+kind: http
+title: Deribit (public API v2)
+category: crypto
+docs: https://docs.deribit.com/
+notes: "No key: public methods over GET. Options/IV: GET /api/v2/public/get_book_summary_by_currency?currency=BTC&kind=option (mark_iv per instrument); /api/v2/public/get_volatility_index_data?currency=BTC&resolution=3600&start_timestamp=..&end_timestamp=.. (DVOL); /api/v2/public/get_index_price?index_name=btc_usd; /api/v2/public/get_historical_volatility?currency=BTC. Answers are JSON-RPC: data.result holds the value, data.error a failure. Private methods (/api/v2/private/) other than get_* would be trades."
+
+hosts:
+  default: https://www.deribit.com
+
+money: true
+effects:
+  - { match: { path: "/api/v2/private/get_*" }, effect: read }
+  - { match: { path: "/api/v2/private/*" }, effect: trade }
+headers_allowed: []
+cache: { ttl: 3 }
+limits:
+  enforce: "10/s"
+  documented: "Public requests are limited per IP (numbers not published); default credit model ≈ 20 req/s, burst 100; get_instruments 1/s. too_many_requests (10028). docs.deribit.com rate-limits (checked 2026-11-17)"
+errors:
+  - { when: { exists: error }, message: "Deribit {{error.code}}: {{error.message}}" }
+health: { path: /api/v2/public/get_time }
+
+tools:
+  - name: book_summary
+    description: "Summary of every instrument of a currency and kind: mark price, mark_iv (options), open interest, volume, funding (perpetuals)."
+    input:
+      currency: { type: string, required: true, description: "BTC, ETH, USDC, ..." }
+      kind: { type: string, enum: [future, option, spot, future_combo, option_combo] }
+    request:
+      path: /api/v2/public/get_book_summary_by_currency
+      params: { currency: "{{currency|upper}}", kind: "{{kind}}" }
+    result: { rows: result }
+  - name: index_price
+    description: "Current value of a Deribit index, e.g. btc_usd."
+    input:
+      index_name: { type: string, required: true, description: "e.g. btc_usd, eth_usd" }
+    request:
+      path: /api/v2/public/get_index_price
+      params: { index_name: "{{index_name|lower}}" }

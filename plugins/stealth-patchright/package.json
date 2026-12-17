@@ -1,0 +1,9 @@
+{
+  "name": "sonbal-plugin-stealth-patchright",
+  "private": true,
+  "type": "module",
+  "description": "Example Sonbal renderer plugin: renders pages with patchright.",
+  "dependencies": {
+    "patchright": "1.65.2"
+  }
+}

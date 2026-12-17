@@ -1,0 +1,27 @@
+sonbal: 1
+id: hyperliquid
+kind: http
+title: Hyperliquid (info API)
+category: crypto
+docs: https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint
+notes: "No key. Market data is POST /info with a JSON body (a read): use hyperliquid_info (params adds any other body keys), or get with method POST and body {type: ...}. hyperliquid_info merges metaAndAssetCtxs into one row per perp {name, maxLeverage, funding per HOUR, openInterest, markPx, ...}; through get the answer is raw [meta, asset contexts], matched by index. Types: meta, metaAndAssetCtxs, allMids, fundingHistory {coin, startTime, endTime}, predictedFundings, l2Book {coin}, candleSnapshot {req: {coin, interval, startTime, endTime}}, clearinghouseState {user} (a public address). With a wallet address saved (secret_request; account profiles for more wallets), hyperliquid_account returns the perp state, spot balances and open orders of that address. Trading needs an API wallet (agent) private key and EIP-712 signing, which is not set up here. Times are epoch ms. POST /exchange (signed wallet actions: orders, transfers) counts as a trade."
+
+hosts:
+  default: https://api.hyperliquid.xyz
+
+credentials:
+  address:
+    label: Wallet address (0x..., the master account's public address; not a private key)
+    required: false
+    secret: false
+    env: [HYPERLIQUID_ADDRESS]
+
+money: true
+effects:
+  - { match: { method: POST, path: /info }, effect: read }
+headers_allowed: []
+cache: { ttl: 3 }
+limits:
+  enforce: "50/min"
+  documented: "REST weight 1,200/min per IP; info weight 20 for most types (2 for l2Book/allMids/clearinghouseState). hyperliquid.gitbook.io rate limits (checked 2026-11-17)"
+health: { path: /info, method: POST, json: { type: meta } }

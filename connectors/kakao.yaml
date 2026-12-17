@@ -1,0 +1,136 @@
+sonbal: 1
+id: kakao
+kind: http
+title: "Kakao (Daum 검색·카카오맵 로컬·카카오 로그인 API)"
+category: search
+docs: https://developers.kakao.com/docs/ko/daum-search/dev-guide
+notes: "Daum search: GET /v2/search/web|blog|cafe|vclip|image?query=...&sort=accuracy|recency&page&size, and /v3/search/book (target=title|isbn|publisher|person). Kakao Map local: /v2/local/search/address.json?query=<address> (address to coordinates), /v2/local/search/keyword.json?query=...&x&y&radius (places), /v2/local/geo/coord2address.json?x=<lon>&y=<lat>, /v2/local/search/category.json?category_group_code=... Answers are {meta: {total_count, pageable_count, is_end}, documents: [...]}; raise page while meta.is_end is false. Use the app's REST API key; for local APIs turn on 카카오맵 in the app settings. Sign-in APIs (the user's own Kakao account, after oauth_connect(kakao); host kapi.kakao.com): GET /v2/user/me (profile), GET /v2/api/calendar/calendars, GET /v2/api/calendar/events?calendar_id=primary&from&to (UTC RFC3339), POST /v2/api/calendar/create/event (form calendar_id, event JSON), POST /v1/api/calendar/create/task, GET /v1/api/calendar/tasks?from=<yyyyMMdd>&to=<yyyyMMdd> (both required), POST /v2/api/talk/memo/default/send (form template_object JSON, a message to the user's own KakaoTalk), GET /v1/api/talk/friends (needs Kakao review; before review it answers 403 unless the friends are members of the app team). The app needs 카카오 로그인 on, the consent items (talk_message, talk_calendar, talk_calendar_task, ...) set, the REST API key's 리다이렉트 URI set to describe(kakao).oauth.callback_url, and its client secret (카카오 로그인) entered here. Calendar times are 5-minute steps in UTC; an access token lasts about 6 hours."
+
+hosts:
+  default: https://dapi.kakao.com
+  user: https://kapi.kakao.com
+routes:
+  - { prefix: /v2/user, host: user }
+  - { prefix: /v1/user, host: user }
+  - { prefix: /v2/api, host: user }
+  - { prefix: /v1/api, host: user }
+
+credentials:
+  rest_api_key:
+    label: REST API key (REST API 키)
+    required: true
+    help: https://developers.kakao.com/console/app
+    env: [KAKAO_REST_API_KEY]
+  client_secret:
+    label: Client secret for Kakao Login (카카오 로그인 클라이언트 시크릿, REST API 키 수정 화면; only for the sign-in APIs)
+    required: false
+    help: https://developers.kakao.com/console/app
+    env: [KAKAO_CLIENT_SECRET]
+
+auth:
+  - { in: header, name: Authorization, value: "KakaoAK {{secret.rest_api_key}}" }
+
+# Sign-in APIs (developers.kakao.com/docs/ko/kakaologin/rest-api and talkcalendar/rest-api, checked 2026-12-15):
+# authorization code with the REST API key as client_id; scope asks for the optional and on-use consent items at once.
+oauth2:
+  authorize_url: https://kauth.kakao.com/oauth/authorize
+  token_url: https://kauth.kakao.com/oauth/token
+  client_id: "{{secret.rest_api_key}}"
+  client_secret: "{{secret.client_secret}}"
+  authorize_params: { scope: "profile_nickname,profile_image,talk_message,talk_calendar,talk_calendar_task,friends" }
+  paths: ["/v2/user/*", "/v1/user/*", "/v2/api/*", "/v1/api/*"]
+effects:
+  - { match: { method: POST, path: "/v2/api/*" }, effect: write }
+  - { match: { method: POST, path: "/v1/api/*" }, effect: write }
+headers_allowed: [content-type]
+cache: { ttl: 300 }
+limits:
+  documented: "Daily quotas per app are shown under the app's 쿼터 page in Kakao Developers (not checked here)."
+errors:
+  - { when: { exists: errorType }, message: "Kakao {{errorType}}: {{message}}" }
+health: { path: /v2/search/web, params: { query: "코스피", size: "1" } }
+
+tools:
+  - name: search
+    description: "Daum search results of one kind (documents: title, contents, url, datetime, plus blogname or cafename for blog and cafe). meta.is_end false means more pages."
+    input:
+      query: { type: string, required: true }
+      type: { type: string, default: web, enum: [web, blog, cafe, vclip, image] }
+      sort: { type: string, default: accuracy, enum: [accuracy, recency] }
+      page: { type: integer, default: 1, description: "1-50 (vclip 1-15)" }
+      size: { type: integer, default: 20, description: "1-50 (vclip 1-30, image 1-80)" }
+    request:
+      path: "/v2/search/{{type}}"
+      params: { query: "{{query}}", sort: "{{sort}}", page: "{{page}}", size: "{{size}}" }
+    result:
+      rows: documents
+  - name: address
+    description: "Kakao Map: an address (road or lot) to coordinates and its full road and lot address, administrative and legal codes (documents: address_name, x longitude, y latitude, address, road_address)."
+    input:
+      query: { type: string, required: true, description: "Address, e.g. 세종대로 110" }
+      size: { type: integer, default: 10, description: "1-30" }
+    request:
+      path: /v2/local/search/address.json
+      params: { query: "{{query}}", size: "{{size}}" }
+    result:
+      rows: documents
+  - name: places
+    description: "Kakao Map keyword search for places (documents: place_name, category_name, address_name, road_address_name, phone, x, y, distance when x/y are given, place_url)."
+    input:
+      query: { type: string, required: true, description: "Keyword, e.g. 여의도 증권사" }
+      x: { type: string, description: "Center longitude, to sort or limit by distance" }
+      y: { type: string, description: "Center latitude" }
+      radius: { type: integer, description: "Metres from x/y, up to 20000" }
+      sort: { type: string, default: accuracy, enum: [accuracy, distance] }
+      page: { type: integer, default: 1, description: "1-45" }
+      size: { type: integer, default: 15, description: "1-15" }
+    request:
+      path: /v2/local/search/keyword.json
+      params: { query: "{{query}}", x: "{{x}}", y: "{{y}}", radius: "{{radius}}", sort: "{{sort}}", page: "{{page}}", size: "{{size}}" }
+    result:
+      rows: documents
+  - name: profile
+    description: "The signed-in Kakao user's profile (needs oauth_connect(\"kakao\")): id and the items the user allowed (kakao_account.profile nickname, image)."
+    request:
+      path: /v2/user/me
+  - name: calendars
+    description: "The signed-in user's KakaoTalk calendars (calendars[].id; the default one is primary)."
+    request:
+      path: /v2/api/calendar/calendars
+  - name: calendar_events
+    description: "Events of one KakaoTalk calendar between from and to (UTC RFC3339, e.g. 2026-12-16T00:00:00Z; at most 31 days)."
+    input:
+      from: { type: string, required: true, description: "Start, UTC RFC3339" }
+      to: { type: string, required: true, description: "End, UTC RFC3339" }
+      calendar_id: { type: string, default: primary }
+    request:
+      path: /v2/api/calendar/events
+      params: { calendar_id: "{{calendar_id}}", from: "{{from}}", to: "{{to}}" }
+  - name: calendar_add
+    description: "Add an event to the signed-in user's KakaoTalk calendar (a write). start_at and end_at are UTC RFC3339 in 5-minute steps (14:00 KST = 05:00:00Z)."
+    effect: write
+    input:
+      title: { type: string, required: true, description: "Up to 50 characters" }
+      start_at: { type: string, required: true, description: "UTC RFC3339, e.g. 2026-12-16T05:00:00Z" }
+      end_at: { type: string, required: true, description: "UTC RFC3339, after start_at" }
+      description: { type: string, default: "" }
+      calendar_id: { type: string, default: primary }
+    request:
+      method: POST
+      path: /v2/api/calendar/create/event
+      headers: { content-type: application/x-www-form-urlencoded }
+      form:
+        calendar_id: "{{calendar_id}}"
+        event: '{"title":"{{title|json}}","time":{"start_at":"{{start_at}}","end_at":"{{end_at}}","time_zone":"Asia/Seoul","all_day":false},"description":"{{description|default:|json}}"}'
+  - name: memo_send
+    description: "Send a text message to the signed-in user's own KakaoTalk (나에게 보내기, a write; needs the talk_message consent)."
+    effect: write
+    input:
+      text: { type: string, required: true, description: "Up to 200 characters" }
+      url: { type: string, default: "https://developers.kakao.com", description: "Link the message opens; it must be on a site domain registered in the app, or the default" }
+    request:
+      method: POST
+      path: /v2/api/talk/memo/default/send
+      headers: { content-type: application/x-www-form-urlencoded }
+      form:
+        template_object: '{"object_type":"text","text":"{{text|json}}","link":{"web_url":"{{url|json}}","mobile_web_url":"{{url|json}}"}}'

@@ -1,0 +1,348 @@
+{
+"as_of": "2026-12-16","source": "kbland.kr web app requests and bundle (unofficial; no public API document)","apis": [{
+"id": "land-complex.serch.intgraSerch","method": "GET","path": "/land-complex/serch/intgraSerch","name": "통합검색 (단지·지역·지하철·학교). 검색설정명=SRC_NTOTAL","group": "complex > serch","fields": {
+"검색설정명": "","검색키워드": "","출력갯수": "","페이지설정값": ""
+}
+},{
+"id": "land-complex.serch.autoKywrSerch","method": "GET","path": "/land-complex/serch/autoKywrSerch","name": "검색어 자동완성. 컬렉션설정명=COL_AT_JUSO:100;COL_AT_SCHOOL:100;COL_AT_SUBWAY:100;COL_AT_HSCM:100;COL_AT_VILLA:100","group": "complex > serch","fields": {
+"컬렉션설정명": "","검색키워드": ""
+}
+},{
+"id": "land-complex.complex.main","method": "GET","path": "/land-complex/complex/main","name": "단지 기본정보 (준공, 세대수, 주소, 재건축여부...)","group": "complex > complex","fields": {
+"단지기본일련번호": "","매물종별구분": ""
+}
+},{
+"id": "land-complex.complex.complexMain","method": "GET","path": "/land-complex/complex/complexMain","name": "단지 메인 요약","group": "complex > complex","fields": {
+"단지기본일련번호": ""
+}
+},{
+"id": "land-complex.complex.brif","method": "GET","path": "/land-complex/complex/brif","name": "단지 요약","group": "complex > complex","fields": {
+"단지기본일련번호": "","매물종별구분": ""
+}
+},{
+"id": "land-complex.complex.brifs","method": "GET","path": "/land-complex/complex/brifs","name": "단지 요약 여러 건","group": "complex > complex","fields": {
+"단지기본일련번호": "","매물종별구분": "","정렬기준": ""
+}
+},{
+"id": "land-complex.complex.complexBrif","method": "GET","path": "/land-complex/complex/complexBrif","name": "단지 요약","group": "complex > complex","fields": {
+"단지기본일련번호": ""
+}
+},{
+"id": "land-complex.complex.info","method": "GET","path": "/land-complex/complex/info","name": "단지 상세","group": "complex > complex","fields": {
+"단지기본일련번호": "","매물일련번호": ""
+}
+},{
+"id": "land-complex.complex.typInfo","method": "GET","path": "/land-complex/complex/typInfo","name": "주택형(평형) 정보: 면적, 방·욕실 수, 세대수, 평면도","group": "complex > complex","fields": {
+"단지기본일련번호": "","면적일련번호": ""
+}
+},{
+"id": "land-complex.complex.mpriByType","method": "GET","path": "/land-complex/complex/mpriByType","name": "주택형별 KB시세 요약 (매매·전세 일반가/상한가/하한가, 매물 건수)","group": "complex > complex","fields": {
+"단지기본일련번호": ""
+}
+},{
+"id": "land-complex.complex.mpriByDong","method": "GET","path": "/land-complex/complex/mpriByDong","name": "동별 시세","group": "complex > complex","fields": {
+"단지기본일련번호": "","동일련번호": ""
+}
+},{
+"id": "land-complex.complex.mpriByDongAll","method": "GET","path": "/land-complex/complex/mpriByDongAll","name": "동별 시세 전체","group": "complex > complex","fields": {
+"단지기본일련번호": "","동일련번호": ""
+}
+},{
+"id": "land-complex.complex.dongHoList","method": "GET","path": "/land-complex/complex/dongHoList","name": "동의 호 목록","group": "complex > complex","fields": {
+"단지기본일련번호": "","동일련번호": ""
+}
+},{
+"id": "land-complex.complex.main.dongHo","method": "GET","path": "/land-complex/complex/main/dongHo","name": "호 정보","group": "complex > complex","fields": {
+"단지기본일련번호": "","매물종별구분": "","동일련번호": "","호일련번호": ""
+}
+},{
+"id": "land-complex.complex.pubLandPriceByDong","method": "GET","path": "/land-complex/complex/pubLandPriceByDong","name": "동별 공시가격","group": "complex > complex","fields": {
+"단지기본일련번호": ""
+}
+},{
+"id": "land-complex.complex.rcnsInfo","method": "GET","path": "/land-complex/complex/rcnsInfo","name": "재건축 정보","group": "complex > complex","fields": {
+"단지기본일련번호": ""
+}
+},{
+"id": "land-complex.complex.rdvlpInfo","method": "GET","path": "/land-complex/complex/rdvlpInfo","name": "재개발·재건축 사업 정보 (사업단계, 시공사, 예상세대수)","group": "complex > complex","fields": {
+"단지기본일련번호": ""
+}
+},{
+"id": "land-complex.complex.phtoCgryList","method": "GET","path": "/land-complex/complex/phtoCgryList","name": "사진 분류","group": "complex > complex","fields": {
+"단지기본일련번호": "","사진구분": ""
+}
+},{
+"id": "land-complex.complex.phtoList","method": "GET","path": "/land-complex/complex/phtoList","name": "사진 목록","group": "complex > complex","fields": {
+"단지기본일련번호": "","매물종별구분": ""
+}
+},{
+"id": "land-complex.complexComm.dongList","method": "GET","path": "/land-complex/complexComm/dongList","name": "동 목록 (층수, 사용승인일)","group": "complex > complexComm","fields": {
+"단지기본일련번호": "","매물종별구분": ""
+}
+},{
+"id": "land-complex.complexComm.dongTypeList","method": "GET","path": "/land-complex/complexComm/dongTypeList","name": "동의 주택형","group": "complex > complexComm","fields": {
+"단지기본일련번호": "","동일련번호": ""
+}
+},{
+"id": "land-complex.complexComm.hscmList","method": "GET","path": "/land-complex/complexComm/hscmList","name": "법정동 안의 단지 목록","group": "complex > complexComm","fields": {
+"법정동코드": ""
+}
+},{
+"id": "land-complex.complexComm.dongUseDayChk","method": "GET","path": "/land-complex/complexComm/dongUseDayChk","name": "동 사용승인일","group": "complex > complexComm","fields": {
+"단지기본일련번호": ""
+}
+},{
+"id": "land-complex.complexResteBrhs.list","method": "GET","path": "/land-complex/complexResteBrhs/list","name": "단지 주변 중개업소","group": "complex > complexResteBrhs","fields": {
+"단지기본일련번호": ""
+}
+},{
+"id": "land-complex.complexResteBrhs.infoByKey","method": "GET","path": "/land-complex/complexResteBrhs/infoByKey","name": "중개업소 정보","group": "complex > complexResteBrhs","fields": {
+"중개업소식별자": "","매물일련번호": ""
+}
+},{
+"id": "land-complex.complexSchool.list","method": "GET","path": "/land-complex/complexSchool/list","name": "학군 (01 어린이집, 02 유치원, 03 초, 04 중, 05 고)","group": "complex > complexSchool","fields": {
+"단지기본일련번호": "","학교과정분류구분": "","페이지갯수": "","페이지사용여부": "","현재페이지": ""
+}
+},{
+"id": "land-complex.complexSchool.dtail","method": "GET","path": "/land-complex/complexSchool/dtail","name": "학교 상세","group": "complex > complexSchool","fields": {
+"단지기본일련번호": "","학교과정분류구분": "","학교식별자": ""
+}
+},{
+"id": "land-complex.aptPolygon.danjiPolygon","method": "GET","path": "/land-complex/aptPolygon/danjiPolygon","name": "단지 경계","group": "complex > aptPolygon","fields": {
+"단지기본일련번호": ""
+}
+},{
+"id": "land-complex.aptPolygon.dongPolygons","method": "GET","path": "/land-complex/aptPolygon/dongPolygons","name": "동 경계","group": "complex > aptPolygon","fields": {
+"단지기본일련번호": "","면적일련번호": ""
+}
+},{
+"id": "land-complex.map.siDoAreaNameList","method": "GET","path": "/land-complex/map/siDoAreaNameList","name": "시도 목록","group": "complex > map","fields": {}
+},{
+"id": "land-complex.map.siGunGuAreaNameList","method": "GET","path": "/land-complex/map/siGunGuAreaNameList","name": "시군구 목록 (법정동코드, 중심좌표)","group": "complex > map","fields": {
+"시도명": ""
+}
+},{
+"id": "land-complex.map.stutDongAreaNameList","method": "GET","path": "/land-complex/map/stutDongAreaNameList","name": "법정동 목록","group": "complex > map","fields": {
+"법정동코드": "","시도명": "","시군구명": ""
+}
+},{
+"id": "land-complex.map.allAreaNameList","method": "GET","path": "/land-complex/map/allAreaNameList","name": "지도 범위의 지역 이름·매물 수","group": "complex > map","fields": {
+"selectCode": "","zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": "","물건종류": "","거래유형": ""
+}
+},{
+"id": "land-complex.map.map250mBlwInfoList","method": "POST","path": "/land-complex/map/map250mBlwInfoList","name": "지도 범위의 단지 마커 (단지명, 평균 시세, 전세가율, 세대수)","group": "complex > map","fields": {
+"selectCode": "","zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": "","물건종류": "","거래유형": ""
+}
+},{
+"id": "land-complex.map.getAgentInfoList","method": "POST","path": "/land-complex/map/getAgentInfoList","name": "지도 범위의 중개업소","group": "complex > map","fields": {
+"zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": ""
+}
+},{
+"id": "land-complex.map.scholMarkerList","method": "GET","path": "/land-complex/map/scholMarkerList","name": "지도 범위의 학교","group": "complex > map","fields": {
+"scholCode": "","zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": ""
+}
+},{
+"id": "land-complex.honeyLocation.subwayMarkerList","method": "GET","path": "/land-complex/honeyLocation/subwayMarkerList","name": "지하철역 마커","group": "complex > honeyLocation","fields": {}
+},{
+"id": "land-complex.honeyLocation.schoolMarkerList","method": "GET","path": "/land-complex/honeyLocation/schoolMarkerList","name": "학교 마커","group": "complex > honeyLocation","fields": {}
+},{
+"id": "land-complex.honeyLocation.hospitalMarkerList","method": "GET","path": "/land-complex/honeyLocation/hospitalMarkerList","name": "병원 마커","group": "complex > honeyLocation","fields": {}
+},{
+"id": "land-complex.honeyLocation.academyMarkerList","method": "GET","path": "/land-complex/honeyLocation/academyMarkerList","name": "학원 마커","group": "complex > honeyLocation","fields": {}
+},{
+"id": "land-complex.honeyLocation.starbucksMarkerList","method": "GET","path": "/land-complex/honeyLocation/starbucksMarkerList","name": "스타벅스 마커","group": "complex > honeyLocation","fields": {}
+},{
+"id": "land-complex.tmap.pois.search.around","method": "GET","path": "/land-complex/tmap/pois/search/around","name": "주변 시설 (TMAP)","group": "complex > tmap","fields": {
+"중심좌표위도": "","중심좌표경도": "","거리": ""
+}
+},{
+"id": "land-complex.count.complexes.rankings.views","method": "GET","path": "/land-complex/count/complexes/rankings/views","name": "많이 본 단지 순위","group": "complex > count","fields": {}
+},{
+"id": "land-complex.vlaHscmDtail.vlaRealPriceInq","method": "GET","path": "/land-complex/vlaHscmDtail/vlaRealPriceInq","name": "빌라 실거래 (매물종별구분 08)","group": "complex > vlaHscmDtail","fields": {
+"동일련번호": "","호일련번호": "","매물종별구분": ""
+}
+},{
+"id": "land-complex.vlaHscmDtail.vlaPastDealPriceInqByYear","method": "GET","path": "/land-complex/vlaHscmDtail/vlaPastDealPriceInqByYear","name": "빌라 연도별 과거 시세","group": "complex > vlaHscmDtail","fields": {
+"동일련번호": "","호일련번호": "","매물종별구분": "","기준년월일배열": ""
+}
+},{
+"id": "land-complex.vlaHscmDtail.vlaDealPricePastYearInq","method": "GET","path": "/land-complex/vlaHscmDtail/vlaDealPricePastYearInq","name": "빌라 과거 시세 연도","group": "complex > vlaHscmDtail","fields": {
+"동일련번호": "","호일련번호": "","매물종별구분": ""
+}
+},{
+"id": "land-complex.vlaHscmDtail.vlaDealDtailPriceInq","method": "GET","path": "/land-complex/vlaHscmDtail/vlaDealDtailPriceInq","name": "빌라 시세 상세","group": "complex > vlaHscmDtail","fields": {}
+},{
+"id": "land-complex.vlaHscmDtail.LatestRealTranPrc","method": "GET","path": "/land-complex/vlaHscmDtail/LatestRealTranPrc","name": "빌라 최근 실거래","group": "complex > vlaHscmDtail","fields": {
+"단지기본일련번호": "","거래구분": "","조회구분": "","첫페이지갯수": "","페이지갯수": "","현재페이지": ""
+}
+},{
+"id": "land-price.price.BasePrcInfoNew","method": "GET","path": "/land-price/price/BasePrcInfoNew","name": "주택형의 현재 KB시세 (매매·전세 일반가/상한가/하한가, 월세, 시세기준일)","group": "price > price","fields": {
+"단지기본일련번호": "","면적일련번호": ""
+}
+},{
+"id": "land-price.price.QuotBaseYear","method": "GET","path": "/land-price/price/QuotBaseYear","name": "KB시세가 있는 연도 목록","group": "price > price","fields": {
+"단지기본일련번호": "","면적일련번호": ""
+}
+},{
+"id": "land-price.price.WholQuotList","method": "GET","path": "/land-price/price/WholQuotList","name": "연도의 월별 KB시세 (매매·전세 일반/상한/하한, 월세)","group": "price > price","fields": {
+"단지기본일련번호": "","면적일련번호": "","기준년": ""
+}
+},{
+"id": "land-price.price.PerMn.IntgrationChart","method": "GET","path": "/land-price/price/PerMn/IntgrationChart","name": "KB시세·실거래 통합 차트 (조회구분 0 전체, 1 1년, 2 3년...)","group": "price > price","fields": {
+"단지기본일련번호": "","면적일련번호": "","조회구분": "","거래구분": ""
+}
+},{
+"id": "land-price.price.LatestRealTranPrc","method": "GET","path": "/land-price/price/LatestRealTranPrc","name": "실거래가 목록 (거래구분 0 전체, 1 매매, 2 전월세; 총갯수, 총페이지수)","group": "price > price","fields": {
+"단지기본일련번호": "","면적일련번호": "","거래구분": "","조회구분": "","첫페이지갯수": "","현재페이지": "","페이지갯수": ""
+}
+},{
+"id": "land-price.price.complex.volumeTrendChart","method": "GET","path": "/land-price/price/complex/volumeTrendChart","name": "월별 거래량 (매매·전세·월세)","group": "price > price","fields": {
+"단지기본일련번호": "","조회시작일": "","조회종료일": ""
+}
+},{
+"id": "land-price.price.complex.preSaleChart","method": "GET","path": "/land-price/price/complex/preSaleChart","name": "매물 호가 차트","group": "price > price","fields": {
+"단지기본일련번호": "","거래구분": "","조회구분": "","면적그룹여부": "","조회시작일": "","조회종료일": ""
+}
+},{
+"id": "land-price.price.complex.preSalePrices","method": "GET","path": "/land-price/price/complex/preSalePrices","name": "매물 호가 목록 (외부 수집)","group": "price > price","fields": {
+"단지기본일련번호": "","면적일련번호": "","거래구분": "","면적그룹여부": "","첫페이지갯수": "","페이지갯수": "","현재페이지": ""
+}
+},{
+"id": "land-price.price.complex.preSaleDetail","method": "GET","path": "/land-price/price/complex/preSaleDetail","name": "매물 호가 상세","group": "price > price","fields": {
+"수집일련번호": "","면적일련번호": "","외부기관물건식별자": ""
+}
+},{
+"id": "land-price.price.hscmVillPrcMtc","method": "GET","path": "/land-price/price/hscmVillPrcMtc","name": "단지·빌라 시세 비교","group": "price > price","fields": {
+"단지기본일련번호": "","면적일련번호": ""
+}
+},{
+"id": "land-price.price.frcsPriceInq","method": "GET","path": "/land-price/price/frcsPriceInq","name": "KB 예측시세","group": "price > price","fields": {
+"단지기본일련번호": "","면적일련번호": ""
+}
+},{
+"id": "land-price.price.regionPrice","method": "GET","path": "/land-price/price/regionPrice","name": "지도 범위의 지역별 시세 (레벨 = 지도 확대 단계)","group": "price > price","fields": {
+"법정동코드": "","레벨": "","시세상태구분": "","시작위도지점": "","시작경도지점": "","종료위도지점": "","종료경도지점": "","webCheck": ""
+}
+},{
+"id": "land-price.price.subRegionPrice","method": "GET","path": "/land-price/price/subRegionPrice","name": "하위 지역 시세","group": "price > price","fields": {
+"법정동코드": ""
+}
+},{
+"id": "land-price.price.regionPrice.detailBaseInfo","method": "GET","path": "/land-price/price/regionPrice/detailBaseInfo","name": "지역 시세 상세","group": "price > price","fields": {
+"법정동코드": ""
+}
+},{
+"id": "land-price.price.regionPrice.detailChartList","method": "GET","path": "/land-price/price/regionPrice/detailChartList","name": "지역 시세 차트","group": "price > price","fields": {
+"법정동코드": ""
+}
+},{
+"id": "land-price.price.areaName","method": "GET","path": "/land-price/price/areaName","name": "지역 이름","group": "price > price","fields": {}
+},{
+"id": "land-price.price.hsngDvlpTop","method": "GET","path": "/land-price/price/hsngDvlpTop","name": "주택 개발 상위","group": "price > price","fields": {}
+},{
+"id": "land-price.price.vlaRealPriceInq","method": "GET","path": "/land-price/price/vlaRealPriceInq","name": "빌라 실거래","group": "price > price","fields": {
+"조회구분": "","단지기본일련번호": "","기준년월일배열": ""
+}
+},{
+"id": "land-price.price.vlaRealPriceYearInq","method": "GET","path": "/land-price/price/vlaRealPriceYearInq","name": "빌라 실거래 연도","group": "price > price","fields": {
+"조회구분": "","단지기본일련번호": ""
+}
+},{
+"id": "land-price.loan.lnbzPbnotiLtr","method": "GET","path": "/land-price/loan/lnbzPbnotiLtr","name": "대출 한도 안내","group": "price > loan","fields": {
+"조회구분": "","대출구분": "","단지기본일련번호": "","면적일련번호": "","매물일련번호": ""
+}
+},{
+"id": "land-property.propList.main","method": "POST","path": "/land-property/propList/main","name": "단지 매물 목록 (매물거래구분 1 매매, 2 전세, 3 월세)","group": "property > propList","fields": {
+"단지기본일련번호": "","매물종별구분": "","매물거래구분": "","면적일련번호": "","페이지번호": "","페이지목록수": "","중복타입": "","정렬타입": ""
+}
+},{
+"id": "land-property.propList.main.sub","method": "POST","path": "/land-property/propList/main/sub","name": "같은 매물의 다른 중개사 등록","group": "property > propList","fields": {
+"매물일련번호": "","정렬타입": ""
+}
+},{
+"id": "land-property.propList.filter","method": "POST","path": "/land-property/propList/filter","name": "조건 매물 목록","group": "property > propList","fields": {
+"법정동코드": "","물건종류": "","거래유형": ""
+}
+},{
+"id": "land-property.propList.stutCdFilter","method": "POST","path": "/land-property/propList/stutCdFilter","name": "법정동 매물 목록","group": "property > propList","fields": {
+"법정동코드": ""
+}
+},{
+"id": "land-property.propList.stutCdFilter.count","method": "POST","path": "/land-property/propList/stutCdFilter/count","name": "지도 범위 매물 수","group": "property > propList","fields": {
+"selectCode": "","zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": "","물건종류": "","거래유형": ""
+}
+},{
+"id": "land-property.propList.oneTwFilter","method": "POST","path": "/land-property/propList/oneTwFilter","name": "원룸·투룸 매물","group": "property > propList","fields": {
+"페이지목록수": "","정렬타입": "","거래유형": "","물건종류": ""
+}
+},{
+"id": "land-property.property.bascInfo","method": "GET","path": "/land-property/property/bascInfo","name": "매물 기본정보","group": "property > property","fields": {
+"매물일련번호": ""
+}
+},{
+"id": "land-property.property.dtailInfo","method": "GET","path": "/land-property/property/dtailInfo","name": "매물 상세","group": "property > property","fields": {
+"매물일련번호": ""
+}
+},{
+"id": "land-property.property.phtoList","method": "GET","path": "/land-property/property/phtoList","name": "매물 사진","group": "property > property","fields": {
+"매물일련번호": "","단지기본일련번호": ""
+}
+},{
+"id": "land-property.resteBrhs.info","method": "GET","path": "/land-property/resteBrhs/info","name": "매물의 중개업소","group": "property > resteBrhs","fields": {
+"매물일련번호": ""
+}
+},{
+"id": "land-property.propertySchool.list","method": "GET","path": "/land-property/propertySchool/list","name": "매물 학군","group": "property > propertySchool","fields": {
+"매물일련번호": ""
+}
+},{
+"id": "land-lots.lots.selotLwprBrifInfo","method": "GET","path": "/land-lots/lots/selotLwprBrifInfo","name": "분양 단지 요약","group": "lots > lots","fields": {
+"분양단지일련번호": ""
+}
+},{
+"id": "land-lots.lots.allSelotPhtoList","method": "GET","path": "/land-lots/lots/allSelotPhtoList","name": "분양 사진","group": "lots > lots","fields": {
+"단지기본일련번호": "","분양단지일련번호": ""
+}
+},{
+"id": "land-lots.lots.nghbMvihsHscmCmprInq","method": "GET","path": "/land-lots/lots/nghbMvihsHscmCmprInq","name": "분양 주변 입주 단지 비교","group": "lots > lots","fields": {
+"분양단지일련번호": ""
+}
+},{
+"id": "land-lots.lots.calculateNbngHuseDateAsScore","method": "GET","path": "/land-lots/lots/calculateNbngHuseDateAsScore","name": "청약 무주택기간 점수 계산","group": "lots > lots","fields": {
+"무주택기간입력일자": "","청약통장가입기간입력일자": ""
+}
+},{
+"id": "land-lots.lots.calculateScripBnkbkDateAsScore","method": "GET","path": "/land-lots/lots/calculateScripBnkbkDateAsScore","name": "청약통장 가입기간 점수 계산","group": "lots > lots","fields": {
+"무주택기간입력일자": "","청약통장가입기간입력일자": ""
+}
+},{
+"id": "land-extra.srndFac.subway.list","method": "GET","path": "/land-extra/srndFac/subway/list","name": "주변 지하철","group": "extra > srndFac","fields": {
+"거리": "","현재페이지": "","페이지갯수": "","페이지사용여부": ""
+}
+},{
+"id": "land-extra.srndFac.hspl.list","method": "GET","path": "/land-extra/srndFac/hspl/list","name": "주변 병원","group": "extra > srndFac","fields": {
+"거리": "","현재페이지": "","페이지갯수": "","페이지사용여부": ""
+}
+},{
+"id": "land-extra.srndFac.cctv.list","method": "GET","path": "/land-extra/srndFac/cctv/list","name": "주변 CCTV","group": "extra > srndFac","fields": {
+"거리": "","현재페이지": "","페이지갯수": "","페이지사용여부": ""
+}
+},{
+"id": "land-extra.srndFac.school.list","method": "GET","path": "/land-extra/srndFac/school/list","name": "주변 학교","group": "extra > srndFac","fields": {
+"학교과정분류구분": "","현재페이지": "","페이지갯수": "","페이지사용여부": ""
+}
+},{
+"id": "land-extra.news.newsList","method": "GET","path": "/land-extra/news/newsList","name": "부동산 뉴스","group": "extra > news","fields": {
+"구독구분": ""
+}
+},{
+"id": "land-extra.statistics.reference","method": "GET","path": "/land-extra/statistics/reference","name": "통계 자료실 파일 목록","group": "extra > statistics","fields": {
+"주월간구분": "","기준년월시작일": "","기준년월종료일": ""
+}
+},{
+"id": "land-extra.statistics.getfiledown","method": "GET","path": "/land-extra/statistics/getfiledown","name": "통계 자료실 파일 받기","group": "extra > statistics","fields": {
+"urlpath": "","filename": ""
+}
+}
+]
+}

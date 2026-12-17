@@ -1,0 +1,32 @@
+sonbal: 1
+id: dbnomics
+kind: http
+title: DBnomics
+category: macro
+docs: https://api.db.nomics.world/v22/apidocs
+notes: "No key needed: the API is public. GET /v22/series/<provider>/<dataset>/<series>?observations=1, e.g. /v22/series/IMF/IFS/M.KR.PCPI_IX?observations=1 (period[] and value[] in series.docs[0]; missing values are \"NA\"). Search: /v22/search?q=..., datasets of a provider: /v22/providers/<provider>, series of a dataset: /v22/series/<provider>/<dataset>?dimensions={...}."
+
+hosts:
+  default: https://api.db.nomics.world
+
+credentials:
+  api_key:
+    label: API key (not needed; DBnomics is public and the key is never sent)
+    required: false
+    env: [DBNOMICS_API_KEY]
+
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  enforce: "5/s"
+  documented: "No rate limit documented. (checked 2026-11-17)"
+health: { path: /v22/providers, params: { limit: "1" } }
+
+tools:
+  - name: series
+    description: "One DBnomics series with its observations: series.docs[0] has period[] and value[] (\"NA\" = missing), series_name and dimensions."
+    input:
+      series_id: { type: string, required: true, description: "provider/dataset/series, e.g. IMF/IFS/M.KR.PCPI_IX" }
+    request:
+      path: "/v22/series/{{series_id|path}}"
+      params: { observations: "1" }

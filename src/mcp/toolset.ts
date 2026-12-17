@@ -1,0 +1,870 @@
+// The tools one MCP session sees and calls: registered core tools plus the connectors' own tools, filtered by
+// config `tools.exposure`. Every call is validated, run, audited and rendered here; failures come back as
+// `ok: false` envelopes, never as protocol errors.
+import { wildcard } from "../core/effects.js";
+import { EventEmitter } from "node:events";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { ConnectorModule } from "../connectors/api.js";
+import { toJsonSchema, validateInput } from "../connectors/input.js";
+import { RESERVED_INPUT_NAMES, type InputField } from "../connectors/schema.js";
+import { standaloneNotice } from "../attach/fallback.js";
+import { auditSession } from "../core/audit.js";
+import { documentPart, getAt, HARD_MAX_CHARS, render, rowsForSave } from "../core/envelope.js";
+import { checkSave, checkSaveData, checkSaveFormat, saveAnswer, type SaveResult, type TextSaveResult } from "../core/save.js";
+import { callOption, saveOnSessionPc } from "./tools/common.js";
+import type { CallHandle } from "../core/calls.js";
+import { CallTracker, currentHandle, KEEP_MS, type Finished } from "./calls/tracker.js";
+import type { Core } from "../core/index.js";
+import { MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, type PagesInfo } from "../core/pages.js";
+import type { CallOptions, PagesRequest } from "../core/pipeline.js";
+import { CAUSES, SonbalError, type Cause, type Effect, type Envelope, type ViewOptions } from "../core/types.js";
+import { Session } from "./session.js";
+import { runMcpTool } from "../mcp-ext/call.js";
+import { checkArgs, schemaProperties } from "../mcp-ext/schema-check.js";
+import type { SessionKey } from "../web/control/session.js";
+
+/** How long an attached PC has to write a saved file and answer. */
+export const SAVE_JOB_DEADLINE_MS = 15_000;
+
+/** Names of the core tools (Task 19). The daemon passes them to createCore as reservedToolNames. */
+export const CORE_TOOL_NAMES = [
+  "find", "describe", "get", "send", "use", "batch", "status", "connector_add", "connector_remove", "connector_import",
+  "read_url", "read_image", "web_rule_add", "web_rule_remove", "browser_open", "config", "secret_request", "secret_set", "oauth_connect", "oauth_disconnect", "audit_query", "feedback", "approval_result", "call_result", "sequence", "help",
+  // Realtime (design 8 section 6).
+  "realtime_subscribe", "realtime_read", "realtime_list", "realtime_stop",
+  // The browser control tools (B2), registered by registerBrowserTools.
+  "browser", "browser_run", "browser_shot", "browser_tabs", "browser_dialog", "browser_read", "browser_login", "browser_input",
+] as const;
+
+/** An image a handler hands back (envelope field `_images`): an MCP image block after the text, never part of the text. */
+export interface EnvelopeImage { mime: string; base64: string }
+
+export interface ToolCtx {
+  session: Session; requestId: string | number; resent: boolean;
+  view?: ViewOptions;          // the view options given with this call (core tools with view: true); rendering applies them
+  mode?: "get" | "send";       // set when connector code runs the tool (ctx.use): a read-only caller stays read-only
+  via?: string;                // the connector whose code ran the tool, recorded in the audit log
+  pages?: PagesRequest;        // all: true was given to this tool (set by the toolset from the all and max_pages options)
+  /**
+   * The MCP request asked for progress: the raw sender when the server hands the call to Toolset.call, which gives it to
+   * the tracker (the only sender) and passes tools a function that sets the call's step instead.
+   */
+  progress?: CallOptions["progress"];
+  call?: CallHandle;           // the tracked call this tool runs for (steps, extras, the budget)
+  sequenceId?: string;         // the sequence the call is a step of (audit)
+  /**
+   * Answers the client now with `env` (rendered, with the call's call_id) while the tool works on: its final answer
+   * becomes the call's late result (call_result). False when the call has already answered. Inside a sequence or a
+   * batch it answers the top-level call, naming the step (stepCall). Absent when the call is not tracked (the CLI).
+   */
+  answerNow?(env: Envelope): boolean;
+  /** The request's `params._meta` as the client sent it (the server passes it); never audited. */
+  meta?: Record<string, unknown>;
+  /**
+   * B5: the browser session key a hub's `browser.control` job names (set by the PC's job handler). The browser tools use
+   * it as it is, in place of the key made from the session's client and the call's `session` argument.
+   */
+  browserKey?: SessionKey;
+  /**
+   * B5 M4: the latest time (epoch ms) a browser call may start: a session that is still opening then (the browser starting,
+   * an engine installing) answers not_executed and keeps opening for the next call. A hub's `browser.control` job sets it
+   * (the PC's handler), so the open counts inside the hub's deadline; local calls have none.
+   */
+  startBy?: number;
+  /**
+   * B3 M6: what runs once the call's answer is rendered (or, through `run`, once the caller is done with the envelope): a
+   * tool puts here what must last until then, such as a browser session's hold on its masked values. The toolset makes
+   * the list when the caller gives none and runs it after its own rendering; a caller that gives one runs it itself.
+   */
+  settle?: (() => void)[];
+}
+
+/** Runs a call's settle list (ToolCtx.settle); one that throws does not stop the others. */
+export function settleCall(list: (() => void)[] | undefined): void {
+  for (const f of (list ?? []).splice(0)) { try { f(); } catch { /* the others still run */ } }
+}
+
+/** Tools that are not read-only but keep a read-only caller read-only themselves (send then only sends reads). */
+const FOLLOWS_MODE = new Set(["send", "use"]);
+
+export interface ToolSpec {
+  name: string; description: string; input: Record<string, InputField>; readOnly: boolean;
+  auditArgs?: string[];        // argument names that may be written to the audit log (default none)
+  view?: boolean;              // register() adds the view options; call() strips them and renders with them
+  viewOmit?: string[];         // view options a tool does not take (send: offset, paging a write would repeat it)
+  pages?: boolean;             // register() adds all and max_pages; the handler finds them as t.pages (get)
+  /** A result that must never be fetched again by sending the call (browser_read): its paging hint points to call_result, also for a read. */
+  pageByCallResult?: boolean;
+  /**
+   * Whether list() shows the tool (config tools.exposure: all shows every one). Only the list follows it: a call and
+   * use() run the tool either way (the browser tools hide while this computer has no browser).
+   */
+  listed?: (core: Core, session: Session) => boolean;
+  handler(args: Record<string, unknown>, t: ToolCtx): Promise<Envelope>;
+}
+
+type ConnectorTool = NonNullable<ConnectorModule["tools"]>[string];
+
+/** A resolved tool, ready to validate and run. */
+interface Target {
+  input: Record<string, InputField>;
+  extras: string[];            // argument names taken out before the handler runs (account, view options)
+  readOnly: boolean;
+  effect: Effect | "admin";    // audit effect when the pipeline did not record the call
+  auditArgs: string[];
+  connector?: string;
+  description: string;
+  pagesRefused?: string;       // why all and max_pages do not apply (a connector without paginate, a write tool)
+  pageByCallResult?: boolean;  // the spec's pageByCallResult
+  /** An external MCP tool's own JSON Schema: the arguments (minus the extras) are checked against it, not against input. */
+  schema?: object;
+  invoke(args: Record<string, unknown>, extras: Record<string, unknown>, t: ToolCtx): Promise<Envelope>;
+}
+
+const VIEW_INPUT: Record<string, InputField> = {
+  offset: { type: "integer", description: "page.next_offset of the previous answer." },
+  fields: { type: "array", items: { type: "string" }, description: "Row keys to keep." },
+  where: { type: "object", description: '{"field": value | [values] | "~substring"}' },
+  fmt: { type: "string", enum: ["auto", "json", "table"], description: "table = {columns, rows}" },
+  max_chars: { type: "integer", description: "Default 45000, max 140000." },
+  // Repeated on every read tool, so kept short: help("overview") has the details.
+  save: { type: "string", description: "Write the whole answer to this workspace file (.csv .json .ndjson .md .txt); a summary comes back." },
+};
+const VIEW_KEYS = Object.keys(VIEW_INPUT);
+/**
+ * A tool that takes max_chars says how large its answers may be (Claude Code: _meta "anthropic/maxResultSizeChars").
+ * Without it Claude Code writes any answer over 50,000 characters to a file, so a max_chars the agent asked for above
+ * that never reached the conversation. The answer is max_chars of data plus its envelope (source, steps, notes).
+ */
+export const RESULT_SIZE_META = "anthropic/maxResultSizeChars";
+const ENVELOPE_ROOM = 10_000;
+function sizeMeta(input: Record<string, InputField>): { _meta?: Record<string, unknown> } {
+  return "max_chars" in input ? { _meta: { [RESULT_SIZE_META]: HARD_MAX_CHARS + ENVELOPE_ROOM } } : {};
+}
+/** Fetch-everything options (design 6.10): get, and read tools of connectors that declare paginate. */
+export const PAGES_INPUT: Record<string, InputField> = {
+  all: {
+    type: "boolean",
+    description: "true: fetch every page (the connector's declared paging) and merge them; pages tells how far it got (complete, next). "
+      + "Each page is a request of its own. With large sets also pass save.",
+  },
+  max_pages: { type: "integer", description: `With all: the most pages to fetch, 1-${MAX_PAGES_LIMIT} (default ${MAX_PAGES_DEFAULT}).` },
+};
+const PAGES_KEYS = Object.keys(PAGES_INPUT);
+const ACCOUNT_INPUT: InputField = { type: "string", description: "Key profile; default when omitted." };
+// Kept in step with the connector format's reserved names, so a connector tool can never shadow them.
+const CONNECTOR_EXTRAS: Record<string, InputField> = { account: ACCOUNT_INPUT, ...VIEW_INPUT, ...PAGES_INPUT };
+if (JSON.stringify(Object.keys(CONNECTOR_EXTRAS).sort()) !== JSON.stringify([...RESERVED_INPUT_NAMES].sort())) {
+  throw new Error("RESERVED_INPUT_NAMES and the connector tool extras differ");
+}
+
+/** Arguments that are never written to the audit log, whatever a tool's auditArgs say. */
+const NEVER_AUDITED: Record<string, string[]> = { secret_set: ["value"] };
+
+/** Where a handler leaves the view options of an inner tool it ran (see withView). */
+const VIEW_OF = Symbol("view");
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const fail = (error: string, cause: Cause, extra: Record<string, unknown> = {}): Envelope => ({ ok: false, error, cause, ...extra });
+const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function pick(args: unknown, names: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!isPlain(args)) return out;
+  for (const n of names) if (Object.hasOwn(args, n) && args[n] !== undefined) out[n] = args[n];
+  return out;
+}
+
+/** Drops never-audited arguments, also from a nested call such as use({ tool: "secret_set", args: {...} }). */
+function scrub(name: string, picked: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...picked };
+  for (const k of NEVER_AUDITED[name] ?? []) delete out[k];
+  if (typeof out.tool === "string" && Object.hasOwn(NEVER_AUDITED, out.tool) && isPlain(out.args)) {
+    const inner = { ...out.args };
+    for (const k of NEVER_AUDITED[out.tool]!) delete inner[k];
+    out.args = inner;
+  }
+  return out;
+}
+
+/**
+ * Hands the view options of an inner tool call to the renderer: a handler that runs another tool (like `use`)
+ * returns withView(r.env, r.view) from runWithView so the caller's offset and max_chars still apply.
+ */
+export function withView(env: Envelope, view: ViewOptions): Envelope {
+  Object.defineProperty(env, VIEW_OF, { value: view, enumerable: false, configurable: true });
+  return env;
+}
+
+/** What a tool's audit record keeps beyond the summary line (a browser tool's call, design 5 8.3): redacted, never rendered. */
+export interface AuditDetail {
+  /** The tool and the address it acted on (a browser tool: the tab's address). */
+  request: { method: string; url: string };
+  /** What was sent (the arguments as given) and what came back (a summary): kept under audit.writes (full keeps both). */
+  sent?: unknown;
+  received?: unknown;
+}
+
+/** Where a handler leaves its audit detail (see withAuditDetail). */
+const AUDIT_DETAIL = Symbol("auditDetail");
+
+/**
+ * Hands `d` to the audit record of this call (a symbol field: never rendered, saved or copied into another answer).
+ * record() writes `request`, and `body {sent, received}` under the audit.writes rule, both redacted.
+ */
+export function withAuditDetail(env: Envelope, d: AuditDetail): Envelope {
+  Object.defineProperty(env, AUDIT_DETAIL, { value: d, enumerable: false, configurable: true });
+  return env;
+}
+
+/** Envelope field (a symbol, so it is never rendered or saved) carrying an answer to return as it is: call_result's. */
+export const STORED = Symbol("stored");
+
+/** Where a handler names the collection of its `data` that view options page over (see withMain). */
+const MAIN_OF = Symbol("main");
+
+/** Marks a path inside env.data as the list to page, instead of the size-based guess (batch: its item list). */
+export function withMain(env: Envelope, path: ReadonlyArray<string | number>): Envelope {
+  Object.defineProperty(env, MAIN_OF, { value: path, enumerable: false, configurable: true });
+  return env;
+}
+
+/**
+ * Envelope field (a symbol, never rendered) marking an answer that must not be fetched again by sending the call: a
+ * pageByCallResult tool's, or a tool's that is not read-only and carries no effect of its own (sequence: sending it
+ * again re-runs its writes). Set in exec, so it survives `use`. send and use are left to the effect they carry.
+ */
+const BY_CALL = Symbol("byCall");
+
+/**
+ * A result of a write or trade, of a tool that is not read-only (sequence), or of a pageByCallResult tool, is never
+ * fetched again by paging: sending the call again would repeat it. With the call's id the page hint names call_result of the kept answer (page.next_offset is
+ * its offset); without one (an untracked call) next_offset goes and the hint points to the audit record, which keeps
+ * a write's full response.
+ */
+function noRepeat(text: string, env: Envelope, o: { callId?: string; byCall?: boolean } = {}): string {
+  const effect = typeof env.effect === "string" && env.effect !== "read" ? env.effect : undefined;
+  const byCall = o.callId !== undefined && (effect !== undefined || o.byCall === true);
+  if (effect === undefined && !byCall) return text;
+  let out: Record<string, unknown>;
+  try { out = JSON.parse(text) as Record<string, unknown>; } catch { return text; }
+  const auditId = typeof env.audit_id === "string" ? env.audit_id : undefined;
+  const what = effect !== undefined ? `a ${effect} result` : "this result";
+  // Up to: past the daemon's cap the oldest results go first (KEEP_MAX), so the promise is not a full 30 minutes.
+  const kept = `(kept up to ${KEEP_MS / 60_000} minutes${effect !== undefined && auditId !== undefined ? `; the full response is also in audit record ${auditId}: audit_query {"id": "${auditId}"}` : ""})`;
+  const viaCall = (args: string): string =>
+    `Partial view of ${what}. Do not send the call again to see more: read the kept answer with call_result {"call_id": "${o.callId}"${args}} ${kept}, never by sending again.`;
+  const viaAudit = `Partial view of ${what}. Do not send the request again to see more: the full response is kept in ${auditId !== undefined ? `audit record ${auditId}` : "the audit log"} `
+    + `(audit.writes: full, the default). Read it with audit_query${auditId !== undefined ? ` {"id": "${auditId}"}` : ""}, never by sending again.`;
+  let changed = false;
+  if (isPlain(out.page) && ("next_offset" in out.page || "hint" in out.page)) {
+    const next = out.page.next_offset;
+    if (byCall) out.page.hint = viaCall(typeof next === "number" ? `, "offset": ${next}` : "");
+    else { delete out.page.next_offset; out.page.hint = viaAudit; }
+    changed = true;
+  }
+  if (isPlain(out.truncated)) { out.truncated.hint = byCall ? viaCall(`, "max_chars": ${HARD_MAX_CHARS}`) : viaAudit; changed = true; }
+  return changed ? JSON.stringify(out) : text;
+}
+
+/** The answer a step's answerNow gives the top-level call: ok false, its cause, the step's label, then its own fields. */
+function stepAnswer(env: Envelope, label: string): Envelope {
+  const { ok: _ok, cause, step, ...rest } = env;
+  return { ok: false, ...(cause !== undefined ? { cause } : {}), step: typeof step === "string" ? `${label}: ${step}` : label, ...rest };
+}
+
+/**
+ * The call of a step an outer tool runs (a sequence step, a batch item): a child handle whose steps read
+ * "<label>: <text>", and an answerNow that answers the top-level call naming the step, so the outer tool goes on and
+ * its whole answer becomes the late result.
+ */
+export function stepCall(t: Pick<ToolCtx, "call" | "answerNow">, label: string): Pick<ToolCtx, "call" | "answerNow"> {
+  const top = t.answerNow;
+  return {
+    ...(t.call !== undefined ? { call: t.call.child(label) } : {}),
+    ...(top !== undefined ? { answerNow: (env: Envelope) => top(stepAnswer(env, label)) } : {}),
+  };
+}
+
+/** all and max_pages as given: the paging request, a refusal, or neither (all not asked for). */
+function pagesOf(extras: Record<string, unknown>): { request?: PagesRequest; refused?: Envelope } {
+  const all = extras.all === true;
+  const max = extras.max_pages;
+  if (max !== undefined && !all) {
+    return { refused: fail("max_pages works only with all: true; nothing was sent.", "bad_request", { next_steps: ["Add all: true, or leave max_pages out."] }) };
+  }
+  if (typeof max === "number" && (!Number.isInteger(max) || max < 1 || max > MAX_PAGES_LIMIT)) {
+    return { refused: fail(`max_pages must be a whole number from 1 to ${MAX_PAGES_LIMIT} (got ${max}); nothing was sent.`, "bad_request") };
+  }
+  return all ? { request: { max: typeof max === "number" ? max : MAX_PAGES_DEFAULT, reports: [] } } : {};
+}
+
+/**
+ * A tool's answer after all: true keeps the pages report of its paged requests even when the tool built its answer
+ * without it (connector code may drop fields); a tool that made no paged request says so instead of looking complete.
+ */
+function withPages(env: Envelope, req: PagesRequest): Envelope {
+  if (env.pages !== undefined || !env.ok) return env;
+  // Set in place: the envelope may carry hidden markers (withMain, withView) that a copy would lose.
+  const reports = req.reports ?? [];
+  if (reports.length === 1) env.pages = reports[0];
+  else if (reports.length > 1) {
+    const combined: { fetched: number; complete: boolean; requests: PagesInfo[] } = {
+      fetched: reports.reduce((n, r) => n + r.fetched, 0), complete: reports.every((r) => r.complete), requests: reports,
+    };
+    env.pages = combined;
+  } else if ((req.attempts ?? 0) > 0) {
+    env.pages_note = "all: true: the paged request of this tool failed or was refused before any page came back, so this answer holds none of its pages.";
+  } else {
+    env.pages_note = "all: true had no effect: this tool made no paged request to its connector (only plain reads of the connector's own API are paged).";
+  }
+  return env;
+}
+
+/** A merged answer (all: true, or a tool that pages on its own) still too big for one reply: offset fetches every page again, save does not. */
+function saveHint(text: string, env: Envelope): string {
+  if (env.pages === undefined) return text;
+  let out: Record<string, unknown>;
+  try { out = JSON.parse(text) as Record<string, unknown>; } catch { return text; }
+  if (!isPlain(out.page) || out.page.next_offset === undefined) return text;
+  out.page.hint = `${typeof out.page.hint === "string" ? `${out.page.hint} ` : ""}This answer merges every page fetched (with all: true, or by the tool's own paging), and each offset call fetches them again; `
+    + "pass save (a file name ending in .csv, .json or .ndjson) to get the whole set in one file instead.";
+  return JSON.stringify(out);
+}
+
+/** all: false asks for nothing, so a tool that cannot page takes it as a no-op instead of an unknown argument. */
+function dropAllFalse(args: unknown, input: Record<string, InputField>): unknown {
+  if (!isPlain(args) || Object.hasOwn(input, "all") || !(args.all === false || args.all === "false")) return args;
+  const { all: _off, ...rest } = args;
+  return rest;
+}
+
+/** Takes an envelope's `_images` out of it (in place: hidden markers stay), so they are never rendered or saved as text. */
+function takeImages(env: Envelope): EnvelopeImage[] {
+  const raw = env._images;
+  if (!Object.hasOwn(env, "_images")) return [];
+  delete env._images;
+  return Array.isArray(raw) ? raw.filter((i): i is EnvelopeImage => isPlain(i) && typeof i.mime === "string" && typeof i.base64 === "string") : [];
+}
+
+/** Inserts audit_id before data (or at the end), the place the pipeline gives it. */
+function withAuditId(env: Envelope, id: string): Envelope {
+  const out: Envelope = { ok: env.ok };
+  for (const [k, v] of Object.entries(env)) {
+    if (k === "data") out.audit_id = id;
+    out[k] = v;
+  }
+  if (!Object.hasOwn(out, "audit_id")) out.audit_id = id;
+  const main = (env as { [MAIN_OF]?: ReadonlyArray<string | number> })[MAIN_OF];
+  return main ? withMain(out, main) : out;
+}
+
+export class Toolset extends EventEmitter {
+  private readonly specs = new Map<string, ToolSpec>();
+  private readonly viewKeys = new Map<string, string[]>();   // view option names each registered tool accepts
+  /** Every top-level call goes through it: the answer budget, still_running, late results and progress. */
+  readonly calls: CallTracker;
+
+  constructor(private readonly core: Core) {
+    super();
+    this.calls = new CallTracker({ config: () => core.config.get(), log: core.log, redactor: core.redactor, kv: core.kv });
+    this.setMaxListeners(0);   // one listener per connected session
+    const changed = (): void => { this.emit("changed"); };
+    core.registry.on("changed", changed);
+    core.vault.on("changed", changed);
+    core.config.on("change", changed);
+    core.extension?.pairings.onChange(changed);   // a browser tool's listed rule follows the pairings (a stub core has no hub)
+    core.pipeline.setToolRunner((tool, args, o) => {
+      const t: ToolCtx = {
+        session: new Session(o.session), requestId: "ctx", resent: !!o.resent, mode: o.mode, ...(o.via !== undefined ? { via: o.via } : {}),
+        ...(o.progress !== undefined ? { progress: o.progress } : {}),
+      };
+      // Only the top-level handle is known here: an answerNow from connector code answers the top-level call without a
+      // step label, even when that code runs as a sequence step.
+      const handle = o.call !== undefined ? this.calls.handleOf(o.call.id) : undefined;
+      if (o.call !== undefined) { t.sequenceId = o.call.sequence; t.call = handle; }
+      if (handle !== undefined) t.answerNow = (env) => this.answerEarly(handle, env, t);
+      return this.run(tool, args, t);
+    });
+  }
+
+  register(spec: ToolSpec): void {
+    if (this.specs.has(spec.name)) throw new Error(`Tool ${spec.name} is already registered.`);
+    let input = spec.input;
+    let keys: string[] = [];
+    const omit = spec.viewOmit ?? [];
+    if (omit.length > 0 && !spec.view) throw new Error(`Tool ${spec.name} sets viewOmit without view.`);
+    const unknown = omit.filter((k) => !VIEW_KEYS.includes(k));
+    if (unknown.length) throw new Error(`Tool ${spec.name} omits unknown view options: ${unknown.join(", ")}.`);
+    if (spec.view) {
+      const clash = VIEW_KEYS.filter((k) => Object.hasOwn(spec.input, k));
+      if (clash.length) throw new Error(`Tool ${spec.name} declares view option names itself: ${clash.join(", ")}.`);
+      keys = VIEW_KEYS.filter((k) => !omit.includes(k));
+      input = { ...spec.input, ...Object.fromEntries(keys.map((k) => [k, VIEW_INPUT[k]!])) };
+    }
+    if (spec.pages) {
+      const clash = PAGES_KEYS.filter((k) => Object.hasOwn(spec.input, k));
+      if (clash.length) throw new Error(`Tool ${spec.name} declares fetch-everything option names itself: ${clash.join(", ")}.`);
+      keys = [...keys, ...PAGES_KEYS];
+      input = { ...input, ...PAGES_INPUT };
+    }
+    this.specs.set(spec.name, { ...spec, input });
+    this.viewKeys.set(spec.name, keys);
+    this.emit("changed");
+  }
+
+  /** Core tools, then the connector tools that config.tools.exposure shows. Hidden tools still run via call/run. */
+  list(session: Session): Tool[] {
+    const exposure = this.core.config.get().tools.exposure;
+    const tools: Tool[] = [...this.specs.values()].filter((s) => exposure === "all" || s.listed === undefined || s.listed(this.core, session))
+      .map((s) => this.describe(s.name, s.description, s.input, s.readOnly));
+    const { registry } = this.core;
+    if (exposure === "core") return tools;
+    for (const e of registry.exposedTools()) {
+      if (this.specs.has(e.name)) continue;
+      if (exposure === "auto" && !registry.usable(e.id)) continue;
+      const t = this.connectorTarget(e.name, e.id, e.tool);
+      if (!t) continue;
+      // An external MCP server's tools stay out of the list unless its definition lists them (find and use reach them all).
+      const mcp = registry.get(e.id)?.module.tools?.[e.tool]?.mcp;
+      if (mcp !== undefined && !mcp.listed && exposure !== "all") continue;
+      tools.push(t.schema !== undefined ? this.describeSchema(e.name, t.description, t.schema, t.input, t.readOnly) : this.describe(e.name, t.description, t.input, t.readOnly));
+    }
+    // A hub: the listed tools of attached PCs' MCP servers (one entry per name; a hub-local one of that name wins).
+    const seen = new Set(tools.map((x) => x.name));
+    for (const r of this.core.hubMcp?.tools(session.info) ?? []) {
+      if (seen.has(r.name) || (!r.listed && exposure !== "all")) continue;
+      seen.add(r.name);
+      const t = this.remoteTarget(r.name)!;
+      tools.push(this.describeSchema(r.name, t.description, t.schema!, t.input, t.readOnly));
+    }
+    return tools;
+  }
+
+  /**
+   * A tool call as a client makes it, tracked: past the client's answer budget it answers `still_running` and goes on,
+   * and its result reaches the client's next call as `late_results`. The tracker is the only sender of progress.
+   */
+  async call(name: string, args: unknown, t: ToolCtx): Promise<CallToolResult> {
+    const { progress: sender, ...rest } = t;
+    // A request the shim sent again: its first try is still here, so nothing runs twice. Only when there is none does
+    // the pipeline's resent rule (reads re-run, writes and trades outcome_unknown) apply.
+    if (t.resent) {
+      const first = this.calls.resentFirstTry(t.session, name, args, t.requestId);
+      if (first !== undefined) return this.withLate(first, t.session);
+    }
+    const result = await this.calls.run(
+      { session: t.session, tool: name, args, requestId: t.requestId, readOnly: this.readOnlyOf(name) ?? true, ...(sender !== undefined ? { progress: sender } : {}) },
+      (handle) => currentHandle.run(handle, () => this.finish(name, args, {
+        ...rest, call: handle, progress: (p) => handle.step(p.message, p.refresh), answerNow: (env) => this.answerEarly(handle, env, t),
+      })),
+    );
+    return this.withLate(result, t.session);
+  }
+
+  /** answerNow: `env` rendered (redacted) as the call's answer with its call_id after cause (and step), handed to answerWith. */
+  private answerEarly(handle: CallHandle, env: Envelope, t: ToolCtx): boolean {
+    if (handle.answered) return false;
+    const { ok, cause, step, call_id: _given, ...rest } = env;
+    const out: Envelope = { ok, ...(cause !== undefined ? { cause } : {}), ...(step !== undefined ? { step } : {}), call_id: handle.id, ...rest };
+    const images = takeImages(out);
+    const text = render(this.withNotice(out, t), {}, this.core.redactor);
+    return handle.answerWith({ content: [{ type: "text", text }, ...images.map((i) => ({ type: "image" as const, data: i.base64, mimeType: i.mime }))] });
+  }
+
+  /** The answer with the client's undelivered late results right after `ok` (they are not paged and not saved), at most LATE_RESULTS_MAX. */
+  private withLate(result: CallToolResult, session: Session): CallToolResult {
+    const first = result.content[0];
+    if (first?.type !== "text") return result;
+    let obj: unknown;
+    try { obj = JSON.parse(first.text); } catch { return result; }
+    if (!isPlain(obj)) return result;
+    const { late, more } = this.calls.lateFor(session, result);
+    if (late.length === 0) return result;
+    const { ok, ...rest } = obj;
+    // At most LATE_RESULTS_MAX per answer: late_more says how many come with the next answers.
+    const text = JSON.stringify({ ok, late_results: late, ...(more > 0 ? { late_more: more } : {}), ...rest });
+    return { ...result, content: [{ type: "text", text }, ...result.content.slice(1)] };
+  }
+
+  /** Runs, notes, saves and renders one call: the answer as sent, plus the envelope and view it was rendered from. */
+  private async finish(name: string, args: unknown, given: ToolCtx): Promise<Finished> {
+    // What the tool keeps until its answer is rendered (a browser session's masked values) is let go after this.
+    const t: ToolCtx = { ...given, settle: given.settle ?? [] };
+    try {
+      return await this.finishWith(name, args, t);
+    } finally {
+      if (given.settle === undefined) settleCall(t.settle);
+    }
+  }
+
+  private async finishWith(name: string, args: unknown, t: ToolCtx): Promise<Finished> {
+    const ran = await this.exec(name, args, t);
+    const main = (ran.env as { [MAIN_OF]?: ReadonlyArray<string | number> })[MAIN_OF];   // before withNotice: not copied
+    let byCall = (ran.env as { [BY_CALL]?: true })[BY_CALL] === true;
+    const images = takeImages(ran.env);
+    // call_result hands back a stored answer as it was sent: nothing is rendered again.
+    const stored = (ran.env as unknown as Record<symbol, CallToolResult | undefined>)[STORED];
+    if (stored !== undefined) {
+      const env = { ...ran.env };
+      delete (env as unknown as Record<symbol, unknown>)[STORED];
+      return { result: stored, env, view: ran.view, ...(main !== undefined ? { main } : {}) };
+    }
+    if (t.call?.same) {
+      const hints = Array.isArray(ran.env.hints) ? ran.env.hints : [];
+      // A tool may carry the hint in its own place already (the browser tools' runner): it is given once.
+      if (!hints.includes(t.call.same.hint)) ran.env.hints = [...hints, t.call.same.hint];
+    }
+    const env = this.withNotice(ran.env, t);
+    const view = ran.view;
+    // The kept answer to page: call_result pages the answer of the call it names (and says so, whatever that call was),
+    // every other tool this call's own.
+    const kept = name === "call_result" && typeof env.call_id === "string" ? env.call_id : undefined;
+    if (kept !== undefined) byCall = true;
+    const callId = kept ?? t.call?.id;
+    const repeatless = { ...(callId !== undefined ? { callId } : {}), byCall };
+    const result = (text: string): CallToolResult => ({
+      content: [{ type: "text", text }, ...images.map((i) => ({ type: "image" as const, data: i.base64, mimeType: i.mime }))],
+    });
+    if (view.save !== undefined && env.ok) {
+      const saved = this.withNotice(await this.save(env, view, main, t), t);
+      if (saved.save_error === undefined) return { result: result(render(saved, {}, this.core.redactor)), env: saved, view, ...(main !== undefined ? { main } : {}) };
+      // The request ran, so its answer is kept whole; only the file is missing.
+      return { result: result(noRepeat(render(saved, { ...view, save: undefined }, this.core.redactor, main), saved, repeatless)), env: saved, view, ...(main !== undefined ? { main } : {}) };
+    }
+    return { result: result(saveHint(noRepeat(render(env, view, this.core.redactor, main), env, repeatless), env)), env, view, ...(main !== undefined ? { main } : {}) };
+  }
+
+  /** A session an attached PC answers on its own (design 6.5, SessionInfo.standalone): the answer says so, right after `ok`. */
+  private withNotice(env: Envelope, t: ToolCtx): Envelope {
+    const cause = t.session.info.standalone;
+    if (cause === undefined) return env;
+    const { ok, ...rest } = env;
+    return { ok, notice: t.session.info.hubNotice?.() ?? standaloneNotice(cause), ...rest };
+  }
+
+  /** The failure envelope for a save argument that can never work, or undefined when it can. */
+  private refuseSave(name: string, t: ToolCtx): Envelope | undefined {
+    try {
+      // An attached session's file is written on its PC, under that PC's own rules: only the format is checked here.
+      if (t.session.info.route === "attached") { checkSaveFormat(name); return undefined; }
+      checkSave({ name, paths: this.core.paths, config: this.core.config.get(), route: t.session.info.route });
+      return undefined;
+    } catch (e) {
+      if (e instanceof SonbalError) return fail(e.message, e.cause, e.extra as Record<string, unknown>);
+      return fail(`save failed: ${errorText(e)}`, "plugin_error");
+    }
+  }
+
+  /** The answer with its data replaced by the summary of the file; when the file cannot be written, the answer plus save_error. */
+  private async save(env: Envelope, view: ViewOptions, main: ReadonlyArray<string | number> | undefined, t: ToolCtx): Promise<Envelope> {
+    try {
+      const rows = rowsForSave(env, view, main);
+      if (t.session.info.route === "attached") {
+        const out: Envelope = { ...env, data: await this.saveOnPc(env, view.save as string, rows, t) };
+        delete out.page; delete out.truncated;
+        return out;
+      }
+      const result = saveAnswer({
+        data: rows.data, name: view.save as string, paths: this.core.paths, config: this.core.config.get(), redactor: this.core.redactor,
+        route: t.session.info.route, main: rows.main,
+      });
+      const out: Envelope = { ...env, data: result };
+      delete out.page; delete out.truncated;
+      const size = "chars" in result ? `${result.chars} characters` : `${result.rows} rows`;
+      this.core.log.info(`save: ${typeof env.audit_id === "string" ? `audit ${env.audit_id}` : "call"} written to ${result.saved} (${size})`);
+      return out;
+    } catch (e) {
+      const err = e instanceof SonbalError
+        ? { cause: e.cause, error: e.message, ...(e.extra.next_steps ? { next_steps: e.extra.next_steps } : {}) }
+        : { cause: "plugin_error", error: `save failed: ${errorText(e)}` };
+      return { ...env, save_error: err };
+    }
+  }
+
+  /**
+   * Saving for an attached session: nothing is written on the hub. The redacted answer goes to the session's own PC as a
+   * `save_file` job; the PC writes it with its own save rules and answers with the file summary. Throws SonbalError.
+   */
+  private async saveOnPc(env: Envelope, name: string, rows: { data: unknown; main: ReadonlyArray<string | number> | null }, t: ToolCtx): Promise<SaveResult | TextSaveResult> {
+    const { ext } = checkSaveFormat(name);
+    // A text answer is checked here too, so the PC is not asked for a file that cannot be written.
+    checkSaveData(ext, rows.data);
+    // The PC saves what it is given with no path hint: a csv or ndjson gets the rows themselves.
+    const rowList = rows.main !== null && ext !== ".json" ? getAt(rows.data, [...rows.main]) : undefined;
+    const body = this.core.redactor.redact(JSON.stringify(Array.isArray(rowList) ? rowList : (rows.data ?? null)));
+    const r = await saveOnSessionPc(this.core, t.session, { name, ext, text: body }, SAVE_JOB_DEADLINE_MS);
+    this.core.log.info(`save: ${typeof env.audit_id === "string" ? `audit ${env.audit_id}` : "call"} written on PC "${r.pc}"`);
+    return r.result as SaveResult | TextSaveResult;
+  }
+
+  /** The unrendered envelope (view options are accepted and dropped). Used by ctx.use. */
+  async run(name: string, args: Record<string, unknown>, t: ToolCtx): Promise<Envelope> {
+    return (await this.exec(name, args, t)).env;
+  }
+
+  /** The unrendered envelope and the view options given with it; `use` returns withView(env, view). */
+  async runWithView(name: string, args: Record<string, unknown>, t: ToolCtx): Promise<{ env: Envelope; view: ViewOptions }> {
+    return this.exec(name, args, t);
+  }
+
+  /** Whether a tool is read-only, found by name like `use` does (exposed or not); undefined when there is no such tool. */
+  /** A document answer (read_url's) cut to one part, redacted like a rendered answer: batch holds it among others. */
+  documentPart(env: Envelope, view: Pick<ViewOptions, "offset" | "max_chars">): Envelope {
+    return documentPart(env, view, this.core.redactor);
+  }
+
+  readOnlyOf(name: string): boolean | undefined {
+    return this.resolve(name)?.readOnly;
+  }
+
+  private describe(name: string, description: string, input: Record<string, InputField>, readOnly: boolean): Tool {
+    return { name, description, inputSchema: toJsonSchema(input), annotations: { readOnlyHint: readOnly }, ...sizeMeta(input) };
+  }
+
+  /** An external MCP tool as listed: the server's schema with the extras the toolset adds (view options) as more properties. */
+  private describeSchema(name: string, description: string, schema: object, extras: Record<string, InputField>, readOnly: boolean): Tool {
+    const added = (toJsonSchema(extras) as { properties?: Record<string, object> }).properties ?? {};
+    const own = schema as { type?: string; properties?: Record<string, object> };
+    const inputSchema = { ...own, type: "object" as const, properties: { ...added, ...(own.properties ?? {}) } };
+    return { name, description, inputSchema, annotations: { readOnlyHint: readOnly }, ...sizeMeta(extras) };
+  }
+
+  private resolve(name: string): Target | undefined {
+    const spec = this.specs.get(name);
+    if (spec) {
+      const never = NEVER_AUDITED[name] ?? [];
+      return {
+        input: spec.input, extras: this.viewKeys.get(name) ?? [], readOnly: spec.readOnly, effect: spec.readOnly ? "read" : "admin",
+        auditArgs: (spec.auditArgs ?? []).filter((a) => !never.includes(a)), description: spec.description,
+        ...(spec.pageByCallResult === true ? { pageByCallResult: true } : {}),
+        invoke: (args, extras, t) => spec.handler(args, spec.view ? { ...t, view: pick(extras, VIEW_KEYS) as ViewOptions } : t),
+      };
+    }
+    const e = this.core.registry.exposedTools().find((x) => x.name === name);
+    return e ? this.connectorTarget(e.name, e.id, e.tool) : this.remoteTarget(name);
+  }
+
+  /**
+   * A hub: a tool of an attached PC's MCP server (design 7 section 7). Its own schema plus `node` (which PC) and the
+   * view options; the call goes to that PC and never moves to another one.
+   */
+  private remoteTarget(name: string): Target | undefined {
+    const hub = this.core.hubMcp;
+    const all = hub?.candidates(name) ?? [];
+    if (!hub || all.length === 0) return undefined;
+    const first = all[0]!;
+    const own = new Set(schemaProperties(first.inputSchema));
+    const added: Record<string, InputField> = {
+      ...Object.fromEntries(Object.entries(VIEW_INPUT).filter(([k]) => !own.has(k) && (first.effect === "read" || k !== "offset"))),
+      ...(own.has("node") ? {} : { node: { type: "string", description: `Which PC runs it: ${all.map((x) => x.node.name).join(", ")}. Default: the one this session last used, else the most recently active.` } }),
+    };
+    return {
+      input: added, extras: Object.keys(added), readOnly: first.effect === "read", effect: first.effect, auditArgs: [...own, "node"],
+      connector: first.connector, schema: first.inputSchema, description: first.description,
+      pagesRefused: `${name} is a tool of an MCP server on a PC; all and max_pages do not apply; nothing was sent.`,
+      invoke: (args, extras, t) => hub.call({
+        session: t.session.info, ...(t.progress !== undefined ? { progress: t.progress } : {}), ...(t.call !== undefined ? { signal: t.call.signal } : {}),
+      }, name, args, typeof extras.node === "string" ? extras.node : undefined),
+    };
+  }
+
+  /**
+   * A connector tool: its own input plus `account` and the view options. These names are reserved (the connector
+   * format rejects them in tool inputs), so they always mean the same thing. A tool that is not a read gets no
+   * `offset`: paging it would send the request again.
+   */
+  private connectorTarget(name: string, id: string, toolName: string): Target | undefined {
+    const c = this.core.registry.get(id);
+    const tool: ConnectorTool | undefined = c?.module.tools && Object.hasOwn(c.module.tools, toolName) ? c.module.tools[toolName] : undefined;
+    if (!c || !tool) return undefined;
+    const effect = tool.effect ?? "read";
+    if (tool.mcp !== undefined) return this.mcpTarget(name, id, tool, effect);
+    const added: Record<string, InputField> = { ...CONNECTOR_EXTRAS };
+    if (effect !== "read") delete added.offset;
+    // all and max_pages only where they can work, so other tools' schemas stay short; given anyway, they are refused by name.
+    let pagesRefused: string | undefined;
+    if (c.def.paginate === undefined) pagesRefused = `${id} does not declare paginate, so all and max_pages do not apply to ${name}; nothing was sent.`;
+    else if (effect !== "read") pagesRefused = `${name} is a ${effect} tool; all and max_pages fetch pages of reads only; nothing was sent.`;
+    if (pagesRefused !== undefined) for (const k of PAGES_KEYS) delete added[k];
+    const own = Object.fromEntries(Object.entries(tool.input ?? {}).filter(([k]) => !RESERVED_INPUT_NAMES.includes(k)));
+    return {
+      input: { ...own, ...added }, extras: Object.keys(added), readOnly: effect === "read", effect, auditArgs: [], connector: id,
+      description: `${c.def.title}: ${tool.description}`,
+      ...(pagesRefused !== undefined ? { pagesRefused } : {}),
+      invoke: (args, extras, t) => {
+        const account = typeof extras.account === "string" ? extras.account : undefined;
+        const ctx = this.core.pipeline.context(id, account, {
+          tool: name, session: t.session.info, mode: effect === "read" ? "get" : "send", resent: t.resent, ...(t.via !== undefined ? { via: t.via } : {}),
+          ...(t.pages !== undefined ? { pages: t.pages } : {}), ...(t.progress !== undefined ? { progress: t.progress } : {}), ...callOption(t),
+        });
+        return tool.handler(args, ctx);
+      },
+    };
+  }
+
+  /**
+   * An external MCP tool (design 7 section 5.3): the server's JSON Schema, plus the view options (no account: an MCP
+   * server has no profiles; no offset for a write) except names the schema uses itself, where the server's meaning wins.
+   */
+  private mcpTarget(name: string, id: string, tool: ConnectorTool, effect: Effect): Target {
+    const info = tool.mcp!;
+    const own = new Set(schemaProperties(info.schema));
+    const added: Record<string, InputField> = Object.fromEntries(Object.entries(VIEW_INPUT).filter(([k]) => !own.has(k) && (effect === "read" || k !== "offset")));
+    const def = this.core.registry.get(id)!.def;
+    return {
+      input: added, extras: Object.keys(added), readOnly: effect === "read", effect, auditArgs: [...own], connector: id, schema: info.schema,
+      description: `${def.title}: ${tool.description}`,
+      pagesRefused: `${name} is a tool of an external MCP server (${id}); all and max_pages do not apply; nothing was sent.`,
+      invoke: (args, _extras, t) => {
+        const entry = this.core.mcpCatalog.get(id)?.tools.find((x) => x.name === info.tool);
+        if (!entry) throw new SonbalError("unreachable", `${id} no longer offers ${info.tool}; its tool list changed`, { next_steps: [`describe("${id}")`] });
+        return runMcpTool(this.core, def, entry, args, {
+          session: t.session.info, resent: t.resent,
+          ...(t.progress !== undefined ? { progress: t.progress } : {}), ...(t.call !== undefined ? { signal: t.call.signal } : {}),
+        });
+      },
+    };
+  }
+
+  /** The extras checked as toolset inputs, the rest against the server's schema. */
+  private checkMcpArgs(target: Target, args: unknown): { ok: true; value: Record<string, unknown> } | { ok: false; errors: string[] } {
+    if (args !== undefined && args !== null && (typeof args !== "object" || Array.isArray(args))) return { ok: false, errors: ["arguments must be an object"] };
+    const all = (args ?? {}) as Record<string, unknown>;
+    const extras: Record<string, unknown> = {}, rest: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(all)) (target.extras.includes(k) ? extras : rest)[k] = v;
+    const ex = validateInput(target.input, extras);
+    const own = checkArgs(target.schema!, rest);
+    const errors = [...(ex.ok ? [] : ex.errors), ...(own.ok ? [] : own.errors)];
+    return errors.length ? { ok: false, errors } : { ok: true, value: { ...rest, ...(ex.ok ? ex.value : {}) } };
+  }
+
+  /** Why `name` is not a tool when it is an external MCP tool the definition excludes; undefined otherwise. */
+  private excludedReason(name: string): string | undefined {
+    for (const c of this.core.registry.list()) {
+      if (c.def.kind !== "mcp" || !name.startsWith(`${c.def.id}_`) || !c.def.exclude?.length) continue;
+      const tool = c.def.exclude.find((t) => wildcard(`${c.def.id}_${t}`.replace(/[^A-Za-z0-9_*-]/g, "_")).test(name));
+      if (tool !== undefined) return `${name} is excluded by ${c.def.id}'s definition (exclude: ${tool}); it is not offered.`;
+    }
+    return undefined;
+  }
+
+  private async exec(name: string, given: unknown, outer: ToolCtx): Promise<{ env: Envelope; view: ViewOptions }> {
+    // A caller without a settle list (run without one): this call's list is let go once it is audited.
+    const t: ToolCtx = outer.settle === undefined ? { ...outer, settle: [] } : outer;
+    try {
+      return await this.execWith(name, given, t);
+    } finally {
+      if (outer.settle === undefined) settleCall(t.settle);
+    }
+  }
+
+  private async execWith(name: string, given: unknown, t: ToolCtx): Promise<{ env: Envelope; view: ViewOptions }> {
+    const started = Date.now();
+    let env: Envelope;
+    let view: ViewOptions = {};
+    let target: Target | undefined;
+    let audited: Record<string, unknown> = {};
+    let args = given;
+    try {
+      if (t.session.incompatible === undefined) target = this.resolve(name);
+      // A hub-local MCP tool and a PC's of the same name: `node` names the PC's.
+      if (target?.schema !== undefined && !Object.hasOwn(target.input, "node") && isPlain(args) && typeof args.node === "string") target = this.remoteTarget(name) ?? target;
+      if (target) args = dropAllFalse(args, target.input);
+      if (t.session.incompatible !== undefined) {
+        env = fail(t.session.incompatible, "bad_request");
+      } else if (!target && this.excludedReason(name) !== undefined) {
+        env = fail(this.excludedReason(name)!, "bad_request");
+      } else if (!target && this.core.hubMcp?.refusal(name) !== undefined) {
+        env = fail(this.core.hubMcp.refusal(name)!, "blocked_by_policy");
+      } else if (!target) {
+        env = fail(`Unknown tool "${name}". Use find("<keywords>") to search connectors and tools, then describe(connector) for its tools.`, "bad_request", {
+          next_steps: [`find("${name}")`],
+        });
+      } else if (t.mode === "get" && !target.readOnly && !FOLLOWS_MODE.has(name)) {
+        env = fail(`Tool ${name} is not read-only, and ${t.via ?? "the caller"} ran it from a read-only call; it was not run.`, "bad_request", {
+          next_steps: [`Call ${name} directly, or from a tool declared as a write.`],
+        });
+      } else if (target.pagesRefused !== undefined && PAGES_KEYS.some((k) => isPlain(args) && args[k] !== undefined)) {
+        env = fail(target.pagesRefused, "bad_request", {
+          next_steps: [`Call ${name} without all and max_pages${target.connector !== undefined ? `; page with its own arguments (describe("${target.connector}"))` : ""}.`],
+        });
+      } else {
+        audited = scrub(name, pick(args, target.auditArgs));
+        const v = target.schema !== undefined ? this.checkMcpArgs(target, args) : validateInput(target.input, args);
+        if (!v.ok) {
+          env = fail(`Invalid arguments for ${name}: ${v.errors.join("; ")}.`, "bad_request", {
+            next_steps: target.connector !== undefined ? [`describe("${target.connector}") lists its tools and their inputs.`] : [`help() explains the core tools.`],
+          });
+        } else {
+          const rest: Record<string, unknown> = {}, extras: Record<string, unknown> = {};
+          for (const [k, val] of Object.entries(v.value)) (target.extras.includes(k) ? extras : rest)[k] = val;
+          view = pick(extras, VIEW_KEYS) as ViewOptions;
+          const pages = pagesOf(extras);
+          // A save that cannot work is refused before anything is sent: a write must never run and then look failed.
+          const refused = pages.refused ?? (view.save !== undefined ? this.refuseSave(view.save, t) : undefined);
+          // all and max_pages belong to this call only: a tool it runs (use, batch items) gets its own.
+          const { pages: _outer, ...own } = t;
+          const out: unknown = refused ?? await target.invoke(rest, extras, pages.request ? { ...own, pages: pages.request } : own);
+          if (out && typeof out === "object" && typeof (out as Envelope).ok === "boolean") {
+            env = out as Envelope;
+            const inner = (out as { [VIEW_OF]?: ViewOptions })[VIEW_OF];
+            if (inner) view = { ...inner, ...view };        // options given to this tool itself win
+            if (pages.request && refused === undefined) env = withPages(env, pages.request);
+          } else {
+            env = fail(`Tool ${name} returned no result envelope.`, "plugin_error");
+          }
+        }
+      }
+    } catch (e) {
+      this.core.log.error(`tool ${name} failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+      env = fail(`Tool ${name} failed: ${errorText(e)}`, "plugin_error");
+    }
+    // Calls through the pipeline carry its audit_id already; every other call is recorded here.
+    if (typeof env.audit_id !== "string") env = await this.record(name, target, audited, env, t, Date.now() - started);
+    // After record (it copies the envelope): the mark survives `use`, which returns this envelope as its own.
+    const nonRead = target !== undefined && !target.readOnly && !FOLLOWS_MODE.has(name);
+    if (target?.pageByCallResult === true || nonRead) Object.defineProperty(env, BY_CALL, { value: true, enumerable: false, configurable: true });
+    return { env, view };
+  }
+
+  private async record(name: string, target: Target | undefined, args: Record<string, unknown>, env: Envelope, t: ToolCtx, elapsedMs: number): Promise<Envelope> {
+    const { audit, log, redactor } = this.core;
+    const id = audit.newId();
+    const connector = target?.connector ?? (typeof args.connector === "string" ? args.connector : undefined);
+    const cause = typeof env.cause === "string" && (CAUSES as readonly string[]).includes(env.cause) ? env.cause as Cause : undefined;
+    const s = t.session.info;
+    const detail = (env as { [AUDIT_DETAIL]?: AuditDetail })[AUDIT_DETAIL];
+    try {
+      await audit.write({
+        id,
+        session: auditSession(s),
+        tool: name,
+        ...(connector !== undefined ? { connector } : {}),
+        ...(t.via !== undefined ? { via: t.via } : {}),
+        effect: target?.effect ?? "read",
+        ...(Object.keys(args).length ? { note: `args ${JSON.stringify(args)}` } : {}),
+        ...(detail ? {
+          request: { method: detail.request.method, url: detail.request.url },
+          bodies: { ...(detail.sent !== undefined ? { sent: detail.sent } : {}), ...(detail.received !== undefined ? { received: detail.received } : {}) },
+          bodyRule: "writes" as const,
+        } : {}),
+        ...(t.call ? {
+          call_id: t.call.id,
+          ...(t.sequenceId !== undefined ? { sequence_id: t.sequenceId } : {}),
+          ...(t.call.same ? { same_as: t.call.same.id } : {}),
+          ...(t.call.answered ? { late: true as const } : {}),
+        } : {}),
+        result: {
+          ok: env.ok,
+          elapsed_ms: elapsedMs,
+          ...(typeof env.error === "string" ? { error: redactor.redact(env.error) } : {}),
+          ...(cause !== undefined ? { cause } : {}),
+        },
+      });
+    } catch (e) {
+      log.error(`audit write failed for ${id} (tool ${name}): ${errorText(e)}`);
+    }
+    return withAuditId(env, id);
+  }
+}

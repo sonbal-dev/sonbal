@@ -1,0 +1,47 @@
+sonbal: 1
+id: krx
+kind: http
+title: "KRX Data Marketplace OPEN API (한국거래소; ends 2027-01-29, use datagokr)"
+category: equity_kr
+docs: https://openapi.krx.co.kr/contents/OPP/INFO/service/OPPINFO004.cmd
+notes: "KRX ends this API on 2027-01-29 (no new keys or renewals from 2026-12-25). The same items are on data.go.kr as the 금융위원회 datasets: use the datagokr tools stock_price, index_price, listed_items, product_price, bond_price, derivative_price, commodity_price. Paths start with /svc/apis and take basDd (YYYYMMDD, a trading day): /svc/apis/sto/stk_bydd_trd?basDd=20261113 (KOSPI stocks daily trading), sto/ksq_bydd_trd (KOSDAQ), sto/knx_bydd_trd (KONEX), sto/stk_isu_base_info (KOSPI listed issues), idx/kospi_dd_trd, idx/kosdaq_dd_trd, idx/krx_dd_trd (index daily), etf/etf_bydd_trd. Rows are in OutBlock_1; values are text. Each API must be approved for the key on openapi.krx.co.kr first (an unapproved API is refused). The key goes in the AUTH_KEY header. Data is end of day, available after the close."
+
+hosts:
+  default: https://data-dbg.krx.co.kr
+
+credentials:
+  api_key:
+    label: AUTH_KEY (API 인증키)
+    required: true
+    help: https://openapi.krx.co.kr
+    env: [KRX_API_KEY]
+
+auth:
+  - { in: header, name: AUTH_KEY, value: "{{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 300 }
+limits:
+  enforce: "9500/d"
+  documented: "Terms §10④: ≤ 10,000 calls per key per day (00–24 h); excess may suspend the service. openapi.krx.co.kr OPPINFO002 (checked 2026-11-17)"
+health: { path: /svc/apis/idx/kospi_dd_trd, params: { basDd: "20261113" } }
+
+tools:
+  - name: stock_daily
+    description: "Daily trading of every stock on one KRX market for one trading day (rows of OutBlock_1: ISU_CD, ISU_NM, TDD_CLSPRC close, CMPPREVDD_PRC change, FLUC_RT %, TDD_OPNPRC, TDD_HGPRC, TDD_LWPRC, ACC_TRDVOL, ACC_TRDVAL, MKTCAP, LIST_SHRS). The API must be approved for the key."
+    input:
+      date: { type: string, required: true, description: "basDd, YYYYMMDD (a trading day)" }
+      market: { type: string, default: stk, enum: [stk, ksq, knx], description: "stk KOSPI, ksq KOSDAQ, knx KONEX" }
+    request:
+      path: "/svc/apis/sto/{{market}}_bydd_trd"
+      params: { basDd: "{{date}}" }
+    result: { rows: OutBlock_1 }
+  - name: index_daily
+    description: "Daily values of the indices of one family for one trading day (rows of OutBlock_1: IDX_NM, CLSPRC_IDX, CMPPREVDD_IDX, FLUC_RT, OPNPRC_IDX, HGPRC_IDX, LWPRC_IDX, ACC_TRDVOL, ACC_TRDVAL, MKTCAP). The API must be approved for the key."
+    input:
+      date: { type: string, required: true, description: "basDd, YYYYMMDD (a trading day)" }
+      family: { type: string, default: kospi, enum: [kospi, kosdaq, krx], description: "Index family" }
+    request:
+      path: "/svc/apis/idx/{{family}}_dd_trd"
+      params: { basDd: "{{date}}" }
+    result: { rows: OutBlock_1 }

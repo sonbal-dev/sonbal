@@ -1,0 +1,37 @@
+sonbal: 1
+id: worldbank
+kind: http
+title: World Bank Indicators
+category: macro
+docs: https://datahelpdesk.worldbank.org/knowledgebase/articles/889392
+notes: "No key. Paths start with /v2, e.g. /v2/country/KR/indicator/NY.GDP.MKTP.CD?date=2015:2025 (country: ISO2/ISO3 code, several joined with ';', or all). format=json is added. The answer is [page info, rows]; per_page is 50 unless given (follow page/pages). An unknown indicator or country answers HTTP 200 with a message list, reported as an error. The World Bank firewall sometimes answers HTTP 502 with a block page (seen 2026-12-12 for mrv=1 and gone the next day); per_page with a date range is the steadier way to get the latest values."
+
+hosts:
+  default: https://api.worldbank.org
+
+defaults:
+  params: { format: json }
+headers_allowed: []
+cache: { ttl: 3600 }
+limits:
+  enforce: "5/s"
+  documented: "No rate limit documented. (checked 2026-11-17)"
+errors:
+  - { when: { exists: "0.message" }, message: "World Bank: {{0.message}}" }
+health: { path: /v2/country/KR/indicator/NY.GDP.MKTP.CD, params: { per_page: "1" } }
+
+tools:
+  - name: indicator
+    description: "Values of one World Bank indicator for one or more countries (rows: country, countryiso3code, date, value, unit, obs_status)."
+    input:
+      indicator: { type: string, required: true, description: "Indicator code, e.g. NY.GDP.MKTP.CD (GDP, current US$), FP.CPI.TOTL.ZG (inflation)" }
+      country: { type: string, default: all, description: "ISO2/ISO3 code, several joined with ';' (KR;US), or all" }
+      date: { type: string, description: "Year or range, e.g. 2015:2025" }
+      mrv: { type: integer, description: "Only the most recent N values" }
+      per_page: { type: integer, default: 1000 }
+    request:
+      path: "/v2/country/{{country|path}}/indicator/{{indicator}}"
+      params: { date: "{{date}}", mrv: "{{mrv}}", per_page: "{{per_page}}" }
+    result:
+      rows: "1"
+      fields: [country, countryiso3code, date, value, unit, obs_status]

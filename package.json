@@ -1,0 +1,50 @@
+{
+  "name": "sonbal",
+  "version": "0.1.0",
+  "description": "Lets AI agents call APIs with your own keys, logins and network.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "sonbal": "dist/cli.mjs"
+  },
+  "scripts": {
+    "release": "npm run build && node scripts/build-release.mjs && node scripts/build-mcpb.mjs",
+    "test": "vitest run",
+    "test:e2e": "npm run build && vitest run -c vitest.e2e.config.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p extension",
+    "build": "node build.mjs",
+    "live:web": "node scripts/live-web.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@mozilla/readability": "0.6.0",
+    "ajv": "8.20.0",
+    "fflate": "0.8.4",
+    "jpeg-js": "0.4.4",
+    "linkedom": "0.18.15",
+    "mammoth": "1.13.1",
+    "pngjs": "7.0.0",
+    "smol-toml": "1.9.1",
+    "turndown": "7.2.5",
+    "turndown-plugin-gfm": "1.0.2",
+    "unpdf": "3.1.0",
+    "ws": "8.23.3",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ohah/hwpjs": "0.1.2",
+    "@types/chrome": "0.3.10",
+    "@types/node": "^24.19.5",
+    "@types/pngjs": "6.0.5",
+    "@types/turndown": "5.0.6",
+    "@types/ws": "8.18.2",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

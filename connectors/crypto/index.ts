@@ -1,0 +1,179 @@
+// crypto_funding_compare: the current perpetual funding rate of one coin at Binance (USD-M), Bybit, OKX and Hyperliquid
+// in one call, each with its funding interval and two computed comparisons. The four venues are asked in parallel;
+// one that cannot be used or fails is a row of its own with its cause, never dropped and never replaced by another.
+import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
+import { validateInput } from "../../src/connectors/input.js";
+import type { InputField } from "../../src/connectors/schema.js";
+import { msStamp, num } from "../../src/core/annotate.js";
+import { stamp } from "../../src/core/time.js";
+import type { Envelope } from "../../src/core/types.js";
+
+type Venue = "binance" | "bybit" | "okx" | "hyperliquid";
+/** What a venue gives: its row without the computed part, or a failure. */
+type Found = { ok: true; row: Record<string, unknown> & { funding_rate: number; interval_hours: number } } | { ok: false; fail: Record<string, unknown> };
+
+const VENUES: Venue[] = ["binance", "bybit", "okx", "hyperliquid"];
+const INTERVAL_TTL_S = 3600;                       // a symbol's funding interval seldom changes
+const DEFAULT_INTERVAL_H = 8;
+const HOUR_MS = 3_600_000;
+
+const INPUT: Record<string, InputField> = {
+  base: { type: "string", default: "BTC", description: "Base coin, e.g. BTC or ETH. Compared as <base>USDT perpetuals (Binance, Bybit, OKX) and the <base> perp at Hyperliquid (USDC)." },
+};
+
+const asObject = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const round = (x: number, digits: number): number => Math.round(x * 10 ** digits) / 10 ** digits;
+const positive = (v: number | null): v is number => v !== null && v > 0;
+
+const failure = (cause: string, error: string, more: Record<string, unknown> = {}): Found => ({ ok: false, fail: { cause, error, ...more } });
+
+/** A failed call as a venue's failure: its cause, error and the hints the pipeline gave. */
+function failedCall(env: Envelope): Found {
+  const keep = ["next_steps", "retry_in_s", "http_status", "alternatives", "audit_id"] as const;
+  return failure(
+    typeof env.cause === "string" ? env.cause : "upstream_error",
+    typeof env.error === "string" ? env.error : "the request failed",
+    Object.fromEntries(keep.filter((k) => env[k] !== undefined).map((k) => [k, env[k]])),
+  );
+}
+
+const unexpected = (venue: Venue, what: string): Found => failure("upstream_error", `${venue} answered without ${what}`);
+
+/** A note for a row whose interval could not be read and fell back to the usual 8 hours. */
+const assumed = (why: string): Record<string, unknown> => ({ interval_note: `${why}; ${DEFAULT_INTERVAL_H} h assumed` });
+
+async function binance(base: string, ctx: ConnectorContext): Promise<Found> {
+  const symbol = `${base}USDT`;
+  const [env, info] = await Promise.all([
+    ctx.get("binance", "/fapi/v1/premiumIndex", { params: { symbol } }),
+    ctx.get("binance", "/fapi/v1/fundingInfo", { cacheTtl: INTERVAL_TTL_S }),
+  ]);
+  if (!env.ok) return failedCall(env);
+  const d = asObject(env.data);
+  const rate = num(d.lastFundingRate);
+  if (rate === null) return unexpected("binance", "lastFundingRate");
+  // fundingInfo lists only the symbols whose interval differs from the default 8 hours.
+  const listed = info.ok ? asArray(info.data).map(asObject).find((x) => x.symbol === symbol) : undefined;
+  const fromInfo = num(listed?.fundingIntervalHours);
+  return {
+    ok: true,
+    row: {
+      exchange: "binance", symbol: d.symbol ?? symbol, funding_rate: rate, interval_hours: positive(fromInfo) ? fromInfo : DEFAULT_INTERVAL_H,
+      next_funding_time: msStamp(num(d.nextFundingTime) ?? undefined, ctx.timeZone()) ?? null, mark_price: num(d.markPrice),
+      semantics: "lastFundingRate = estimate for the current period",
+      ...(info.ok ? {} : assumed("fundingInfo could not be read")),
+    },
+  };
+}
+
+async function bybit(base: string, ctx: ConnectorContext): Promise<Found> {
+  const symbol = `${base}USDT`;
+  const [env, info] = await Promise.all([
+    ctx.get("bybit", "/v5/market/tickers", { params: { category: "linear", symbol } }),
+    ctx.get("bybit", "/v5/market/instruments-info", { params: { category: "linear", symbol }, cacheTtl: INTERVAL_TTL_S }),
+  ]);
+  if (!env.ok) return failedCall(env);
+  const t = asObject(asArray(asObject(asObject(env.data).result).list)[0]);
+  if (Object.keys(t).length === 0) return failure("bad_request", `${symbol} not found at bybit (linear)`);
+  const rate = num(t.fundingRate);
+  if (rate === null) return unexpected("bybit", "fundingRate");
+  const minutes = info.ok ? num(asObject(asArray(asObject(asObject(info.data).result).list)[0]).fundingInterval) : null;   // minutes
+  return {
+    ok: true,
+    row: {
+      exchange: "bybit", symbol: t.symbol ?? symbol, funding_rate: rate, interval_hours: positive(minutes) ? minutes / 60 : DEFAULT_INTERVAL_H,
+      next_funding_time: msStamp(num(t.nextFundingTime) ?? undefined, ctx.timeZone()) ?? null, mark_price: num(t.markPrice),
+      open_interest: t.openInterest ?? null, semantics: "fundingRate = estimate for the current period",
+      ...(positive(minutes) ? {} : assumed(info.ok ? "instruments-info has no fundingInterval" : "instruments-info could not be read")),
+    },
+  };
+}
+
+async function okx(base: string, ctx: ConnectorContext): Promise<Found> {
+  const instId = `${base}-USDT-SWAP`;
+  const env = await ctx.get("okx", "/api/v5/public/funding-rate", { params: { instId } });
+  if (!env.ok) return failedCall(env);
+  const d = asObject(asArray(asObject(env.data).data)[0]);
+  if (Object.keys(d).length === 0) return failure("bad_request", `${instId} not found at okx`);
+  const rate = num(d.fundingRate);
+  if (rate === null) return unexpected("okx", "fundingRate");
+  const [at, next] = [num(d.fundingTime), num(d.nextFundingTime)];
+  const hours = at !== null && next !== null ? (next - at) / HOUR_MS : null;
+  return {
+    ok: true,
+    row: {
+      exchange: "okx", symbol: d.instId ?? instId, funding_rate: rate, interval_hours: positive(hours) ? hours : DEFAULT_INTERVAL_H,
+      next_funding_time: msStamp(at ?? undefined, ctx.timeZone()) ?? null,
+      semantics: "fundingRate = rate for the upcoming settlement at next_funding_time",
+      ...(positive(hours) ? {} : assumed("nextFundingTime is missing")),
+    },
+  };
+}
+
+async function hyperliquid(base: string, ctx: ConnectorContext): Promise<Found> {
+  // POST /info is classified as a read at this connector, so get takes it.
+  const env = await ctx.get("hyperliquid", "/info", { method: "POST", body: { type: "metaAndAssetCtxs" } });
+  if (!env.ok) return failedCall(env);
+  const [meta, ctxs] = asArray(env.data);
+  const names = asArray(asObject(meta).universe).map((u) => asObject(u).name);
+  const i = names.indexOf(base);
+  if (i < 0) return failure("bad_request", `${base} not listed`);
+  const c = asObject(asArray(ctxs)[i]);
+  const rate = num(c.funding);
+  if (rate === null) return unexpected("hyperliquid", "funding");
+  return {
+    ok: true,
+    row: {
+      exchange: "hyperliquid", symbol: `${base}-PERP (USDC)`, funding_rate: rate, interval_hours: 1, mark_price: num(c.markPx),
+      open_interest: c.openInterest ?? null, semantics: "funding = current hourly rate",
+    },
+  };
+}
+
+const RUN: Record<Venue, (base: string, ctx: ConnectorContext) => Promise<Found>> = { binance, bybit, okx, hyperliquid };
+
+/** One venue's row: usable check, the request, and a failure of any kind as the venue's own failed row. */
+async function venueRow(venue: Venue, base: string, ctx: ConnectorContext): Promise<Record<string, unknown>> {
+  const why = ctx.unusableReason(venue);
+  if (why !== undefined) return { exchange: venue, ok: false, cause: why.cause, error: why.error, ...(why.next_steps ? { next_steps: why.next_steps } : {}) };
+  let found: Found;
+  try {
+    found = await RUN[venue](base, ctx);
+  } catch (e) {
+    found = failure("plugin_error", `${venue}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!found.ok) return { exchange: venue, ok: false, ...found.fail };
+  const { funding_rate: r, interval_hours: iv } = found.row;
+  const { exchange, ...rest } = found.row;
+  return {
+    exchange, ok: true, ...rest,
+    computed: { rate_8h_equiv: round((r * 8) / iv, 8), annualized_pct: round(r * (24 / iv) * 365 * 100, 4) },
+  };
+}
+
+export const crypto: ConnectorModule = {
+  sourceUse: {
+    ordered: false,
+    how: "crypto_funding_compare asks every member (binance, bybit, okx, hyperliquid) in parallel and returns one row per venue; a venue that fails or is not usable is a row with ok:false and cause.",
+  },
+  tools: {
+    funding_compare: {
+      description: "Current perpetual funding rates of <base>/USDT across Binance (USD-M), Bybit, OKX and Hyperliquid in one call: one row per venue with funding_rate per interval as the venue reports it, interval_hours, next_funding_time, mark_price, open_interest where given and semantics (what the venue's rate means). computed (by Sonbal, simple, no compounding): rate_8h_equiv and annualized_pct. A venue that fails or is not usable is a row with ok:false, cause and error; the others still answer.",
+      input: INPUT,
+      async handler(args, ctx) {
+        const v = validateInput(INPUT, args);
+        if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
+        const base = String(v.value.base ?? "BTC").trim().toUpperCase();
+        if (base === "") return { ok: false, cause: "bad_request", error: "base is empty", next_steps: ['Give a coin such as "BTC" or "ETH".'] };
+        const data = await Promise.all(VENUES.map((venue) => venueRow(venue, base, ctx)));
+        return {
+          ok: data.some((r) => r.ok === true), source: "Binance, Bybit, OKX, Hyperliquid", retrieved_at: stamp(ctx.now(), ctx.timeZone()),
+          base, frequency: "snapshot",
+          unit: "funding_rate = fraction per interval (0.0001 = 0.01%); computed fields are calculations by this gateway",
+          data,
+        };
+      },
+    },
+  },
+};

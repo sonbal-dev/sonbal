@@ -1,0 +1,63 @@
+// The core tools (names in CORE_TOOL_NAMES). The daemon registers them on its Toolset before connectors load.
+import type { Core } from "../../core/index.js";
+import type { Toolset } from "../toolset.js";
+import { approvalResultTool } from "./approval-result.js";
+import { auditQueryTool } from "./audit-query.js";
+import { feedbackTool } from "./feedback.js";
+import { oauthConnectTool, oauthDisconnectTool } from "./oauth.js";
+import { batchTool } from "./batch.js";
+import { browserOpenTool } from "./browser-open.js";
+import { registerBrowserTools } from "./browser/index.js";
+import { callResultTool } from "./call-result.js";
+import type { AdminLinks, DaemonInfo } from "./common.js";
+import { configTool } from "./config.js";
+import { connectorAddTool } from "./connector-add.js";
+import { connectorImportTool } from "./connector-import.js";
+import { connectorRemoveTool } from "./connector-remove.js";
+import { describeTool } from "./describe.js";
+import { findTool } from "./find.js";
+import { getTool } from "./get.js";
+import { readImageTool } from "./read-image.js";
+import { readUrlTool } from "./read-url.js";
+import { realtimeTools } from "./realtime.js";
+import { helpTool } from "./help.js";
+import { sequenceTool } from "./sequence.js";
+import { secretRequestTool } from "./secret-request.js";
+import { secretSetTool } from "./secret-set.js";
+import { sendTool } from "./send.js";
+import { statusTool } from "./status.js";
+import { useTool } from "./use.js";
+import { webRuleAddTool, webRuleRemoveTool } from "./web-rule.js";
+
+export type { AdminLinks, DaemonInfo } from "./common.js";
+
+export function registerCoreTools(toolset: Toolset, core: Core, links: AdminLinks, daemon: DaemonInfo): void {
+  toolset.register(findTool(core));
+  toolset.register(describeTool(core));
+  toolset.register(getTool(core));
+  toolset.register(sendTool(core));
+  toolset.register(useTool(toolset));
+  toolset.register(batchTool(toolset));
+  toolset.register(statusTool(core, daemon, toolset));
+  toolset.register(connectorAddTool(core));
+  toolset.register(connectorImportTool(core));
+  toolset.register(connectorRemoveTool(core));
+  toolset.register(readUrlTool(core));
+  toolset.register(readImageTool(core));
+  toolset.register(webRuleAddTool(core));
+  toolset.register(webRuleRemoveTool(core));
+  toolset.register(browserOpenTool(core));
+  toolset.register(configTool(core));
+  toolset.register(secretRequestTool(core, links, daemon.hub === true));
+  toolset.register(secretSetTool(core, daemon.hub === true));
+  toolset.register(oauthConnectTool(core, links));
+  toolset.register(oauthDisconnectTool(core));
+  toolset.register(auditQueryTool(core));
+  toolset.register(feedbackTool(core));
+  toolset.register(approvalResultTool(core));
+  toolset.register(callResultTool(core, toolset));
+  toolset.register(sequenceTool(core, toolset));
+  toolset.register(helpTool(core));
+  for (const t of realtimeTools(core)) toolset.register(t);
+  registerBrowserTools(toolset, core);
+}

@@ -1,0 +1,168 @@
+// One low-level MCP Server per session: tools/list and tools/call go to the toolset, and the client hears
+// tools/list_changed only when the tools it can see (names or definitions) really changed.
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { BRAND } from "../brand.js";
+import type { Core } from "../core/index.js";
+import type { SessionInfo } from "../core/types.js";
+import { RESENT_META } from "../node-link.js";
+import { VERSION } from "../version.js";
+import { currentHandle } from "./calls/tracker.js";
+import { instructionsFor } from "./instructions.js";
+import type { Session } from "./session.js";
+import type { Toolset } from "./toolset.js";
+
+/** A value with object keys sorted at every level, so equal definitions give equal JSON whatever their key order. */
+function stable(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(stable);
+  if (typeof v !== "object" || v === null) return v;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(v).sort()) out[k] = stable((v as Record<string, unknown>)[k]);
+  return out;
+}
+
+/**
+ * The id of the tools/call request running in this async context. An in-chat question asked during that call goes out
+ * on the call's own response stream (over Streamable HTTP, a client need not keep a separate stream open to hear it).
+ */
+const currentCall = new AsyncLocalStorage<string | number>();
+
+
+/** The form a trade approval asks for in the chat (design 6.7 step 3); a fresh object per question. */
+const approvalForm = () => ({
+  type: "object" as const,
+  properties: { decision: { type: "string" as const, enum: ["approve", "reject"], title: "Decision" } },
+  required: ["decision"],
+});
+
+/**
+ * Asks the session's client to show the approval form. accept + approve is approve; accept + reject, or decline, is
+ * reject; cancel, an error, a timeout and anything else (no content, an unknown value) are unavailable, never approve.
+ */
+function elicitVia(core: Core, server: Server): NonNullable<SessionInfo["elicit"]> {
+  return async (message, signal) => {
+    if (signal.aborted) return "unavailable";
+    // A call that already answered still_running has no chat to ask in (the client stopped waiting for it): the
+    // approval waits in the admin page instead.
+    if (currentHandle.getStore()?.answered === true) return "unavailable";
+    try {
+      // The caller's signal ends the question; the SDK's own timeout (60 s by default) must not cut the budget short.
+      const relatedRequestId = currentCall.getStore();
+      const r = await server.elicitInput({ message, requestedSchema: approvalForm() }, {
+        signal, timeout: Math.max(1, core.approvalWaitMs), ...(relatedRequestId !== undefined ? { relatedRequestId } : {}),
+      });
+      if (r.action === "decline") return "reject";
+      if (r.action !== "accept") return "unavailable";
+      const decision = r.content?.decision;
+      return decision === "approve" || decision === "reject" ? decision : "unavailable";
+    } catch (e) {
+      core.log.info(`in-chat approval not answered: ${e instanceof Error ? e.message : String(e)}`);
+      return "unavailable";
+    }
+  };
+}
+
+/** `keysOnHub`: this PC answers a session of its hub's on its own (the hub is out of reach); the keys are on the hub. */
+export function createMcpServer(core: Core, toolset: Toolset, session: Session, opts: { keysOnHub?: boolean } = {}): Server {
+  const server = new Server(
+    { name: BRAND.serverName, version: VERSION },
+    { capabilities: { tools: { listChanged: true } }, instructions: instructionsFor(core, opts) },
+  );
+  session.server = server;
+
+  // Client name and capabilities are known once initialize has been handled. A remote session keeps the name of the
+  // OAuth client the owner approved (what the audit shows), not the name the client announces. A session relayed by an
+  // attached PC is "<client> via <PC name>": the PC is what the owner approved, the client says which app on it.
+  const learn = (): void => {
+    const name = server.getClientVersion()?.name;
+    if (name !== undefined && session.info.route === "attached") {
+      if (session.info.pc !== undefined) session.info.client = `${name} via ${session.info.pc}`;
+    } else if (name !== undefined && session.info.route !== "remote") session.info.client = name;
+    const caps = server.getClientCapabilities();
+    if (caps === undefined) return;
+    session.info.capabilities = { ...session.info.capabilities, elicitation: !!caps.elicitation };
+    // In-chat approval for a local or remote session whose client can show a form (an empty elicitation capability
+    // means form; design 2 decision 20); any other session approves in the admin page.
+    const canAsk = session.info.route === "local" || session.info.route === "remote" || session.info.route === "attached";
+    if (caps.elicitation?.form !== undefined && canAsk) session.info.elicit ??= elicitVia(core, server);
+    else delete session.info.elicit;
+  };
+
+  // What the client sees of the tools: names and whole definitions (a tool that gains arguments under the same name,
+  // e.g. all and max_pages after connector_add adds paginate, must be listed again too).
+  const fingerprint = (tools: ReturnType<Toolset["list"]>): string =>
+    JSON.stringify([...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map(stable));
+  const current = (): string => fingerprint(toolset.list(session));
+  let shown = current();         // the tools the client last saw (or would see on its first list)
+  let initialized = false;
+  let connected = false;       // set once connect() finished; a later missing transport means closed
+
+  server.oninitialized = () => {
+    learn();
+    initialized = true;
+    // The SDK client ignores a cancellation of request id 0, the first request a server sends. A client that may be
+    // asked in the chat gets one ping first, so a withdrawn question (id 1 or later) is really withdrawn there.
+    if (session.info.elicit !== undefined) {
+      server.ping().catch((e: unknown) => core.log.info(`ping after initialize not answered: ${e instanceof Error ? e.message : String(e)}`));
+    }
+  };
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    learn();
+    const tools = toolset.list(session);
+    shown = fingerprint(tools);
+    return { tools };
+  });
+
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra): Promise<CallToolResult> => {
+    learn();
+    const id = extra.requestId;
+    // A client that asked for progress hears about the running call every 5 s, so its request timeout (reset on
+    // progress) does not cut the wait short. The toolset hands this sender to the call tracker, the only one that sends.
+    const token = req.params._meta?.progressToken;
+    const progress = token === undefined ? undefined : (p: { progress: number; total?: number; message: string }): void => {
+      extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, ...p } })
+        .catch((e: unknown) => core.log.info(`progress not sent: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    try {
+      // A PC relays a request its shim sent again after a reconnect with the RESENT_META mark (it cannot reach this
+      // session's resent set): a write among them is not executed again either.
+      const resent = session.resent.has(id) || (session.info.route === "attached" && req.params._meta?.[RESENT_META] === true);
+      // The request's _meta goes to the tool as it came (a conversation id names a browser session); it is never audited.
+      const meta = req.params._meta as Record<string, unknown> | undefined;
+      return await currentCall.run(id, () => toolset.call(req.params.name, req.params.arguments ?? {}, {
+        session, requestId: id, resent, ...(progress !== undefined ? { progress } : {}), ...(meta !== undefined ? { meta } : {}),
+      }));
+    } finally {
+      session.resent.delete(id);
+    }
+  });
+
+  const onChanged = (): void => {
+    // A closed session stops listening even if someone replaced server.onclose below (initialized or not).
+    if (connected && server.transport === undefined) { toolset.off("changed", onChanged); return; }
+    let now: string;
+    try { now = current(); } catch (e) {
+      core.log.error(`listing tools failed: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    if (now === shown) return;
+    shown = now;
+    if (!initialized) return;   // the client lists after initializing anyway
+    server.sendToolListChanged().catch((e: unknown) => core.log.warn(`tools/list_changed not sent: ${e instanceof Error ? e.message : String(e)}`));
+  };
+  toolset.on("changed", onChanged);
+  const connect = server.connect.bind(server);
+  server.connect = async (transport) => {
+    await connect(transport);
+    connected = true;
+  };
+  const prevClose = server.onclose;
+  server.onclose = () => {
+    toolset.off("changed", onChanged);
+    toolset.calls.sessionEnded(session.info.id);
+    prevClose?.();
+  };
+  return server;
+}

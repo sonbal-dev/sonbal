@@ -1,0 +1,52 @@
+sonbal: 1
+id: bithumb
+kind: http
+title: Bithumb
+category: crypto
+docs: https://apidocs.bithumb.com/
+notes: "Public quotation paths need no key. GET /v1/market/all, /v1/ticker?markets=KRW-BTC,KRW-ETH, /v1/orderbook?markets=KRW-BTC, /v1/trades/ticks?market=KRW-BTC, /v1/candles/days?market=KRW-BTC&count=200 (also minutes/<unit>, weeks, months). Private API (with the access key and secret key; a JWT is signed for every request): GET /v1/accounts (balances), /v1/order?uuid=, /v1/orders..., POST /v1/orders (order) and DELETE /v1/order (cancel), which are trades: they wait for the user's approval and are sent once. POST /v1/deposits/krw {amount, two_factor_type} (a KRW deposit from the registered bank account; the exchange asks for the second factor on the phone) and POST /v1/deposits/generate_coin_address {currency, net_type} are trades too. Withdrawals (non-GET /v1/withdraws) are refused. Tools bithumb_balance, bithumb_order_status (reads), bithumb_order and bithumb_cancel (trades)."
+
+hosts:
+  default: https://api.bithumb.com
+
+credentials:
+  access_key:
+    label: Access key
+    required: false
+    profiles: true
+    env: [BITHUMB_ACCESS_KEY, "BITHUMB_ACCOUNT_{PROFILE}_ACCESS_KEY"]
+  secret_key:
+    label: Secret key
+    required: false
+    profiles: true
+    env: [BITHUMB_SECRET_KEY, "BITHUMB_ACCOUNT_{PROFILE}_SECRET_KEY"]
+
+key_expiry:
+  note: "Bithumb API keys can carry an expiry; enter it with the keys."
+
+money: true
+headers_allowed: []
+cache: { ttl: 2 }
+limits:
+  enforce: "20/s"
+  documented: "Public: 150/s per category per IP. apidocs.bithumb.com (checked 2026-11-17)"
+health: { path: /v1/ticker, params: { markets: KRW-BTC } }
+
+tools:
+  - name: ticker
+    description: "Current price, 24 h change and volume of one or more Bithumb markets."
+    input:
+      markets: { type: string, required: true, description: "Market codes joined with ',', e.g. KRW-BTC,KRW-ETH" }
+    request:
+      path: /v1/ticker
+      params: { markets: "{{markets|upper}}" }
+  - name: candles
+    description: "OHLCV candles of one Bithumb market, newest first (at most 200 per call; pass to for earlier pages)."
+    input:
+      market: { type: string, required: true, description: "e.g. KRW-BTC" }
+      interval: { type: string, default: days, enum: [days, weeks, months, minutes/1, minutes/3, minutes/5, minutes/10, minutes/15, minutes/30, minutes/60, minutes/240] }
+      count: { type: integer, default: 200, description: "1-200" }
+      to: { type: string, description: "Last candle time (exclusive), e.g. 2026-11-01 00:00:00" }
+    request:
+      path: "/v1/candles/{{interval|path}}"
+      params: { market: "{{market|upper}}", count: "{{count}}", to: "{{to}}" }

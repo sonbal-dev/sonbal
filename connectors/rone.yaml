@@ -1,0 +1,62 @@
+sonbal: 1
+id: rone
+kind: http
+title: "R-ONE (한국부동산원 부동산통계정보)"
+category: korea
+docs: https://www.reb.or.kr/r-one/portal/openapi/openApiIntroPage.do
+notes: "Official Korean housing and land statistics (주간·월간 아파트 매매·전세가격지수, 지가지수, 거래량, 임대동향...). Find a table with rone_tables (SttsApiTbl.do: STATBL_ID, STATBL_NM, DTACYCLE_CD cycle YY/HY/QY/MM/WK, DATA_START_YY, DATA_END_YY), its items and classes with rone_items (SttsApiTblItm.do), then values with rone_data (SttsApiTblData.do: STATBL_ID, DTACYCLE_CD, WRTTIME_IDTFR_ID period like 2026 / 202610 / 202650 for week 50, optional CLS_ID region class and ITM_ID item; rows CLS_NM, CLS_FULLNM, ITM_NM, DTA_VAL, UI_NM unit, WRTTIME_DESC). The answer is {<service>: [{head: [{list_total_count}, {RESULT}]}, {row: [...]}]}; raise pIndex while more rows remain (pSize at most 1000). Without a key the site answers a limited sample; register the free key (인증키) for full use. Type=json is added to every call."
+
+hosts:
+  default: https://www.reb.or.kr
+
+credentials:
+  api_key:
+    label: API key (인증키, R-ONE Open API)
+    required: false
+    help: https://www.reb.or.kr/r-one/portal/openapi/openApiIntroPage.do
+    env: [RONE_API_KEY]
+
+auth:
+  - { in: query, name: KEY, value: "{{secret.api_key}}" }
+
+defaults:
+  params: { Type: json }
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  documented: "At most 1,000 rows per call (pSize). R-ONE Open API (checked 2026-12-16)"
+errors:
+  - { when: { exists: RESULT.CODE }, message: "R-ONE {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
+health: { path: /r-one/openapi/SttsApiTbl.do, params: { pIndex: "1", pSize: "1" } }
+
+tools:
+  - name: tables
+    description: "R-ONE statistics tables (SttsApiTbl[1].row: STATBL_ID, STATBL_NM, DTACYCLE_CD cycles, DATA_START_YY, DATA_END_YY, STATBL_CMMT). 770 or so; page through or look for a name like 매매가격지수."
+    input:
+      page: { type: integer, default: 1, description: "pIndex" }
+      rows: { type: integer, default: 1000, description: "pSize, at most 1000" }
+    request:
+      path: /r-one/openapi/SttsApiTbl.do
+      params: { pIndex: "{{page}}", pSize: "{{rows}}" }
+  - name: items
+    description: "Items and classifications of one R-ONE table (SttsApiTblItm[1].row: ITM_ID, ITM_NM, CLS_ID region or class, CLS_NM, UI_NM unit)."
+    input:
+      table: { type: string, required: true, description: "STATBL_ID, e.g. A_2024_00901" }
+      page: { type: integer, default: 1 }
+      rows: { type: integer, default: 1000 }
+    request:
+      path: /r-one/openapi/SttsApiTblItm.do
+      params: { STATBL_ID: "{{table}}", pIndex: "{{page}}", pSize: "{{rows}}" }
+  - name: data
+    description: "Values of one R-ONE table for one period (SttsApiTblData[1].row: CLS_NM, CLS_FULLNM region path, ITM_NM, DTA_VAL value, UI_NM unit, WRTTIME_DESC). head list_total_count is the total."
+    input:
+      table: { type: string, required: true, description: "STATBL_ID" }
+      cycle: { type: string, required: true, enum: [YY, HY, QY, MM, WK], description: "DTACYCLE_CD: YY year, HY half, QY quarter, MM month, WK week" }
+      period: { type: string, required: true, description: "WRTTIME_IDTFR_ID, e.g. 2026, 202610 (month), 202650 (week 50)" }
+      class: { type: string, description: "CLS_ID: one region or class (from rone_items)" }
+      item: { type: string, description: "ITM_ID: one item (from rone_items)" }
+      page: { type: integer, default: 1 }
+      rows: { type: integer, default: 1000 }
+    request:
+      path: /r-one/openapi/SttsApiTblData.do
+      params: { STATBL_ID: "{{table}}", DTACYCLE_CD: "{{cycle}}", WRTTIME_IDTFR_ID: "{{period}}", CLS_ID: "{{class}}", ITM_ID: "{{item}}", pIndex: "{{page}}", pSize: "{{rows}}" }

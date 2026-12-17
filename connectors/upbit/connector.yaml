@@ -1,0 +1,63 @@
+sonbal: 1
+id: upbit
+kind: http
+title: Upbit
+category: crypto
+docs: https://docs.upbit.com/kr/reference
+notes: "Public quotation paths need no key. GET /v1/market/all (markets), /v1/ticker?markets=KRW-BTC,KRW-ETH, /v1/orderbook?markets=KRW-BTC, /v1/trades/ticks?market=KRW-BTC, /v1/candles/days?market=KRW-BTC&count=200 (also minutes/<1|3|5|10|15|30|60|240>, weeks, months; 'to' pages back in time; at most 200 per call). Times are given in UTC and KST fields. Private API (with the access key and secret key; a JWT is signed for every request): GET /v1/accounts (balances), /v1/order?uuid= or identifier=, /v1/orders/open, POST /v1/orders (order) and DELETE /v1/order (cancel), which are trades: they wait for the user's approval and are sent once. POST /v1/deposits/krw {amount, two_factor_type} (a KRW deposit from the registered bank account; the exchange asks for the second factor on the phone) and POST /v1/deposits/generate_coin_address {currency, net_type} are trades too. Withdrawals (non-GET /v1/withdraws) are refused. Tools upbit_balance, upbit_order_status (reads), upbit_order and upbit_cancel (trades; orders carry an identifier to look them up). Pockets (포켓): upbit_pockets (GET /v1/pockets, /v1/pockets/assets?uuid=) and upbit_pocket_transfer (POST /v1/pockets/universal_transfers with the main pocket's key, /v1/pockets/transfers with a sub-pocket's; trades); history GET /v1/pockets/universal_transfers, /v1/pockets/transfers. Coin lending (코인빌리기, main pocket key with the lending permission): upbit_lendings (views chance, ongoing, closed, one, request, transactions) and upbit_lending (test creates nothing; borrow, borrow_more, add_collateral, repay, repay_with_collateral are trades). POST /v1/orders/test and /v1/lendings/test are reads."
+
+hosts:
+  default: https://api.upbit.com
+
+credentials:
+  access_key:
+    label: Access key
+    required: false
+    profiles: true
+    env: [UPBIT_ACCESS_KEY, "UPBIT_ACCOUNT_{PROFILE}_ACCESS_KEY"]
+  secret_key:
+    label: Secret key
+    required: false
+    profiles: true
+    env: [UPBIT_SECRET_KEY, "UPBIT_ACCOUNT_{PROFILE}_SECRET_KEY"]
+
+key_expiry:
+  note: "Upbit API keys can carry an expiry; enter it with the keys."
+
+money: true
+headers_allowed: []
+cache: { ttl: 2 }
+limits:
+  enforce: "8/s"
+  documented: "Quotation: 10/s per group (market, candle, trade, ticker, orderbook) per IP; Remaining-Req header; 429 then 418 (growing ban). docs.upbit.com rate-limits (checked 2026-11-17)"
+health: { path: /v1/ticker, params: { markets: KRW-BTC } }
+effects:
+  # Upbit's order and lending tests check a request and create nothing (docs.upbit.com order-test, lending-test).
+  - { match: { method: POST, path: /v1/orders/test }, effect: read }
+  - { match: { method: POST, path: /v1/lendings/test }, effect: read }
+
+tools:
+  - name: ticker
+    description: "Current price, 24 h change and volume of one or more Upbit markets."
+    input:
+      markets: { type: string, required: true, description: "Market codes joined with ',', e.g. KRW-BTC,KRW-ETH" }
+    request:
+      path: /v1/ticker
+      params: { markets: "{{markets|upper}}" }
+  - name: candles
+    description: "OHLCV candles of one Upbit market, newest first (at most 200 per call; pass to for earlier pages)."
+    input:
+      market: { type: string, required: true, description: "e.g. KRW-BTC" }
+      interval: { type: string, default: days, enum: [days, weeks, months, minutes/1, minutes/3, minutes/5, minutes/10, minutes/15, minutes/30, minutes/60, minutes/240] }
+      count: { type: integer, default: 200, description: "1-200" }
+      to: { type: string, description: "Last candle time (exclusive), e.g. 2026-11-01T00:00:00+09:00 or 2026-11-01 00:00:00 (UTC)" }
+    request:
+      path: "/v1/candles/{{interval|path}}"
+      params: { market: "{{market|upper}}", count: "{{count}}", to: "{{to}}" }
+  - name: orderbook
+    description: "Order book (best bids and asks) of one or more Upbit markets."
+    input:
+      markets: { type: string, required: true, description: "Market codes joined with ',', e.g. KRW-BTC" }
+    request:
+      path: /v1/orderbook
+      params: { markets: "{{markets|upper}}" }

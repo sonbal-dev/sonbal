@@ -1,0 +1,6 @@
+#!/bin/sh
+# The hub's browser stop helper (B5). Root-owned: the second command the sudo rule lets the daemon's user run, and only as
+# sonbal-browser (see sudoers-sonbal-browser). Run as that user, it can signal that user's processes only: it ends every
+# process of the browser's user (Chromium and its helpers) when the browser did not end on SIGTERM. It takes no arguments.
+kill -KILL -1 2>/dev/null
+exit 0

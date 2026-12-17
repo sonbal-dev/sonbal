@@ -1,0 +1,88 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
+import { resetBrokerTokens } from "../../src/connectors/broker/token.js";
+import { render } from "../../src/core/envelope.js";
+import type { Recorded } from "../helpers/fake-fetch.js";
+import { GET, REPO_CONNECTORS, SEND, TEST_SESSION, testCore, type TestCoreOptions } from "../helpers/test-core.js";
+
+const NH_TOKEN = "nh-token-abcdefghijklmnopqr";
+const KEY = "fakeNhAppKey0123456789";
+const SECRET = "fakeNhAppSecret012345678";
+const SECRETS = { "nhplug.default.app_key": KEY, "nhplug.default.app_secret": SECRET, "nhplug.main.account_no": "20212345678" };
+const PAPER = { "nhplug.paper.app_key": "fakeNhPaperKey0123456", "nhplug.paper.app_secret": "fakeNhPaperSecret0123", "nhplug.paper.account_no": "90000000001" };
+const PRICE = "/krstock/quote/v1/currentPrice";
+const ok = (r: Recorded) => (r.url.pathname === "/oauth2/token"
+  ? { status: 200, json: { access_token: NH_TOKEN, token_type: "Bearer", expires_in: 86400 } }
+  : { status: 200, json: { rsp_cd: "00000", Output_0: { cur_pr: "70000" } } });
+const nh = (o: TestCoreOptions = {}) => testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: SECRETS, respond: ok, ...o });
+type Core = Awaited<ReturnType<typeof nh>>;
+const tool = (core: Core, name: string, args: Record<string, unknown>, account?: string) =>
+  core.registry.get("nhplug")!.module.tools![name]!.handler(args, core.pipeline.context("nhplug", account, { tool: `nhplug_${name}`, session: TEST_SESSION, mode: name === "order" ? "send" : "get" }));
+const tokens = (core: Core) => core.requests.filter((r) => r.url.pathname === "/oauth2/token");
+
+describe("built-in connector nhplug", () => {
+  beforeEach(() => resetBrokerTokens());
+
+  it("issues one token (keys in the query) for concurrent calls and wraps params in Input_0", async () => {
+    const core = await nh();
+    const envs = await Promise.all([1, 2, 3].map((n) => core.pipeline.call({ connector: "nhplug", method: "GET", path: PRICE, params: { iem_cd: `00593${n}`, market_cd: "KRX" } }, GET)));
+    for (const env of envs) expect(env, String(env.error)).toMatchObject({ ok: true, effect: "read" });
+    expect(tokens(core)).toHaveLength(1);
+    const t = tokens(core)[0]!;
+    expect([t.url.host, t.url.searchParams.get("appkey"), t.url.searchParams.get("appsecretkey"), t.url.searchParams.get("scope")]).toEqual(["api.nhplug.com:8443", KEY, SECRET, "oob"]);
+    const last = core.requests.at(-1)!;
+    expect([last.method, last.headers.authorization]).toEqual(["POST", `Bearer ${NH_TOKEN}`]);
+    expect(JSON.parse(last.body!)).toEqual({ Input_0: { iem_cd: expect.stringMatching(/^00593\d$/), market_cd: "KRX" } });
+    expect(render(envs[0]!, {}, core.redactor)).not.toContain(NH_TOKEN);
+  });
+
+  it("fills act_no from the profile, refuses it from the caller, and needs account on own-account paths", async () => {
+    const core = await nh();
+    const env = await tool(core, "balance", {}, "main");
+    expect(env, String(env.error)).toMatchObject({ ok: true });
+    expect(JSON.parse(core.requests.at(-1)!.body!).Input_0).toMatchObject({ act_no: "20212345678", aly_qut_cd: "1" });
+    expect(render(env, {}, core.redactor)).not.toContain("20212345678");
+    expect(await core.pipeline.call({ connector: "nhplug", method: "GET", path: "/krstock/inquiry/v1/balance", account: "main", params: { act_no: "1" } }, GET)).toMatchObject({ cause: "bad_request" });
+    expect(await core.pipeline.call({ connector: "nhplug", method: "GET", path: "/krstock/inquiry/v1/balance" }, GET)).toMatchObject({ cause: "bad_request" });
+  });
+
+  it("without account, the default profile's own account_no is used", async () => {
+    const core = await nh({ secrets: { ...SECRETS, "nhplug.default.account_no": "20299999999" } });
+    const env = await tool(core, "balance", {});
+    expect(env, String(env.error)).toMatchObject({ ok: true });
+    expect(JSON.parse(core.requests.at(-1)!.body!).Input_0).toMatchObject({ act_no: "20299999999" });
+  });
+
+  it("orders are trades on the real host and writes on mock, where the token still comes from the real host", async () => {
+    const core = await nh({ secrets: { ...SECRETS, ...PAPER } });
+    expect(await tool(core, "order", { side: "buy", symbol: "005930", quantity: 2, order_type: "limit", price: 70000 }, "main")).toMatchObject({ ok: false, cause: "needs_approval" });
+    expect(core.approvals.pending()[0]!.description).toMatchObject({ kind: "order", amount: { value: 140000, currency: "KRW" } });
+    expect(core.requests.filter((r) => r.url.pathname.includes("/order/"))).toHaveLength(0);
+    const paper = await tool(core, "order", { side: "sell", symbol: "005930", quantity: 1, order_type: "market" }, "paper");
+    expect(paper, String(paper.error)).toMatchObject({ ok: true, effect: "write" });
+    const sent = core.requests.filter((r) => r.url.pathname === "/krstock/order/v1/cashSell").at(-1)!;
+    expect(sent.url.host).toBe("moapi.nhplug.com:8443");
+    expect(JSON.parse(sent.body!).Input_0).toMatchObject({ act_no: "90000000001", nmn_pr_tp_cd: "05", orr_qty: "1" });
+    expect(tokens(core).map((t) => t.url.host)).toEqual(["api.nhplug.com:8443", "api.nhplug.com:8443"]);
+    // An unknown POST path (neither quote, inquiry nor order) counts as a trade.
+    expect(core.effects.classify({ origin: "https://api.nhplug.com:8443", method: "POST", path: "/krstock/other/v1/x", connector: "nhplug" }).effect).toBe("trade");
+  });
+
+  it("re-issues once on 401, never on 429", async () => {
+    let first = true;
+    const core = await nh({ respond: (r) => (r.url.pathname === PRICE && first ? ((first = false), { status: 401, json: { error_code: "IGW40043", error_description: "유효하지 않은 token" } }) : ok(r)) });
+    expect(await core.pipeline.call({ connector: "nhplug", method: "GET", path: PRICE, params: { iem_cd: "005930" } }, GET)).toMatchObject({ ok: true });
+    expect(tokens(core)).toHaveLength(2);
+    resetBrokerTokens();
+    const limited = await nh({ respond: (r) => (r.url.pathname === PRICE ? { status: 429, json: { error_code: "IGW42902", error_description: "too many" } } : ok(r)) });
+    const env = await limited.pipeline.call({ connector: "nhplug", method: "GET", path: PRICE, params: { iem_cd: "000660" } }, GET);
+    expect(env.ok).toBe(false);
+    expect(tokens(limited)).toHaveLength(1);
+  });
+
+  it("refuses the token path from callers", async () => {
+    const core = await nh();
+    expect(await core.pipeline.call({ connector: "nhplug", method: "POST", path: "/oauth2/token" }, SEND)).toMatchObject({ cause: "bad_request" });
+    expect(core.requests).toHaveLength(0);
+  });
+});

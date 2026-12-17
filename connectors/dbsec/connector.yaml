@@ -1,0 +1,45 @@
+sonbal: 1
+id: dbsec
+kind: http
+title: DB Securities Open API
+category: equity_kr
+docs: https://openapi.dbsec.co.kr
+notes: "Paths start with /api/v1/ (e.g. /api/v1/quote/kr-stock/inquiry/price). Every DB call is a POST with a JSON body {\"In\": {...}}: pass the In fields as params (get) or as body (send); the connector wraps them. Quote paths (/api/v1/quote/...) and account inquiries (/api/v1/trading/<market>/inquiry/...) are reads; every other path (orders, revisions, cancels) is a trade that waits for the user's approval and is sent once, also on a paper profile, because real and paper trading share one address and only the app key tells them apart. The app key belongs to one account, so no account number is passed; account=<profile> picks the keys. Paging: when upstream cont_yn is Y, call again with headers.cont_yn=Y and headers.cont_key=<upstream.cont_key>. rsp_cd other than 00000 is an error with rsp_msg; IGW00201 is rate_limited; invalid app key or secret (IGW00102-00105) is not_configured. Access tokens are issued, reused and revoked by the connector; /oauth2/* and /api/v1/websocket/* are internal and refused. Tools: dbsec_quote, dbsec_balance and dbsec_order_status are inquiries; dbsec_order and dbsec_cancel (domestic stock) are trades."
+
+hosts:
+  real: https://openapi.dbsec.co.kr:8443
+  # The same address: a paper profile is told apart by its own app key. A separate host key keeps a paper profile from
+  # borrowing the default (real) keys.
+  paper: https://openapi.dbsec.co.kr:8443
+profiles:
+  paper: { host: paper }
+
+credentials:
+  app_key:
+    label: App key
+    profiles: true
+    env: [DBSEC_APP_KEY, "DBSEC_ACCOUNT_{PROFILE}_APP_KEY"]
+  app_secret:
+    label: App secret key
+    profiles: true
+    env: [DBSEC_APP_SECRET, "DBSEC_ACCOUNT_{PROFILE}_APP_SECRET"]
+
+key_expiry:
+  renew: https://openapi.dbsec.co.kr
+
+headers_allowed: [cont_yn, cont_key]
+money: true
+effects:
+  # Token issuance and revocation are the connector's own (prepare refuses /oauth2/ from callers).
+  - { match: { method: POST, path: /oauth2/token }, effect: read }
+  - { match: { method: POST, path: /oauth2/revoke }, effect: read }
+  - { match: { method: POST, path: "/api/v1/quote/*" }, effect: read }
+  - { match: { method: POST, path: "/api/v1/trading/*/inquiry/*" }, effect: read }
+
+cache: { ttl: 2 }
+limits:
+  enforce: "18/s"
+  documented: "Per app key: 20 calls per second overall and 2 to 10 per API (IGW00201 when exceeded). Token valid 24 h; issuing again within 24 h returns the same token. openapi.dbsec.co.kr, DBsecurities/dbsec-open-api (checked 2026-12-12)"
+health:
+  path: /api/v1/quote/kr-stock/inquiry/price
+  params: { InputCondMrktDivCode: J, InputIscd1: "005930" }

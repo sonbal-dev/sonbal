@@ -1,0 +1,33 @@
+# Example: Sonbal hub behind a Cloudflare Tunnel. Copy, edit the placeholders, then `docker compose up -d`.
+# See docs/remote.md. No real hostnames or tokens belong in this file.
+services:
+  sonbal:
+    image: sonbal:latest            # build first: docker build -f docker/Dockerfile -t sonbal .
+    restart: unless-stopped
+    volumes:
+      - sonbal-data:/data
+    secrets:
+      - sonbal_master_key           # the file must be readable by uid 1000 (see docs/remote.md); mounted at /run/secrets/sonbal_master_key, where Sonbal looks by default
+    # The tunnel reaches Sonbal on the compose network, so nothing needs to be public. This publishes the
+    # admin page on the server machine itself only (http://127.0.0.1:7662). To open it from your LAN instead,
+    # publish "7662:7662" and list that address in server.lan_hosts.
+    ports:
+      - "127.0.0.1:7662:7662"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "<your tunnel token>"
+    depends_on:
+      - sonbal
+    # In the Cloudflare dashboard, point the tunnel's public hostname (for example sonbal.example.com)
+    # at the service URL http://sonbal:7662
+
+volumes:
+  sonbal-data:
+
+secrets:
+  sonbal_master_key:
+    file: ./sonbal_master_key.txt

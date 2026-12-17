@@ -1,0 +1,32 @@
+sonbal: 1
+id: ecb
+kind: http
+title: ECB Data Portal (SDMX)
+category: macro
+docs: https://data.ecb.europa.eu/help/api/overview
+notes: "No key. GET /service/data/<flow>/<key>?startPeriod=2026-01-01, e.g. /service/data/EXR/D.USD.EUR.SP00.A. Default format=csvdata&detail=dataonly (TIME_PERIOD, OBS_VALUE per line; about 4x smaller than SDMX-JSON and pages cleanly by lines); pass format=jsondata or detail=full for metadata."
+
+hosts:
+  default: https://data-api.ecb.europa.eu
+
+defaults:
+  params: { format: csvdata, detail: dataonly }
+headers_allowed: [accept]
+cache: { ttl: 3600 }
+limits:
+  enforce: "5/s"
+  documented: "No rate limit documented (no 429 in status codes). data.ecb.europa.eu/help/api/status-codes (checked 2026-11-17)"
+health: { path: /service/data/EXR/D.USD.EUR.SP00.A, params: { lastNObservations: "1" } }
+
+tools:
+  - name: series
+    description: "Observations of one ECB series as CSV (KEY, FREQ, ..., TIME_PERIOD, OBS_VALUE per line)."
+    input:
+      flow: { type: string, required: true, description: "Dataflow, e.g. EXR (exchange rates), FM (financial markets), ICP (inflation)" }
+      key: { type: string, required: true, description: "Series key, e.g. D.USD.EUR.SP00.A; '+' joins values (D.USD+JPY.EUR.SP00.A)" }
+      start: { type: string, description: "startPeriod, e.g. 2026-01-01, 2026-01, 2026-Q1" }
+      end: { type: string, description: "endPeriod" }
+      last: { type: integer, description: "Only the last N observations (lastNObservations)" }
+    request:
+      path: "/service/data/{{flow}}/{{key|path}}"
+      params: { startPeriod: "{{start}}", endPeriod: "{{end}}", lastNObservations: "{{last}}" }

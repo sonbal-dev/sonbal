@@ -1,0 +1,53 @@
+sonbal: 1
+id: ecos
+kind: http
+title: "Bank of Korea ECOS (한국은행 경제통계시스템)"
+category: macro
+docs: https://ecos.bok.or.kr/api/#/DevGuide/DevSpecification
+notes: "The key is a path segment: write {key} where it goes and it is filled in, e.g. /api/StatisticSearch/{key}/json/kr/1/100/722Y001/D/20260101/20261116/0101000 (service/{key}/format/lang/start row/end row/stat code/cycle/start/end/item codes). Cycles: A year (2026), S half (2026S1), Q quarter (2026Q1), M month (202601), SM half month (202601S1), D day (20260101). Other services: /api/StatisticTableList/{key}/json/kr/1/100/ (tables), /api/StatisticItemList/{key}/json/kr/1/100/<stat code> (items and cycles), /api/KeyStatisticList/{key}/json/kr/1/100 (100 key indicators). A RESULT block (e.g. INFO-200 no data, ERROR-602 too many calls) is reported as an error."
+
+hosts:
+  default: https://ecos.bok.or.kr
+
+credentials:
+  api_key:
+    label: API key (인증키)
+    required: true
+    help: https://ecos.bok.or.kr/api/
+    env: [ECOS_API_KEY]
+
+auth:
+  - { in: path, name: key, value: "{{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  enforce: "250/3min"
+  documented: "Official Q&A (2026-11-16): ≥300 calls within 3 minutes → blocked for 30 minutes (ERROR-602); no public daily cap. ecos.bok.or.kr Q&A 0000031433 (checked 2026-11-17)"
+errors:
+  - { when: { exists: RESULT }, message: "ECOS {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
+health: { path: "/api/StatisticTableList/{key}/json/kr/1/1/" }
+
+tools:
+  - name: series
+    description: "Observations of one ECOS statistic (rows: STAT_NAME, ITEM_NAME1-2, UNIT_NAME, TIME, DATA_VALUE). Find codes with ecos_items or the StatisticTableList service."
+    input:
+      stat_code: { type: string, required: true, description: "Statistic table code, e.g. 722Y001 (base rate), 901Y009 (consumer price index)" }
+      cycle: { type: string, required: true, enum: [A, S, Q, M, SM, D], description: "A year, S half, Q quarter, M month, SM half month, D day" }
+      start: { type: string, required: true, description: "In the cycle's format: 2026, 2026S1, 2026Q1, 202601, 202601S1, 20260101" }
+      end: { type: string, required: true, description: "Same format as start" }
+      items: { type: string, required: true, description: "Item codes in order (ITEM_CODE1[/ITEM_CODE2...]), e.g. 0101000 for the base rate in 722Y001" }
+      rows: { type: integer, default: 10000, description: "Maximum rows (the end row number)" }
+    request:
+      path: "/api/StatisticSearch/{key}/json/kr/1/{{rows}}/{{stat_code}}/{{cycle}}/{{start}}/{{end}}/{{items|path}}"
+    result:
+      rows: StatisticSearch.row
+      fields: [STAT_CODE, STAT_NAME, ITEM_CODE1, ITEM_NAME1, ITEM_CODE2, ITEM_NAME2, UNIT_NAME, TIME, DATA_VALUE]
+  - name: items
+    description: "Items of one ECOS statistic table with their cycles and available periods (rows: ITEM_CODE, ITEM_NAME, CYCLE, START_TIME, END_TIME, DATA_CNT, UNIT_NAME)."
+    input:
+      stat_code: { type: string, required: true, description: "Statistic table code, e.g. 722Y001" }
+    request:
+      path: "/api/StatisticItemList/{key}/json/kr/1/1000/{{stat_code}}"
+    result:
+      rows: StatisticItemList.row

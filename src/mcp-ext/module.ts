@@ -1,0 +1,57 @@
+// The connector module of a kind: mcp connector: one tool per tool in the server's cached list (design 7 section 5.3),
+// named <id>_<tool> (made safe and at most 64 characters), minus the definition's exclude. The tools take the server's
+// own JSON Schema (the toolset validates against it); `list` decides which appear in the client's tool list.
+import { createHash } from "node:crypto";
+import type { ConnectorModule } from "../connectors/api.js";
+import type { ConnectorDef } from "../connectors/schema.js";
+import { wildcard } from "../core/effects.js";
+import type { Core } from "../core/index.js";
+import { type Effect, SonbalError } from "../core/types.js";
+import type { CatalogTool } from "./catalog.js";
+
+export const MCP_NAME_MAX = 64;
+
+/** `<id>_<tool>` with characters outside [A-Za-z0-9_-] as "_"; past 64 characters: 55 characters, "_", 8 hex of its sha256. */
+export function mcpToolName(id: string, tool: string): string {
+  const name = `${id}_${tool}`.replace(/[^A-Za-z0-9_-]/g, "_");
+  if (name.length <= MCP_NAME_MAX) return name;
+  return `${name.slice(0, 55)}_${createHash("sha256").update(`${id}_${tool}`).digest("hex").slice(0, 8)}`;
+}
+
+/** The first effects rule whose match.tool fits the tool; else read when the server marks it readOnlyHint, else write. */
+export function mcpEffect(def: ConnectorDef, t: Pick<CatalogTool, "name" | "annotations">): Effect {
+  for (const rule of def.effects ?? []) {
+    if (rule.match.tool !== undefined && wildcard(rule.match.tool).test(t.name)) return rule.effect;
+  }
+  return t.annotations?.readOnlyHint === true ? "read" : "write";
+}
+
+/** What the toolset needs to treat a module tool as an external MCP tool. */
+export interface McpToolInfo { connector: string; tool: string; schema: object; listed: boolean }
+
+/** The module of `def`; `core()` is read when its tools are, so it can be made before the core exists. */
+export function mcpModule(def: ConnectorDef, core: () => Core | undefined): ConnectorModule {
+  return {
+    get tools() {
+      const c = core();
+      const entry = c?.mcpCatalog?.get(def.id);
+      const out: NonNullable<ConnectorModule["tools"]> = {};
+      for (const t of entry?.tools ?? []) {
+        if (toolMatches(def.exclude, t.name)) continue;
+        const short = mcpToolName(def.id, t.name).slice(def.id.length + 1);
+        const info: McpToolInfo = { connector: def.id, tool: t.name, schema: t.inputSchema, listed: toolMatches(def.list, t.name) };
+        out[short] = {
+          description: t.description, effect: mcpEffect(def, t), mcp: info,
+          // The toolset runs it (runMcpTool with the call's session, progress and signal); code reaches it with ctx.use.
+          handler: async () => { throw new SonbalError("plugin_error", `${def.id}_${short} runs through the toolset: call use("${def.id}_${short}", args)`); },
+        };
+      }
+      return out;
+    },
+  };
+}
+
+/** Whether a tool name matches a list or exclude entry (* matches any characters, as in effects). */
+export function toolMatches(patterns: readonly string[] | undefined, tool: string): boolean {
+  return (patterns ?? []).some((p) => wildcard(p).test(tool));
+}

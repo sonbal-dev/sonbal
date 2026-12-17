@@ -1,0 +1,8 @@
+sonbal: 1
+id: crypto
+kind: bundle
+title: Crypto perpetuals (Binance, Bybit, OKX, Hyperliquid)
+category: crypto
+docs: https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-Info
+members: [binance, bybit, okx, hyperliquid]
+notes: "crypto_funding_compare(base=\"BTC\") returns the current perpetual funding rate of <base>/USDT at Binance (USD-M), Bybit, OKX and Hyperliquid in one call: one row per venue (funding_rate per interval, interval_hours, next_funding_time, mark_price, open_interest where given, semantics) plus computed rate_8h_equiv and annualized_pct. The four venues are asked in parallel; one that fails or is not usable is a row with ok:false, cause and error, and the others still answer. Other crypto market data stays on the members: get(\"binance\", ...), get(\"bybit\", ...), get(\"okx\", ...), hyperliquid_info."

@@ -1,0 +1,352 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { AsideHold, readDurable, writeDurable, type RepairReporter } from "./durable.js";
+import type { Clock } from "./types.js";
+
+/** Windows longer than this are budget windows: never waited on, persisted. */
+const LONG_S = 60;
+const UNITS: Record<string, number> = {
+  s: 1, sec: 1, m: 60, min: 60, h: 3600, hour: 3600, d: 86400, day: 86400, mo: 2_592_000, month: 2_592_000,
+};
+
+export interface Window { calls: number; seconds: number; label: string }
+
+function labelFor(calls: number, seconds: number): string {
+  for (const [name, sec] of [["month", 2_592_000], ["day", 86_400], ["hour", 3600], ["min", 60]] as const) {
+    if (seconds >= sec && seconds % sec === 0) {
+      const n = seconds / sec;
+      return `${calls}/${n === 1 ? "" : n}${name}`;
+    }
+  }
+  return `${calls}/${seconds}s`;
+}
+
+/** "10/s, 50/h, 1000/d" -> windows. Also "5/10s", "50/hour", "10000/month". */
+export function parseWindows(spec: string): Window[] {
+  const out: Window[] = [];
+  for (const raw of spec.replace(/;/g, ",").split(",")) {
+    const part = raw.trim();
+    if (!part) continue;
+    const m = /^(\d+)\s*\/\s*(\d*\.?\d*)\s*([a-z]*)$/i.exec(part);
+    const unit = m ? (m[3] || "s").toLowerCase() : "";
+    if (!m || !(unit in UNITS)) throw new Error(`Invalid rate limit "${part}" (expected e.g. 10/s, 50/h, 1000/d)`);
+    const calls = Number(m[1]);
+    const seconds = (m[2] ? Number(m[2]) : 1) * UNITS[unit]!;
+    if (!(calls >= 1) || !(seconds > 0)) throw new Error(`Invalid rate limit "${part}"`);
+    out.push({ calls, seconds, label: labelFor(calls, seconds) });
+  }
+  return out;
+}
+
+/**
+ * The limit spec in force for a connector's profile: the config override `limits.<id>`, else the connector's
+ * `limits.hosts[<host key>]` for the profile's declared (or inherited) host (`hostKey`: profileHost), else
+ * `limits.enforce`, else none. A profile without a declared host uses `enforce`. The limiter it applies to is that of
+ * the key's owner profile (limiterProfile), which uses the same host.
+ */
+export function limitSpec(
+  config: Record<string, string>, id: string, limits: { enforce?: string; hosts?: Record<string, string> } | undefined, hostKey?: string,
+): string {
+  const own = Object.hasOwn(config, id) ? config[id] : undefined;
+  const hosts = limits?.hosts;
+  const perHost = hostKey !== undefined && hosts !== undefined && Object.hasOwn(hosts, hostKey) ? hosts[hostKey] : undefined;
+  return own ?? perHost ?? limits?.enforce ?? "";
+}
+
+/**
+ * Half of every window of a limit spec, at least 1 call each, units kept: "110/min,1000/day" -> "55/min,500/day".
+ * A standalone PC uses it for connectors with secret keys (design 6.5): the hub may be using the same keys meanwhile.
+ * A part that is not "<calls>/<window>" is kept as it is, so parseWindows still reports it.
+ */
+export function halve(spec: string): string {
+  return spec.split(/[,;]/).map((p) => p.trim()).filter((p) => p !== "").map((part) => {
+    const m = /^(\d+)(\s*\/.*)$/.exec(part);
+    return m ? `${Math.max(1, Math.floor(Number(m[1]) / 2))}${m[2]!.trim()}` : part;
+  }).join(",");
+}
+
+/** True when a connector's calls use a secret key (a credential not declared `secret: false`). */
+export function usesSecretKeys(def: { credentials?: Record<string, { secret?: boolean }> }): boolean {
+  return Object.values(def.credentials ?? {}).some((c) => c.secret !== false);
+}
+
+/** The spec a connector's limiter runs with: halved while this PC is standalone, for connectors with secret keys. */
+export function effectiveSpec(spec: string, def: { credentials?: Record<string, { secret?: boolean }> }, standalone: boolean | undefined): string {
+  return standalone === true && usesSecretKeys(def) ? halve(spec) : spec;
+}
+
+export class RateLimited extends Error {
+  constructor(message: string, readonly retryInS: number) {
+    super(message);
+    this.name = "RateLimited";
+  }
+}
+
+export interface UsageItem {
+  limit?: string; used?: number; remaining?: number; resets_in_s?: number; upstream_block?: string;
+  shared_with?: string;      // the profile whose key this profile uses, when it borrows one (and its limiter, on the same host)
+}
+
+function fmt(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  if (s >= 60) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  return `${s}s`;
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+interface Stored { stamps?: unknown; blocked_until?: unknown; block_reason?: unknown }
+
+function parseStored(text: string): Stored {
+  const v: unknown = JSON.parse(text);
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not a JSON object");
+  return v as Stored;
+}
+const validStored = (b: Buffer): boolean => { try { parseStored(b.toString("utf8")); return true; } catch { return false; } };
+
+export class RateLimiter {
+  private ws: Window[];
+  private stamps: number[] = []; // wall-clock ms of granted calls, ascending
+  private blockedUntil = 0; // wall-clock ms
+  private blockReason = "";
+  private readonly file?: string;
+  private readonly clock: Clock;
+  private readonly hold?: AsideHold;
+  private lastBackup = -Infinity;
+
+  constructor(windows: Window[], private readonly name: string, opts: { file?: string; clock: Clock; onRepair?: RepairReporter }) {
+    this.ws = [...windows].sort((a, b) => a.seconds - b.seconds);
+    this.file = opts.file;
+    this.clock = opts.clock;
+    if (opts.file) this.hold = new AsideHold(opts.file, () => opts.clock.now(), opts.onRepair);
+    this.load();
+  }
+
+  get windows(): Window[] {
+    return this.ws;
+  }
+
+  /** Swap in new windows; the call history is kept. */
+  setWindows(windows: Window[]): void {
+    this.ws = [...windows].sort((a, b) => a.seconds - b.seconds);
+  }
+
+  private longest(): number {
+    return this.ws.reduce((m, w) => Math.max(m, w.seconds), 0);
+  }
+
+  private hasLong(): boolean {
+    return this.ws.some((w) => w.seconds > LONG_S);
+  }
+
+  private load(): void {
+    if (!this.file) return;
+    try {
+      // A damaged file is restored from its previous version (the long-window stamps survive) or reset, and reported.
+      const r = readDurable(this.file, { parse: parseStored, onRepair: this.hold?.report, now: () => this.clock.now() });
+      if (r.state !== "ok" && r.state !== "restored") return;
+      const data = r.value;
+      const now = this.clock.now();
+      const keep = this.longest() * 1000;
+      if (Array.isArray(data.stamps)) {
+        this.stamps = data.stamps.filter((t): t is number => typeof t === "number" && now - t < keep).sort((a, b) => a - b);
+      }
+      if (typeof data.blocked_until === "number" && data.blocked_until > now) {
+        this.blockedUntil = data.blocked_until;
+        this.blockReason = typeof data.block_reason === "string" ? data.block_reason : "";
+      }
+    } catch {
+      // unreadable file: start fresh
+    }
+  }
+
+  private save(): void {
+    if (!this.file) return;
+    // Only long-window history is worth persisting; short windows refill within a minute.
+    const longest = this.ws.filter((w) => w.seconds > LONG_S).reduce((m, w) => Math.max(m, w.seconds), 0);
+    const now = this.clock.now();
+    const stamps = longest ? this.stamps.filter((t) => now - t < longest * 1000) : [];
+    const data = { stamps, blocked_until: this.blockedUntil > now ? this.blockedUntil : 0, block_reason: this.blockReason };
+    try {
+      this.hold?.release();   // a damaged file that stayed in place is copied aside first, or nothing is written over it
+      mkdirSync(dirname(this.file), { recursive: true });
+      // The .bak is refreshed at most every BACKUP_EVERY_MS (it costs an extra fsync per call): the main file is always durable.
+      const bak = `${this.file}.bak`;
+      const backup = now - this.lastBackup >= BACKUP_EVERY_MS || !existsSync(bak);
+      writeDurable(this.file, JSON.stringify(data), { backup, valid: validStored });
+      if (backup) this.lastBackup = now;
+    } catch {
+      // persistence is best effort
+    }
+  }
+
+  private prune(now: number): void {
+    const keep = this.longest() * 1000;
+    const i = this.stamps.findIndex((t) => now - t < keep);
+    this.stamps = i < 0 ? [] : this.stamps.slice(i);
+  }
+
+  private inWindow(w: Window, now: number): number[] {
+    return this.stamps.filter((t) => now - t < w.seconds * 1000);
+  }
+
+  usage(): UsageItem[] {
+    const now = this.clock.now();
+    this.prune(now);
+    const out: UsageItem[] = [];
+    for (const w of this.ws) {
+      const used = this.inWindow(w, now);
+      const item: UsageItem = { limit: w.label, used: used.length, remaining: Math.max(0, w.calls - used.length) };
+      if (used.length >= w.calls) item.resets_in_s = round1(w.seconds - (now - used[used.length - w.calls]!) / 1000);
+      out.push(item);
+    }
+    if (this.blockedUntil > now) out.push({ upstream_block: this.blockReason, resets_in_s: round1((this.blockedUntil - now) / 1000) });
+    return out;
+  }
+
+  summary(): string {
+    return this.usage().filter((u) => u.limit !== undefined).map((u) => `${u.used}/${u.limit}`).join(", ");
+  }
+
+  blockUntil(seconds: number, reason: string): void {
+    this.blockedUntil = Math.max(this.blockedUntil, this.clock.now() + Math.max(1, seconds) * 1000);
+    this.blockReason = reason;
+    this.save();
+  }
+
+  /** Take a slot in every window. Waits (up to maxWaitMs) on windows of 60 s or less; fails at once on longer windows or an upstream block. */
+  async acquire(maxWaitMs = 30_000): Promise<number> {
+    let waited = 0;
+    for (;;) {
+      const now = this.clock.now();
+      if (this.blockedUntil > now) {
+        const left = (this.blockedUntil - now) / 1000;
+        throw new RateLimited(`${this.name}: upstream asked to back off (${this.blockReason}); retry in ${fmt(left)}`, left);
+      }
+      this.prune(now);
+      let delayMs = 0;
+      for (const w of this.ws) {
+        const used = this.inWindow(w, now);
+        if (used.length < w.calls) continue;
+        const leftMs = w.seconds * 1000 - (now - used[used.length - w.calls]!);
+        if (w.seconds > LONG_S) {
+          throw new RateLimited(`${this.name}: local budget ${w.label} used up (${this.summary()}); next slot in ${fmt(leftMs / 1000)}`, leftMs / 1000);
+        }
+        delayMs = Math.max(delayMs, leftMs);
+      }
+      if (delayMs === 0) {
+        this.stamps.push(now);
+        if (this.hasLong()) this.save();
+        return waited;
+      }
+      if (waited + delayMs > maxWaitMs) {
+        throw new RateLimited(`${this.name}: local rate limit needs ${fmt(delayMs / 1000)} more`, delayMs / 1000);
+      }
+      const wait = Math.max(10, Math.ceil(delayMs));
+      await this.clock.sleep(wait);
+      waited += wait;
+    }
+  }
+}
+
+/**
+ * One part of a state file name: percent-encoded so no name can contain a path separator, a dot (the part
+ * separator, so ".." can never form) or a character Windows refuses. Plain ids and profile names stay readable.
+ */
+export function fileNamePart(name: string): string {
+  return encodeURIComponent(name).replace(/[.*!'()~]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+}
+
+/** The .bak of a limiter file is refreshed at most this often. */
+const BACKUP_EVERY_MS = 60_000;
+
+/** A leftover temp file of a durable write: <file>.json[.bak].<pid>.<hex>.tmp. */
+const TMP_NAME = /\.json(\.bak)?\.\d+\.[0-9a-f]+\.tmp$/;
+
+/** One limiter per connector and profile, persisted under `dir`. */
+export class LimiterStore {
+  private readonly limiters = new Map<string, { spec: string; limiter: RateLimiter }>();
+
+  constructor(private readonly dir: string, private readonly clock: Clock, private readonly onRepair?: RepairReporter) {
+    this.sweep();
+  }
+
+  /**
+   * Best effort, once at start: removes limiter files that hold nothing (no stamps and no running block), with their .bak, and leftover
+   * .tmp files. A limiter writes its file again when it is used, so this only drops files of limiters nobody uses any
+   * more, e.g. those named after a profile that now counts on its key owner's limiter.
+   */
+  private sweep(): void {
+    let names: string[];
+    try { names = readdirSync(this.dir); } catch { return; }
+    const now = this.clock.now();
+    for (const name of names) {
+      const file = join(this.dir, name);
+      try {
+        if (name.endsWith(".json.tmp") || TMP_NAME.test(name)) { unlinkSync(file); continue; }
+        if (!name.endsWith(".json")) continue;
+        const data = JSON.parse(readFileSync(file, "utf8")) as { stamps?: unknown; blocked_until?: unknown };
+        const empty = !Array.isArray(data.stamps) || data.stamps.length === 0;
+        const blocked = typeof data.blocked_until === "number" && data.blocked_until > now;
+        if (empty && !blocked) {
+          unlinkSync(file);
+          // The previous version goes with it: left alone, the next read would "restore" a file that was deleted on purpose.
+          try { unlinkSync(`${file}.bak`); } catch { /* none */ }
+        }
+      } catch {
+        // unreadable or in use: left alone
+      }
+    }
+  }
+
+  for(connector: string, profile: string, spec: string): RateLimiter {
+    const key = profile === "default" ? fileNamePart(connector) : `${fileNamePart(connector)}.${fileNamePart(profile)}`;
+    const windows = parseWindows(spec);
+    const have = this.limiters.get(key);
+    if (have) {
+      if (have.spec !== spec) {
+        have.limiter.setWindows(windows);
+        have.spec = spec;
+      }
+      return have.limiter;
+    }
+    const limiter = new RateLimiter(windows, connector, { file: join(this.dir, `${key}.json`), clock: this.clock, onRepair: this.onRepair });
+    this.limiters.set(key, { spec, limiter });
+    return limiter;
+  }
+}
+
+/** The rate-limit reset headers a site says its own wait with (besides Retry-After). */
+export const RESET_HEADERS = ["x-ratelimit-reset", "x-rate-limit-reset", "ratelimit-reset", "x-bapi-limit-reset-timestamp"] as const;
+
+/** Seconds to back off after a 418/429: Retry-After, else a reset header, else a guess from the message, else 60 s. */
+export function backoffSeconds(_status: number, headers: { get(n: string): string | null }, body: unknown, nowMs: number): number {
+  const ra = headers.get("retry-after");
+  if (ra) {
+    const n = Number(ra);
+    if (Number.isFinite(n)) return Math.max(1, n);
+    const date = Date.parse(ra);
+    if (Number.isFinite(date)) return Math.max(1, (date - nowMs) / 1000);
+  }
+  for (const name of RESET_HEADERS) {
+    const v = headers.get(name);
+    if (!v) continue;
+    const x = Number(v);
+    if (!Number.isFinite(x)) continue;
+    if (x > 1e12) return Math.max(1, x / 1000 - nowMs / 1000);
+    if (x > 1e9) return Math.max(1, x - nowMs / 1000);
+    return Math.max(1, x);
+  }
+  let text = "";
+  if (body !== undefined && body !== null && body !== "") {
+    try {
+      text = (typeof body === "string" ? body : JSON.stringify(body)).toLowerCase();
+    } catch {
+      text = "";
+    }
+  }
+  if (["per day", "daily", "/day", "today"].some((w) => text.includes(w))) return 3600;
+  if (["hour", "hourly"].some((w) => text.includes(w))) return 600;
+  return 60;
+}

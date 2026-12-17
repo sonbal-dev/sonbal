@@ -1,0 +1,49 @@
+sonbal: 1
+id: cmc
+kind: http
+title: CoinMarketCap
+category: crypto
+docs: https://coinmarketcap.com/api/documentation/
+notes: "GET /v1/cryptocurrency/quotes/latest?symbol=BTC,ETH&convert=USD (also id= or slug=), /v1/cryptocurrency/listings/latest?limit=100, /v1/cryptocurrency/map?symbol=BTC, /v1/global-metrics/quotes/latest, /v1/key/info (plan and credit usage). Calls cost credits (several for large lists); status.credit_count shows the cost. status.error_code other than 0 is reported as an error. The key goes in the X-CMC_PRO_API_KEY header."
+
+hosts:
+  default: https://pro-api.coinmarketcap.com
+
+credentials:
+  api_key:
+    label: API key
+    required: true
+    help: https://pro.coinmarketcap.com/signup
+    env: [CMC_API_KEY]
+
+auth:
+  - { in: header, name: X-CMC_PRO_API_KEY, value: "{{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 60 }
+limits:
+  enforce: "50/min, 15000/month"
+  documented: "Basic: 50 calls/minute, 15,000 credits/month (a call can cost >1 credit, so the monthly local count is optimistic); 429 with error_code 1008 minute/1009 day/1010 month/1011 IP. coinmarketcap.com/api/pricing (checked 2026-11-17)"
+errors:
+  - { when: { exists: status.error_code, not_in: { status.error_code: [0, null] } }, message: "CoinMarketCap {{status.error_code}}: {{status.error_message}}" }
+health: { path: /v1/key/info }
+
+tools:
+  - name: quotes
+    description: "Latest price, volume, market cap and % changes of coins by symbol (data keyed by symbol)."
+    input:
+      symbol: { type: string, required: true, description: "Symbols joined with ',', e.g. BTC,ETH" }
+      convert: { type: string, default: USD, description: "e.g. USD or KRW (each extra currency costs a credit)" }
+    request:
+      path: /v1/cryptocurrency/quotes/latest
+      params: { symbol: "{{symbol|upper}}", convert: "{{convert|upper}}" }
+  - name: listings
+    description: "Coins ranked by market cap with latest quotes (rows of data)."
+    input:
+      limit: { type: integer, default: 100, description: "1-5000 (larger lists cost more credits)" }
+      start: { type: integer, default: 1 }
+      convert: { type: string, default: USD }
+    request:
+      path: /v1/cryptocurrency/listings/latest
+      params: { limit: "{{limit}}", start: "{{start}}", convert: "{{convert|upper}}" }
+    result: { rows: data }

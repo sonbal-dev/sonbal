@@ -1,0 +1,8 @@
+sonbal: 1
+id: equity
+kind: bundle
+title: Equity prices (Yahoo, Tiingo, Twelve Data, Massive, KIS)
+category: equity
+docs: https://www.tiingo.com/documentation/end-of-day
+members: [yahoo, tiingo, twelvedata, massive, kis]
+notes: "equity_ohlcv returns one shape (data: [{date, open, high, low, close, volume}] as numbers, adjusted, frequency, timezone, as_of.latest_bar, coverage) from Yahoo (unofficial), Tiingo, Twelve Data, Massive or KIS. provider=auto tries the sources in order and names every source passed over in tried: a 6-digit Korean code (005930, 005930.KS) goes to kis then yahoo (as .KS or .KQ), anything else to yahoo, tiingo, twelvedata, massive. The config's sources.equity replaces the order. coverage explains bars missing before the listing date or the provider's history depth."

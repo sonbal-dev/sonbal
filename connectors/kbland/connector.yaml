@@ -1,0 +1,161 @@
+sonbal: 1
+id: kbland
+kind: http
+title: "KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial)"
+category: korea
+docs: https://data.kbland.kr/kbstats/wmh
+notes: "Unofficial: KB has no public Open API; these are the addresses the kbland.kr pages themselves read (api.kbland.kr), which may change without notice. Complexes: kbland_search finds a complex (COMPLEX_NO = 단지기본일련번호); kbland_complex, kbland_types (주택형 with 면적일련번호 and the current KB시세 per type), kbland_price (KB시세 of one type), kbland_price_history (월별 KB시세 of a year), kbland_trades (실거래가), kbland_volume, kbland_asking (호가 from other listing sites), kbland_dongs, kbland_public_price (공시가격), kbland_redevelopment, kbland_schools, kbland_agents; by area: kbland_regions, kbland_dong_complexes, kbland_map (단지 in a box), kbland_region_price. Prices are in 만원. The 매물 list itself (POST /land-property/propList/...) is not reachable this way: the site resets the connection or answers userinfo Error without a KB login, so use kbland_asking, the 매물 counts in kbland_types/kbland_map, or the browser tools on kbland.kr. Villas (매물종별구분 08) use /land-complex/vlaHscmDtail/...; describe(kbland, search) lists every address found in the site (apis.json). Statistics: kbland_files lists the published files for a date range: 주월간구분 0 weekly (주간 아파트 시계열 xlsx, 보도자료), 1 monthly (월간 주택/오피스텔 시계열 xlsx, 보고서 pdf, 보도자료 docx). Each entry has 파일경로, 파일명, 원본파일명, 기준년월일, 내용. Read a file with read_url(\"https://api.kbland.kr/land-extra/statistics/getfiledown?urlpath=<파일경로>/<파일명>&filename=<원본파일명>\") (the monthly 시계열 is about 15 MB with sheets 매매APT, 전세APT, PIR, 매수우위, 평균매매, 중위매매...; use save_original to keep the whole xlsx). The time-series files sit under //kbstar/land/statc/tmsr/... rather than the month folder: take the path the list gives. kbland_series reads one sheet of the newest 시계열 xlsx in full (dates by the columns asked for); the 데이터허브 JSON (GET /bfmstat/weekMnthlyHuseTrnd/priceIndex, data-api.kbland.kr) answers only when the xlsx cannot be read, for the weekly apartment 매매/전세 지수 (its dataList ends with one extra number, the last change). Cite KB부동산 as the source. Official government series of the same kind are in the rone connector (한국부동산원)."
+
+hosts:
+  default: https://api.kbland.kr
+  datahub: https://data-api.kbland.kr
+routes:
+  - { prefix: /bfmstat/, host: datahub }
+
+effects:
+  - { match: { method: POST, path: "/land-property/propList/*" }, effect: read }
+  - { match: { method: POST, path: "/land-complex/map/*" }, effect: read }
+headers_allowed: [content-type]
+cache: { ttl: 3600 }
+limits:
+  documented: "No published limit (unofficial endpoint); read sparingly."
+errors:
+  - { when: { all: [{ exists: dataHeader.resultCode }, { ne: { dataHeader.resultCode: "10000" } }] }, message: "KB부동산 {{dataHeader.resultCode}}: {{dataHeader.message}}" }
+health: { path: /land-extra/statistics/reference, params: { "주월간구분": "1", "기준년월시작일": "2026-11-01", "기준년월종료일": "2026-11-30" } }
+
+tools:
+  - name: files
+    description: "Files published in the KB부동산 통계 자료실 between two dates (dataBody.data.가격동향: per date, entries with 제목, 원본파일명, 파일경로, 파일명, 자료구분, 내용; 통계최신일 is the latest). Read one with read_url on getfiledown (see describe notes)."
+    input:
+      cycle: { type: string, enum: ["0", "1"], default: "1", description: "주월간구분: 0 weekly, 1 monthly" }
+      from: { type: string, required: true, description: "기준년월시작일, YYYY-MM-DD" }
+      to: { type: string, required: true, description: "기준년월종료일, YYYY-MM-DD" }
+    request:
+      path: /land-extra/statistics/reference
+      params: { "주월간구분": "{{cycle}}", "기준년월시작일": "{{from}}", "기준년월종료일": "{{to}}" }
+
+  - name: search
+    description: "Search complexes, areas, stations and schools (dataBody.data.data.HSCM.data: COMPLEX_NO = 단지기본일련번호, HSCM_NM, SLND_PERTY_NM, BUBADDR, BUBCODE 법정동코드)."
+    input:
+      query: { type: string, required: true, description: "검색키워드, e.g. 은마아파트, 대치동" }
+      size: { type: integer, default: 10, description: "출력갯수" }
+      page: { type: integer, default: 1 }
+    request:
+      path: /land-complex/serch/intgraSerch
+      params: { "검색설정명": SRC_NTOTAL, "검색키워드": "{{query}}", "출력갯수": "{{size}}", "페이지설정값": "{{page}}" }
+  - name: complex
+    description: "A complex's basic facts: 준공, 세대수, 동수, 주소, 용적률, 재건축여부, 난방, 주차..."
+    input: { complex: { type: integer, required: true, description: "단지기본일련번호 (from kbland_search)" } }
+    request: { path: /land-complex/complex/main, params: { "단지기본일련번호": "{{complex}}" } }
+  - name: types
+    description: "The complex's 주택형 with the current KB시세 of each (면적일련번호, 공급/전용면적, 매매/전세 일반·상한·하한가 in 만원, 매물 건수)."
+    input: { complex: { type: integer, required: true } }
+    request: { path: /land-complex/complex/mpriByType, params: { "단지기본일련번호": "{{complex}}" } }
+    result: { rows: dataBody.data }
+  - name: price
+    description: "Current KB시세 of one 주택형 (시세: 매매/전세 일반·상한·하한가, 변동, 시세기준년월일; 매물 평균; 만원)."
+    input:
+      complex: { type: integer, required: true }
+      area: { type: integer, required: true, description: "면적일련번호 (from kbland_types)" }
+    request: { path: /land-price/price/BasePrcInfoNew, params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}" } }
+  - name: price_history
+    description: "Monthly KB시세 of one 주택형 for a year (기준년월, 매매/전세 일반·상한·하한가, 월세; 만원). Years available: GET /land-price/price/QuotBaseYear."
+    input:
+      complex: { type: integer, required: true }
+      area: { type: integer, required: true }
+      year: { type: string, required: true, description: "기준년, YYYY" }
+    request: { path: /land-price/price/WholQuotList, params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}", "기준년": "{{year}}" } }
+  - name: trades
+    description: "실거래가 of one 주택형, newest first (계약년월·일, 매매실거래금액 / 보증금액·월세, 해당층수, 취소 여부; 만원). 총갯수 and 총페이지수 say how many pages there are."
+    input:
+      complex: { type: integer, required: true }
+      area: { type: integer, required: true }
+      kind: { type: string, enum: ["0", "1", "2"], default: "0", description: "거래구분: 0 all, 1 매매, 2 전월세" }
+      page: { type: integer, default: 1 }
+      size: { type: integer, default: 50 }
+    request:
+      path: /land-price/price/LatestRealTranPrc
+      params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}", "거래구분": "{{kind}}", "조회구분": "0", "첫페이지갯수": "{{size}}", "현재페이지": "{{page}}", "페이지갯수": "{{size}}" }
+    result: { rows: dataBody.data }
+  - name: volume
+    description: "Monthly number of trades in the complex (기준년월, 매매/전세/월세거래량)."
+    input:
+      complex: { type: integer, required: true }
+      from: { type: string, required: true, description: "조회시작일, YYYYMMDD" }
+      to: { type: string, required: true, description: "조회종료일, YYYYMMDD" }
+    request: { path: /land-price/price/complex/volumeTrendChart, params: { "단지기본일련번호": "{{complex}}", "조회시작일": "{{from}}", "조회종료일": "{{to}}" } }
+    result: { rows: dataBody.data.거래량 }
+  - name: asking
+    description: "호가 (asking prices) collected from other listing sites for one 주택형 (dataList: 가격, 층, 등록일)."
+    input:
+      complex: { type: integer, required: true }
+      area: { type: integer, required: true }
+      page: { type: integer, default: 1 }
+      size: { type: integer, default: 20 }
+    request:
+      path: /land-price/price/complex/preSalePrices
+      params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}", "거래구분": "0", "면적그룹여부": "0", "첫페이지갯수": "{{size}}", "페이지갯수": "{{size}}", "현재페이지": "{{page}}" }
+    result: { rows: dataBody.data.dataList }
+  - name: dongs
+    description: "Buildings (동) of the complex: 동명, 동일련번호, 건물최고층수, 사용승인일."
+    input: { complex: { type: integer, required: true } }
+    request: { path: /land-complex/complexComm/dongList, params: { "단지기본일련번호": "{{complex}}" } }
+    result: { rows: dataBody.data }
+  - name: public_price
+    description: "공시가격 per building (최소/최대공시가격 in 원, 공시년월일)."
+    input: { complex: { type: integer, required: true } }
+    request: { path: /land-complex/complex/pubLandPriceByDong, params: { "단지기본일련번호": "{{complex}}" } }
+    result: { rows: dataBody.data }
+  - name: redevelopment
+    description: "재건축·재개발 project of the complex (개발사업명, 사업진행상태, 시공사, 예상세대수, 단계별 일자)."
+    input: { complex: { type: integer, required: true } }
+    request: { path: /land-complex/complex/rdvlpInfo, params: { "단지기본일련번호": "{{complex}}" } }
+  - name: schools
+    description: "Schools around the complex: 학교과정분류구분 01 어린이집, 02 유치원, 03 초등, 04 중학교, 05 고등학교."
+    input:
+      complex: { type: integer, required: true }
+      level: { type: string, enum: ["01", "02", "03", "04", "05"], default: "03" }
+    request:
+      path: /land-complex/complexSchool/list
+      params: { "단지기본일련번호": "{{complex}}", "학교과정분류구분": "{{level}}", "페이지사용여부": "N", "현재페이지": "1", "페이지갯수": "50" }
+    result: { rows: dataBody.data }
+  - name: agents
+    description: "Real-estate agencies listing in the complex (중개업소명, 주소, 전화, 매물 수)."
+    input: { complex: { type: integer, required: true } }
+    request: { path: /land-complex/complexResteBrhs/list, params: { "단지기본일련번호": "{{complex}}" } }
+    result: { rows: dataBody.data }
+  - name: regions
+    description: "시군구 of a 시도 with their 법정동코드 (10 digits) and centre; then kbland_dong_complexes on a 법정동 code."
+    input: { sido: { type: string, required: true, description: "시도명, e.g. 서울특별시, 경기도" } }
+    request: { path: /land-complex/map/siGunGuAreaNameList, params: { "시도명": "{{sido}}" } }
+    result: { rows: dataBody.data }
+  - name: dong_complexes
+    description: "Complexes in one 법정동 (단지기본일련번호, 단지명, 매물종별구분명, 좌표)."
+    input: { code: { type: string, required: true, description: "법정동코드 of a 동 (10 digits, e.g. 1168010600 대치동; from kbland_search BUBCODE)" } }
+    request: { path: /land-complex/complexComm/hscmList, params: { "법정동코드": "{{code}}" } }
+    result: { rows: dataBody.data }
+  - name: map
+    description: "Complexes inside a map box with their average KB시세 (단지리스트: 단지명, 단지기본일련번호, 매매평균가·전세평균가 in 억, 매매평당가, 전세가율, 세대수, 준공년도, 매물개수). Keep the box small (about 1-2 km)."
+    input:
+      south: { type: number, required: true }
+      west: { type: number, required: true }
+      north: { type: number, required: true }
+      east: { type: number, required: true }
+      types: { type: string, default: "01,05,41", description: "물건종류: 01 아파트, 05 오피스텔, 41 재건축, 02 주상복합, 08 빌라" }
+    request:
+      method: POST
+      path: /land-complex/map/map250mBlwInfoList
+      json: { selectCode: "1,2,3", zoomLevel: 16, startLat: "{{south}}", startLng: "{{west}}", endLat: "{{north}}", endLng: "{{east}}", "물건종류": "{{types}}", "거래유형": "1,2,3", "매매시작값": "", "매매종료값": "", "보증금시작값": "", "보증금종료값": "" }
+    result: { rows: dataBody.data.단지리스트 }
+  - name: region_price
+    description: "Average KB시세 of the regions inside a map box (level 12-13 시군구, 14-15 동). Values in 만원 per 평 or 억 as the answer labels them."
+    input:
+      south: { type: number, required: true }
+      west: { type: number, required: true }
+      north: { type: number, required: true }
+      east: { type: number, required: true }
+      level: { type: integer, default: 12, description: "map zoom: 12 시군구, 14 동" }
+    request:
+      path: /land-price/price/regionPrice
+      params: { "법정동코드": "", "레벨": "{{level}}", "시세상태구분": "2", "시작위도지점": "{{south}}", "시작경도지점": "{{west}}", "종료위도지점": "{{north}}", "종료경도지점": "{{east}}", webCheck: "Y" }
+    result: { rows: dataBody.data }

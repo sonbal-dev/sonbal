@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "__PRODUCT__",
+  "description": "Lets __PRODUCT__ read pages and control tabs for your AI agent in your own browser, with your own sign-ins.",
+  "minimum_chrome_version": "125",
+  "permissions": ["background", "tabs", "scripting", "downloads", "storage", "alarms", "webNavigation", "declarativeNetRequest", "webRequest", "webRequestAuthProvider", "debugger", "contentSettings", "offscreen", "clipboardWrite"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["dialogs.js"], "run_at": "document_start", "all_frames": true, "world": "MAIN" }],
+  "action": { "default_title": "__PRODUCT__", "default_popup": "popup.html" }
+}

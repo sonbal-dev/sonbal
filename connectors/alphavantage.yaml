@@ -1,0 +1,47 @@
+sonbal: 1
+id: alphavantage
+kind: http
+title: Alpha Vantage
+category: equity
+docs: https://www.alphavantage.co/documentation/
+notes: "GET /query?function=TIME_SERIES_DAILY&symbol=IBM (also GLOBAL_QUOTE, SYMBOL_SEARCH&keywords=..., OVERVIEW, FX_DAILY&from_symbol=EUR&to_symbol=USD, economic indicators such as REAL_GDP, CPI, TREASURY_YIELD). The free tier allows about 25 requests a day, so no health request is declared; 'Note' and 'Information' answers are limit or plan messages and are reported as errors."
+
+hosts:
+  default: https://www.alphavantage.co
+
+credentials:
+  api_key:
+    label: API key
+    required: true
+    help: https://www.alphavantage.co/support/#api-key
+    env: [ALPHAVANTAGE_API_KEY]
+
+auth:
+  - { in: query, name: apikey, value: "{{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 60 }
+limits:
+  enforce: "1/s, 25/d"
+  documented: "Free: 25 requests/day (no per-minute limit documented). alphavantage.co/support (checked 2026-11-17)"
+errors:
+  - { when: { exists: Error Message }, message: "Alpha Vantage: {{Error Message}}" }
+  - { when: { exists: Note }, message: "Alpha Vantage: {{Note}}" }
+  - { when: { exists: Information }, message: "Alpha Vantage: {{Information}}" }
+
+tools:
+  - name: daily
+    description: "Daily OHLCV of one symbol (\"Time Series (Daily)\" keyed by date; not adjusted). compact = last 100 days."
+    input:
+      symbol: { type: string, required: true, description: "e.g. IBM, TSCO.LON" }
+      outputsize: { type: string, default: compact, enum: [compact, full], description: "full may need a paid plan" }
+    request:
+      path: /query
+      params: { function: TIME_SERIES_DAILY, symbol: "{{symbol|upper}}", outputsize: "{{outputsize}}" }
+  - name: quote
+    description: "Latest price, change and volume of one symbol (\"Global Quote\")."
+    input:
+      symbol: { type: string, required: true, description: "e.g. IBM" }
+    request:
+      path: /query
+      params: { function: GLOBAL_QUOTE, symbol: "{{symbol|upper}}" }

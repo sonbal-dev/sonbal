@@ -1,0 +1,49 @@
+sonbal: 1
+id: massive
+kind: http
+title: Massive (formerly Polygon.io)
+category: equity
+docs: https://massive.com/docs
+notes: "GET /v2/aggs/ticker/AAPL/range/1/day/2026-01-01/2026-11-14?adjusted=true&sort=asc (results: t epoch ms, o, h, l, c, v, vw), /v2/aggs/ticker/AAPL/prev, /v3/reference/tickers/AAPL, /v1/marketstatus/now. Free plan: end-of-day data with limited history depth: older ranges answer 403 NOT_AUTHORIZED 'Your plan doesn't include this data timeframe' (seen 2026-11-17 for 2023 data). The key goes in the Authorization header (Bearer)."
+
+hosts:
+  default: https://api.massive.com
+
+credentials:
+  api_key:
+    label: API key
+    required: true
+    help: https://massive.com/docs
+    env: [MASSIVE_API_KEY]
+
+auth:
+  - { in: header, name: Authorization, value: "Bearer {{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 30 }
+limits:
+  enforce: "5/min"
+  documented: "Stocks Basic ($0): 5 requests/minute per subscription (extra keys don't add capacity), 2 years history, end-of-day. 429 'exceeded the maximum requests per minute'. massive.com/pricing (checked 2026-11-17)"
+errors:
+  - { when: { in: { status: [ERROR, NOT_AUTHORIZED] } }, message: "Massive {{status}}: {{error|default:}}{{message|default:}}" }
+health: { path: /v1/marketstatus/now }
+
+tools:
+  - name: bars
+    description: "Aggregate bars of one ticker, oldest first (results: t epoch ms, o, h, l, c, v, vw, n; results is absent when the range has no bars, e.g. before listing)."
+    input:
+      symbol: { type: string, required: true, description: "e.g. AAPL" }
+      from: { type: string, required: true, description: "YYYY-MM-DD" }
+      to: { type: string, required: true, description: "YYYY-MM-DD" }
+      timespan: { type: string, default: day, enum: [minute, hour, day, week, month, quarter, year] }
+      multiplier: { type: integer, default: 1 }
+      adjusted: { type: boolean, default: true, description: "Split-adjusted" }
+    request:
+      path: "/v2/aggs/ticker/{{symbol|upper}}/range/{{multiplier}}/{{timespan}}/{{from}}/{{to}}"
+      params: { adjusted: "{{adjusted}}", sort: asc, limit: "50000" }
+  - name: previous_close
+    description: "Previous trading day's open, high, low, close and volume of one ticker."
+    input:
+      symbol: { type: string, required: true, description: "e.g. AAPL" }
+    request:
+      path: "/v2/aggs/ticker/{{symbol|upper}}/prev"

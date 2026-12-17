@@ -1,0 +1,40 @@
+sonbal: 1
+id: nasdaq
+kind: http
+title: Nasdaq Data Link
+category: macro
+docs: https://docs.data.nasdaq.com/
+notes: "GET /api/v3/datatables/<publisher>/<table>.json?<filters> (free tables only unless subscribed), e.g. /api/v3/datatables/WIKI/PRICES.json?ticker=AAPL&qopts.per_page=10. Rows are datatable.data (lists in the order of datatable.columns); meta.next_cursor_id pages on (qopts.cursor_id). qopts.columns=a,b picks columns. Time series: /api/v3/datasets/<database>/<dataset>/data.json."
+
+hosts:
+  default: https://data.nasdaq.com
+
+credentials:
+  api_key:
+    label: API key
+    required: true
+    help: https://data.nasdaq.com/sign-up
+    env: [NASDAQ_DATA_LINK_API_KEY]
+
+auth:
+  - { in: query, name: api_key, value: "{{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  enforce: "300/10s, 2000/10min, 50000/d"
+  documented: "Authenticated free: 300/10 s, 2,000/10 min, 50,000/day, 1 concurrent request (the official page moved; figures from the former official docs — medium confidence) (checked 2026-11-17)"
+health: { path: /api/v3/datatables/WIKI/PRICES.json, params: { ticker: AAPL, qopts.per_page: "1" } }
+
+tools:
+  - name: datatable
+    description: "Rows of one Nasdaq Data Link table: datatable.data holds lists in the order of datatable.columns; meta.next_cursor_id continues (pass it as cursor_id)."
+    input:
+      table: { type: string, required: true, description: "<publisher>/<table>, e.g. WIKI/PRICES" }
+      ticker: { type: string, description: "Ticker filter, for tables that have one" }
+      columns: { type: string, description: "Columns to return, comma-separated (qopts.columns)" }
+      per_page: { type: integer, default: 1000, description: "qopts.per_page" }
+      cursor_id: { type: string, description: "qopts.cursor_id from meta.next_cursor_id" }
+    request:
+      path: "/api/v3/datatables/{{table|upper|path}}.json"
+      params: { ticker: "{{ticker|upper}}", qopts.columns: "{{columns}}", qopts.per_page: "{{per_page}}", qopts.cursor_id: "{{cursor_id}}" }

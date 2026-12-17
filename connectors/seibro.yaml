@@ -1,0 +1,32 @@
+sonbal: 1
+id: seibro
+kind: http
+title: "SEIBro 오픈플랫폼 (한국예탁결제원 증권정보)"
+category: equity_kr
+docs: https://openplatform.seibro.or.kr/websquare/startup_control.jsp?w2xPath=/startup/intro/BIP_SUIW1012.xml
+notes: "Korea Securities Depository data: company info, stock issuance and dividends, bonds, derivative-linked securities (ELS/DLS), foreign securities held by Korean investors. One endpoint: GET /OpenPlatform/callOpenAPI.jsp?key=<key>&apiId=<API ID>&params=<NAME:value,NAME:value> (e.g. apiId=getShotnByMartN1&params=SHOTN_ISIN:005930). API IDs by service (calls a day each). 기업정보 (50,000): getIssucoCustnoByIsin (발행회사번호·회사명 from an ISIN; the starting point), getDivInfo, getDivSchedulInfo, getCostPaySchedul, getStddtInfo, getGmeetInfo, getGmeetMeasureInfo, getFmnmAltInfo, getOddLotInfo. 주식정보 (10,000): getShotnByMart (시장별 단축코드), getStkStatInfo (종목 상세), getStkListInfo (상장), getStkIncdecDetails (주식수 변동), getSlbDealingByIsin (대차거래), getUnlistCirclInfo (비상장 유통), getXrcStkStatInfo (CB/BW/EB 행사대상), getSafeDpDuty… (의무보호예수), getXrcStkOptionXrc… (CB/BW/EB 권리행사). 채권정보 (10,000): getBondIssuInfo, getBondStatInfo, getBondOptionXrcInfo (조기상환), getIntPayInfo (이자지급), getCDInfo, getCPInfo, getESTBInfo (단기사채), getShortmIssuInfo (단기금융증권 발행). 파생결합증권정보 (10,000): getAssetInfo, getAssetXrcInfo, getBassetUnredScale (기초자산별 미상환), getDerivCombiIsinInfo, getDerivCombiIssu… (발행내역), getRedCondiInfo (상환조건), getRedIsinInfo (상환종목). 외화증권정보 (20,000): getNationFrsecCusInfo, getNationFrsecSetl… (국가별 결제), getSecnFrsecCusInfo, getSecnFrsecSetlInfo. IDs ending in … are cut on the site's list; read the full ID on the API page. API IDs and their parameters are on each 'API 활용신청' page and in the SEIBro 오픈플랫폼 이용가이드. Answers are XML (<SeibroAPI><vector><data><result>...); an error comes as <header><error><code value=.../><content value=.../></error> (999 비정상적인 접근: bad key or an API not approved). The key is issued at once (인증키 발급/관리), but every API must be applied for with a corporate certificate (법인 인증서) and approved by KSD before it answers."
+hosts:
+  default: https://seibro.or.kr
+credentials:
+  api_key:
+    label: API key (인증키)
+    required: true
+    help: https://openplatform.seibro.or.kr/websquare/startup_control.jsp?w2xPath=/startup/certi/BIP_SUCW2005.xml
+    env: [SEIBRO_API_KEY]
+auth:
+  - { in: query, name: key, value: "{{secret.api_key}}" }
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  documented: "Per API a day: 기업정보 50,000, 주식·채권·파생결합 10,000, 외화증권 20,000 (신청내역 2026-12-16); no fee until KSD announces one (이용절차, checked 2026-12-16)."
+errors:
+  - { when: { contains: "<error>" }, message: "SEIBro error (see <header><error> in data: code and content)" }
+tools:
+  - name: call
+    description: "Call one SEIBro API by its ID with NAME:value parameters (XML answer: SeibroAPI > vector > data > result)."
+    input:
+      api: { type: string, required: true, description: "apiId, e.g. getShotnByMartN1" }
+      params: { type: string, default: "", description: "NAME:value pairs separated by commas, e.g. SHOTN_ISIN:005930" }
+    request:
+      path: /OpenPlatform/callOpenAPI.jsp
+      params: { apiId: "{{api}}", params: "{{params}}" }

@@ -1,0 +1,15 @@
+{
+  "numStartups": 3,
+  "mcpServers": {
+    "Notes Server": { "type": "stdio", "command": "npx", "args": ["-y", "notes-mcp", "--api-key", "argkeyvalue123456789"], "env": { "NOTES_TOKEN": "notes-token-value-abc", "LOG_LEVEL": "debug" } },
+    "web-api": { "type": "http", "url": "https://mcp.example.test/mcp?token=urltokenvalue999", "headers": { "Authorization": "Bearer header-bearer-value-55" } },
+    "old-sse": { "type": "sse", "url": "https://sse.example.test/sse" },
+    "sonbal": { "command": "sonbal", "args": ["mcp"] }
+  },
+  "projects": {
+    "/work/project-a": { "mcpServers": {
+      "notes-server": { "command": "npx", "args": ["-y", "notes-mcp", "--api-key", "argkeyvalue123456789"], "env": { "NOTES_TOKEN": "notes-token-value-abc", "LOG_LEVEL": "debug" } },
+      "Notes-Server": { "command": "node", "args": ["other.js"] }
+    } }
+  }
+}

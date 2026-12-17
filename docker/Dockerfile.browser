@@ -1,0 +1,41 @@
+# Sonbal hub image with a browser: the base image plus Debian's Chromium, so the hub renders pages itself and drives it
+# for hub sessions (browser control, B5). Chromium runs as another OS user (sonbal-browser) that cannot read the vault,
+# the master key or the config in /data; only /data/browser is shared (group-owned). The daemon starts it through one
+# sudo rule. Build from the repository root (the base image first):
+#   docker build -f docker/Dockerfile -t sonbal .
+#   docker build -f docker/Dockerfile.browser -t sonbal:browser .
+# Environment names (SONBAL_*) and the CLI name follow src/brand.ts.
+
+ARG BASE=sonbal
+
+# The pinned engines (agent-browser and playwright-core), fetched with their hash checks for this build's architecture.
+FROM node:26-slim AS engines
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY scripts/engines-fetch.mjs ./scripts/
+COPY src/web/control/engines.json ./src/web/control/
+RUN node scripts/engines-fetch.mjs --out /opt/sonbal
+
+FROM ${BASE}
+USER root
+# Chromium installs as /usr/bin/chromium, which the browser finder knows.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends chromium fonts-noto-cjk sudo \
+    && rm -rf /var/lib/apt/lists/*
+# The browser's user and group; node joins the group to share /data/browser with it (3770: sticky, so the browser's user
+# cannot replace node's entries; node's own files stay in /data/state).
+RUN groupadd --system sonbal-browser \
+    && useradd --system --gid sonbal-browser --create-home --shell /usr/sbin/nologin sonbal-browser \
+    && usermod -aG sonbal-browser node
+COPY --chmod=0755 docker/sonbal-chromium /usr/local/bin/sonbal-chromium
+COPY --chmod=0755 docker/sonbal-chromium-stop /usr/local/bin/sonbal-chromium-stop
+COPY --chmod=0440 docker/sudoers-sonbal-browser /etc/sudoers.d/sonbal-browser
+# Prefetched read-only: no download at run time, and the engines are not in the volume the browser's user shares.
+COPY --from=engines /opt/sonbal /opt/sonbal
+# A container has no user namespaces for Chrome's sandbox. The profile lives in /data/browser/profile (SONBAL_HOME).
+ENV SONBAL_BROWSER_NO_SANDBOX=1 \
+    SONBAL_BROWSER_RUN_AS=sonbal-browser \
+    SONBAL_ENGINES_DIR=/opt/sonbal/engines \
+    SONBAL_MODULES_DIR=/opt/sonbal/modules
+USER node

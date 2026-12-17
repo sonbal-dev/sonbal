@@ -1,0 +1,56 @@
+sonbal: 1
+id: kis
+kind: http
+title: Korea Investment & Securities Open API
+category: equity_kr
+docs: https://apiportal.koreainvestment.com
+notes: "Paths start with /uapi/ and need headers.tr_id (e.g. FHKST01010100 for the domestic stock price). Own-account paths (/trading/) need account=<profile>: the profile's account_no fills CANO and ACNT_PRDT_CD, so pass neither. The profile \"paper\" uses the paper-trading host (which needs its own app key); profiles named paper_<x> or paper-<x> (another paper account, e.g. paper_fo) use the paper host too, with their own keys. Paging: when upstream tr_cont is M or F, call again with headers.tr_cont=N and the CTX_AREA_* values from data. rt_cd other than 0 is reported as an error with msg_cd and msg1; EGW00201 (calls per second exceeded) is rate_limited with retry_in_s; EGW00301/EGW00302 (check the previous transaction) end a write or trade as outcome_unknown, never resent; invalid or missing app key, secret or customer key (EGW00102-00105, EGW00304) is not_configured; certain request errors (e.g. EGW00213, a real tr_id on the paper host) are bad_request. Paper profiles are paced at 1 call per 0.5 s; calls are counted per app key, so profiles that use the default keys share one limit. Tools: kis_quote (domestic and overseas stock, domestic and overseas futures), kis_daily (bars), kis_balance (10 account inquiry kinds, account=<profile>; on paper only domestic_stock, overseas_stock, overseas_stock_present and domestic_futures, with V tr_ids; tr_cont=N pages) and kis_order_status (domestic orders and fills, last 3 months) are inquiries; kis_order (domestic cash order, limit or market) and kis_cancel are trades on the real host (they wait for the user's approval and are sent once) and writes with account=paper or a paper_<x> profile (no approval; tr_ids VTTC...). KIS has no client order id: after an unclear outcome, check kis_order_status before ordering again. The response header tr_cont is in upstream.tr_cont. On paper, overseas stock orders take limit orders only, and OVRS_EXCG_CD NASD means Nasdaq only (all US on real). Every other POST on the real host is a trade too. Access tokens are issued and refreshed by the connector and kept in the vault; /oauth2/tokenP, /oauth2/revokeP, /oauth2/Approval and /uapi/hashkey are internal and refused (hashkey is optional and not used)."
+
+hosts:
+  real: https://openapi.koreainvestment.com:9443
+  paper: https://openapivts.koreainvestment.com:29443
+profiles:
+  paper: { host: paper }
+
+credentials:
+  app_key:
+    label: App key
+    profiles: true
+    env: [KIS_APP_KEY, "KIS_ACCOUNT_{PROFILE}_APP_KEY"]
+  app_secret:
+    label: App secret
+    profiles: true
+    env: [KIS_APP_SECRET, "KIS_ACCOUNT_{PROFILE}_APP_SECRET"]
+  account_no:
+    label: Account number (12345678-01 or 10 digits)
+    secret: false
+    required: false
+    profiles: true
+    env: ["KIS_ACCOUNT_{PROFILE}"]
+  hts_id:
+    label: HTS ID (for the realtime fill notices; the ID you sign in to the KIS HTS/MTS with)
+    secret: false
+    required: false
+    env: [KIS_HTS_ID]
+  customer_type:
+    label: Customer type (P personal, B corporate; default P)
+    secret: false
+    required: false
+    env: [KIS_CUSTOMER_TYPE]
+
+headers_allowed: [tr_id, tr_cont]
+money: true
+effects:
+  - { match: { method: POST, path: /oauth2/tokenP }, effect: read }
+  - { match: { method: POST, path: /oauth2/Approval }, effect: read }
+  - { match: { host: paper, method: "POST|PUT|PATCH|DELETE" }, effect: write }
+
+cache: { ttl: 2 }
+limits:
+  enforce: "15/s"
+  hosts: { paper: "1/0.5s" }
+  documented: "Per app key. open-trading-api kis_auth.py: minimum interval 0.05 s real, 0.5 s paper; EGW00201 when exceeded (checked 2026-11-18). Enforced per app key (profiles that use the default keys share one limit): 15/s real, 1 per 0.5 s on the paper host. Token: valid 24 h, about 1 issuance/minute (EGW00133), kept in the vault. apiportal.koreainvestment.com (checked 2026-11-17)"
+health:
+  path: /uapi/domestic-stock/v1/quotations/inquire-price
+  params: { FID_COND_MRKT_DIV_CODE: J, FID_INPUT_ISCD: "005930" }
+  headers: { tr_id: FHKST01010100 }

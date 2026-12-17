@@ -1,0 +1,51 @@
+sonbal: 1
+id: twelvedata
+kind: http
+title: Twelve Data
+category: equity
+docs: https://twelvedata.com/docs
+notes: "GET /time_series?symbol=AAPL&interval=1day&start_date=2026-01-01 (interval 1min..1month; end_date is exclusive; outputsize up to 5000), /quote?symbol=AAPL, /price?symbol=AAPL, /symbol_search?symbol=..., /api_usage. Each symbol costs credits (headers api-credits-used/left). status: error answers are reported as errors; a range with no bars (e.g. before listing) answers with an error too. The key goes in the Authorization header."
+
+hosts:
+  default: https://api.twelvedata.com
+
+credentials:
+  api_key:
+    label: API key
+    required: true
+    help: https://twelvedata.com/account/api-keys
+    env: [TWELVEDATA_API_KEY]
+
+auth:
+  - { in: header, name: Authorization, value: "apikey {{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 30 }
+limits:
+  enforce: "8/min, 800/d"
+  documented: "Basic: 8 API credits/minute, 800/day (00:00 UTC reset); /time_series costs 1 credit per symbol. Headers api-credits-used/left; 429 when exhausted. twelvedata.com/pricing (checked 2026-11-17)"
+errors:
+  - { when: { eq: { status: error } }, message: "Twelve Data {{code}}: {{message}}" }
+health: { path: /api_usage }
+
+tools:
+  - name: time_series
+    description: "OHLCV bars of one symbol, oldest first (rows of values: datetime, open, high, low, close, volume as text). end_date is exclusive."
+    input:
+      symbol: { type: string, required: true, description: "e.g. AAPL, EUR/USD, BTC/USD" }
+      interval: { type: string, default: 1day, enum: [1min, 5min, 15min, 30min, 45min, 1h, 2h, 4h, 1day, 1week, 1month] }
+      start_date: { type: string, description: "YYYY-MM-DD or YYYY-MM-DD hh:mm:ss" }
+      end_date: { type: string, description: "Exclusive" }
+      outputsize: { type: integer, default: 5000, description: "1-5000 bars" }
+    request:
+      path: /time_series
+      params: { symbol: "{{symbol|upper}}", interval: "{{interval}}", start_date: "{{start_date}}", end_date: "{{end_date}}", outputsize: "{{outputsize}}", order: ASC }
+    result:
+      rows: values
+  - name: quote
+    description: "Latest quote of one symbol: open, high, low, close, volume, previous_close, change, percent_change, 52-week range."
+    input:
+      symbol: { type: string, required: true, description: "e.g. AAPL" }
+    request:
+      path: /quote
+      params: { symbol: "{{symbol|upper}}" }

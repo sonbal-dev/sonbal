@@ -1,0 +1,42 @@
+sonbal: 1
+id: gyeonggi
+kind: http
+title: "Gyeonggi Data Dream (경기데이터드림)"
+category: korea
+docs: https://data.gg.go.kr/portal/openapi/introPage.do
+notes: "GET /<service>?pIndex=<page>&pSize=<rows, at most 1000>&<filters>, e.g. /RegionMnyFacltStus?SIGUN_NM=수원시 (지역화폐 가맹점). Service names and their filter parameters (SIGUN_NM, SIGUN_CD, ...) are on each dataset's Open API tab on data.gg.go.kr. The answer is {<service>: [{head: [{list_total_count}, {RESULT: {CODE, MESSAGE}}, {api_version}]}, {row: [...]}]}; raise pIndex while pIndex*pSize < list_total_count. A top-level RESULT (INFO-200 no data, ERROR-290 bad key, ERROR-300 missing argument, ...) is reported as an error. Type=json is added to every call. Without a key the site answers only a few sample rows, so register the key."
+
+hosts:
+  default: https://openapi.gg.go.kr
+
+credentials:
+  api_key:
+    label: API key (인증키)
+    required: true
+    help: https://data.gg.go.kr/portal/openapi/introPage.do
+    env: [GYEONGGI_API_KEY]
+
+auth:
+  - { in: query, name: KEY, value: "{{secret.api_key}}" }
+
+defaults:
+  params: { Type: json }
+headers_allowed: []
+cache: { ttl: 300 }
+limits:
+  documented: "At most 1,000 rows per call (pSize). data.gg.go.kr Open API (checked 2026-12-15)"
+errors:
+  - { when: { exists: RESULT.CODE }, message: "Gyeonggi {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
+health: { path: /RegionMnyFacltStus, params: { pIndex: "1", pSize: "1" } }
+
+tools:
+  - name: data
+    description: "Rows of one Gyeonggi Open API service ({service}[0].head has list_total_count and RESULT; {service}[1].row the rows)."
+    input:
+      service: { type: string, required: true, description: "Service name, case-sensitive, e.g. RegionMnyFacltStus" }
+      page: { type: integer, default: 1, description: "pIndex" }
+      rows: { type: integer, default: 100, description: "pSize, at most 1000" }
+      sigun: { type: string, description: "SIGUN_NM filter (시군명, e.g. 수원시), when the service has it" }
+    request:
+      path: "/{{service|path}}"
+      params: { pIndex: "{{page}}", pSize: "{{rows}}", SIGUN_NM: "{{sigun}}" }

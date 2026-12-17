@@ -1,0 +1,54 @@
+sonbal: 1
+id: bea
+kind: http
+title: U.S. Bureau of Economic Analysis
+category: macro
+docs: https://apps.bea.gov/api/_pdf/bea_web_service_api_user_guide.pdf
+notes: "GET /api/data?method=GetData&DataSetName=NIPA&TableName=T10101&Frequency=Q&Year=2025,2026 (ResultFormat=JSON is added). Discover: method=GETDATASETLIST, method=GetParameterList&DataSetName=NIPA, method=GetParameterValues&DataSetName=NIPA&ParameterName=TableName. Data rows are at BEAAPI.Results.Data; DataValue is text with thousands separators, scaled by UNIT_MULT (power of 10). BEAAPI.Error or Results.Error is reported as an error."
+
+hosts:
+  default: https://apps.bea.gov
+
+credentials:
+  api_key:
+    label: UserID (API key)
+    required: true
+    help: https://apps.bea.gov/API/signup/
+    env: [BEA_API_KEY]
+
+auth:
+  - { in: query, name: UserID, value: "{{secret.api_key}}" }
+
+defaults:
+  params: { ResultFormat: JSON }
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  enforce: "90/min"
+  documented: "100 requests/min, 100 MB/min, 30 errors/min per UserID; over → 429 + Retry-After, ~1 min timeout. BEA API user guide (2026-04-20 ed.) (checked 2026-11-17)"
+errors:
+  - { when: { exists: BEAAPI.Error }, message: "BEA error: {{BEAAPI.Error}}" }
+  - { when: { exists: BEAAPI.Results.Error }, message: "BEA error: {{BEAAPI.Results.Error}}" }
+health: { path: /api/data, params: { method: GETDATASETLIST } }
+
+tools:
+  - name: nipa
+    description: "One NIPA table (national accounts: GDP, income, prices) as rows of BEAAPI.Results.Data (LineNumber, LineDescription, SeriesCode, TimePeriod, DataValue, CL_UNIT, UNIT_MULT, METRIC_NAME)."
+    input:
+      table: { type: string, required: true, description: "TableName, e.g. T10101 (real GDP % change), T10105 (GDP), T20304 (PCE price index)" }
+      frequency: { type: string, default: Q, enum: [A, Q, M], description: "A annual, Q quarterly, M monthly" }
+      year: { type: string, default: X, description: "Years joined with ',' (2025,2026), or X for all" }
+    request:
+      path: /api/data
+      params: { method: GetData, DataSetName: NIPA, TableName: "{{table|upper}}", Frequency: "{{frequency}}", Year: "{{year}}" }
+    result:
+      rows: BEAAPI.Results.Data
+      fields: [TableName, LineNumber, LineDescription, SeriesCode, TimePeriod, DataValue, CL_UNIT, UNIT_MULT, METRIC_NAME, NoteRef]
+  - name: parameter_values
+    description: "Allowed values of one parameter of a BEA dataset (e.g. the TableName values of NIPA)."
+    input:
+      dataset: { type: string, default: NIPA, description: "DataSetName, e.g. NIPA, NIUnderlyingDetail, Regional, ITA, GDPbyIndustry" }
+      parameter: { type: string, default: TableName, description: "ParameterName, e.g. TableName, LineCode, GeoFips" }
+    request:
+      path: /api/data
+      params: { method: GetParameterValues, DataSetName: "{{dataset}}", ParameterName: "{{parameter}}" }

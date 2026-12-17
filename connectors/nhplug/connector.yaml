@@ -1,0 +1,56 @@
+sonbal: 1
+id: nhplug
+kind: http
+title: NH Investment & Securities PLUG Open API (Namuh, N2)
+category: equity_kr
+docs: https://www.nhplug.com
+notes: "Every call is a POST of {\"Input_0\": {...}} to a path such as /krstock/quote/v1/currentPrice; pass the Input_0 fields as params (get) or body (send). One app key covers all the user's accounts: own-account paths (/<asset>/inquiry/..., /<asset>/order/...) need account=<profile>, whose account_no fills act_no (never pass act_no yourself); nhplug_accounts lists the accounts the key sees. Orders (any path with /order/) are trades on the real host (approval, sent once) and writes on the mock host (account=paper or paper_<x>). The N2 brand uses profile n2 (and n2paper for its mock host) with its own keys. Errors come with an HTTP status: 429 (IGW42902) is rate_limited, 401 or IGW40043 an invalid token (re-issued once; re-issuing sends the user a security alert, so tokens are kept in the vault and reused for 24 h), IGW40031 (invalid app key) not_configured. Paging: upstream cts and cts_flag; call again with headers.cts=<cts> while cts_flag is Y. Tools: nhplug_quote, nhplug_balance, nhplug_accounts are reads; nhplug_order is a trade (writes on mock)."
+
+hosts:
+  real: https://api.nhplug.com:8443
+  mock: https://moapi.nhplug.com:8443
+  n2: https://api.n2plug.com:8443
+  n2mock: https://moapi.n2plug.com:8443
+profiles:
+  paper: { host: mock }
+  n2: { host: n2 }
+  n2paper: { host: n2mock }
+
+credentials:
+  app_key:
+    label: App key
+    profiles: true
+    env: [NHPLUG_APP_KEY, "NHPLUG_ACCOUNT_{PROFILE}_APP_KEY"]
+  app_secret:
+    label: App secret key
+    profiles: true
+    env: [NHPLUG_APP_SECRET, "NHPLUG_ACCOUNT_{PROFILE}_APP_SECRET"]
+  account_no:
+    label: Account number (as nhplug_accounts lists it)
+    secret: false
+    required: false
+    profiles: true
+    env: ["NHPLUG_ACCOUNT_{PROFILE}"]
+
+key_expiry:
+  renew: https://www.nhplug.com
+
+headers_allowed: [cts]
+money: true
+effects:
+  # Token issuance is the connector's own (prepare refuses /oauth2/ from callers); the real hosts issue for the mock hosts.
+  - { match: { method: POST, path: /oauth2/token }, effect: read }
+  - { match: { host: mock, method: POST, path: "/*/order/*" }, effect: write }
+  - { match: { host: n2mock, method: POST, path: "/*/order/*" }, effect: write }
+  - { match: { method: POST, path: "/*/order/*" }, effect: trade }
+  - { match: { method: POST, path: "/*/quote/*" }, effect: read }
+  - { match: { method: POST, path: "/*/inquiry/*" }, effect: read }
+  - { match: { method: POST, path: /n2/acctinfo }, effect: read }
+
+cache: { ttl: 2 }
+limits:
+  enforce: "4/s"
+  documented: "About 5 calls per second measured (429 / IGW42902 beyond); the official SDK paces 4/s. Token valid 24 h; each issuance sends the user a security alert. PLUG-OpenAPI/nhplug-sdk (checked 2026-12-12)"
+health:
+  path: /krstock/quote/v1/currentPrice
+  params: { iem_cd: "005930", market_cd: KRX }

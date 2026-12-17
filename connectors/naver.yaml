@@ -1,0 +1,114 @@
+sonbal: 1
+id: naver
+kind: http
+title: "Naver Open API (네이버 데이터랩 검색어트렌드·로그인 API)"
+category: search
+docs: https://developers.naver.com/docs/serviceapi/datalab/search/search.md
+notes: "Search trend: POST /v1/datalab/search with a JSON body {startDate, endDate (yyyy-mm-dd, from 2016-01-01), timeUnit date|week|month, keywordGroups [{groupName, keywords [..20]} ..5], device pc|mo, gender m|f, ages ['1'..'11']}; values are relative (100 = the peak in the answer). Sign-in APIs (the user's own Naver account, after oauth_connect(naver)): GET /v1/nid/me (profile), POST /v1/cafe/{clubid}/members (join), POST /v1/cafe/{clubid}/menu/{menuid}/articles (post), POST /calendar/createSchedule.json (add an event); the tools profile, cafe_join, cafe_post and calendar_add build their form bodies. The app needs 데이터랩 (검색어트렌드), 네이버 로그인, 카페 and 캘린더 added and the callback URL that describe(naver).oauth.callback_url shows; before Naver's review only the app's own admins and members can sign in. Naver search (/v1/search/*) and DataLab shopping insight (/v1/datalab/shopping/*) are not offered: Naver no longer adds them to new apps (\"신규로 등록할 수 없는 API\", 2026-12-15; such calls answer 401 errorCode 024), and its API terms (effective 2026-09-07) forbid putting search results into AI. For web search use kakao_search; for news read the publishers' pages with read_url."
+
+hosts:
+  default: https://openapi.naver.com
+
+credentials:
+  client_id:
+    label: Client ID
+    required: true
+    help: https://developers.naver.com/apps/#/register
+    env: [NAVER_CLIENT_ID]
+  client_secret:
+    label: Client Secret
+    required: true
+    help: https://developers.naver.com/apps/#/list
+    env: [NAVER_CLIENT_SECRET]
+
+auth:
+  - { in: header, name: X-Naver-Client-Id, value: "{{secret.client_id}}" }
+  - { in: header, name: X-Naver-Client-Secret, value: "{{secret.client_secret}}" }
+
+# Sign-in APIs (developers.naver.com/docs/login/devguide, checked 2026-12-15): authorization code; the token request
+# and the revocation (grant_type=delete) take every value as a query parameter; an access token lasts 1 hour.
+oauth2:
+  authorize_url: https://nid.naver.com/oauth2.0/authorize
+  token_url: https://nid.naver.com/oauth2.0/token
+  client_id: "{{secret.client_id}}"
+  client_secret: "{{secret.client_secret}}"
+  token_method: GET
+  token_params: { state: "{{state}}" }
+  revoke: { url: https://nid.naver.com/oauth2.0/token, method: GET, params: { grant_type: delete, access_token: "{{access_token}}", service_provider: NAVER } }
+  paths: ["/v1/nid/*", "/v1/cafe/*", "/calendar/*"]
+
+effects:
+  - { match: { method: POST, path: "/v1/datalab/*" }, effect: read }
+  - { match: { method: POST, path: "/v1/cafe/*" }, effect: write }
+  - { match: { method: POST, path: "/calendar/*" }, effect: write }
+headers_allowed: [content-type]
+cache: { ttl: 300 }
+limits:
+  enforce: "1000/d"
+  documented: "DataLab search trend 1,000 calls/day, counted per client ID. developers.naver.com/products/intro/plan (checked 2026-12-14)"
+errors:
+  - { when: { exists: errorCode }, message: "Naver {{errorCode}}: {{errorMessage}}" }
+health: { path: /v1/datalab/search, method: POST, json: { startDate: "2026-01-01", endDate: "2026-01-31", timeUnit: month, keywordGroups: [{ groupName: "코스피", keywords: ["코스피"] }] } }
+
+tools:
+  - name: search_trend
+    description: "Naver DataLab search trend: relative search volume (0-100, 100 = the highest point in this answer) of up to 5 keyword groups over time (results[].data[]: period, ratio)."
+    input:
+      start: { type: string, required: true, description: "yyyy-mm-dd, from 2016-01-01" }
+      end: { type: string, required: true, description: "yyyy-mm-dd" }
+      unit: { type: string, default: week, enum: [date, week, month] }
+      groups: { type: array, required: true, description: "Keyword groups, up to 5: [{groupName: '삼성전자', keywords: ['삼성전자', '삼전']}]" }
+      device: { type: string, enum: [pc, mo], description: "Leave out for all devices" }
+      gender: { type: string, enum: [m, f], description: "Leave out for both" }
+      ages: { type: array, description: "Age bands '1' (0-12) to '11' (60+); leave out for all" }
+    request:
+      method: POST
+      path: /v1/datalab/search
+      json: { startDate: "{{start}}", endDate: "{{end}}", timeUnit: "{{unit}}", keywordGroups: "{{groups}}", device: "{{device}}", gender: "{{gender}}", ages: "{{ages}}" }
+    result:
+      rows: results
+  - name: profile
+    description: "The signed-in Naver user's profile (needs oauth_connect(\"naver\")): id and the items the user allowed (name, email, nickname, ...)."
+    request:
+      path: /v1/nid/me
+  - name: cafe_join
+    description: "Join a Naver cafe as the signed-in user (a write). clubid is the cafe's number id."
+    effect: write
+    input:
+      clubid: { type: string, required: true, description: "Cafe number id" }
+      nickname: { type: string, required: true, description: "Nickname in the cafe" }
+    request:
+      method: POST
+      path: "/v1/cafe/{{clubid}}/members"
+      headers: { content-type: application/x-www-form-urlencoded }
+      form: { nickname: "{{nickname|urlencode}}" }
+  - name: cafe_post
+    description: "Post an article to a board of a Naver cafe as the signed-in user (a write; the user must be a member). Text only."
+    effect: write
+    input:
+      clubid: { type: string, required: true, description: "Cafe number id" }
+      menuid: { type: string, required: true, description: "Board (menu) number id; not a product board" }
+      subject: { type: string, required: true, description: "Title" }
+      content: { type: string, required: true, description: "Body (HTML allowed)" }
+    request:
+      method: POST
+      path: "/v1/cafe/{{clubid}}/menu/{{menuid}}/articles"
+      headers: { content-type: application/x-www-form-urlencoded }
+      form: { subject: "{{subject|urlencode}}", content: "{{content|urlencode}}" }
+  - name: calendar_add
+    description: "Add an event to the signed-in user's default Naver calendar (a write). Times are Asia/Seoul, yyyymmddThhmmss."
+    effect: write
+    input:
+      title: { type: string, required: true, description: "Event title" }
+      start: { type: string, required: true, description: "Start, yyyymmddThhmmss, e.g. 20261216T140000" }
+      end: { type: string, required: true, description: "End, yyyymmddThhmmss" }
+      description: { type: string, default: "", description: "Details" }
+      location: { type: string, default: "", description: "Place" }
+      uid: { type: string, required: true, description: "A unique id for the event (any new string, e.g. a UUID)" }
+    request:
+      method: POST
+      path: /calendar/createSchedule.json
+      headers: { content-type: application/x-www-form-urlencoded }
+      form:
+        calendarId: defaultCalendarId
+        scheduleIcalString: "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:Naver Calendar\nCALSCALE:GREGORIAN\nBEGIN:VTIMEZONE\nTZID:Asia/Seoul\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZNAME:GMT+09:00\nTZOFFSETFROM:+0900\nTZOFFSETTO:+0900\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSEQUENCE:0\nCLASS:PUBLIC\nTRANSP:OPAQUE\nUID:{{uid}}\nDTSTART;TZID=Asia/Seoul:{{start}}\nDTEND;TZID=Asia/Seoul:{{end}}\nSUMMARY:{{title}}\nDESCRIPTION:{{description}}\nLOCATION:{{location}}\nEND:VEVENT\nEND:VCALENDAR"

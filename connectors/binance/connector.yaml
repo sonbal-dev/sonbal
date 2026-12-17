@@ -1,0 +1,73 @@
+sonbal: 1
+id: binance
+kind: http
+title: Binance
+category: crypto
+docs: https://developers.binance.com/docs
+notes: "The host is picked from the path prefix (/api and /sapi: spot, /fapi and /futures/data: USDS-M futures, /dapi: COIN-M futures, /papi: Portfolio Margin). Account (USER_DATA) paths are signed automatically in the core; public market data needs no keys. Orders, cancels, transfers and withdrawals are trades: binance_order and binance_cancel wait for the user's approval and are sent once, with newClientOrderId ap<approval id> unless one is given; binance_order_status looks an order up. account=testnet sends the same paths to the Binance testnet (spot testnet.binance.vision, USD-M demo-fapi, COIN-M demo-dapi) with the testnet profile's own keys, as plain writes with no approval; profiles named testnet_<x> or testnet-<x> (another testnet account) do the same with their own keys. Portfolio Margin (/papi/) has no testnet. A test order (POST /api/v3/order/test, /fapi/v1/order/test) only validates and is a read."
+
+hosts:
+  api: https://api.binance.com
+  fapi: https://fapi.binance.com
+  dapi: https://dapi.binance.com
+  papi: https://papi.binance.com
+  testnet_api: https://testnet.binance.vision
+  demo_fapi: https://demo-fapi.binance.com
+  demo_dapi: https://demo-dapi.binance.com
+# The testnet profile declares a testnet host, so it never borrows the default (live) keys; neither do testnet_<x> and
+# testnet-<x>, which inherit its host. The code maps each live host to its testnet (api -> testnet_api, fapi ->
+# demo_fapi, dapi -> demo_dapi) and refuses papi.
+profiles:
+  testnet: { host: demo_fapi }
+routes:
+  - { prefix: /papi/, host: papi }
+  - { prefix: /fapi/, host: fapi }
+  - { prefix: /futures/data/, host: fapi }
+  - { prefix: /dapi/, host: dapi }
+  - { prefix: /sapi/, host: api }
+  - { prefix: /api/, host: api }
+
+credentials:
+  api_key:
+    label: API key
+    required: false
+    env: [BINANCE_API_KEY]
+  api_secret:
+    label: API secret
+    required: false
+    env: [BINANCE_API_SECRET]
+
+money: true
+effects:
+  # First match wins. The testnet hosts come first: their orders move no real money.
+  - { match: { host: testnet_api, method: "POST|PUT|DELETE" }, effect: write }
+  - { match: { host: demo_fapi, method: "POST|PUT|DELETE" }, effect: write }
+  - { match: { host: demo_dapi, method: "POST|PUT|DELETE" }, effect: write }
+  # A user data stream key only opens a read-only stream of the account's own events (USER_STREAM).
+  - { match: { method: "POST|PUT|DELETE", path: /papi/v1/listenKey }, effect: read }
+  # A test order is validated and never reaches the matching engine (spot and USD-M only; exact paths).
+  - { match: { method: POST, path: /api/v3/order/test }, effect: read }
+  - { match: { method: POST, path: /fapi/v1/order/test }, effect: read }
+  - { match: { method: "POST|PUT|DELETE", path: "*/order" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "*/order/*" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "*/batchOrders" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "*/allOpenOrders" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "*/openOrders" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/sapi/v1/capital/withdraw/*" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/sapi/v1/asset/transfer" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/sapi/v1/futures/transfer" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "*/orderList*" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/sapi/v1/margin/loan" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/sapi/v1/margin/repay" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/sapi/v1/margin/borrow-repay" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/sapi/v1/margin/transfer" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/sapi/v1/sub-account/*transfer*" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/papi/v1/marginLoan" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/papi/v1/asset-collection" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE", path: "/papi/v1/bnb-transfer" }, effect: trade }
+
+cache: { ttl: 3 }
+limits:
+  enforce: "15/s, 1000/min"
+  documented: "Request WEIGHT per IP: USDⓈ-M 2,400/min, spot 6,000/min, Portfolio Margin 6,000/min (weights vary: premiumIndex all-symbols 10, depth up to 20). Watch upstream.used_weight[\"x-mbx-used-weight-1m\"]. 429 → back off (Retry-After); continuing after 429 → 418 IP ban (2 min–3 days). exchangeInfo + developers.binance.com (checked 2026-11-17)"
+health: { path: /fapi/v1/time }

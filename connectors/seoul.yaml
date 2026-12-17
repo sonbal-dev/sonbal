@@ -1,0 +1,65 @@
+sonbal: 1
+id: seoul
+kind: http
+title: "Seoul Open Data Plaza (서울 열린데이터광장)"
+category: korea
+docs: https://data.seoul.go.kr/together/guide/useGuide.do
+notes: "The key is a path segment: GET /{key}/json/<service>/<start row>/<end row>/<extra arguments in order>, e.g. /{key}/json/CardSubwayStatsNew/1/100/20251101. Service names are case-sensitive and are on each dataset's Open API tab on data.seoul.go.kr (e.g. tbLnOpendataRtmsV real estate deals, CardSubwayStatsNew subway riders per station, citydata real-time city data). At most 1,000 rows per call: page with start/end. The answer is {<service>: {list_total_count, RESULT, row: [...]}}; a top-level RESULT (e.g. INFO-200 no data, ERROR-500) is reported as an error. The API is served over plain http on port 8088 (the key travels unencrypted, as the provider requires). Real-time subway (a separate key, 실시간 지하철 인증키): seoul_subway_arrival (arrivals at a station) and seoul_subway_position (trains on a line), or GET /api/subway/{subway_key}/json/<realtimeStationArrival|realtimePosition>/<start from 0>/<end>/<station or line name>; realtimeStationArrival/ALL gives every station. Correct arrival times by now minus recptnDt (when the data was made); stations outside Seoul are not served."
+
+hosts:
+  default: http://openapi.seoul.go.kr:8088
+  subway: http://swopenapi.seoul.go.kr
+routes:
+  - { prefix: /api/subway/, host: subway }
+
+credentials:
+  api_key:
+    label: General API key (일반 인증키)
+    required: true
+    help: https://data.seoul.go.kr/together/mypage/actkeyMain.do
+    env: [SEOUL_API_KEY]
+  subway_key:
+    label: Real-time subway API key (실시간 지하철 인증키; only for the subway tools)
+    required: false
+    help: https://data.seoul.go.kr/together/mypage/actkeyMain.do
+    env: [SEOUL_SUBWAY_KEY]
+
+auth:
+  - { in: path, name: key, value: "{{secret.api_key}}" }
+  - { in: path, name: subway_key, value: "{{secret.subway_key}}" }
+
+headers_allowed: []
+cache: { ttl: 300 }
+limits:
+  documented: "At most 1,000 rows per call; the real-time subway key 1,000 calls/day. data.seoul.go.kr Open API 소개 (checked 2026-12-14)"
+errors:
+  - { when: { exists: RESULT.CODE }, message: "Seoul {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
+  - { when: { exists: code }, message: "Seoul subway {{code}}: {{message}}" }
+health: { path: "/{key}/json/SearchInfoBySubwayNameService/1/1/" }
+
+tools:
+  - name: data
+    description: "Rows of one Seoul Open API service ({service}.row; {service}.list_total_count is the total)."
+    input:
+      service: { type: string, required: true, description: "Service name, case-sensitive, e.g. CardSubwayStatsNew" }
+      start: { type: integer, default: 1, description: "First row" }
+      end: { type: integer, default: 100, description: "Last row (at most start + 999)" }
+      args: { type: string, default: "", description: "Extra arguments in the service's order, separated by '/', e.g. 20251101 or 2025/11680" }
+    request:
+      path: "/{key}/json/{{service}}/{{start}}/{{end}}/{{args|path}}"
+  - name: subway_arrival
+    description: "Real-time arrivals at one Seoul subway station (realtimeArrivalList: subwayId line, updnLine, trainLineNm, bstatnNm destination, arvlMsg2/arvlMsg3 status, barvlDt seconds, recptnDt when made). Needs the real-time subway key."
+    input:
+      station: { type: string, required: true, description: "Station name without 역, e.g. 서울, 강남; ALL for every station" }
+      start: { type: integer, default: 0 }
+      end: { type: integer, default: 10 }
+    request:
+      path: "/api/subway/{subway_key}/json/realtimeStationArrival/{{start}}/{{end}}/{{station|path}}"
+  - name: subway_position
+    description: "Real-time positions of the trains on one Seoul subway line (realtimePositionList: trainNo, statnNm current station, statnTnm destination, trainSttus 0 entering 1 arrived 2 departed, updnLine 0 up/inner 1 down/outer, directAt express, recptnDt)."
+    input:
+      line: { type: string, required: true, description: "Line name, e.g. 1호선, 2호선, 신분당선, 경의중앙선" }
+      start: { type: integer, default: 0 }
+      end: { type: integer, default: 100 }
+    request:
+      path: "/api/subway/{subway_key}/json/realtimePosition/{{start}}/{{end}}/{{line|path}}"

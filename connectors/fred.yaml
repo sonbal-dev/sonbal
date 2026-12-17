@@ -1,0 +1,46 @@
+sonbal: 1
+id: fred
+kind: http
+title: FRED (St. Louis Fed)
+category: macro
+docs: https://fred.stlouisfed.org/docs/api/fred/
+notes: "Paths like /fred/series/observations?series_id=DGS10. Missing observations are '.'."
+
+hosts:
+  default: https://api.stlouisfed.org
+
+credentials:
+  api_key:
+    label: API key
+    required: true
+    help: https://fred.stlouisfed.org/docs/api/api_key.html
+    env: [FRED_API_KEY]
+
+auth:
+  - { in: query, name: api_key, value: "{{secret.api_key}}" }
+
+defaults:
+  params: { file_type: json }
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  enforce: "110/min"
+  documented: "120 requests/minute; repeated violations lead to a temporary block (429). fred.stlouisfed.org/docs/api/fred/errors.html (checked 2026-11-17)"
+errors:
+  - { when: { exists: error_code }, message: "FRED {{error_code}}: {{error_message}}" }
+health: { path: /fred/series, params: { series_id: DGS10 } }
+
+tools:
+  - name: series
+    description: Observations of one FRED series.
+    input:
+      series_id: { type: string, required: true }
+      start: { type: string, description: "YYYY-MM-DD" }
+      end: { type: string, description: "YYYY-MM-DD" }
+    request:
+      path: /fred/series/observations
+      params: { series_id: "{{series_id}}", observation_start: "{{start}}", observation_end: "{{end}}" }
+    result:
+      rows: observations
+      fields: [date, value]
+      meta: { source_note: "Missing observations are \".\"" }

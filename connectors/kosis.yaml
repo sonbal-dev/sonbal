@@ -1,0 +1,60 @@
+sonbal: 1
+id: kosis
+kind: http
+title: "KOSIS (국가통계포털, 국가데이터처)"
+category: korea
+docs: https://kosis.kr/openapi/devGuide/devGuide_0201List.do
+notes: "Find a table with kosis_search (statisticsSearch.do, searchNm=...): it gives ORG_ID and TBL_ID. Then kosis_data (Param/statisticsParameterData.do) needs orgId, tblId, itmId (item, ALL for every item), objL1..objL8 (classification codes, ALL for all; objL1 required), prdSe (Y year, H half, Q quarter, M month, D day, IR irregular) and startPrdDe/endPrdDe (e.g. 202401) or newEstPrdCnt (latest N periods). The KOSIS table screen (LINK_URL) shows which classifications a table has. Rows: TBL_NM, C1..C8 and C1_NM.., ITM_ID, ITM_NM, UNIT_NM, PRD_SE, PRD_DE, DT (value), LST_CHN_DE. Lists: statisticsList.do?vwCd=MT_ZTITLE&parentListId=... format=json and jsonVD=Y are added to every call. Error answers {err, errMsg} (e.g. 30 no data, 31 too many cells: narrow the request) are reported as errors."
+
+hosts:
+  default: https://kosis.kr
+
+credentials:
+  api_key:
+    label: API key (인증키)
+    required: true
+    help: https://kosis.kr/openapi/serviceUse/serviceUseUnityReg_01Detail.do
+    env: [KOSIS_API_KEY]
+
+auth:
+  - { in: query, name: apiKey, value: "{{secret.api_key}}" }
+
+defaults:
+  params: { method: getList, format: json, jsonVD: "Y" }
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  documented: "No public call limit found; one data request returns at most 40,000 cells (error 31 when larger). kosis.kr/openapi devGuide (checked 2026-12-14)"
+errors:
+  - { when: { exists: err }, message: "KOSIS {{err}}: {{errMsg}}" }
+health: { path: /openapi/statisticsSearch.do, params: { searchNm: "소비자물가지수", resultCount: "1" } }
+
+tools:
+  - name: search
+    description: "KOSIS full-text search for statistics tables (rows: ORG_ID, ORG_NM, TBL_ID, TBL_NM, STAT_NM, STRT_PRD_DE, END_PRD_DE, LINK_URL, CONTENTS)."
+    input:
+      query: { type: string, required: true, description: "Search words, e.g. 소비자물가지수" }
+      org: { type: string, description: "Organization ID (orgId), e.g. 101 for 국가데이터처" }
+      sort: { type: string, default: RANK, enum: [RANK, DATE] }
+      page: { type: integer, default: 1 }
+      rows: { type: integer, default: 20 }
+    request:
+      path: /openapi/statisticsSearch.do
+      params: { searchNm: "{{query}}", orgId: "{{org}}", sort: "{{sort}}", startCount: "{{page}}", resultCount: "{{rows}}" }
+  - name: data
+    description: "Values of one KOSIS table (rows: C1..C8 codes and C1_NM.. names, ITM_NM, UNIT_NM, PRD_DE period, DT value, LST_CHN_DE last change)."
+    input:
+      org: { type: string, required: true, description: "orgId, e.g. 101" }
+      table: { type: string, required: true, description: "tblId, e.g. DT_1J22003" }
+      items: { type: string, default: ALL, description: "itmId: item IDs separated by spaces (with a trailing space), or ALL" }
+      obj1: { type: string, default: ALL, description: "objL1: first classification codes, or ALL" }
+      obj2: { type: string, description: "objL2" }
+      obj3: { type: string, description: "objL3" }
+      obj4: { type: string, description: "objL4" }
+      cycle: { type: string, required: true, enum: [Y, H, Q, M, D, IR], description: "prdSe" }
+      start: { type: string, description: "startPrdDe, e.g. 2024 or 202401" }
+      end: { type: string, description: "endPrdDe" }
+      latest: { type: integer, description: "newEstPrdCnt: the latest N periods instead of start/end" }
+    request:
+      path: /openapi/Param/statisticsParameterData.do
+      params: { orgId: "{{org}}", tblId: "{{table}}", itmId: "{{items}}", objL1: "{{obj1}}", objL2: "{{obj2}}", objL3: "{{obj3}}", objL4: "{{obj4}}", prdSe: "{{cycle}}", startPrdDe: "{{start}}", endPrdDe: "{{end}}", newEstPrdCnt: "{{latest}}" }

@@ -1,0 +1,43 @@
+sonbal: 1
+id: defillama
+kind: http
+title: DefiLlama (free API)
+category: crypto
+docs: https://api-docs.defillama.com/
+notes: "No key. The host is picked from the path prefix. TVL (api.llama.fi): /v2/chains, /v2/historicalChainTvl/<chain>, /protocols, /protocol/<slug>, /tvl/<slug>. Stablecoins (stablecoins.llama.fi): /stablecoins?includePrices=true, /stablecoincharts/all, /stablecoin/<id>. Prices (coins.llama.fi): /prices/current/<chain:address or coingecko:id>,..., /prices/historical/<timestamp>/<coins>, /chart/<coins>, /percentage/<coins>, /batchHistorical. Yields (yields.llama.fi): /pools, /chartLendBorrow/<pool> (the yields /chart/<pool> path cannot be reached here: /chart/ goes to coins)."
+
+hosts:
+  default: https://api.llama.fi
+  stablecoins: https://stablecoins.llama.fi
+  coins: https://coins.llama.fi
+  yields: https://yields.llama.fi
+routes:
+  - { prefix: /stablecoin, host: stablecoins }
+  - { prefix: /prices/, host: coins }
+  - { prefix: /chart/, host: coins }
+  - { prefix: /percentage/, host: coins }
+  - { prefix: /batchHistorical, host: coins }
+  - { prefix: /pools, host: yields }
+  - { prefix: /chartLendBorrow, host: yields }
+
+headers_allowed: []
+cache: { ttl: 300 }
+limits:
+  enforce: "5/s"
+  documented: "Free API limits not published (paid API: 1,000/min). (checked 2026-11-17)"
+health: { path: /v2/chains }
+
+tools:
+  - name: chains
+    description: "Current TVL of every chain (name, tvl in USD, tokenSymbol, gecko_id)."
+    request: { path: /v2/chains }
+  - name: tvl
+    description: "Current TVL in USD of one protocol (a single number)."
+    input:
+      protocol: { type: string, required: true, description: "Protocol slug, e.g. aave, uniswap, lido" }
+    request: { path: "/tvl/{{protocol|lower}}" }
+  - name: prices
+    description: "Current prices of tokens (coins.price, symbol, timestamp, confidence)."
+    input:
+      coins: { type: string, required: true, description: "Comma-separated chain:address or coingecko:<id>, e.g. coingecko:bitcoin,ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7" }
+    request: { path: "/prices/current/{{coins|path}}" }

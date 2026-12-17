@@ -1,0 +1,276 @@
+// The hub's "Remote & home server" admin page (/remote, /api/remote, /api/remote/revoke) and `server tokens` on the
+// daemon side. A hub here is createAdmin in server mode on a loopback port; requests carry the public Host.
+import { writeFileSync } from "node:fs";
+import { request, type Server } from "node:http";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createAdmin } from "../../src/admin/server.js";
+import { DEFAULT_CONFIG } from "../../src/core/config.js";
+import { CliError, serverCommands } from "../../src/daemon/cli-commands.js";
+import { startHttp } from "../../src/daemon/http.js";
+import { Toolset } from "../../src/mcp/toolset.js";
+import { publicBase } from "../../src/server/mode.js";
+import { OAuthStore } from "../../src/server/oauth/store.js";
+import { OwnerAccount } from "../../src/server/owner.js";
+import { fakeClock } from "../helpers/clock.js";
+import { testCore } from "../helpers/test-core.js";
+
+const PUBLIC = "https://sonbal.example.com";
+const PASSWORD = "correct horse battery";
+const LOCKED = "the hub's vault is locked; the owner must unlock it on the hub";
+const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
+
+type Res = { status: number; headers: Record<string, any>; body: string };
+
+let clock: ReturnType<typeof fakeClock>;
+let core: Awaited<ReturnType<typeof testCore>>;
+const servers: Server[] = [];
+
+beforeEach(async () => {
+  clock = fakeClock();
+  core = await testCore({
+    clock,
+    config: "server:\n  lan_hosts: [nas.example.test:7662]\n  secret_entry: lan_only\n  oauth:\n    extra_redirects: [\"https://app.example.com/cb\", \"ftp://bad.example.com/cb\"]\n",
+  });
+});
+
+afterEach(async () => {
+  for (const s of servers.splice(0)) { s.closeAllConnections(); await new Promise<void>((r) => s.close(() => r())); }
+  await core.close();
+});
+
+interface Hub {
+  store: OAuthStore; owner: OwnerAccount; adminUrl(): string;
+  req(method: string, path: string, o?: { headers?: Record<string, string>; json?: unknown }): Promise<Res>;
+  cookie(): Promise<string>;
+}
+
+/** A hub; `publicUrl: ""` leaves server.public_url unset, `store: false` makes the token store unavailable. */
+async function hub(o: { publicUrl?: string; store?: false; local?: true } = {}): Promise<Hub> {
+  const owner = new OwnerAccount(core.paths, clock, core.log);
+  await owner.setPassword(owner.newSetupCode(), PASSWORD);
+  const store = await OAuthStore.open(core.paths, core.vault, core.redactor, clock, { access_s: 1800, refresh_days: 14 });
+  const base = publicBase({ ...DEFAULT_CONFIG, server: { ...DEFAULT_CONFIG.server, public_url: o.publicUrl ?? `${PUBLIC}/` } });
+  let bound = 0;
+  const fetch = async (): Promise<never> => { throw new Error("no fetch"); };
+  const admin = createAdmin(core, new Toolset(core), {
+    port: () => bound,
+    ...(o.local ? {} : {
+      server: {
+        publicBase: base, lanHosts: core.config.get().server.lan_hosts, owner,
+        oauth: o.store === false ? { unavailable: LOCKED, fetch } : { store, fetch },
+      },
+    }),
+  });
+  const started = await startHttp({ host: "127.0.0.1", port: 0, fallbackToFreePort: false }, admin.handler);
+  bound = started.port;
+  servers.push(started.server);
+  // Without public_url the Host check knows only the local hosts.
+  const host = o.local || base === undefined ? `127.0.0.1:${bound}` : new URL(base).host;
+  const origin = o.local || base === undefined ? `http://${host}` : base;
+  const req: Hub["req"] = (method, path, r = {}) => new Promise((resolve, reject) => {
+    const headers: Record<string, string> = { host, ...r.headers };
+    let body: string | undefined;
+    if (r.json !== undefined) { body = JSON.stringify(r.json); headers["content-type"] ??= "application/json"; headers.origin ??= origin; }
+    const q = request({ host: "127.0.0.1", port: bound, method, path, headers }, (res) => {
+      let out = ""; res.setEncoding("utf8"); res.on("data", (c) => { out += c; });
+      res.on("end", () => resolve({ status: res.statusCode!, headers: res.headers, body: out }));
+    });
+    q.on("error", reject);
+    q.end(body);
+  });
+  const cookie = async (): Promise<string> => {
+    const r = await req("POST", "/login", { json: { password: PASSWORD } });
+    expect(r.status).toBe(200);
+    return String(r.headers["set-cookie"]).split(";")[0]!;
+  };
+  return { store, owner, req, cookie, adminUrl: () => admin.links.adminUrl() };
+}
+
+/** A DCR client with one live grant; returns the grant id and its tokens. */
+function connect(store: OAuthStore, name?: string): { id: string; client_id: string; access: string; refresh: string } {
+  const c = store.registerClient({ ...(name === undefined ? {} : { client_name: name }), redirect_uris: [CALLBACK], kind: "dcr" });
+  const pair = store.issue(c.client_id, "sonbal offline_access");
+  const g = store.grants().find((x) => x.client_id === c.client_id)!;
+  return { id: g.id, client_id: c.client_id, access: pair.access_token, refresh: pair.refresh_token };
+}
+
+describe("admin /remote page", () => {
+  it("is for the owner only: the page redirects to sign-in, the API answers 401", async () => {
+    const h = await hub();
+    const page = await h.req("GET", "/remote");
+    expect(page.status).toBe(302);
+    expect(page.headers.location).toBe("/login?next=%2Fremote");
+    expect((await h.req("GET", "/api/remote")).status).toBe(401);
+    expect((await h.req("POST", "/api/remote/revoke", { json: { all: true } })).status).toBe(401);
+  });
+
+  it("shows the address to paste (<public_url>/mcp even with a trailing slash in the setting), connected apps, lifetimes, redirects and key entry", async () => {
+    const h = await hub();
+    const a = connect(h.store, "Claude");
+    clock.advance(90_000);
+    const b = connect(h.store);
+    const cookie = await h.cookie();
+    const api = await h.req("GET", "/api/remote", { headers: { cookie } });
+    expect(api.status).toBe(200);
+    const v = JSON.parse(api.body);
+    expect(v).toMatchObject({
+      public_url: PUBLIC, mcp_url: `${PUBLIC}/mcp`, secret_entry: "lan_only", lan_hosts: ["nas.example.test:7662"],
+      token_lifetimes: { access_s: 1800, refresh_days: 14 }, store: { available: true },
+      extra_redirects: [{ uri: "https://app.example.com/cb", usable: true }, { uri: "ftp://bad.example.com/cb", usable: false }],
+    });
+    expect(v.apps.map((x: { id: string; client: string; scope: string }) => [x.id, x.client, x.scope])).toEqual([
+      [a.id, `Claude (${a.client_id})`, "sonbal offline_access"],
+      [b.id, `unnamed client (${b.client_id})`, "sonbal offline_access"],
+    ]);
+    expect(v.apps[0]).toMatchObject({ created: expect.any(String), last_used: expect.any(String) });
+    // No token or hash material leaves the hub.
+    for (const t of [a.access, a.refresh, b.access, b.refresh]) expect(api.body).not.toContain(t);
+    expect(api.body).not.toMatch(/"hash"|"access"|"refresh"/);
+
+    const page = await h.req("GET", "/remote", { headers: { cookie } });
+    expect(page.status).toBe(200);
+    expect(page.body).toContain(`value="${PUBLIC}/mcp"`);
+    expect(page.body).toContain(`Claude (${a.client_id})`);
+    expect(page.body).toContain(`data-grant="${a.id}"`);
+    expect(page.body).toContain("Disconnect all");
+    expect(page.body).toContain("https://app.example.com/cb");
+    expect(page.body).toContain("lan_only");
+    expect(page.body).toContain("1800 s");
+    expect(page.body).toContain('aria-current="page">Remote');
+    for (const t of [a.access, a.refresh]) expect(page.body).not.toContain(t);
+    // Every admin page links to it in server mode.
+    expect((await h.req("GET", "/", { headers: { cookie } })).body).toContain('href="/remote"');
+  });
+
+  it("without server.public_url it says to set it first and how; nothing to paste", async () => {
+    const h = await hub({ publicUrl: "" });
+    const cookie = await h.cookie();
+    const v = JSON.parse((await h.req("GET", "/api/remote", { headers: { cookie } })).body);
+    expect(v.mcp_url).toBeUndefined();
+    expect(v.public_url).toBeUndefined();
+    const page = await h.req("GET", "/remote", { headers: { cookie } });
+    expect(page.body).toContain("Set server.public_url first");
+    expect(page.body).toContain("public_url: https://sonbal.example.com");
+    expect(page.body).not.toContain('id="addr"');
+    // Set in config.yaml while the hub runs: the page says a restart applies it (public_url is read at start).
+    writeFileSync(core.paths.config, `server:
+  public_url: ${PUBLIC}
+  oauth:
+    access_ttl_s: 600
+`);
+    core.config.reload();
+    const later = JSON.parse((await h.req("GET", "/api/remote", { headers: { cookie } })).body);
+    // The new file also dropped lan_hosts; the store opened with 1800 s / 14 days.
+    expect(later.restart_to_apply).toEqual(["server.public_url", "server.lan_hosts", "server.oauth.access_ttl_s", "server.oauth.refresh_ttl_days"]);
+    expect(later.mcp_url).toBeUndefined();
+    expect((await h.req("GET", "/remote", { headers: { cookie } })).body).toContain("restart the hub to apply it");
+  });
+
+  it("with the token store unavailable it shows the classified reason, and disconnect answers 503", async () => {
+    const h = await hub({ store: false });
+    const cookie = await h.cookie();
+    const v = JSON.parse((await h.req("GET", "/api/remote", { headers: { cookie } })).body);
+    expect(v.store).toEqual({ available: false, reason: LOCKED });
+    expect(v.apps).toEqual([]);
+    expect((await h.req("GET", "/remote", { headers: { cookie } })).body).toContain(LOCKED.replace("'", "&#39;"));
+    const r = await h.req("POST", "/api/remote/revoke", { headers: { cookie }, json: { all: true } });
+    expect(r.status).toBe(503);
+    expect(JSON.parse(r.body).error).toContain(LOCKED);
+  });
+
+  it("Disconnect ends one connection and writes an oauth_revoke record; Disconnect all ends the rest", async () => {
+    const h = await hub();
+    const a = connect(h.store, "Claude");
+    const b = connect(h.store, "Claude Code");
+    const c = connect(h.store, "Other");
+    const cookie = await h.cookie();
+    const one = await h.req("POST", "/api/remote/revoke", { headers: { cookie }, json: { grant: a.id } });
+    expect(one.status).toBe(200);
+    expect(JSON.parse(one.body)).toEqual({ ok: true, ended: [{ id: a.id, client: `Claude (${a.client_id})` }] });
+    expect(h.store.access(a.access)).toBeUndefined();
+    expect(h.store.access(b.access)).toBeDefined();
+    const again = await h.req("POST", "/api/remote/revoke", { headers: { cookie }, json: { grant: a.id } });
+    expect(again.status).toBe(404);
+    expect(JSON.parse(again.body).error).toContain("nothing was disconnected");
+
+    const all = await h.req("POST", "/api/remote/revoke", { headers: { cookie }, json: { all: true } });
+    expect(all.status).toBe(200);
+    expect(JSON.parse(all.body).ended.map((x: { id: string }) => x.id)).toEqual([b.id, c.id]);
+    expect(h.store.grants()).toEqual([]);
+    const records = (await core.audit.query({ effect: "admin" })).filter((r) => r.tool === "oauth_revoke");
+    expect(records.map((r) => r.note)).toEqual(expect.arrayContaining([
+      `disconnected Claude (${a.client_id}) on the admin page`,
+      `disconnected every connected app on the admin page (2 connection(s) ended: Claude Code (${b.client_id}), Other (${c.client_id}))`,
+    ]));
+    expect(records.every((r) => r.session.client === "admin" && r.result?.ok === true)).toBe(true);
+  });
+
+  it("refuses a bad body, a foreign Origin and a non-JSON body; nothing is disconnected", async () => {
+    const h = await hub();
+    const a = connect(h.store, "Claude");
+    const cookie = await h.cookie();
+    for (const json of [{}, { grant: 5 }, { all: "yes" }, { grant: a.id, all: true }]) {
+      const r = await h.req("POST", "/api/remote/revoke", { headers: { cookie }, json });
+      expect(r.status, JSON.stringify(json)).toBe(400);
+    }
+    expect((await h.req("POST", "/api/remote/revoke", { headers: { cookie, origin: "https://evil.example.net" }, json: { all: true } })).status).toBe(403);
+    expect((await h.req("POST", "/api/remote/revoke", { headers: { cookie, "content-type": "text/plain" }, json: { all: true } })).status).toBe(415);
+    expect(h.store.grants().map((g) => g.id)).toEqual([a.id]);
+  });
+
+  it("is in Korean for a Korean browser", async () => {
+    const h = await hub();
+    connect(h.store, "Claude");
+    const cookie = await h.cookie();
+    const page = await h.req("GET", "/remote", { headers: { cookie, "accept-language": "ko-KR" } });
+    expect(page.body).toContain("원격·홈서버");
+    expect(page.body).toContain("모두 끊기");
+  });
+
+  it("does not exist in local mode", async () => {
+    const h = await hub({ local: true });
+    const link = new URL(h.adminUrl());
+    const signedIn = await h.req("GET", `${link.pathname}${link.search}`);
+    const cookie = String(signedIn.headers["set-cookie"]).split(";")[0]!;
+    expect((await h.req("GET", "/", { headers: { cookie } })).status).toBe(200);
+    expect((await h.req("GET", "/remote", { headers: { cookie } })).status).toBe(404);
+    expect((await h.req("GET", "/api/remote", { headers: { cookie } })).status).toBe(404);
+    expect((await h.req("GET", "/", { headers: { cookie } })).body).not.toContain('href="/remote"');
+  });
+});
+
+describe("server tokens (daemon side)", () => {
+  const ctx = () => ({ core, links: {} as never, session: { info: { id: "cli-1" } } as never });
+
+  it("lists connections with their labels and last use; --revoke ends one, --revoke-all the rest, each audited", async () => {
+    const owner = new OwnerAccount(core.paths, clock, core.log);
+    const store = await OAuthStore.open(core.paths, core.vault, core.redactor, clock, { access_s: 3600, refresh_days: 30 });
+    const a = connect(store, "Claude");
+    const b = connect(store);
+    const cmd = serverCommands(owner, { store, publicBase: PUBLIC })["server-tokens"]!;
+    const listed = (await cmd({}, ctx())) as { grants: Array<Record<string, unknown>>; mcp_url?: string };
+    expect(listed.mcp_url).toBe(`${PUBLIC}/mcp`);
+    expect(listed.grants).toEqual([
+      { id: a.id, client: `Claude (${a.client_id})`, scope: "sonbal offline_access", created: expect.any(String), last_used: expect.any(String) },
+      { id: b.id, client: `unnamed client (${b.client_id})`, scope: "sonbal offline_access", created: expect.any(String), last_used: expect.any(String) },
+    ]);
+    expect(JSON.stringify(listed)).not.toContain(a.access);
+
+    await expect(Promise.resolve(cmd({ revoke: "nope" }, ctx()))).rejects.toThrow(/No connected app has the id "nope"/);
+    expect(await cmd({ revoke: a.id }, ctx())).toEqual({ ended: [{ id: a.id, client: `Claude (${a.client_id})` }] });
+    expect(store.access(a.access)).toBeUndefined();
+    expect(await cmd({ all: true }, ctx())).toEqual({ ended: [{ id: b.id, client: `unnamed client (${b.client_id})` }] });
+    await expect(Promise.resolve(cmd({ revoke: b.id, all: true }, ctx()))).rejects.toBeInstanceOf(CliError);
+    const notes = (await core.audit.query({ effect: "admin" })).filter((r) => r.tool === "oauth_revoke").map((r) => [r.session.route, r.note]);
+    expect(notes).toEqual(expect.arrayContaining([
+      ["cli", `disconnected Claude (${a.client_id}) from the CLI`],
+      ["cli", `disconnected every connected app from the CLI (1 connection(s) ended: unnamed client (${b.client_id}))`],
+    ]));
+  });
+
+  it("outside server mode, or with the token store unavailable, says why", async () => {
+    await expect(Promise.resolve(serverCommands(undefined)["server-tokens"]!({}, ctx()))).rejects.toThrow(/not running in server mode/);
+    const owner = new OwnerAccount(core.paths, clock, core.log);
+    await expect(Promise.resolve(serverCommands(owner, { unavailable: LOCKED })["server-tokens"]!({}, ctx()))).rejects.toThrow(LOCKED);
+  });
+});

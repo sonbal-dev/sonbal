@@ -1,0 +1,47 @@
+sonbal: 1
+id: tiingo
+kind: http
+title: Tiingo
+category: equity
+docs: https://www.tiingo.com/documentation/general/overview
+notes: "GET /tiingo/daily/<ticker>/prices?startDate=2026-01-01&endDate=2026-11-14 (date, open, high, low, close, volume and adjOpen, adjHigh, adjLow, adjClose, adjVolume, divCash, splitFactor), /tiingo/daily/<ticker> (name, exchange, first and last dates), /iex/<ticker> (IEX real-time), /tiingo/crypto/prices?tickers=btcusd, /tiingo/fx/top?tickers=eurusd. The key goes in the Authorization header. A {detail: ...} answer is reported as an error."
+
+hosts:
+  default: https://api.tiingo.com
+
+credentials:
+  api_key:
+    label: API token
+    required: true
+    help: https://www.tiingo.com/account/api/token
+    env: [TIINGO_API_KEY]
+
+auth:
+  - { in: header, name: Authorization, value: "Token {{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 60 }
+limits:
+  enforce: "50/h, 1000/d"
+  documented: "Free Starter: 50 requests/hour (resets on the hour), 1,000/day (resets midnight EST), 500 unique symbols/month, 1 GB/month; no per-second limit. Per account. tiingo.com/about/pricing (checked 2026-11-17)"
+errors:
+  - { when: { exists: detail }, message: "Tiingo: {{detail}}" }
+health: { path: /api/test }
+
+tools:
+  - name: daily
+    description: "End-of-day prices of one ticker, oldest first: raw open/high/low/close/volume and split- and dividend-adjusted adjOpen/adjHigh/adjLow/adjClose/adjVolume, divCash, splitFactor."
+    input:
+      symbol: { type: string, required: true, description: "e.g. aapl, brk-b" }
+      start: { type: string, description: "startDate, YYYY-MM-DD (default: the latest day only)" }
+      end: { type: string, description: "endDate, YYYY-MM-DD" }
+      resample: { type: string, enum: [daily, weekly, monthly, annually], description: "resampleFreq" }
+    request:
+      path: "/tiingo/daily/{{symbol|lower}}/prices"
+      params: { startDate: "{{start}}", endDate: "{{end}}", resampleFreq: "{{resample}}" }
+  - name: meta
+    description: "Ticker metadata: name, exchangeCode, description, startDate and endDate of the price history."
+    input:
+      symbol: { type: string, required: true, description: "e.g. aapl" }
+    request:
+      path: "/tiingo/daily/{{symbol|lower}}"

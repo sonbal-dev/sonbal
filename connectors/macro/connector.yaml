@@ -1,0 +1,8 @@
+sonbal: 1
+id: macro
+kind: bundle
+title: Macro series (FRED, ECOS, BLS, DBnomics)
+category: macro
+docs: https://fred.stlouisfed.org/docs/api/fred/
+members: [fred, ecos, bls, dbnomics]
+notes: "macro_series returns one shape (data: [{date, value}], series, as_of.latest_observation) for a series of FRED, ECOS, BLS or DBnomics. The source is chosen by the shape of series_id (provider=auto) or given in provider, and macro_series does not fall back to another source; the one exception is a BLS-shaped id with provider=auto, read from fred (which mirrors BLS series) when bls has no keys and fred has, with provider_note saying so. config sources.macro has no effect. BEA needs dataset-specific parameters, use get(\"bea\", ...)."

@@ -1,0 +1,7 @@
+#!/bin/sh
+# The hub's browser launcher (B5, design 5 9.5 and 10.4). Root-owned: the one command the sudo rule lets the daemon's user
+# start as sonbal-browser (see sudoers-sonbal-browser). It starts Chromium with the arguments it is given; the DevTools pipe
+# (file descriptors 3 and 4) comes through `sudo -C 5`. The browser's files are group-writable so the daemon can read them.
+umask 0007
+export HOME=/home/sonbal-browser
+exec /usr/bin/chromium "$@"

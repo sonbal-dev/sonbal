@@ -1,0 +1,44 @@
+sonbal: 1
+id: bls
+kind: http
+title: U.S. Bureau of Labor Statistics
+category: macro
+docs: https://www.bls.gov/developers/api_signature_v2.htm
+notes: "GET /publicAPI/v2/timeseries/data/<series_id>?startyear=2024&endyear=2026 (one series per GET; at most 20 years per query; catalog=true adds the series title). Series ids: CUUR0000SA0 (CPI-U, all items), LNS14000000 (unemployment rate), CES0000000001 (nonfarm payrolls). period M01-M12 are months, M13 the annual average. status other than REQUEST_SUCCEEDED is reported as an error with its message."
+
+hosts:
+  default: https://api.bls.gov
+
+credentials:
+  api_key:
+    label: Registration key
+    required: true
+    help: https://data.bls.gov/registrationEngine/
+    env: [BLS_API_KEY]
+
+auth:
+  - { in: query, name: registrationkey, value: "{{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  enforce: "50/10s, 500/d"
+  documented: "v2 registered key: 500 queries/day, 50 series and 20 years per query, 50 requests/10 s; 429. bls.gov/developers/api_faqs.htm (checked 2026-11-17)"
+errors:
+  - { when: { exists: status, ne: { status: REQUEST_SUCCEEDED } }, message: "BLS {{status}}: {{message}}" }
+health: { path: /publicAPI/v2/timeseries/data/CUUR0000SA0 }
+
+tools:
+  - name: series
+    description: "Observations of one BLS series, newest first (rows: year, period, periodName, value, latest, footnotes)."
+    input:
+      series_id: { type: string, required: true, description: "e.g. CUUR0000SA0 (CPI-U), LNS14000000 (unemployment rate), CES0000000001 (nonfarm payrolls)" }
+      start_year: { type: integer, description: "e.g. 2020 (at most 20 years per query)" }
+      end_year: { type: integer, description: "e.g. 2026" }
+    request:
+      path: "/publicAPI/v2/timeseries/data/{{series_id|upper}}"
+      params: { startyear: "{{start_year}}", endyear: "{{end_year}}" }
+    result:
+      rows: Results.series.0.data
+      fields: [year, period, periodName, value, latest, footnotes]
+      meta: { frequency_note: "period M01-M12 are months, M13 is the annual average; values as published" }

@@ -1,0 +1,10 @@
+# An example Sonbal renderer plugin: renders pages in patchright (a Playwright build patched against common bot
+# detection), in this computer's Chrome or patchright's own Chromium. Run `npm install` in this folder first (the plugin
+# brings its own node_modules; Sonbal does not install packages), then: sonbal plugin add plugins/stealth-patchright
+id: stealth-patchright
+kind: web_renderer
+label: patchright (stealth example)
+entry: index.mjs
+network: local
+timeout_ms: 90000
+uses: [child_process]   # it starts a browser (needed when policy.plugin_sandbox is on)

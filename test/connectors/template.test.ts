@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { evalCond, getPath, renderTemplate, renderTyped, renderValues } from "../../src/connectors/template.js";
+
+describe("templates", () => {
+  it("renders, filters and omits", () => {
+    expect(renderTemplate("{{s|upper}}USDT", { s: "btc" })).toBe("BTCUSDT"); expect(renderTemplate("{{start}}", {})).toBeUndefined();
+    expect(renderTemplate("{{n|default:10}}", {})).toBe("10"); expect(renderValues({ a: "{{x}}", b: "{{y}}" }, { x: 1 })).toEqual({ a: "1" });
+    expect(renderTemplate("{{secret.api_key}}", {})).toBe("{{secret.api_key}}");
+  });
+  it("handles lower, spacing and partial templates", () => {
+    expect(renderTemplate("{{ s | lower }}", { s: "ABC" })).toBe("abc");
+    expect(renderTemplate("/x/{{a}}/{{b}}", { a: 1 })).toBeUndefined();
+    expect(renderTemplate("k={{secret.k}}&s={{s}}", { s: "v" })).toBe("k={{secret.k}}&s=v");
+    expect(renderValues(undefined, {})).toEqual({});
+  });
+  it("keeps the type of a single placeholder, with inner spaces and filters", () => {
+    expect(renderTyped("{{ n }}", { n: 5 })).toBe(5); expect(renderTyped("{{n}}", { n: false })).toBe(false);
+    expect(renderTyped("{{ f | default:true }}", {})).toBe("true"); expect(renderTyped("{{ f | default:true }}", { f: false })).toBe(false);
+    expect(renderTyped("{{ n | upper }}", { n: "a" })).toBe("A"); expect(renderTyped("x{{n}}", { n: 5 })).toBe("x5");
+    expect(renderTyped("{{n}}", {})).toBeUndefined();
+  });
+  it("json escapes a value for a JSON string", () => {
+    expect(renderTemplate('{"t":"{{t|json}}"}', { t: 'say "hi"\n\\ ok' })).toBe('{"t":"say \\"hi\\"\\n\\\\ ok"}');
+    expect(JSON.parse(renderTemplate('{"t":"{{t|json}}"}', { t: 'a "b"\nc' })!)).toEqual({ t: 'a "b"\nc' });
+    expect(renderTemplate('"{{d|default:|json}}"', {})).toBe('""');
+  });
+  it("encodes values on request", () => { expect(renderTemplate("/a/{{v}}", { v: "x y/?" }, true)).toBe("/a/x%20y%2F%3F"); });
+  it("path filter keeps '/' and the characters a path segment allows, but encodes '@', '?', '#' and spaces", () => {
+    expect(renderTemplate("/s/{{id|path}}", { id: "IMF/IFS/M.KR.PCPI_IX" }, true)).toBe("/s/IMF/IFS/M.KR.PCPI_IX");
+    expect(renderTemplate("/d/{{f|path}}", { f: "A,B@C,1.0" }, true)).toBe("/d/A,B%40C,1.0");
+    expect(renderTemplate("/p/{{c|path}}", { c: "coingecko:bitcoin,x+y;z=1" }, true)).toBe("/p/coingecko:bitcoin,x+y;z=1");
+    expect(renderTemplate("/q/{{v|path}}", { v: "a b?c#d%e" }, true)).toBe("/q/a%20b%3Fc%23d%25e");
+    expect(renderTemplate("/u/{{v|upper|path}}", { v: "wiki/prices" }, true)).toBe("/u/WIKI/PRICES");
+    expect(renderTemplate("{{v|path}}", { v: "a/b c" })).toBe("a/b c");          // outside a path: unchanged
+    expect(renderTemplate("/m/{{v|path}}", {}, true)).toBeUndefined();
+  });
+  it("reads dot paths", () => {
+    expect(getPath({ a: { b: [1, { c: 2 }] } }, "a.b.1.c")).toBe(2); expect(getPath({ a: 1 }, "a.b")).toBeUndefined();
+  });
+  it("evaluates conditions", () => {
+    const d = { error_code: 400, rt: { cd: "1" } };
+    expect(evalCond({ exists: "error_code" }, d)).toBe(true); expect(evalCond({ eq: { "rt.cd": "1" } }, d)).toBe(true);
+    expect(evalCond({ any: [{ in: { "rt.cd": ["2"] } }, { ne: { "rt.cd": "0" } }] }, d)).toBe(true);
+    expect(evalCond({ contains: "SERVICE_KEY_IS_NOT_REGISTERED" }, "<x>SERVICE_KEY_IS_NOT_REGISTERED</x>")).toBe(true);
+    expect(evalCond({ all: [{ exists: "error_code" }, { eq: { "rt.cd": "2" } }] }, d)).toBe(false);
+    expect(evalCond({ not_in: { "rt.cd": ["1"] } }, d)).toBe(false);
+    expect(evalCond({ exists: "nope" }, d)).toBe(false);
+  });
+  it("omits a template with any missing variable, and ignores inherited properties", () => {
+    expect(renderTemplate("{{s|upper}}USDT", {})).toBeUndefined();
+    expect(renderTemplate("/x/{{a}}/{{b}}", { a: 1 })).toBeUndefined();
+    expect(renderTemplate("{{toString}}", {})).toBeUndefined();
+    expect(getPath({}, "constructor")).toBeUndefined();
+    expect(evalCond({ exists: "constructor" }, {})).toBe(false);
+  });
+});

@@ -1,0 +1,67 @@
+sonbal: 1
+id: skopenapi
+kind: http
+title: "SK open API (TMAP, TMAP 대중교통)"
+category: korea
+docs: https://openapi.sk.com/products/detail?svcSeq=4
+notes: "TMAP: GET /tmap/pois?version=1&searchKeyword=... (place search), /tmap/geo/fullAddrGeo?version=1&fullAddr=... (address to coordinates), /tmap/geo/reversegeocoding?version=1&lat&lon, /tmap/geo/coordconvert, /tmap/traffic, plus route APIs (POST /tmap/routes?version=1 and others). TMAP 대중교통: POST /transit/routes with JSON {startX, startY, endX, endY (WGS84 lon/lat as strings), count 1-10, lang 0 Korean / 1 English, format json, searchDttm yyyymmddhhmi; an empty searchDttm is refused with status 32} (transit_routes), and POST /transit/routes/sub for the summary only. TMAP TMS and 지오비전 퍼즐 (ending) are not used here. Every product must be added to the app in the SK open API dashboard; free quotas differ by product and calls beyond them may be billed (see each product's API 사용 요금). Errors come back as {error: {id, category, code, message}}."
+
+hosts:
+  default: https://apis.openapi.sk.com
+
+credentials:
+  app_key:
+    label: App key (appKey)
+    required: true
+    help: https://openapi.sk.com/mypage/project/
+    env: [SK_OPENAPI_APP_KEY]
+
+auth:
+  - { in: header, name: appKey, value: "{{secret.app_key}}" }
+
+defaults:
+  headers: { Accept: application/json }
+effects:
+  - { match: { method: POST, path: "/tmap/routes*" }, effect: read }
+  - { match: { method: POST, path: "/transit/routes*" }, effect: read }
+headers_allowed: [content-type]
+cache: { ttl: 300 }
+limits:
+  documented: "Free quota per product per day; beyond it a product may be billed. openapi.sk.com product pages, API 사용 요금 (checked 2026-12-14)."
+errors:
+  - { when: { exists: error.code }, message: "SK open API {{error.code}}: {{error.message}}" }
+health: { path: /tmap/geo/coordconvert, params: { version: "1", lat: "37.570028", lon: "126.986072", fromCoord: WGS84GEO, toCoord: EPSG3857 } }
+
+tools:
+  - name: places
+    description: "TMAP place search (searchPoiInfo.pois.poi: name, upperAddrName, middleAddrName, frontLat, frontLon, telNo, and more)."
+    input:
+      query: { type: string, required: true, description: "Place name or keyword" }
+      count: { type: integer, default: 10, description: "Results per page, 1-200" }
+      page: { type: integer, default: 1 }
+    request:
+      path: /tmap/pois
+      params: { version: "1", searchKeyword: "{{query}}", count: "{{count}}", page: "{{page}}" }
+  - name: coord_convert
+    description: "TMAP coordinate conversion between WGS84GEO, EPSG3857, KATECH, BESSELGEO, BESSELTM, GRS80GEO and GRS80TM."
+    input:
+      lat: { type: number, required: true }
+      lon: { type: number, required: true }
+      from: { type: string, default: WGS84GEO, enum: [WGS84GEO, EPSG3857, KATECH, BESSELGEO, BESSELTM, GRS80GEO, GRS80TM] }
+      to: { type: string, required: true, enum: [WGS84GEO, EPSG3857, KATECH, BESSELGEO, BESSELTM, GRS80GEO, GRS80TM] }
+    request:
+      path: /tmap/geo/coordconvert
+      params: { version: "1", lat: "{{lat}}", lon: "{{lon}}", fromCoord: "{{from}}", toCoord: "{{to}}" }
+  - name: transit_routes
+    description: "TMAP public transit routes between two points (metaData.plan.itineraries[]: totalTime s, transferCount, totalWalkDistance m, totalDistance m, fare.regular.totalFare, legs[] with mode WALK/BUS/SUBWAY, route, start/end stations, passStopList)."
+    input:
+      start_lon: { type: string, required: true, description: "Start longitude (WGS84), e.g. 126.9264931" }
+      start_lat: { type: string, required: true, description: "Start latitude (WGS84)" }
+      end_lon: { type: string, required: true }
+      end_lat: { type: string, required: true }
+      count: { type: integer, default: 3, description: "Routes, 1-10" }
+    request:
+      method: POST
+      path: /transit/routes
+      headers: { content-type: application/json }
+      json: { startX: "{{start_lon}}", startY: "{{start_lat}}", endX: "{{end_lon}}", endY: "{{end_lat}}", count: "{{count}}", lang: 0, format: json }

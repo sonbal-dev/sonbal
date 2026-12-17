@@ -1,0 +1,34 @@
+sonbal: 1
+id: eshare
+kind: http
+title: "공유누리 (행정안전부 공공개방자원 Open API)"
+category: korea
+docs: https://www.eshare.go.kr/OpenApi/Info/list.do
+notes: "Public facilities and goods that institutions open for booking or loan: meeting rooms, lecture halls, sports facilities, parking, culture and lodging, research equipment, education courses, goods. The key is a path segment: GET /eshare-openapi/rsrc/list/{key}?pageNo&numOfRows (1-100)&rsrcClsCd&ctpvCd&sggCd&updBgngYmd&updEndYmd. rsrcClsCd: 010000 문화·숙박, 010100 회의실, 010200 강의실·강당, 010500 체육시설, 010700 주차장, 020000 물품, 030000 연구·실험장비, 040000 교육·강좌. ctpvCd is the first two digits of the 법정동코드 (11 Seoul), sggCd digits 3-5 (680 Gangnam). Other APIs (상세 공유자원, 자원분류목록, 관리기관) have their own URIs on the API pages. Each API needs a key application on eshare.go.kr (signed in), reviewed in 3-5 days, valid 24 months; 1,000 calls a day."
+hosts:
+  default: https://www.eshare.go.kr
+credentials:
+  api_key:
+    label: API key (인증키)
+    required: true
+    help: https://www.eshare.go.kr/OpenApi/Info/list.do
+    env: [ESHARE_API_KEY]
+auth:
+  - { in: path, name: key, value: "{{secret.api_key}}" }
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  enforce: "950/d"
+  documented: "1,000 calls a day per API (eshare.go.kr API page, checked 2026-12-16)."
+tools:
+  - name: resources
+    description: "Shared public resources (rsrcNo, rsrcNm, zip, addr, daddr, lot longitude, lat, instUrlAddr booking page, imgFileUrlAddr)."
+    input:
+      kind: { type: string, description: "rsrcClsCd, e.g. 010100 회의실 (see describe notes)" }
+      sido: { type: string, description: "ctpvCd, e.g. 11" }
+      sigungu: { type: string, description: "sggCd, e.g. 680" }
+      page: { type: integer, default: 1 }
+      rows: { type: integer, default: 100, description: "1-100" }
+    request:
+      path: "/eshare-openapi/rsrc/list/{key}"
+      params: { rsrcClsCd: "{{kind}}", ctpvCd: "{{sido}}", sggCd: "{{sigungu}}", pageNo: "{{page}}", numOfRows: "{{rows}}" }

@@ -1,0 +1,68 @@
+sonbal: 1
+id: gateio
+kind: http
+title: Gate (v4 API)
+category: crypto
+docs: https://www.gate.com/docs/developers/apiv4/en/
+notes: "Public market data needs no key: GET /api/v4/spot/tickers?currency_pair=BTC_USDT, /spot/order_book, /spot/candlesticks, /futures/usdt/contracts, /futures/usdt/tickers, /futures/usdt/funding_rate?contract=BTC_USDT. With keys (APIv4 key and secret, HMAC-SHA512) private paths are signed in the core: /api/v4/spot/accounts, /wallet/total_balance, /futures/usdt/accounts, /futures/usdt/positions, /spot/open_orders, /spot/my_trades. Orders, cancels, amends, transfers and withdrawals (POST|DELETE|PATCH .../orders*, .../price_orders*, /wallet/transfers, /withdrawals) are trades and wait for the user's approval; send them with send. Errors come as {label, message}."
+
+hosts:
+  default: https://api.gateio.ws
+
+credentials:
+  api_key: { label: APIv4 key, required: false, env: [GATE_API_KEY] }
+  api_secret: { label: APIv4 secret, required: false, env: [GATE_API_SECRET] }
+effects:
+  - { match: { method: "POST|PUT|DELETE|PATCH", path: "*/orders*" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE|PATCH", path: "*/price_orders*" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE|PATCH", path: "*/batch_orders*" }, effect: trade }
+  - { match: { method: "POST|PUT|DELETE|PATCH", path: "*/cancel_batch_orders*" }, effect: trade }
+  - { match: { method: POST, path: "/api/v4/wallet/transfers" }, effect: trade }
+  - { match: { method: POST, path: "/api/v4/withdrawals*" }, effect: trade }
+money: true
+headers_allowed: []
+cache: { ttl: 3 }
+limits:
+  enforce: "150/10s"
+  documented: "Public spot 200 requests per 10 s per endpoint and IP; private limits per endpoint and UID (Gate APIv4 rate limits, checked 2026-12-16)."
+errors:
+  - { when: { exists: label }, message: "Gate {{label}}: {{message}}" }
+health: { path: /api/v4/spot/time }
+
+tools:
+  - name: ticker
+    description: "Spot ticker (last, lowest_ask, highest_bid, change_percentage, base_volume, quote_volume, high_24h, low_24h)."
+    input:
+      pair: { type: string, required: true, description: "e.g. BTC_USDT" }
+    request:
+      path: /api/v4/spot/tickers
+      params: { currency_pair: "{{pair|upper}}" }
+  - name: funding_rate
+    description: "USDT perpetual funding rate history of one contract (t time, r rate)."
+    input:
+      contract: { type: string, required: true, description: "e.g. BTC_USDT" }
+      limit: { type: integer, default: 10 }
+    request:
+      path: /api/v4/futures/usdt/funding_rate
+      params: { contract: "{{contract|upper}}", limit: "{{limit}}" }
+  - name: balance
+    description: "Total balance of all accounts in one currency with keys (total.amount, details per account: spot, futures, margin, ...)."
+    input:
+      currency: { type: string, default: USDT }
+    request:
+      path: /api/v4/wallet/total_balance
+      params: { currency: "{{currency|upper}}" }
+  - name: spot_accounts
+    description: "Spot balances with keys (currency, available, locked)."
+    request:
+      path: /api/v4/spot/accounts
+  - name: positions
+    description: "Futures positions with keys (contract, size, entry_price, mark_price, unrealised_pnl, leverage, liq_price)."
+    input:
+      settle: { type: string, default: usdt, enum: [usdt, btc] }
+    request:
+      path: "/api/v4/futures/{{settle|path}}/positions"
+  - name: open_orders
+    description: "Open spot orders with keys, grouped by pair (currency_pair, orders[]: id, side, type, price, amount, left)."
+    request:
+      path: /api/v4/spot/open_orders

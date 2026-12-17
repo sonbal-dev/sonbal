@@ -1,0 +1,81 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Core } from "../../src/core/index.js";
+import { McpCatalog } from "../../src/mcp-ext/catalog.js";
+import { testCore } from "../helpers/test-core.js";
+import { tmpHome } from "../helpers/tmp-home.js";
+import { waitFor } from "../helpers/wait.js";
+import { fixtureDef } from "../helpers/mcp-fixture.js";
+
+const open: Core[] = [];
+afterEach(async () => { for (const c of open.splice(0)) await c.close(); });
+async function core(o: { config?: string; home?: ReturnType<typeof tmpHome> } = {}): Promise<Core> {
+  const c = await testCore({ ...(o.config ? { config: o.config } : {}), ...(o.home ? { home: o.home } : {}) });
+  open.push(c);
+  return c;
+}
+
+describe("McpCatalog", () => {
+  it("fetches a new server's tools, keeps them in state, and survives a restart", async () => {
+    const home = tmpHome();
+    const c = await core({ home });
+    expect(c.registry.add("fx", fixtureDef("fx"))).toMatchObject({ ok: true });
+    await waitFor(() => (c.mcpCatalog.get("fx")?.tools.length ?? 0) > 0, 20_000);
+    expect(c.mcpCatalog.get("fx")!.tools.map((t) => t.name)).toContain("echo");
+    expect(existsSync(join(home.state, "mcp-catalog.json"))).toBe(true);
+    const fp = c.mcpCatalog.get("fx")!.fingerprint;
+    await c.close(); open.pop();
+    const c2 = await core({ home });
+    expect(c2.mcpCatalog.get("fx")).toMatchObject({ fingerprint: fp });
+    expect(c2.mcp.state("fx").status).toBe("stopped");   // a cached list does not start the server
+  }, 40_000);
+
+  it("a changed definition gets a new fingerprint and its tools again", async () => {
+    const c = await core();
+    c.registry.add("fx", fixtureDef("fx"));
+    await waitFor(() => (c.mcpCatalog.get("fx")?.tools.length ?? 0) > 0, 20_000);
+    const fp = c.mcpCatalog.get("fx")!.fingerprint;
+    c.registry.add("fx", fixtureDef("fx", "timeout_s: 30\n"));
+    await waitFor(() => c.mcpCatalog.get("fx")!.fingerprint !== fp && c.mcpCatalog.get("fx")!.tools.length > 0, 20_000);
+  }, 40_000);
+
+  it("under policy.extensions confirm nothing starts before confirmation", async () => {
+    const c = await core({ config: "policy:\n  extensions: confirm\n" });
+    c.registry.add("fx", fixtureDef("fx"));
+    await waitFor(() => c.mcpCatalog.get("fx") !== undefined);
+    expect(c.mcpCatalog.needsConfirm("fx")).toBe(true);
+    expect(c.mcpCatalog.get("fx")).toMatchObject({ tools: [], error: expect.stringMatching(/confirmation/) });
+    expect(c.mcp.state("fx").status).toBe("stopped");
+    c.mcpCatalog.confirm("fx");
+    expect(c.mcpCatalog.needsConfirm("fx")).toBe(false);
+    await waitFor(() => (c.mcpCatalog.get("fx")?.tools.length ?? 0) > 0, 20_000);
+    expect(readFileSync(join(c.paths.state, "mcp-confirmed.json"), "utf8")).toContain("fx");
+  }, 40_000);
+
+  it("a server that does not start keeps the connector with the error and no tools", async () => {
+    const c = await core();
+    expect(c.registry.add("bad", fixtureDef("bad", "env:\n  FIXTURE_MODE: fail_start\n"))).toMatchObject({ ok: true });
+    await waitFor(() => c.mcpCatalog.get("bad")?.error !== undefined, 20_000);
+    expect(c.mcpCatalog.get("bad")).toMatchObject({ tools: [], error: expect.stringMatching(/boom/) });
+    expect(c.registry.get("bad")).toBeDefined();
+  }, 40_000);
+
+  it("follows the server's list_changed and tells the registry", async () => {
+    const c = await core();
+    c.registry.add("fx", fixtureDef("fx"));
+    await waitFor(() => (c.mcpCatalog.get("fx")?.tools.length ?? 0) > 0, 20_000);
+    let changed = 0; c.registry.on("changed", () => changed++);
+    await c.mcp.call("fx", "add_tool", {}, { timeoutMs: 10_000, session: { id: "t", client: "t", route: "local", capabilities: {} } });
+    await waitFor(() => c.mcpCatalog.get("fx")!.tools.some((t) => t.name === "extra"), 20_000);
+    expect(changed).toBeGreaterThan(0);
+  }, 40_000);
+
+  it("drops the entry of a removed connector", async () => {
+    const c = await core();
+    c.registry.add("fx", fixtureDef("fx"));
+    await waitFor(() => (c.mcpCatalog.get("fx")?.tools.length ?? 0) > 0, 20_000);
+    c.registry.remove("fx");
+    await waitFor(() => c.mcpCatalog.get("fx") === undefined);
+  }, 40_000);
+});

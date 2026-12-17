@@ -1,0 +1,76 @@
+sonbal: 1
+id: bybit
+kind: http
+title: Bybit (v5 API)
+category: crypto
+docs: https://bybit-exchange.github.io/docs/v5/market/tickers
+notes: "No key: public market data. Blocked from US IPs. GET /v5/market/tickers?category=linear&symbol=BTCUSDT (fundingRate, nextFundingTime, openInterest); /v5/market/funding/history; /v5/market/open-interest; /v5/market/instruments-info (fundingInterval in minutes); /v5/market/kline. retCode other than 0 is reported as an error with retMsg. With keys (API key and secret, HMAC), private paths are signed in the core: /v5/account/wallet-balance?accountType=UNIFIED, /v5/position/list, /v5/order/realtime, /v5/execution/list, /v5/asset/... Orders, cancels, amends, transfers and withdrawals (POST /v5/order/*, /v5/asset/transfer/*, /v5/asset/withdraw/*) are trades and wait for the user's approval; send them with send."
+
+hosts:
+  default: https://api.bybit.com
+
+credentials:
+  api_key: { label: API key, required: false, env: [BYBIT_API_KEY] }
+  api_secret: { label: API secret, required: false, env: [BYBIT_API_SECRET] }
+effects:
+  - { match: { method: POST, path: "/v5/order/*" }, effect: trade }
+  - { match: { method: POST, path: "/v5/asset/transfer/*" }, effect: trade }
+  - { match: { method: POST, path: "/v5/asset/withdraw/*" }, effect: trade }
+money: true
+headers_allowed: []
+cache: { ttl: 3 }
+limits:
+  enforce: "120/5s"
+  documented: "600 requests per 5 s per IP; IP over-limit → HTTP 403 'access too frequent' for ≥10 min; retCode 10006; headers X-Bapi-Limit-*. bybit-exchange.github.io/docs/v5/rate-limit (checked 2026-11-17)"
+errors:
+  - { when: { exists: retCode, ne: { retCode: 0 } }, message: "Bybit {{retCode}}: {{retMsg}}" }
+health: { path: /v5/market/time }
+
+tools:
+  - name: tickers
+    description: "Last price, mark/index price, funding rate, next funding time and open interest (rows of result.list)."
+    input:
+      category: { type: string, default: linear, enum: [linear, inverse, spot, option] }
+      symbol: { type: string, description: "e.g. BTCUSDT; all symbols of the category when omitted" }
+    request:
+      path: /v5/market/tickers
+      params: { category: "{{category}}", symbol: "{{symbol|upper}}" }
+    result: { rows: result.list }
+  - name: funding_history
+    description: "Funding rate history of a perpetual, newest first (fundingRate per settlement, fundingRateTimestamp in ms)."
+    input:
+      symbol: { type: string, required: true, description: "e.g. BTCUSDT" }
+      category: { type: string, default: linear, enum: [linear, inverse] }
+      startTime: { type: integer, description: "Epoch ms; give endTime with it" }
+      endTime: { type: integer, description: "Epoch ms" }
+      limit: { type: integer, default: 200, description: "1-200" }
+    request:
+      path: /v5/market/funding/history
+      params: { category: "{{category}}", symbol: "{{symbol|upper}}", startTime: "{{startTime}}", endTime: "{{endTime}}", limit: "{{limit}}" }
+    result: { rows: result.list }
+  - name: balance
+    description: "Wallet balance with keys (result.list[0]: totalEquity, totalWalletBalance, totalAvailableBalance; coin[]: coin, equity, walletBalance, usdValue, unrealisedPnl)."
+    input:
+      accountType: { type: string, default: UNIFIED, enum: [UNIFIED, CONTRACT, SPOT, FUND] }
+      coin: { type: string, description: "e.g. USDT,BTC; all when omitted" }
+    request:
+      path: /v5/account/wallet-balance
+      params: { accountType: "{{accountType}}", coin: "{{coin|upper}}" }
+  - name: positions
+    description: "Open positions with keys (result.list: symbol, side, size, avgPrice, markPrice, unrealisedPnl, leverage, liqPrice)."
+    input:
+      category: { type: string, default: linear, enum: [linear, inverse, option] }
+      settleCoin: { type: string, default: USDT, description: "Needed when no symbol is given (linear)" }
+      symbol: { type: string }
+    request:
+      path: /v5/position/list
+      params: { category: "{{category}}", settleCoin: "{{settleCoin|upper}}", symbol: "{{symbol|upper}}" }
+  - name: open_orders
+    description: "Open orders with keys (result.list: symbol, orderId, orderLinkId, side, orderType, price, qty, cumExecQty, orderStatus)."
+    input:
+      category: { type: string, default: linear, enum: [linear, inverse, spot, option] }
+      settleCoin: { type: string, default: USDT }
+      symbol: { type: string }
+    request:
+      path: /v5/order/realtime
+      params: { category: "{{category}}", settleCoin: "{{settleCoin|upper}}", symbol: "{{symbol|upper}}" }

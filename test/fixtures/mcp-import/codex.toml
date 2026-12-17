@@ -1,0 +1,8 @@
+[mcp_servers.tracker]
+command = "tracker-mcp"
+args = ["serve", "--password=codexpassvalue42"]
+env_vars = ["HOME_TOKEN_PASSTHROUGH"]
+
+[mcp_servers.remote_docs]
+url = "https://docs.example.test/mcp"
+bearer_token_env_var = "DOCS_TOKEN_FOR_TEST"

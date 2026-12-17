@@ -1,0 +1,45 @@
+sonbal: 1
+id: finnhub
+kind: http
+title: Finnhub
+category: equity
+docs: https://finnhub.io/docs/api
+notes: "Paths start with /api/v1: /api/v1/quote?symbol=AAPL (c current, d change, dp change %, h, l, o, pc previous close, t epoch s), /api/v1/stock/profile2?symbol=AAPL, /api/v1/stock/metric?symbol=AAPL&metric=all, /api/v1/company-news?symbol=AAPL&from=2026-11-01&to=2026-11-17, /api/v1/search?q=apple. Candles and some fundamentals need a paid plan (403). The key goes in the X-Finnhub-Token header."
+
+hosts:
+  default: https://finnhub.io
+
+credentials:
+  api_key:
+    label: API key
+    required: true
+    help: https://finnhub.io/register
+    env: [FINNHUB_API_KEY]
+
+auth:
+  - { in: header, name: X-Finnhub-Token, value: "{{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 5 }
+limits:
+  enforce: "30/s, 60/min"
+  documented: "Free: 60 calls/minute, plus 30 calls/second cap on all plans; 429. finnhub.io/docs/api/rate-limit (checked 2026-11-17)"
+errors:
+  - { when: { exists: error }, message: "Finnhub: {{error}}" }
+health: { path: /api/v1/quote, params: { symbol: AAPL } }
+
+tools:
+  - name: quote
+    description: "Real-time quote of one US symbol: c current, d change, dp change %, h high, l low, o open, pc previous close, t epoch seconds."
+    input:
+      symbol: { type: string, required: true, description: "e.g. AAPL" }
+    request:
+      path: /api/v1/quote
+      params: { symbol: "{{symbol|upper}}" }
+  - name: profile
+    description: "Company profile: name, exchange, country, currency, industry, IPO date, market capitalization (millions), shares outstanding."
+    input:
+      symbol: { type: string, required: true, description: "e.g. AAPL" }
+    request:
+      path: /api/v1/stock/profile2
+      params: { symbol: "{{symbol|upper}}" }

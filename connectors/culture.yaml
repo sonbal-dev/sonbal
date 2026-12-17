@@ -1,0 +1,37 @@
+sonbal: 1
+id: culture
+kind: http
+title: "문화공공데이터광장 (한국문화정보원 Open API)"
+category: korea
+docs: https://www.culture.go.kr/data/openapi/openapiList.do
+notes: "Culture, tourism, performance, exhibition, library and heritage datasets of 문화체육관광부 and its agencies. Each dataset has an API ID shown on its page on culture.go.kr/data (e.g. API_CNV_061 문체부 추천 여행지): GET /openapi/<API ID>/request?numOfRows&pageNo plus the dataset's own conditions (keyword, ...; send a condition empty rather than leaving it out, as the provider asks). Ask for JSON with the Accept: application/json header (culture_data does). Message codes: 0000 ok, F2013 the service address failed, 9999 maintenance. Every dataset needs its own 활용신청 on culture.go.kr; the service key (서비스키) comes by e-mail. If a dataset has a different key from the others, keep it as another account profile."
+hosts:
+  default: https://api.kcisa.kr
+credentials:
+  api_key:
+    label: Service key (서비스키)
+    required: true
+    help: https://www.culture.go.kr/data/page/guide/openapiGuide.do
+    env: [CULTURE_API_KEY]
+auth:
+  - { in: query, name: serviceKey, value: "{{secret.api_key}}" }
+defaults:
+  headers: { accept: application/json }
+headers_allowed: [accept]
+cache: { ttl: 600 }
+limits:
+  documented: "Per-dataset limits are on each dataset page (checked 2026-12-16)."
+errors:
+  - { when: { all: [{ exists: response.header.resultCode }, { ne: { response.header.resultCode: "0000" } }] }, message: "culture.go.kr {{response.header.resultCode}}: {{response.header.resultMsg}}" }
+health: { path: /openapi/API_CNV_061/request, params: { numOfRows: "1", pageNo: "1", keyword: "" } }
+tools:
+  - name: data
+    description: "Rows of one culture.go.kr dataset (response.body.items.item[], totalCount). Find the API ID and its conditions on the dataset page."
+    input:
+      api: { type: string, required: true, description: "API ID, e.g. API_CNV_061" }
+      keyword: { type: string, default: "", description: "keyword condition, sent empty when not given" }
+      page: { type: integer, default: 1 }
+      rows: { type: integer, default: 100 }
+    request:
+      path: "/openapi/{{api|path}}/request"
+      params: { numOfRows: "{{rows}}", pageNo: "{{page}}", keyword: "{{keyword}}" }

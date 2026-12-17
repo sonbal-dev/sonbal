@@ -1,0 +1,6 @@
+# The one sudo rule of the :browser image (B5, design 5 9.5, Gap 9). The daemon runs as node; Chromium runs as sonbal-browser,
+# which cannot read the vault, the master key or the config in /data. closefrom_override lets `sudo -C 5` keep the
+# DevTools pipe (file descriptors 3 and 4) open for this command only. sonbal-chromium-stop, run as sonbal-browser, ends
+# that user's processes only (a browser that did not end on SIGTERM).
+node ALL=(sonbal-browser) NOPASSWD: /usr/local/bin/sonbal-chromium, /usr/local/bin/sonbal-chromium-stop
+Defaults!/usr/local/bin/sonbal-chromium closefrom_override

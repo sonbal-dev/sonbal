@@ -1,0 +1,1 @@
+{ "mcpServers": { "files": { "command": "node", "args": ["files-server.js", "--root=/data"], "env": { "OPAQUE": "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3z" } } } }

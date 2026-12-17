@@ -1,0 +1,90 @@
+{
+  "manifest_version": "0.3",
+  "name": "sonbal",
+  "display_name": "Sonbal",
+  "version": "0.1.0",
+  "description": "Lets AI agents call APIs, read web pages and drive your browser with your own keys, logins and network. One local daemon holds the keys; each client connects through a thin stdio shim.",
+  "author": {
+    "name": "Sonbal"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/shim.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server/shim.mjs"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "find",
+      "description": "Find connectors, their APIs and tools by what you want to do"
+    },
+    {
+      "name": "describe",
+      "description": "One connector: paths, API list, limits, tools and whether its keys are registered"
+    },
+    {
+      "name": "get",
+      "description": "Read from a connector's API with your keys"
+    },
+    {
+      "name": "send",
+      "description": "Send a write request; trades wait for your approval"
+    },
+    {
+      "name": "batch",
+      "description": "Up to 20 reads at once"
+    },
+    {
+      "name": "use",
+      "description": "Run a connector tool by name"
+    },
+    {
+      "name": "read_url",
+      "description": "Read a web page or document (HTML, PDF, HWPX, DOCX, XLSX) as Markdown from your own network"
+    },
+    {
+      "name": "browser",
+      "description": "Drive your own browser with your sign-ins"
+    },
+    {
+      "name": "realtime_subscribe",
+      "description": "Stream live quotes and your account's fills"
+    },
+    {
+      "name": "secret_request",
+      "description": "Open the page where you type a connector's keys"
+    },
+    {
+      "name": "connector_add",
+      "description": "Add an API from a small YAML definition"
+    },
+    {
+      "name": "audit_query",
+      "description": "Search the local audit log"
+    },
+    {
+      "name": "status",
+      "description": "Daemon, vault and connector status"
+    },
+    {
+      "name": "help",
+      "description": "How to use the tools, by topic"
+    }
+  ],
+  "compatibility": {
+    "platforms": [
+      "win32",
+      "darwin",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=22"
+    }
+  },
+  "license": "Apache-2.0",
+  "tools_generated": true
+}

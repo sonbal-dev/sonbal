@@ -1,0 +1,171 @@
+# Built-in connectors
+
+Built-in connectors ship in `connectors/` and load at start. A user connector with the same id (in `~/.sonbal/connectors/`) replaces the built-in one. `describe(<id>)` shows each connector's paths, limits, tools and whether its keys are registered; anything a tool does not cover is reachable with `get(<id>, path, params)`.
+
+Key: **yes** = needs the user's key (`secret_request(<id>)` or `secret import`), **optional** = works without one, **no** = public API.
+
+| id | Source | Category | Key | Tools |
+|---|---|---|---|---|
+| bea | U.S. Bureau of Economic Analysis | macro | yes | bea_nipa, bea_parameter_values |
+| bls | U.S. Bureau of Labor Statistics | macro | yes | bls_series |
+| cftc | CFTC Commitments of Traders (Socrata) | macro | no | cftc_cot (default report disaggregated, computed nets), cftc_cot_search |
+| dbnomics | DBnomics | macro | no (an imported key is kept but never sent) | dbnomics_series |
+| ecb | ECB Data Portal (SDMX) | macro | no | ecb_series |
+| ecos | Bank of Korea ECOS | macro | yes | ecos_series, ecos_items |
+| fred | FRED (St. Louis Fed) | macro | yes | fred_series |
+| imf | IMF Data (SDMX 2.1) | macro | no | imf_data |
+| nasdaq | Nasdaq Data Link | macro | yes | nasdaq_datatable |
+| oecd | OECD Data Explorer (SDMX) | macro | no | oecd_data |
+| treasury | U.S. Treasury Fiscal Data | macro | no | treasury_dataset |
+| worldbank | World Bank Indicators | macro | no | worldbank_indicator |
+| alphavantage | Alpha Vantage | equity | yes | alphavantage_daily, alphavantage_quote |
+| finnhub | Finnhub | equity | yes | finnhub_quote, finnhub_profile |
+| massive | Massive (formerly Polygon.io) | equity | yes | massive_bars, massive_previous_close |
+| tiingo | Tiingo | equity | yes | tiingo_daily, tiingo_meta |
+| twelvedata | Twelve Data | equity | yes | twelvedata_time_series, twelvedata_quote |
+| yahoo | Yahoo Finance (unofficial endpoints) | equity | no | yahoo_chart |
+| kis | Korea Investment & Securities Open API | equity_kr | yes | kis_quote, kis_daily, kis_balance, kis_order_status, kis_order, kis_cancel |
+| dbsec | DB Securities Open API | equity_kr | yes | dbsec_quote, dbsec_balance, dbsec_order_status, dbsec_order, dbsec_cancel (orders are trades on every profile: real and paper share one address) |
+| kiwoom | Kiwoom Securities REST API | equity_kr | yes | kiwoom_quote, kiwoom_balance, kiwoom_order_status, kiwoom_order, kiwoom_cancel (effect by api-id; paper on the mock host) |
+| nhplug | NH Investment & Securities PLUG (Namuh, N2) | equity_kr | yes | nhplug_quote, nhplug_balance, nhplug_accounts, nhplug_order (act_no from the profile; paper on the mock host) |
+| krx | KRX Data Marketplace OPEN API | equity_kr | yes | krx_stock_daily, krx_index_daily |
+| datagokr | Public Data Portal (data.go.kr) | korea | yes | datagokr_stock_price |
+| opendart | OpenDART (FSS electronic disclosure) | korea | yes | opendart_filings, opendart_company, opendart_key_accounts |
+| binance | Binance | crypto | optional (public market data without) | binance_ticker, binance_depth, binance_funding_history, binance_premium_index, binance_open_interest, binance_index_constituents, binance_account_commission, binance_leverage_bracket, binance_pm_account, binance_order_status, binance_order, binance_cancel |
+| bithumb | Bithumb (public API; private API 2.0 with keys) | crypto | optional | bithumb_ticker, bithumb_candles; with keys bithumb_balance, bithumb_order_status, bithumb_order, bithumb_cancel (orders and cancels are trades; withdrawals refused) |
+| bybit | Bybit (v5 API) | crypto | optional (account tools) | bybit_tickers, bybit_funding_history, bybit_balance, bybit_positions, bybit_open_orders |
+| cmc | CoinMarketCap | crypto | yes | cmc_quotes, cmc_listings |
+| coingecko | CoinGecko | crypto | optional (Demo or Pro key, set by the profile field plan) | coingecko_price, coingecko_market_chart |
+| defillama | DefiLlama (free API) | crypto | no | defillama_chains, defillama_tvl, defillama_prices |
+| deribit | Deribit (public API v2) | crypto | no | deribit_book_summary, deribit_index_price |
+| hyperliquid | Hyperliquid (info API) | crypto | no (a wallet address for the account tool) | hyperliquid_info (metaAndAssetCtxs is merged into one row per perp), hyperliquid_account |
+| okx | OKX (v5 API) | crypto | optional (account tools) | okx_funding_rate, okx_ticker, okx_balance, okx_positions, okx_open_orders |
+| upbit | Upbit (quotation API; exchange API with keys) | crypto | optional | upbit_ticker, upbit_candles, upbit_orderbook; with keys upbit_balance, upbit_order_status, upbit_order, upbit_cancel (orders and cancels are trades; withdrawals refused) |
+| culture | 문화공공데이터광장 (한국문화정보원 Open API) | korea | yes | culture_data |
+| eshare | 공유누리 (행정안전부 공공개방자원 Open API) | korea | yes | eshare_resources |
+| gateio | Gate (v4 API) | crypto | optional (account tools) | gateio_ticker, gateio_funding_rate, gateio_balance, gateio_spot_accounts, gateio_positions, gateio_open_orders |
+| gyeonggi | Gyeonggi Data Dream (경기데이터드림) | korea | yes | gyeonggi_data |
+| indexgo | Indicator Nuri (지표누리, e-나라지표, 국가데이터처) | korea | yes | indexgo_table, indexgo_meaning |
+| kakao | Kakao (Daum 검색·카카오맵 로컬·카카오 로그인 API) | search | yes (sign-in for account tools) | kakao_search, kakao_address, kakao_places, kakao_profile, kakao_calendars, kakao_calendar_events, kakao_calendar_add, kakao_memo_send |
+| kbland | KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial) | korea | no | kbland_files, kbland_search, kbland_complex, kbland_types, kbland_price, kbland_price_history, kbland_trades, kbland_volume, kbland_asking, kbland_dongs, kbland_public_price, kbland_redevelopment, kbland_schools, kbland_agents, kbland_regions, kbland_dong_complexes, kbland_map, kbland_region_price |
+| kosis | KOSIS (국가통계포털, 국가데이터처) | korea | yes | kosis_search, kosis_data |
+| law | 국가법령정보 공동활용 (법제처 Open API) | korea | yes | law_search, law_get |
+| naver | Naver Open API (네이버 데이터랩 검색어트렌드·로그인 API) | search | yes (sign-in for account tools) | naver_search_trend, naver_profile, naver_cafe_join, naver_cafe_post, naver_calendar_add |
+| rone | R-ONE (한국부동산원 부동산통계정보) | korea | yes | rone_tables, rone_items, rone_data |
+| seibro | SEIBro 오픈플랫폼 (한국예탁결제원 증권정보) | equity_kr | yes | seibro_call |
+| seoul | Seoul Open Data Plaza (서울 열린데이터광장) | korea | yes | seoul_data, seoul_subway_arrival, seoul_subway_position |
+| skopenapi | SK open API (TMAP, TMAP 대중교통) | korea | yes | skopenapi_places, skopenapi_coord_convert, skopenapi_transit_routes |
+
+Connectors of the same category are each other's `alternatives` when a call fails. Exchange connectors (binance, kis, upbit, bithumb, bybit, okx, deribit, hyperliquid) are money connectors: a request that changes state there counts as a trade.
+
+## APIs with no connector yet (the API map)
+
+`map/apis-guru.json` lists about 2,500 public APIs that publish an OpenAPI description (from the [APIs.guru OpenAPI Directory](https://github.com/APIs-guru/openapi-directory), CC0; `scripts/build-map.py`, refreshed weekly with the API lists). `find("<words>")` shows the ones whose provider has no connector here, as `type: "map"` entries with the call that adds one:
+
+```
+connector_add({id: "<id>", from_openapi: "<address of the OpenAPI file>"})
+```
+
+`from_openapi` takes any OpenAPI 3 or Swagger 2 description (JSON or YAML) by its address. It reads the file like `read_url` and writes `~/.sonbal/connectors/<id>.yaml` (host, how the key is sent: an apiKey in a header or the query, a bearer token, or a token the user pastes for OAuth 2) with `<id>.apis.json` beside it (every operation with its required fields, which `describe(<id>, search: ...)` and `find` search). Edit the YAML afterwards for anything the description does not say (limits, errors, paging); `connector_remove(<id>)` deletes both files.
+
+## Profiles
+
+A connector can hold several sets of keys, called profiles, chosen with the `account` argument (`help("accounts")`). A connector may declare a profile with its own host in `profiles.<name>.host`, such as KIS `paper` (paper trading) and Binance `testnet`.
+
+- A profile named `<base>_<suffix>` or `<base>-<suffix>`, where `<base>` is a declared profile with a host, uses that profile's host: `paper_fo` or `paper-2` uses the paper host like `paper`, and `testnet_2` the testnet hosts like `testnet`. Connector code treats it the same way (KIS paper tr_ids, Binance testnet host mapping), so its orders are writes without approval, like those of the declared profile. Use this for a second paper or testnet account (KIS app keys are per account).
+- Each such profile needs its own keys: a profile with a host of its own (declared or inherited) never borrows the default profile's keys.
+- An exact declaration always wins, and the longest declared base wins (`paper_sim_2` uses a declared `paper_sim` before `paper`). Only `_` and `-` separate the suffix: `paperx` is an ordinary profile on the default host.
+- Rate limits are counted per key: a profile that uses the default profile's keys shares the default's limiter, and a profile with its own keys has its own (upstreams such as KIS count calls per app key). `limits.hosts` in a connector gives a host its own limit for the profiles whose declared (or inherited) profile host it is; a host no profile declares is a load error (KIS paper: 1 call per 0.5 s, the minimum interval in the official examples; real accounts 15/s). `limits.<id>` in `config.yaml` overrides both.
+- KIS `kis_balance` on a paper profile reads the four kinds that exist in paper trading (`domestic_stock`, `overseas_stock`, `overseas_stock_present`, `domestic_futures`) with their `V...` tr_ids and refuses the others before sending.
+
+## Key expiry
+
+Many providers issue keys that stop working after a set time (often a year). Every connector with a secret credential takes an optional `key_expires` value per profile: the last day the keys work, written `YYYY-MM-DD`. Enter it with the keys on the key entry page (a date field), with `secret_set(connector, "key_expires", "2027-12-31")`, with `sonbal secret set <connector> key_expires`, or as `<CONNECTOR>_KEY_EXPIRES` in a file for `sonbal secret import`. On a PC attached to a hub it goes to the hub's vault like the keys.
+
+- `status(connector)` and `describe(connector)` show `key_expiry` per profile with `days_left`.
+- From `policy.key_expiry_warn_days` days before the date (default 14), and after it, every answer of that connector carries `key_expiry` with a message saying when the keys expire and how to renew them. Requests are still sent: a provider may extend the same keys.
+- The admin page lists connectors whose keys expire soon or have expired first, in red.
+- Entering new keys without a date clears the old date (it belonged to the old keys). Entering a date alone keeps the keys.
+- A connector may declare `key_expiry: { renew: <URL>, note: ... }`; the message then names where to renew.
+
+## Sign-in (OAuth 2)
+
+Some APIs act for the user's own account and need the user to allow it on the provider's page (Naver profile, cafe and calendar; later Kakao, Google). A connector declares this with `oauth2`:
+
+```yaml
+oauth2:
+  authorize_url: https://nid.naver.com/oauth2.0/authorize
+  token_url: https://nid.naver.com/oauth2.0/token
+  client_id: "{{secret.client_id}}"
+  client_secret: "{{secret.client_secret}}"
+  scopes: []                       # sent as scope, space separated
+  pkce: false                      # true: S256 code challenge
+  client_auth: body                # body (default) | basic | query
+  token_method: POST               # POST (form, default) | GET (query)
+  authorize_params: {}             # extra sign-in parameters (e.g. access_type: offline)
+  token_params: { state: "{{state}}" }   # extra token parameters; one naming a missing variable is left out
+  revoke: { url: ..., method: GET, params: { access_token: "{{access_token}}" } }
+  paths: ["/v1/nid/*"]             # paths that carry the user's token (every path when left out)
+```
+
+- `oauth_connect(connector)` (or the sign-in link on the key page) opens the provider's sign-in. The provider sends the browser back to `<admin page>/connect/callback` (on a hub, its public address); register that address as the app's redirect (callback) URL. `describe(connector).oauth.callback_url` shows it.
+- The refresh token is kept as the vault field `oauth_refresh_token`, the access token with its expiry; neither reaches the agent, and both are redacted from answers. On a PC attached to a hub they are kept on the hub.
+- Requests on `paths` carry `Authorization: Bearer <token>` (`header`, `prefix`) instead of `auth`. The token is renewed before it ends; a `401` (`expired_status`) renews it and sends the request once more (the provider did not act on it).
+- A refused renewal deletes the sign-in; calls then fail as `not_configured` with `oauth_connect` in `next_steps`. `oauth_disconnect` revokes (when `revoke` is declared) and deletes the tokens.
+- Declared tools can send form bodies (`request.form`, with `content-type` in `headers_allowed`); the template filter `urlencode` percent-encodes a value, and `json` escapes one for the inside of a JSON string (a form field holding JSON, as Kakao takes).
+
+## Order tools and approval
+
+| Tool | What it does | Live host | Testnet / paper profile |
+|---|---|---|---|
+| binance_order | MARKET or LIMIT order on spot, USDS-M (um), COIN-M (cm) or Portfolio Margin (pm_um, pm_cm); `test: true` only validates (spot, um) | trade: waits for the user's approval, sent once, with `newClientOrderId` `ap<approval id>` unless one is given | `account: "testnet"`: write, no approval (spot testnet, USDS-M demo, COIN-M demo; Portfolio Margin has no testnet) |
+| binance_cancel | Cancel one open order by `order_id` or `client_order_id` | trade | write |
+| binance_order_status | Look up one order | read | read |
+| kis_order | Domestic cash order, limit or market (KRX) | trade: waits for approval, sent once | `account: "paper"` (or a `paper_<x>` profile): write, no approval (paper trading host, `VTTC...` tr_ids) |
+| kis_cancel | Cancel an order by `order_no` and `order_org_no` from the order answer; `all_remaining` (default) or `quantity` | trade | write |
+| kis_order_status | Orders and fills of an account profile, last 3 months | read | read |
+
+- Orders, cancels, transfers and withdrawals on a live host are trades. A trade is prepared, then held for the user: nothing is sent until the user approves it in the chat (clients that can ask) or in the admin page. The approver sees a summary line and, under it, every other field the request sends (account numbers masked, keys and signatures never). An approval covers exactly the request shown and is used once; it expires (5 minutes by default). Only the user can approve: no tool does. The tool call waits up to 45 seconds (with a progress notice about every 5 seconds when the client asked for progress), then answers `needs_approval`; `approval_result(id)` reads how an approval ended. See `help("approvals")`.
+- `approval_result(id)` reads how an approval ended. Two more core tools deal with calls that take long: `call_result(call_id)` reads the result of a call that answered `still_running` (it only reads; nothing is run again), and `sequence(calls)` runs up to 20 calls one after another, passing a value from an earlier answer with `{"$ref": "<i>.<path>"}` and stopping at the first failure or at a `needs_approval`. See `help("calls")`.
+- In auto mode only order cancels are approved without a limit. On Binance that is a DELETE of an order-cancel path (`.../order`, `openOrders`, `allOpenOrders`, `batchOrders`, `orderList`, algo orders); any other DELETE asks the user. A MARKET order's amount comes from the current price, never from a `price` sent with it.
+- A trade is never retried. If the connection breaks or the answer is unclear the result is `outcome_unknown`, and `next_steps` names the lookup (`binance_order_status` with the client order id, `kis_order_status`) to run before anything is sent again. KIS has no client order id.
+- Testnet and paper-trading hosts are writes, so practice and measurement orders are not held. The profiles are `testnet` (Binance) and `paper` (KIS) with their own keys; they never borrow the live keys. A second testnet or paper account is a profile of the same family, e.g. `paper_fo` (see Profiles).
+- `scripts/order-check.mjs` places, looks up and cancels one far-from-market order on a testnet or paper host (run by the user only; it refuses any other host). See HANDOFF.md.
+
+### Limits
+
+Approval guards against the AI acting on its own, not against other programs running with the same user rights. Screen or browser automation (including a browser-automation agent) can click Approve in the page the daemon opens, a local process can answer the in-chat question through the daemon's pipe, and `sonbal open --no-open` prints a full sign-in link. For real money, keep the approval mode on confirm and watch the approval page yourself.
+
+## Bundles
+
+A bundle (`kind: bundle`) combines connectors that serve the same kind of data. It sends nothing itself; how its tools use the members depends on the bundle (the table below, and `source_order` in `describe(<bundle id>)`). `provider` set to one member uses only that member. A bundle is usable when one member is; keys belong to the members (`secret_request(<member>)`). `get` and `send` take a member id, not the bundle id.
+
+- `equity` tries the members in order, answers from the first one that succeeds, and names the source (`source`) and every member passed over (`tried: [{connector, cause, error}]`). The order comes from `sources.equity` in `config.yaml` (only the bundle's members count; other ids are named in `sources_ignored`).
+- `macro` reads from one member, chosen by `provider` or by the shape of `series_id`, and does not fall back to another. `crypto` asks all four venues in parallel. `sources.macro` and `sources.crypto` have no effect; `describe` warns when one is set.
+
+| id | Tool | Members (auto order) | What it returns |
+|---|---|---|---|
+| macro | macro_series | fred, ecos, bls, dbnomics, chosen by the shape of `series_id`; no fallback to another source, except that a BLS-shaped id is read from fred when bls has no keys and fred has (`provider_note` says so) | `data: [{date, value}]`, `series`, `as_of.latest_observation`. BEA stays a `get` |
+| equity | equity_ohlcv | A 6-digit Korean code (005930, 005930.KS): kis, then yahoo (`.KS` or `.KQ`). Anything else: yahoo, tiingo, twelvedata, massive | `data: [{date, open, high, low, close, volume}]`, `adjusted`, `frequency`, `timezone`, `as_of.latest_bar`, `coverage` (listing date, history depth) |
+| crypto | crypto_funding_compare | binance, bybit, okx, hyperliquid, asked in parallel (not first-wins) | One row per venue (`funding_rate` per interval, `interval_hours`, `next_funding_time`, `mark_price`), `computed.rate_8h_equiv` and `computed.annualized_pct`; a failing venue is a row with `ok: false` and `cause` |
+
+`describe(<bundle id>)` lists the members and the tool. Yahoo is an unofficial endpoint: answers that came from it carry `unofficial: true`.
+
+## Realtime (WebSocket)
+
+Some connectors stream over the provider's WebSocket. `describe(connector)` lists their realtime channels.
+
+| Connector | Channels | Notes |
+|---|---|---|
+| upbit, bithumb | ticker, trade, orderbook; myOrder, myAsset (account) | Keys are market codes such as `KRW-BTC`. Account streams sign a JWT on every connect. |
+| binance | spot_trade, spot_ticker, spot_book, spot_depth, futures_trade, futures_mark, futures_ticker, futures_book | Keys are symbols such as `BTCUSDT`. USD-M futures use the `/market` and `/public` routes. |
+| kis | trade (H0STCNT0), quote (H0STASP0) | The official address is unencrypted `ws://`; the approval key is issued on every connect. |
+| kiwoom | trade (0B), quote (0D); orders (00), balance (04) (account) | Field names are Kiwoom's own Korean names. |
+| nhplug | trade (mc), quote (mb), trade_krx (oc), trade_nxt (nc); fills (d2), orders (d3) (account) | 2 connections per app key, 30 registrations per connection. |
+| dbsec | trade (S00), quote (S01); orders (IS0), fills (IS1) (account) | At most 50 codes per connection. |
+
+- `realtime_subscribe {connector, channel, keys, account?, idle_s?, collect_s?}` starts a subscription; with `collect_s` (up to 25) it gathers that long, answers and ends.
+- `realtime_read {subscription, cursor?, wait_s?, max?}` returns what came after the cursor. A `gap` event marks a time the connection was down; `dropped` counts events pushed out of the 5,000-event buffer before they were read.
+- `realtime_list` and `realtime_stop` (a subscription or `"all"`). An unread subscription ends after `idle_s` (default 1,800). After a daemon restart, reading an old subscription says `ended: daemon_restarted`.
+- Realtime only reads. On an attached PC the calls run on the hub, where the keys are.
+- Not wired yet: KIS fill notices (AES-encrypted, keyed by HTS id), overseas quotes of the brokers, the Binance Portfolio Margin user stream.

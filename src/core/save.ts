@@ -1,0 +1,285 @@
+// save: writes a whole answer to a csv, json or ndjson file (or a text answer to .md, any value to .txt), so a large result never has to
+// pass through the AI's context. The format follows the file extension. Nothing is overwritten (name-1.ext,
+// name-2.ext, ...), the text is redacted before it is written, and the file is put in place atomically.
+// saveOriginal writes a file read from the web byte for byte (read_url save_original), under the same rules.
+import { closeSync, constants, copyFileSync, linkSync, mkdirSync, openSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { Config } from "./config.js";
+import type { Paths } from "./paths.js";
+import type { Redactor } from "./redact.js";
+import { getAt, isObj, largestRecordList } from "./envelope.js";
+import { SonbalError } from "./types.js";
+
+export interface SaveResult { saved: string; rows: number; columns: string[]; head: unknown[] }
+/** A text answer saved as .md or .txt. */
+export interface TextSaveResult { saved: string; chars: number }
+/** A received file saved as it came. */
+export interface OriginalSaveResult { saved: string; bytes: number }
+
+export interface SaveOptions {
+  data: unknown; name: string; paths: Paths; config: Config; redactor: Redactor; route: "local" | "remote" | "cli" | "admin" | "attached";
+  /** Path of the list inside `data` the rows come from, when the caller knows it (default: the largest list of records). */
+  main?: ReadonlyArray<string | number> | null;
+}
+
+const HEAD_ROWS = 5;
+const FORMATS = [".csv", ".json", ".ndjson", ".md", ".txt"];
+/** The formats that hold text as it is: .md a text answer only (read_url's), .txt any value (a text as it is, else its JSON). */
+const TEXT_FORMATS = [".md", ".txt"];
+/** The extensions a saved original may have: those of the formats the web reader tells apart (src/web/sniff.ts). */
+export const ORIGINAL_EXTENSIONS: readonly string[] = [
+  ".html", ".pdf", ".hwp", ".hwpx", ".docx", ".xlsx", ".json", ".txt", ".csv", ".md", ".xml", ".svg",
+  ".png", ".jpg", ".gif", ".webp", ".avif", ".bmp", ".ico", ".tif", ".bin",
+];
+const NOT_TEXT = "A .md file holds a text answer (read_url); this answer is data: save it as .json, .csv or .ndjson.";
+/** Device names Windows reserves, with or without an extension (CON, nul.txt, COM1.csv ...). */
+const RESERVED = /^(con|prn|aux|nul|com[0-9\xb9\xb2\xb3]|lpt[0-9\xb9\xb2\xb3])(\..*)?$/i;
+const FILE_NAME_MAX_BYTES = 200;
+const MAX_EXT_CHARS = 10;
+
+const reservedName = (name: string): boolean => RESERVED.test(name.replace(/[. ]+$/, ""));
+
+/**
+ * A file name from elsewhere (a web server's Content-Disposition, an address path) made safe to save under: its last
+ * path segment, control and Windows-invalid characters replaced, leading and trailing dots and spaces dropped, a
+ * reserved device name prefixed with "_", at most 200 UTF-8 bytes (the extension kept). Never empty, "." or "..".
+ */
+export function safeFileName(raw: string): string {
+  let name = (raw.split(/[\\/]/).pop() ?? "")
+    .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, "_")
+    .replace(/^[. ]+|[. ]+$/g, "")
+    .trim();
+  if (name === "") return "download";
+  if (reservedName(name)) name = `_${name}`;
+  if (Buffer.byteLength(name) <= FILE_NAME_MAX_BYTES) return name;
+  const ext = extname(name);
+  const keep = ext.length > 1 && ext.length <= MAX_EXT_CHARS + 1 ? ext : "";
+  const stem = [...name.slice(0, name.length - keep.length)];
+  while (stem.length > 1 && Buffer.byteLength(stem.join("") + keep) > FILE_NAME_MAX_BYTES) stem.pop();
+  return stem.join("").replace(/[. ]+$/, "") + keep;
+}
+
+function rowsOf(data: unknown, main: SaveOptions["main"]): unknown[] | null {
+  if (main) {
+    const cur = getAt(data, [...main]);
+    if (Array.isArray(cur)) return cur;
+  }
+  if (Array.isArray(data)) return data;
+  const path = largestRecordList(data);
+  return path === null ? null : (getAt(data, path) as unknown[]);
+}
+
+function columnsOf(rows: unknown[]): string[] {
+  const seen = new Set<string>();
+  for (const r of rows) if (isObj(r)) for (const k of Object.keys(r)) seen.add(k);
+  return [...seen];
+}
+
+const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+function csvCell(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  let s = typeof v === "object" ? JSON.stringify(v) : String(v);
+  // A text a spreadsheet would run as a formula (=, +, -, @, tab, CR first) is written as text with a leading '; a
+  // number such as -1.5 stays a number.
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s) && !NUMBER.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** RFC 4180: CRLF line ends, fields with a comma, quote, CR or LF quoted, inner quotes doubled. */
+function toCsv(rows: unknown[], columns: string[]): string {
+  if (rows.length === 0) return "";   // an empty list is an empty file: there are no keys to make a header from
+  const lines = [columns.map(csvCell).join(",")];
+  for (const r of rows) {
+    lines.push(isObj(r) ? columns.map((c) => csvCell(r[c])).join(",") : csvCell(r));
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+const same = (a: string, b: string): boolean => (process.platform === "win32" || process.platform === "darwin" ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+function inside(dir: string, target: string): boolean {
+  const rel = relative(resolve(dir), resolve(target));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/** realpath of the deepest existing ancestor of p, with the missing tail put back: follows junctions and symlinks. */
+function realDeep(p: string): string {
+  const tail: string[] = [];
+  let cur = resolve(p);
+  for (;;) {
+    try { return join(realpathSync.native(cur), ...tail.reverse()); } catch { /* not there yet */ }
+    const up = dirname(cur);
+    if (up === cur) return resolve(p);
+    tail.push(cur.slice(up.length).replace(/^[\\/]+/, ""));
+    cur = up;
+  }
+}
+
+/** Under files.save: listed, the target must lie in the workspace or a listed folder once links are followed. */
+function allowed(target: string, paths: Paths, config: Config): boolean {
+  const real = realDeep(target);
+  return [paths.workspace, ...config.files.dirs].some((d) => inside(d, target) && inside(realDeep(d), real));
+}
+
+function targetOf(name: string, paths: Paths, config: Config): string {
+  if (name.trim() === "" || /[\0]/.test(name)) throw new SonbalError("bad_request", "save needs a file name, e.g. rates.csv.");
+  // Every segment of a name in the workspace; an absolute path only on Windows, where those names really are devices
+  // (elsewhere a folder such as /srv/aux is an ordinary folder).
+  const segments = isAbsolute(name) && process.platform !== "win32" ? [] : name.split(/[\\/]/);
+  const reserved = segments.find((segment) => segment !== "" && reservedName(segment));
+  if (reserved !== undefined) {
+    throw new SonbalError("bad_request", `"${reserved}" is a device name Windows reserves (CON, PRN, AUX, NUL, COM1-9, LPT1-9); choose another name.`);
+  }
+  if (isAbsolute(name)) {
+    const target = resolve(name);
+    if (config.files.save === "listed" && !allowed(target, paths, config)) {
+      throw new SonbalError("blocked_by_policy", `Saving outside the workspace and the listed folders is not allowed (config files.save: listed).`, {
+        next_steps: [`Save into the workspace with a plain file name, or add the folder to files.dirs in the config (unless files.save is locked on the admin page).`],
+      });
+    }
+    return target;
+  }
+  const target = resolve(paths.workspace, name);
+  if (!inside(paths.workspace, target) || same(target, resolve(paths.workspace))) {
+    throw new SonbalError("bad_request", `The name "${name}" leaves the workspace folder.`, {
+      next_steps: ["Use a plain file name (a sub folder of the workspace is fine); an absolute path is allowed unless config files.save is listed."],
+    });
+  }
+  if (config.files.save === "listed" && !allowed(target, paths, config)) {
+    throw new SonbalError("blocked_by_policy", "The workspace path points outside through a link (config files.save: listed).", {
+      next_steps: ["Save to a folder that is not a link, or set files.save to anywhere (unless it is locked on the admin page)."],
+    });
+  }
+  return target;
+}
+
+/** Writes `content` to a new file next to `target` (name-1, name-2, ... when taken) and returns its path. Never overwrites. */
+function writeNew(target: string, content: string | Uint8Array): string {
+  mkdirSync(dirname(target), { recursive: true });
+  const ext = extname(target);
+  const stem = target.slice(0, target.length - ext.length);
+  const tmp = join(dirname(target), `.${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`);
+  const fd = openSync(tmp, "wx", 0o600);   // results may hold account data: owner-only where the OS has modes
+  try {
+    try { if (typeof content === "string") writeFileSync(fd, content, "utf8"); else writeFileSync(fd, content); } finally { closeSync(fd); }
+    for (let n = 0; ; n++) {
+      const dest = n === 0 ? target : `${stem}-${n}${ext}`;
+      try {
+        linkSync(tmp, dest);                // fails when dest exists, so a file is never replaced
+        return dest;
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === "EEXIST") continue;
+        // The file system has no hard links (some network or FAT volumes): a copy that fails when the name is taken.
+        try {
+          copyFileSync(tmp, dest, constants.COPYFILE_EXCL);
+          return dest;
+        } catch (c) {
+          if ((c as NodeJS.ErrnoException).code !== "EEXIST") throw c;
+        }
+      }
+    }
+  } finally {
+    try { unlinkSync(tmp); } catch { /* already renamed or removed */ }
+  }
+}
+
+/** The format part of a save: a name and an extension csv, json, ndjson, md or txt. Used for a file that is written elsewhere (a PC). */
+export function checkSaveFormat(name: string): { ext: string } {
+  if (name.trim() === "" || /[\0]/.test(name)) throw new SonbalError("bad_request", "save needs a file name, e.g. rates.csv.");
+  const ext = extname(name).toLowerCase();
+  if (!FORMATS.includes(ext)) {
+    throw new SonbalError("bad_request", `Cannot save as "${ext || name}": the file name must end in ${FORMATS.join(", ")}.`, {
+      next_steps: ["Name the file rates.csv, rates.json or rates.ndjson (a text answer such as read_url's: page.md; any value as text: out.txt)."],
+    });
+  }
+  return { ext };
+}
+
+/**
+ * Where a file of this session would go, before its format is known: route, name, containment and policy. Throws
+ * SonbalError; returns the target path (before numbering).
+ */
+export function checkSaveTarget(o: Pick<SaveOptions, "name" | "paths" | "config" | "route">): string {
+  if (o.route === "remote" || o.route === "attached") {
+    throw new SonbalError("bad_request", "A remote session cannot receive a file on the user's computer.", {
+      next_steps: ["page with offset=next_offset instead"],
+    });
+  }
+  return targetOf(o.name, o.paths, o.config);
+}
+
+/**
+ * Everything about a save that can be known before the request runs: route, name, extension, containment and
+ * policy. Throws SonbalError; returns the target path (before numbering) and the format.
+ */
+export function checkSave(o: Pick<SaveOptions, "name" | "paths" | "config" | "route">): { target: string; ext: string } {
+  const target = checkSaveTarget(o);
+  return { target, ext: checkSaveFormat(target).ext };
+}
+
+/** Refuses data that a file of this extension cannot hold: .md takes a text answer only. */
+export function checkSaveData(ext: string, data: unknown): void {
+  if (ext === ".md" && typeof data !== "string") throw new SonbalError("bad_request", NOT_TEXT, { next_steps: ["Save it as .json instead."] });
+}
+
+/**
+ * A whole answer to a file: a text answer to .md as it is (keys masked); to .txt a text as it is and any other value as
+ * its JSON text (browser_run's value); anything else through saveData.
+ */
+export function saveAnswer(o: SaveOptions): SaveResult | TextSaveResult {
+  const { target, ext } = checkSave(o);
+  if (!TEXT_FORMATS.includes(ext)) return saveData(o);
+  checkSaveData(ext, o.data);
+  const raw = typeof o.data === "string" ? o.data : JSON.stringify(o.data ?? null, null, 2) + "\n";
+  const text = o.redactor.redact(raw);
+  return { saved: writeNew(target, text), chars: text.length };
+}
+
+/**
+ * A received file written byte for byte (read_url save_original), under the save rules of this session. The
+ * extension must be one of ORIGINAL_EXTENSIONS (the caller picks it from the received format). Throws SonbalError.
+ */
+export function saveOriginal(o: Pick<SaveOptions, "name" | "paths" | "config" | "route"> & { bytes: Uint8Array }): OriginalSaveResult {
+  const target = checkSaveTarget(o);
+  const ext = extname(target).toLowerCase();
+  if (!ORIGINAL_EXTENSIONS.includes(ext)) {
+    throw new SonbalError("bad_request", `Cannot keep the original as "${ext || basename(target)}": a saved original ends in one of ${ORIGINAL_EXTENSIONS.join(", ")}.`);
+  }
+  return { saved: writeNew(target, o.bytes), bytes: o.bytes.length };
+}
+
+/**
+ * A fetched file written byte for byte under the save rules of this session (browser_run's sonbal.fetchFile): any
+ * extension, as the site named it, never replacing a file. Throws SonbalError.
+ */
+export function saveFile(o: Pick<SaveOptions, "name" | "paths" | "config" | "route"> & { bytes: Uint8Array }): OriginalSaveResult {
+  return { saved: writeNew(checkSaveTarget(o), o.bytes), bytes: o.bytes.length };
+}
+
+export function saveData(o: SaveOptions): SaveResult {
+  const { target, ext } = checkSave(o);
+  // saveAnswer writes the text formats.
+  if (ext === ".md") checkSaveData(ext, null);
+  if (ext === ".txt") throw new SonbalError("bad_request", "A .txt file is written as text (saveAnswer); rows go to .csv, .json or .ndjson.");
+  const rows = rowsOf(o.data, o.main);
+  let text: string;
+  if (ext === ".json") {
+    text = JSON.stringify(o.data ?? null, null, 2) + "\n";
+  } else {
+    if (rows === null) {
+      throw new SonbalError("bad_request", `The answer has no list of rows to write as ${ext}.`, {
+        next_steps: ["Save it as .json instead (the whole answer)."],
+      });
+    }
+    if (!rows.every(isObj)) {
+      throw new SonbalError("bad_request", `${ext} needs rows that are records; this list holds plain values.`, {
+        next_steps: ["Save it as .json instead."],
+      });
+    }
+    text = ext === ".csv" ? toCsv(rows, columnsOf(rows)) : rows.map((r) => JSON.stringify(r) ?? "null").join("\n") + (rows.length ? "\n" : "");
+  }
+  const saved = writeNew(target, o.redactor.redact(text));
+  return { saved, rows: rows?.length ?? 0, columns: rows ? columnsOf(rows) : [], head: rows ? rows.slice(0, HEAD_ROWS) : [] };
+}

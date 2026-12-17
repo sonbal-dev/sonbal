@@ -1,0 +1,48 @@
+sonbal: 1
+id: indexgo
+kind: http
+title: "Indicator Nuri (지표누리, e-나라지표, 국가데이터처)"
+category: korea
+docs: https://www.index.go.kr/unity/openApi/openApiMenual.do
+notes: "GET /unity/openApi/stblUserShow.do?statsCode=<table code>&ixCode=<indicator code>&period=2012:2017 returns one indicator table as SDMX XML (the user key idntfcId is added). /unity/openApi/meanAnaly.do?ixCode=... returns the indicator's meaning and analysis. Indicator and table codes are on each indicator page of index.go.kr (e-나라지표, 사회지표 and others). The key needs approval on index.go.kr; it is valid 12 months, renewed once for a year (a test-purpose key: 1 month). Terms: cite 지표누리 and 국가데이터처 as the source."
+
+hosts:
+  default: https://www.index.go.kr
+
+credentials:
+  api_key:
+    label: User key (식별키 idntfcId)
+    required: true
+    help: https://www.index.go.kr/unity/openApi/openApiIntro.do
+    env: [INDEXGO_API_KEY]
+
+key_expiry:
+  renew: https://www.index.go.kr/unity/openApi/openApiIntro.do
+  note: "Valid 12 months from approval, then renewed once for a year; a test-purpose key lasts 1 month."
+
+auth:
+  - { in: query, name: idntfcId, value: "{{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 600 }
+limits:
+  documented: "No public call limit; non-commercial use by default and API call logs kept 6 months, per the 지표누리 Open API terms (checked 2026-12-14)."
+health: { path: /unity/openApi/stblUserShow.do, params: { statsCode: "124801", ixCode: "1248", period: "2017:2017" } }
+
+tools:
+  - name: table
+    description: "One indicator table from 지표누리 as SDMX XML (series with periods and values)."
+    input:
+      stats_code: { type: string, required: true, description: "statsCode, e.g. 124801" }
+      ix_code: { type: string, required: true, description: "ixCode, e.g. 1248" }
+      period: { type: string, description: "start:end years, e.g. 2015:2025" }
+    request:
+      path: /unity/openApi/stblUserShow.do
+      params: { statsCode: "{{stats_code}}", ixCode: "{{ix_code}}", period: "{{period}}" }
+  - name: meaning
+    description: "The meaning and analysis text of one 지표누리 indicator."
+    input:
+      ix_code: { type: string, required: true, description: "ixCode, e.g. 1248" }
+    request:
+      path: /unity/openApi/meanAnaly.do
+      params: { ixCode: "{{ix_code}}" }

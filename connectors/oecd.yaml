@@ -1,0 +1,29 @@
+sonbal: 1
+id: oecd
+kind: http
+title: OECD Data Explorer (SDMX)
+category: macro
+docs: https://gitlab.algobank.oecd.org/public-documentation/dotstat-migration/-/raw/main/OECD_Data_API_documentation.pdf
+notes: "No key. GET /public/rest/data/<agency>,<dataflow>,<version>/<key>?startPeriod=2020&format=csvfile (CSV pages by lines; jsondata/XML are much larger). Write the '@' of a dataflow id as %40 in a path given to get (e.g. OECD.SDD.STES,DSD_STES%40DF_CLI,4.1); the oecd_data tool does this for you. OECD throttles hard: about 20 queries/minute and 60 downloads/hour, so no health request is declared."
+
+hosts:
+  default: https://sdmx.oecd.org
+
+headers_allowed: [accept]
+cache: { ttl: 3600 }
+limits:
+  enforce: "20/min, 55/h"
+  documented: "60 downloads/hour (incl. website CSV downloads), also 20 queries/minute noted (2024-11); over → temporary block; bot challenges for automation. oecd.org API best practices (checked 2026-11-17)"
+
+tools:
+  - name: data
+    description: "Observations of an OECD SDMX dataflow as CSV (one observation per line)."
+    input:
+      dataflow: { type: string, required: true, description: "<agency>,<dataflow>,<version>, e.g. OECD.SDD.STES,DSD_STES@DF_CLI,4.1" }
+      key: { type: string, default: all, description: "Dimension filter, e.g. KOR+USA.M.LI...AA...H, or all" }
+      start: { type: string, description: "startPeriod, e.g. 2020 or 2020-01" }
+      end: { type: string, description: "endPeriod" }
+      format: { type: string, default: csvfile, enum: [csvfile, csvfilewithlabels, jsondata, genericdata] }
+    request:
+      path: "/public/rest/data/{{dataflow|path}}/{{key|path}}"
+      params: { startPeriod: "{{start}}", endPeriod: "{{end}}", format: "{{format}}" }

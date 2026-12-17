@@ -1,0 +1,1129 @@
+// The admin pages: HTML built as strings, plus a small inline script that posts the key form with fetch.
+// Every interpolated value goes through esc(). Stored values are never passed in here, only "registered" flags.
+import { BRAND } from "../brand.js";
+import type { Notice } from "../core/notices.js";
+import { sealScript } from "../server/transport-key.js";
+
+export type Lang = "en" | "ko";
+
+export const langOf = (acceptLanguage: string | undefined): Lang => (/^\s*ko/i.test(acceptLanguage ?? "") ? "ko" : "en");
+
+const T = {
+  en: {
+    keyExpires: "keys expire {date} ({n} days left)", keyExpired: "keys expired {date}",
+    keys: "Keys", notices: "Notices", none: "Nothing yet.", available: "Ready", needsKey: "Needs a key", registered: "Key registered",
+    noKey: "No key", enter: "Enter keys", notRegistered: "Not registered", regd: "Registered", profile: "Profile (account)",
+    profileHint: "Letters, digits, \"_\" and \"-\". Use the default for your main account.", save: "Save", saving: "Saving...",
+    saved: "Saved. You can close this page and tell your assistant to retry.", failed: "Could not save", back: "Back to the list",
+    retry: `If the session expired or ${BRAND.product} restarted, run \`${BRAND.cli} open\` to open this page again, then save again.`,
+    unreachable: `${BRAND.product} did not answer (it may have stopped).`,
+    leaveBlank: "Leave a field empty to keep what is stored.", noCreds: "This connector needs no keys.",
+    plugins: "Renderer plugins", pluginConfirm: "Confirm", pluginOn: "on", pluginWaits: "waits for your confirmation", pluginKeys: "Keys",
+    pluginHint: "Plugins render pages for read_url with their own code, in their own process. Confirm only a plugin you installed and trust.",
+    pluginFailed: "Could not confirm",
+    mcpServer: "MCP server", mcpWaits: "waits for your confirmation", mcpConfirm: "Confirm", mcpTools: "tools",
+    siteSignIns: "Site sign-ins", noSites: "No site sign-in is stored.", siteName: "Site name", siteAdd: "Add", siteTitle: "Site sign-in",
+    pageEntry: "Allow the browser to type this key into a page the user opened (browser fill/type, browser_run sonbal.fill).",
+    originsKeysOnly: `This page was opened from a link an assistant was given, so it cannot change where this sign-in may be typed. To change the origins, run \`${BRAND.cli} open\`.`,
+    pageEntryHint: "Off by default. Only you can turn it on, here.",
+    signIn: "Sign-in", signInConnected: "Signed in", signInNone: "Not signed in", signInStart: "Sign in", signInAgain: "Sign in again",
+    signInCallback: "Register this address as the redirect (callback) URL in the provider's app settings:",
+    signInDone: "Signed in. Sonbal keeps and renews the sign-in; you can close this page.", signInFailed: "The sign-in did not complete.",
+    unauthorized: "Not signed in", open: `Open the link ${BRAND.product} gave you, or run`, notFound: "Not found", unknown: "Unknown connector",
+    never: "Stored values are never shown again.",
+    show: "Show", hide: "Hide", chars: "{n} characters entered", trimmed: "Spaces and line breaks at either end are removed when saving.",
+    invalidProfile: "Invalid profile name: use letters, digits, \"_\" and \"-\".", noSuchFields: "None of the requested fields exist (requested / available)", connector: "Connector",
+    approvals: "Trade approvals", tradeSettings: "Trade settings",
+    waiting: "Waiting for a decision", noneWaiting: "No trade is waiting for a decision.", history: "Recent approvals",
+    approveNote: "Approving sends the request once, exactly as shown. Rejecting sends nothing.",
+    approve: "Approve", reject: "Reject", sending: "Working...", expiresIn: "expires in", created: "Created", summary: "Trade",
+    status: "Status", decidedBy: "Decided", result: "Result", amount: "Amount", estimated: "estimated",
+    s_pending: "Waiting", s_approved: "Approved, sending", s_rejected: "Rejected", s_expired: "Expired", s_executed: "Sent", s_failed: "Failed",
+    by_chat: "in the chat", by_admin: "in the admin page", by_auto: "automatically",
+    k_order: "order", k_cancel: "cancel", k_transfer: "transfer", k_other: "other",
+    mode: "How trades are approved",
+    m_confirm: "Ask me every time", m_confirm_d: "Every order, cancel and transfer waits for your approval in the chat or here.",
+    m_auto: "Approve automatically within limits",
+    m_auto_d: "Orders within the order limit of their currency and transfers within the transfer limit are approved at once, up to the daily count; cancels are always approved. Anything else asks you.",
+    m_deny: "Block all trades", m_deny_d: "Every trade is refused before anything is sent.",
+    orderLimits: "Order limits", transferLimits: "Transfer and withdrawal limits",
+    limitsHint: "Per currency, never converted. A request in a currency without a limit, or whose amount is not known, is not approved automatically.",
+    transferHint: "Transfers and withdrawals are approved automatically only in currencies listed here.",
+    currency: "Currency", maxPerRequest: "Largest amount per request", addRow: "Add a currency", remove: "Remove",
+    chatApproval: "Where trade questions are asked in a chat",
+    chat_any: "In any chat that can ask (this computer's or a remote app's)", chat_local: "Only in chats on this computer; remote apps wait for this page",
+    chatApprovalHint: "With the second choice a remote app never gets the trade question in its own chat: the trade waits on the approvals page until you decide.",
+    dailyMax: "Automatic approvals per day", expiry: "A waiting approval expires after (seconds, 60 to 3600)",
+    savedSettings: "Saved. New trades use these settings.", duplicate: "lists a currency twice",
+    unreadable: "The stored trade settings are unreadable, so trades fail until they are saved again. The form shows the defaults.",
+    locked: "The vault is locked, so settings cannot be read or saved.", notDone: "Not done",
+    keysOnly: `This page was opened from a link an assistant was given, so it can enter keys only. To approve trades or change trade settings, run \`${BRAND.cli} open\`.`,
+    fresh: "{n} new approval(s) waiting — show", gone: "No longer waiting", audit: "audit",
+    notSignedIn: `Not signed in. Run \`${BRAND.cli} open\` to open this page, or open the link ${BRAND.product} gave you.`,
+    alsoSent: "Also sent", dup: "Possible duplicate",
+    dupHint: "Another waiting trade looks the same. It may be the same request asked twice; approve only the one you mean.",
+    stoppingNow: `${BRAND.product} is stopping, so no decision was taken and nothing was sent. Waiting trades end when it stops; ask for the trade again after it restarts.`,
+    lanOnly: "Key entry through the tunnel address is turned off (server.secret_entry: lan_only). Open the admin page on a LAN address (one listed in server.lan_hosts) to enter keys; nothing was stored.",
+    plainRefused: "This address accepts only keys encrypted in the browser, and this page sent one unencrypted (it may be an old copy of the page). Reload the page and save again; nothing was stored.",
+    sealedBad: "The encrypted value of {f} could not be opened: {why}. Reload the page and save again; nothing was stored.",
+    keysLocked: "The vault is locked, so keys cannot be entered.",
+    noCrypto: "This browser cannot encrypt the key on this address (encryption needs HTTPS or localhost), and keys are never sent here unencrypted. Open the admin page through its HTTPS address, or a LAN address, and save there. Nothing was sent.",
+    sealFailed: "Could not encrypt the key in this browser, so nothing was sent",
+    nodes: "Attached PCs", nodesTitle: "Attached PCs",
+    standaloneLocal: "hub unreachable ({cause}); this PC is answering on its own",
+    standaloneFail: "hub unreachable ({cause}); hub.fallback is fail, so tool calls fail until it is back",
+    nodesIntro: "PCs running this hub's settings: they send their Claude sessions here and answer jobs for it (opening a page, saving a file). Disconnecting one revokes its token at once.",
+    noNodes: "No PC is attached.", nodeName: "PC", nodeVersion: "Version", nodePaired: "Attached", nodeSignal: "Last signal",
+    nodeNever: "never", nodeOn: "connected", nodeOff: "not connected",
+    makeCode: "Create pairing code", codeShown: "Pairing code", codeExpires: "Valid for {n} minutes, single use. It is shown only now.",
+    codeHow: `On the PC, run \`${BRAND.cli} attach <this hub's address>\` and enter it.`,
+    nodeConfirm: "Disconnect this PC? It attaches again only with a new pairing code.",
+    nodeHint: "A disconnected PC's token stops working and its job stream closes; its next request is refused.",
+    remote: "Remote", remoteTitle: "Remote & home server",
+    remoteIntro: "claude.ai (web, desktop, mobile) and Claude Code connect to this hub as a remote MCP connector. These settings live in config.yaml on the hub; this page shows them and lists the connected apps.",
+    publicUrl: "Public address (server.public_url)",
+    noPublicUrl: "Set server.public_url first: until it is set, remote apps cannot connect or sign in, and /mcp answers 404.",
+    howPublicUrl: "Add the address your tunnel serves (an origin: https, host, no path) to config.yaml on the hub, then restart the hub:",
+    paste: "Address to paste", copy: "Copy", copied: "Copied.", copyFailed: "This browser could not copy it here; the address is selected, copy it yourself.",
+    pasteHint: "Add it as a custom connector in claude.ai, or in Claude Code with the command below. The app then sends you here to sign in and approve it.",
+    apps: "Connected apps", noApps: "No app is connected.", scope: "Scope", connectedAt: "Connected", lastUsed: "Last used",
+    disconnect: "Disconnect", disconnectAll: "Disconnect all", disconnected: "Disconnected",
+    confirmAll: "Disconnect every app? Each one must sign in and be approved again to reconnect.",
+    disconnectHint: "A disconnected app's next request is refused; it reconnects only by signing in and being approved again.",
+    lifetimes: "Token lifetimes", accessLife: "Access token: {n} s", refreshLife: "Refresh token: {n} days, renewed and replaced on each use",
+    redirects: "Extra redirect URIs (server.oauth.extra_redirects)",
+    redirectsBuiltIn: "Always allowed: the claude.ai callback and Claude Code's loopback callback (http://localhost/callback or http://127.0.0.1/callback, any port).",
+    redirectUnusable: "ignored: must be https, or http on localhost/127.0.0.1/[::1], with no user name or fragment",
+    secretEntry: "Key entry (server.secret_entry)",
+    se_any: "Keys can be entered on the public address (encrypted in the browser before they cross the tunnel) and on LAN hosts.",
+    se_lan_only: "Keys can be entered only on a LAN host (server.lan_hosts), never through the public address.",
+    lanHosts: "LAN hosts (server.lan_hosts)",
+    storeDown: "Sign-in for apps is unavailable: {why}. It works again once the vault opens and the hub restarts.",
+    restartToApply: "config.yaml has changed {keys} since the hub started; restart the hub to apply it.",
+    readOnly: "Change these in config.yaml on the hub; an assistant's config tool cannot change server.* settings.",
+    signOut: "Sign out", signOutFailed: "Sign-out failed, try again",
+    locks: "Locks", locksTitle: "Locked settings",
+    grantsTitle: "Key uses waiting", grantsHint: "policy.secret_scope is confirm: these first uses of a key (by another connector, to a new host, or in raw form) wait for you. Allow one, and the call can be made again.",
+    grantAllow: "Allow", grantDeny: "Dismiss",
+    backup: "Backup", backupTitle: "Key backup",
+    backupIntro: "A backup file holds every key, encrypted with a passphrase you choose. It does not need the master key, so it can rebuild this vault after a lost disk or master key. Keep the file and the passphrase apart.",
+    backupMake: "Make a backup", backupPass: "Passphrase (at least 12 characters)", backupPass2: "The same passphrase again", backupGo: "Download the backup",
+    backupRestore: "Restore a backup", backupFile: "Backup file", backupReplace: "Replace keys that are already stored", backupRestoreGo: "Restore",
+    backupDiffer: "The two passphrases differ.", backupShort: "The passphrase must be at least 12 characters.", backupMade: "Downloaded a backup of {n} keys.",
+    backupDone: "Restored: {a} added, {r} replaced, {k} kept.", backupNoFile: "Choose a backup file first.",
+    backupOnHub: "This PC keeps its keys on the hub: make and restore backups on the hub's admin page.",
+    locksIntro: "A locked setting is stricter than config.yaml and cannot be changed through the config tool or the chat; unlock it here.",
+    lockSetting: "Setting", lockFile: "Value in config.yaml", lockStrict: "Strict value", lockToggle: "Locked",
+    lockNotEnforced: "not enforced yet",
+    lockWritesNote: "Note: policy.writes: deny does not stop a connector definition that declares its own effects from classifying a request as a read.",
+    lockBlockAdminOff: "Browser control tools can open this page; turn on browser.block_admin to stop them.",
+    lockSaved: "Saved.", lockKeysOnly: `This page was opened from a link an assistant was given, so it cannot change locks. Run \`${BRAND.cli} open\` to change them.`,
+    ext: "Browser extension", extTitle: "Browser extension", bc: "Browser control",
+    extIntro: `The ${BRAND.product} extension lets reads use your own Chrome or Edge, with your sign-ins. Each browser profile it is loaded in is one pairing.`,
+    extPending: "Waiting to be accepted", extPendingHint: "An extension that connected while another is paired waits here. Accept only one you just loaded yourself.",
+    extAsked: "asked", accept: "Accept", extPaired: "Paired", extNone: "No extension is paired yet.",
+    extOn: "connected", extSeen: "last seen", extDefault: "default", extPin: "Make default", extUnpin: "Stop using as default",
+    extProfile: "Browser profile", extProfileHint: "The profile folder its browser is started in when a read finds it away (\"Default\", \"Profile 1\").",
+    extProfileUnknown: "unknown", extRemove: "Remove", extRemoveConfirm: `Remove this pairing? The extension pairs again only when you accept it (here or with ${BRAND.cli} browser status --accept) or after ${BRAND.cli} browser extension install.`,
+    extInstall: "Install or update", extInstallCmd: "Run this on this computer: it copies the files, opens the extensions page and lets a new extension pair without asking for 10 minutes.",
+    extOr: "Or by hand:", extPerms: "The browser lists what the extension may do:", extFolder: "Folder", extBuild: "build", extPort: "Admin port it connects to",
+    extKeysOnly: `This page was opened from a link an assistant was given, so it cannot change pairings. Run \`${BRAND.cli} open\` to change them.`,
+    extOutcome: "Last wait",
+  },
+  ko: {
+    keyExpires: "키 만료 {date} ({n}일 남음)", keyExpired: "키 만료됨 {date}",
+    keys: "키", notices: "알림", none: "아직 없습니다.", available: "사용 가능", needsKey: "키 필요", registered: "키 등록됨",
+    noKey: "키 없음", enter: "키 입력", notRegistered: "등록 안 됨", regd: "등록됨", profile: "프로필(계정)",
+    profileHint: "영문, 숫자, \"_\", \"-\"만 쓸 수 있습니다. 주 계정은 default로 둡니다.", save: "저장", saving: "저장하는 중...",
+    saved: "저장했습니다. 이 창을 닫고 어시스턴트에게 다시 시도하라고 말하세요.", failed: "저장하지 못했습니다", back: "목록으로",
+    retry: `세션이 만료됐거나 ${BRAND.product}이 다시 시작됐다면 \`${BRAND.cli} open\`을 실행해 이 페이지를 다시 연 뒤 다시 저장하세요.`,
+    unreachable: `${BRAND.product}이 응답하지 않았습니다(멈췄을 수 있습니다).`,
+    leaveBlank: "비워 둔 칸은 저장된 값을 그대로 둡니다.", noCreds: "이 커넥터는 키가 필요 없습니다.",
+    plugins: "렌더러 플러그인", pluginConfirm: "확인", pluginOn: "켜짐", pluginWaits: "확인을 기다림", pluginKeys: "키",
+    pluginHint: "플러그인은 자기 코드로, 자기 프로세스에서 read_url의 페이지를 렌더합니다. 직접 설치했고 믿는 플러그인만 확인하세요.",
+    pluginFailed: "확인하지 못함",
+    mcpServer: "MCP 서버", mcpWaits: "확인을 기다림", mcpConfirm: "확인", mcpTools: "도구",
+    siteSignIns: "사이트 로그인", noSites: "저장된 사이트 로그인이 없습니다.", siteName: "사이트 이름", siteAdd: "추가", siteTitle: "사이트 로그인",
+    pageEntry: "사용자가 연 페이지에 브라우저가 이 키를 입력하도록 허용합니다(browser fill/type, browser_run sonbal.fill).",
+    originsKeysOnly: `이 페이지는 어시스턴트에게 준 링크로 열려 이 로그인을 입력할 출처를 바꿀 수 없습니다. 출처를 바꾸려면 \`${BRAND.cli} open\`을 실행하세요.`,
+    pageEntryHint: "기본은 꺼짐입니다. 여기서 사용자만 켤 수 있습니다.",
+    signIn: "로그인 연결", signInConnected: "연결됨", signInNone: "연결 안 됨", signInStart: "로그인 연결", signInAgain: "다시 연결",
+    signInCallback: "제공처 앱 설정에 이 주소를 Callback(리디렉션) URL로 등록하세요:",
+    signInDone: "로그인이 연결됐습니다. Sonbal이 연결을 보관하고 갱신합니다. 이 페이지는 닫아도 됩니다.", signInFailed: "로그인 연결이 끝나지 않았습니다.",
+    show: "보기", hide: "숨기기", chars: "{n}자 입력됨", trimmed: "앞뒤 공백과 줄바꿈은 저장할 때 지웁니다.",
+    unauthorized: "로그인되지 않았습니다", open: `${BRAND.product}이 준 링크를 열거나 다음을 실행하세요:`, notFound: "찾을 수 없습니다", unknown: "알 수 없는 커넥터",
+    never: "저장된 값은 다시 보여 주지 않습니다.",
+    invalidProfile: "프로필 이름이 올바르지 않습니다. 영문, 숫자, \"_\", \"-\"만 쓸 수 있습니다.", noSuchFields: "요청한 필드가 하나도 없습니다 (요청 / 사용 가능)", connector: "커넥터",
+    approvals: "거래 승인", tradeSettings: "거래 설정",
+    waiting: "결정을 기다리는 거래", noneWaiting: "결정을 기다리는 거래가 없습니다.", history: "최근 승인 기록",
+    approveNote: "승인하면 보이는 그대로 한 번 보냅니다. 거절하면 아무것도 보내지 않습니다.",
+    approve: "승인", reject: "거절", sending: "처리하는 중...", expiresIn: "만료까지", created: "요청 시각", summary: "거래",
+    status: "상태", decidedBy: "결정", result: "결과", amount: "금액", estimated: "추정",
+    s_pending: "대기", s_approved: "승인됨, 보내는 중", s_rejected: "거절됨", s_expired: "만료됨", s_executed: "보냄", s_failed: "실패",
+    by_chat: "대화에서", by_admin: "관리 화면에서", by_auto: "자동으로",
+    k_order: "주문", k_cancel: "취소", k_transfer: "이체", k_other: "기타",
+    mode: "거래 승인 방식",
+    m_confirm: "매번 묻기", m_confirm_d: "모든 주문·취소·이체가 대화나 이 화면에서 승인을 기다립니다.",
+    m_auto: "한도 안에서 자동 승인",
+    m_auto_d: "그 통화의 주문 한도 안인 주문과 이체 한도 안인 이체는 하루 횟수까지 바로 승인합니다. 취소는 항상 승인합니다. 그 밖에는 묻습니다.",
+    m_deny: "모든 거래 막기", m_deny_d: "모든 거래를 보내기 전에 거부합니다.",
+    orderLimits: "주문 한도", transferLimits: "이체·출금 한도",
+    limitsHint: "통화별이며 환산하지 않습니다. 한도가 없는 통화나 금액을 알 수 없는 요청은 자동 승인하지 않습니다.",
+    transferHint: "이체와 출금은 여기 적은 통화만 자동 승인합니다.",
+    currency: "통화", maxPerRequest: "요청 한 건의 최대 금액", addRow: "통화 추가", remove: "삭제",
+    chatApproval: "거래 질문을 채팅에서 묻는 범위",
+    chat_any: "물을 수 있는 모든 채팅(이 컴퓨터와 원격 앱)", chat_local: "이 컴퓨터의 채팅에서만(원격 앱은 이 화면에서 기다림)",
+    chatApprovalHint: "두 번째를 고르면 원격 앱은 자기 채팅에서 거래 질문을 받지 못하고, 거래는 내가 결정할 때까지 승인 화면에서 기다립니다.",
+    dailyMax: "하루 자동 승인 횟수", expiry: "대기 중인 승인의 만료 시간(초, 60~3600)",
+    savedSettings: "저장했습니다. 새 거래부터 이 설정을 씁니다.", duplicate: "같은 통화가 두 번 있습니다",
+    unreadable: "저장된 거래 설정을 읽을 수 없어 다시 저장할 때까지 거래가 실패합니다. 아래는 기본값입니다.",
+    locked: "금고가 잠겨 있어 설정을 읽거나 저장할 수 없습니다.", notDone: "처리하지 못했습니다",
+    keysOnly: `어시스턴트에게 전달된 링크로 연 화면이라 키 입력만 할 수 있습니다. 거래를 승인하거나 거래 설정을 바꾸려면 \`${BRAND.cli} open\`을 실행하세요.`,
+    fresh: "새 승인 요청 {n}건 — 보기", gone: "더 이상 대기 중이 아님", audit: "감사 기록",
+    notSignedIn: `로그인되어 있지 않습니다. \`${BRAND.cli} open\`을 실행해 이 화면을 열거나, ${BRAND.product}가 준 링크를 여세요.`,
+    alsoSent: "함께 보내는 값", dup: "중복일 수 있음",
+    dupHint: "같아 보이는 다른 거래가 기다리고 있습니다. 같은 요청이 두 번 왔을 수 있으니 의도한 것 하나만 승인하세요.",
+    stoppingNow: `${BRAND.product}이 멈추는 중이라 결정하지 않았고 아무것도 보내지 않았습니다. 기다리던 거래는 멈출 때 끝납니다. 다시 시작한 뒤 거래를 다시 요청하세요.`,
+    lanOnly: "터널 주소로는 키를 입력할 수 없게 설정되어 있습니다(server.secret_entry: lan_only). 키는 내부망 주소(server.lan_hosts에 적은 주소)로 관리 화면을 열어 입력하세요. 아무것도 저장하지 않았습니다.",
+    plainRefused: "이 주소는 브라우저에서 암호화한 키만 받는데, 이 페이지가 암호화하지 않고 보냈습니다(오래된 페이지일 수 있습니다). 페이지를 새로 고친 뒤 다시 저장하세요. 아무것도 저장하지 않았습니다.",
+    sealedBad: "{f}의 암호화된 값을 풀지 못했습니다: {why}. 페이지를 새로 고친 뒤 다시 저장하세요. 아무것도 저장하지 않았습니다.",
+    keysLocked: "금고가 잠겨 있어 키를 입력할 수 없습니다.",
+    noCrypto: "이 주소에서는 브라우저가 키를 암호화할 수 없습니다(암호화는 HTTPS나 localhost에서만 됩니다). 이 주소로는 키를 암호화하지 않고 보내지 않습니다. HTTPS 주소나 내부망 주소로 관리 화면을 열어 저장하세요. 아무것도 보내지 않았습니다.",
+    sealFailed: "이 브라우저에서 키를 암호화하지 못해 아무것도 보내지 않았습니다",
+    nodes: "연결된 PC", nodesTitle: "연결된 PC",
+    standaloneLocal: "홈서버에 닿지 않습니다({cause}). 이 PC가 혼자 답하고 있습니다.",
+    standaloneFail: "홈서버에 닿지 않습니다({cause}). hub.fallback이 fail이라 홈서버가 돌아올 때까지 도구 호출은 실패합니다.",
+    nodesIntro: "이 홈서버의 설정으로 동작하는 PC입니다. Claude 세션을 이리로 보내고, 홈서버가 맡기는 일(페이지 열기, 파일 저장)에 답합니다. 끊으면 그 PC의 토큰이 바로 취소됩니다.",
+    noNodes: "연결된 PC가 없습니다.", nodeName: "PC", nodeVersion: "버전", nodePaired: "연결 시각", nodeSignal: "마지막 신호",
+    nodeNever: "없음", nodeOn: "연결됨", nodeOff: "연결 안 됨",
+    makeCode: "페어링 코드 만들기", codeShown: "페어링 코드", codeExpires: "{n}분 동안 유효하고 한 번만 쓸 수 있습니다. 지금 한 번만 보여 줍니다.",
+    codeHow: `PC에서 \`${BRAND.cli} attach <이 홈서버 주소>\`를 실행하고 입력하세요.`,
+    nodeConfirm: "이 PC의 연결을 끊을까요? 새 페어링 코드가 있어야만 다시 연결됩니다.",
+    nodeHint: "끊은 PC의 토큰은 바로 쓸 수 없게 되고 작업 스트림이 닫히며, 다음 요청은 거부됩니다.",
+    remote: "원격", remoteTitle: "원격·홈서버",
+    remoteIntro: "claude.ai(웹, 데스크톱, 모바일)와 Claude Code가 이 홈서버에 원격 MCP 커넥터로 연결합니다. 아래 설정은 홈서버의 config.yaml에 있으며, 이 화면은 그 값과 연결된 앱을 보여 줍니다.",
+    publicUrl: "공개 주소(server.public_url)",
+    noPublicUrl: "먼저 server.public_url을 설정하세요. 그 전에는 원격 앱이 연결하거나 로그인할 수 없고 /mcp는 404로 답합니다.",
+    howPublicUrl: "터널이 내주는 주소(https, 호스트만, 경로 없이)를 홈서버의 config.yaml에 적은 뒤 홈서버를 다시 시작하세요:",
+    paste: "붙여 넣을 주소", copy: "복사", copied: "복사했습니다.", copyFailed: "이 브라우저에서는 여기서 복사할 수 없습니다. 주소를 선택해 두었으니 직접 복사하세요.",
+    pasteHint: "claude.ai에서는 사용자 지정 커넥터로, Claude Code에서는 아래 명령으로 추가하세요. 그러면 앱이 이 홈서버로 보내 로그인과 승인을 받습니다.",
+    apps: "연결된 앱", noApps: "연결된 앱이 없습니다.", scope: "범위", connectedAt: "연결 시각", lastUsed: "마지막 사용",
+    disconnect: "끊기", disconnectAll: "모두 끊기", disconnected: "끊었습니다",
+    confirmAll: "모든 앱의 연결을 끊을까요? 다시 연결하려면 앱마다 로그인과 승인을 다시 거쳐야 합니다.",
+    disconnectHint: "끊은 앱의 다음 요청은 거부됩니다. 다시 로그인하고 승인을 받아야만 다시 연결됩니다.",
+    lifetimes: "토큰 수명", accessLife: "접근 토큰: {n}초", refreshLife: "갱신 토큰: {n}일, 쓸 때마다 새로 바뀌고 기간이 늘어남",
+    redirects: "추가 되돌아오는 주소(server.oauth.extra_redirects)",
+    redirectsBuiltIn: "항상 허용: claude.ai 콜백과 Claude Code의 루프백 콜백(http://localhost/callback 또는 http://127.0.0.1/callback, 포트 무관).",
+    redirectUnusable: "무시됨: https이거나 localhost/127.0.0.1/[::1]의 http여야 하고, 사용자 이름이나 # 조각이 없어야 합니다",
+    secretEntry: "키 입력(server.secret_entry)",
+    se_any: "공개 주소(터널을 지나기 전에 브라우저에서 암호화)와 내부망 주소 모두에서 키를 입력할 수 있습니다.",
+    se_lan_only: "키는 내부망 주소(server.lan_hosts)에서만 입력할 수 있고, 공개 주소로는 입력할 수 없습니다.",
+    lanHosts: "내부망 주소(server.lan_hosts)",
+    storeDown: "앱 로그인을 쓸 수 없습니다: {why}. 금고가 열리고 홈서버를 다시 시작하면 다시 됩니다.",
+    restartToApply: "홈서버가 시작된 뒤 config.yaml의 {keys} 값이 바뀌었습니다. 적용하려면 홈서버를 다시 시작하세요.",
+    readOnly: "이 값들은 홈서버의 config.yaml에서 바꿉니다. 어시스턴트의 config 도구로는 server.* 설정을 바꿀 수 없습니다.",
+    signOut: "로그아웃", signOutFailed: "로그아웃하지 못했습니다. 다시 누르세요",
+    locks: "잠금", locksTitle: "잠긴 설정",
+    grantsTitle: "허가를 기다리는 키 사용", grantsHint: "policy.secret_scope가 confirm이라, 키를 처음으로 다른 커넥터가 쓰거나 새 주소로 보내거나 원본으로 읽는 일은 허가를 기다립니다. 허가하면 그 호출을 다시 할 수 있습니다.",
+    grantAllow: "허가", grantDeny: "지우기",
+    backup: "백업", backupTitle: "키 백업",
+    backupIntro: "백업 파일에는 모든 키가 직접 정한 암호로 암호화되어 들어갑니다. 마스터 키가 없어도 열 수 있어서, 디스크나 마스터 키를 잃었을 때 이 금고를 다시 만들 수 있습니다. 파일과 암호는 따로 보관하세요.",
+    backupMake: "백업 만들기", backupPass: "암호(12자 이상)", backupPass2: "같은 암호 한 번 더", backupGo: "백업 내려받기",
+    backupRestore: "백업 되살리기", backupFile: "백업 파일", backupReplace: "이미 저장된 키도 백업 값으로 바꾸기", backupRestoreGo: "되살리기",
+    backupDiffer: "두 암호가 다릅니다.", backupShort: "암호는 12자 이상이어야 합니다.", backupMade: "키 {n}개를 담은 백업을 내려받았습니다.",
+    backupDone: "되살렸습니다: 추가 {a}, 바꿈 {r}, 그대로 {k}.", backupNoFile: "백업 파일을 먼저 고르세요.",
+    backupOnHub: "이 PC는 키를 허브에 둡니다. 백업과 되살리기는 허브 관리 화면에서 하세요.",
+    locksIntro: "잠근 설정은 config.yaml보다 엄격한 값이 적용되며 config 도구나 대화로는 바꿀 수 없습니다. 풀려면 여기서 잠금을 해제하세요.",
+    lockSetting: "설정", lockFile: "config.yaml의 값", lockStrict: "엄격한 값", lockToggle: "잠금",
+    lockNotEnforced: "아직 적용되지 않음",
+    lockWritesNote: "참고: policy.writes: deny는 커넥터 정의가 자체 effects를 선언해 요청을 읽기로 분류하는 경우를 막지 못합니다.",
+    lockBlockAdminOff: "브라우저 제어 도구가 이 페이지를 열 수 있습니다. 막으려면 browser.block_admin을 켜세요.",
+    lockSaved: "저장했습니다.", lockKeysOnly: `이 페이지는 어시스턴트에게 준 링크로 열려 잠금을 바꿀 수 없습니다. \`${BRAND.cli} open\`을 실행해 여세요.`,
+    ext: "브라우저 확장", extTitle: "브라우저 확장", bc: "브라우저 제어",
+    extIntro: `${BRAND.product} 확장을 설치하면 내 Chrome이나 Edge로, 내 로그인 상태 그대로 페이지를 읽습니다. 확장을 설치한 브라우저 프로필 하나가 페어링 하나입니다.`,
+    extPending: "수락을 기다리는 확장", extPendingHint: "이미 페어링된 확장이 있을 때 새로 연결한 확장은 여기서 기다립니다. 내가 방금 설치한 것만 수락하세요.",
+    extAsked: "요청", accept: "수락", extPaired: "페어링됨", extNone: "아직 페어링된 확장이 없습니다.",
+    extOn: "연결됨", extSeen: "마지막 연결", extDefault: "기본", extPin: "기본으로 쓰기", extUnpin: "기본 해제",
+    extProfile: "브라우저 프로필", extProfileHint: "확장이 연결되어 있지 않을 때 브라우저를 시작할 프로필 폴더(\"Default\", \"Profile 1\").",
+    extProfileUnknown: "모름", extRemove: "삭제", extRemoveConfirm: `이 페어링을 삭제할까요? 확장은 내가 수락하거나(여기서, 또는 ${BRAND.cli} browser status --accept) ${BRAND.cli} browser extension install을 다시 실행한 뒤에만 다시 페어링됩니다.`,
+    extInstall: "설치·업데이트", extInstallCmd: "이 컴퓨터에서 실행하세요. 파일을 복사하고 확장 프로그램 페이지를 열며, 10분 동안 새 확장을 묻지 않고 페어링합니다.",
+    extOr: "직접 하려면:", extPerms: "브라우저는 확장이 할 수 있는 일을 다음과 같이 보여 줍니다:", extFolder: "폴더", extBuild: "빌드", extPort: "확장이 연결하는 관리 포트",
+    extKeysOnly: `이 페이지는 어시스턴트에게 준 링크로 열려 페어링을 바꿀 수 없습니다. \`${BRAND.cli} open\`을 실행해 여세요.`,
+    extOutcome: "마지막 대기",
+  },
+} as const;
+
+export const text = (lang: Lang) => T[lang];
+
+const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+export const esc = (v: unknown): string => String(v).replace(/[&<>"']/g, (c) => ESC[c]!);
+
+const STYLE = `
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c1c1e;--mut:#6b6b70;--line:#d9d9de;--acc:#2455d6;--ok:#17803d;--bad:#b42318}
+@media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#ececef;--mut:#9a9aa2;--line:#35353a;--acc:#7da2ff;--ok:#4ade80;--bad:#f87171}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:42rem;margin:0 auto;padding:1.5rem 1rem}
+h1{font-size:1.4rem;margin:0 0 1rem}h2{font-size:1.05rem;margin:1.5rem 0 .5rem}
+a{color:var(--acc)}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.45rem .4rem;border-bottom:1px solid var(--line)}
+.mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+label{display:block;margin:.9rem 0 .2rem;font-weight:600}
+input,textarea{box-sizing:border-box;width:100%;padding:.5rem;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px}
+button{margin-top:1rem;padding:.55rem 1.2rem;font:inherit;color:#fff;background:var(--acc);border:0;border-radius:6px;cursor:pointer}
+button:disabled{opacity:.6}.sec{display:flex;gap:.4rem;align-items:stretch}.sec input{flex:1;min-width:0}
+.eye{margin:0;padding:.4rem .8rem;color:var(--acc);background:transparent;border:1px solid var(--line);white-space:nowrap}code{background:var(--line);padding:.1rem .3rem;border-radius:4px}
+nav{display:flex;gap:1rem;flex-wrap:wrap;margin:0 0 1rem;padding-bottom:.6rem;border-bottom:1px solid var(--line)}nav a[aria-current]{font-weight:700;text-decoration:none;color:var(--fg)}
+nav button.out{margin:0 0 0 auto;padding:0;font:inherit;color:var(--acc);background:none;border:0;text-decoration:underline;cursor:pointer}
+.card{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:.7rem 0}.card:target{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.card p{margin:.25rem 0}.sum{font-weight:600;overflow-wrap:anywhere}.row{display:flex;gap:.6rem;flex-wrap:wrap}.row button{margin-top:.6rem}
+button.sec{color:var(--fg);background:transparent;border:1px solid var(--line)}button.no{background:var(--bad)}
+.warn{border-left:4px solid var(--bad);padding:.4rem .8rem}td{overflow-wrap:anywhere}
+fieldset{border:1px solid var(--line);border-radius:8px;margin:0;padding:.4rem 1rem .8rem}legend{font-weight:600;padding:0 .3rem}
+label.opt{display:flex;gap:.6rem;align-items:flex-start;font-weight:400}label.opt input{width:auto;margin-top:.35rem}
+table.locks input{width:auto}table.lim td{border:0;padding:.2rem .4rem .2rem 0}table.lim button{margin-top:0;padding:.4rem .8rem}
+.det{margin:.3rem 0;padding-left:1.2rem;font-size:.92rem}.det li{overflow-wrap:anywhere}
+.dup{display:inline-block;margin:.2rem 0;padding:.1rem .5rem;border:1px solid var(--bad);border-radius:4px;color:var(--bad);font-weight:600}
+pre{overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}table.apps td:last-child{width:1%;white-space:nowrap;vertical-align:top}table.apps button{margin-top:0}.st{min-height:1.5em}.fresh{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);box-shadow:0 2px 10px rgba(0,0,0,.3)}
+`;
+
+export function layout(lang: Lang, title: string, body: string, nonce: string, script = ""): string {
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
+    + `<meta name="referrer" content="no-referrer"><title>${esc(BRAND.product)} - ${esc(title)}</title><style>${STYLE}</style></head>`
+    + `<body><main>${body}</main>${script ? `<script nonce="${esc(nonce)}">${script}</script>` : ""}</body></html>`;
+}
+
+export function unauthorizedPage(lang: Lang, nonce: string): string {
+  const t = T[lang];
+  return layout(lang, t.unauthorized, `<h1>${esc(t.unauthorized)}</h1><p>${esc(t.open)} <code>${esc(`${BRAND.cli} open`)}</code></p>`, nonce);
+}
+
+export function messagePage(lang: Lang, title: string, nonce: string, detail?: string): string {
+  return layout(lang, title, `<h1>${esc(title)}</h1>${detail ? `<p>${esc(detail)}</p>` : ""}<p><a href="/">${esc(T[lang].back)}</a></p>`, nonce);
+}
+
+/**
+ * The links between the admin pages; `pending` adds the count of waiting trades to the approvals link, `hub` (server
+ * mode) the Remote page and Sign out. A page whose nav has Sign out adds SIGN_OUT_SCRIPT (withSignOut).
+ * Local mode has no Sign out: its sessions come from links the daemon opens on this computer, not from a password, and
+ * there is no POST /logout there.
+ */
+export function nav(lang: Lang, current: "/" | "/approvals" | "/settings/trades" | "/locks" | "/backup" | "/remote" | "/nodes" | "/browser", pending?: number, hub = false): string {
+  const t = T[lang];
+  // A hub has no browser extension (it is the user's own browser on a PC): its /browser is the browser control page.
+  const items: Array<[string, string]> = [
+    ["/", t.keys], ["/approvals", pending ? `${t.approvals} (${pending})` : t.approvals], ["/settings/trades", t.tradeSettings], ["/locks", t.locks], ["/backup", t.backup],
+    ...(hub ? [["/remote", t.remote] as [string, string], ["/nodes", t.nodes] as [string, string], ["/browser", t.bc] as [string, string]] : [["/browser", t.ext] as [string, string]]),
+  ];
+  const out = hub ? `<button type="button" id="signout" class="out" data-failed="${esc(t.signOutFailed)}">${esc(t.signOut)}</button>` : "";
+  return `<nav>${items.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ""}>${esc(label)}</a>`).join("")}${out}</nav>`;
+}
+
+// Posts to /logout as JSON from the hub's own page (the same-Origin rule for writes), then goes to the sign-in page.
+// A 401 means the session had already ended (elsewhere, or a new owner password): the sign-in page is next either way.
+// Wrapped in a block so its names never clash with the page's own script.
+const SIGN_OUT_SCRIPT = `
+{
+  const so = document.getElementById("signout");
+  if (so) so.addEventListener("click", async () => {
+    so.disabled = true;
+    try {
+      const r = await fetch("/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      if (r.ok || r.status === 401) { location.replace("/login"); return; }
+      const j = await r.json().catch(() => ({}));
+      so.title = j.error || ("HTTP " + r.status);
+    } catch (err) { so.title = ""; /* no answer: shown as failed below */ }
+    so.textContent = so.dataset.failed;
+    so.disabled = false;
+  });
+}
+`;
+const withSignOut = (script: string, hub: boolean): string => (hub ? script + SIGN_OUT_SCRIPT : script);
+
+/** `mcp`: an external MCP server's state (its process, tool count, last error, whether it waits for confirmation). */
+export interface ConnectorRow {
+  id: string; title: string; usable: boolean; hasKeys: boolean; needsKeys: boolean;
+  /** Registered key expiry dates that are near or past (design 8 section 7). */
+  expiry?: Array<{ profile: string; date: string; days_left: number; state: "ok" | "soon" | "expired" }>;
+  mcp?: { state: string; tools: number; error?: string; waits: boolean };
+}
+
+/** `warning`: a line shown at the top (server mode without server.public_url); `hub`: server mode. */
+export interface SiteRow { name: string; fields: string[] }
+/** A renderer plugin on the keys page: `waits` when policy.extensions is confirm and the owner has not confirmed it. */
+export interface PluginRow { id: string; label: string; waits: boolean; keyId?: string }
+
+const PLUGINS_SCRIPT = `
+for (const b of document.querySelectorAll("button[data-plugin], button[data-mcp], button[data-grant]")) b.addEventListener("click", async () => {
+  const out = document.getElementById("pl-out");
+  b.disabled = true;
+  try {
+    const mcp = b.dataset.mcp !== undefined, grant = b.dataset.grant !== undefined;
+    const r = grant
+      ? await fetch("/api/secret-grants", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: b.dataset.grant, allow: b.dataset.allow === "1" }) })
+      : await fetch(mcp ? "/api/mcp/confirm" : "/api/plugins/confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: mcp ? b.dataset.mcp : b.dataset.plugin }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { location.reload(); return; }
+    out.className = "bad"; out.textContent = out.dataset.failed + ": " + (j.error || ("HTTP " + r.status));
+  } catch (err) { out.className = "bad"; out.textContent = out.dataset.failed; }
+  b.disabled = false;
+});
+`;
+
+/** `sites`: the stored site sign-ins (names and the fields they hold, never values). */
+export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], nonce: string, pending = 0, warning?: string, hub = false, sites: SiteRow[] = [], plugins: PluginRow[] = [], grants: Array<{ key: string; text: string }> = []): string {
+  const t = T[lang];
+  // Keys about to expire or expired come first, so they are seen.
+  const urgent = (r: ConnectorRow): number => (r.expiry ?? []).some((e) => e.state === "expired") ? 0 : (r.expiry ?? []).some((e) => e.state === "soon") ? 1 : 2;
+  const trs = [...rows].sort((a, b) => urgent(a) - urgent(b)).map((r) => {
+    const exp = (r.expiry ?? []).filter((e) => e.state !== "ok").map((e) => {
+      const who = e.profile === "default" ? "" : `${e.profile}: `;
+      const line = e.state === "expired" ? t.keyExpired.replace("{date}", e.date) : t.keyExpires.replace("{date}", e.date).replace("{n}", String(e.days_left));
+      return `<br><span class="bad">${esc(who + line)}</span>`;
+    }).join("");
+    const state = !r.needsKeys ? `<span class="mut">${esc(t.available)}</span>`
+      : r.usable ? `<span class="ok">${esc(t.registered)}</span>`
+      : r.hasKeys ? `<span class="bad">${esc(t.needsKey)}</span>` : `<span class="mut">${esc(t.noKey)}</span>`;
+    const action = r.needsKeys ? `<a href="/secrets/${encodeURIComponent(r.id)}">${esc(t.enter)}</a>` : "";
+    const m = r.mcp;
+    const mcp = m === undefined ? ""
+      : `<br><span class="mut">${esc(t.mcpServer)}: ${esc(m.state)}, ${m.tools} ${esc(t.mcpTools)}</span>${m.error ? ` <span class="bad">${esc(m.error)}</span>` : ""}`
+        + (m.waits ? ` <span class="mut">${esc(t.mcpWaits)}</span> <button type="button" data-mcp="${esc(r.id)}">${esc(t.mcpConfirm)}</button>` : "");
+    return `<tr><td><strong>${esc(r.id)}</strong> <span class="mut">${esc(r.title)}</span>${mcp}</td><td>${state}${exp}</td><td>${action}</td></tr>`;
+  }).join("");
+  const ns = notices.length === 0 ? `<p class="mut">${esc(t.none)}</p>`
+    : `<table>${notices.map((n) => `<tr><td class="mut">${esc(n.ts)}</td><td>${esc(n.message)}</td></tr>`).join("")}</table>`;
+  const warn = warning === undefined ? "" : `<p class="warn" role="alert">${esc(warning)}</p>`;
+  // Site sign-ins stay on the PC whose browser uses them, so a hub has no such list.
+  const siteTable = sites.length === 0 ? `<p class="mut">${esc(t.noSites)}</p>`
+    : `<table>${sites.map((x) => `<tr><td><strong>${esc(x.name)}</strong> <span class="mut">${esc(x.fields.join(", "))}</span></td>`
+      + `<td><a href="/secrets/site?profile=${encodeURIComponent(x.name)}">${esc(t.enter)}</a></td></tr>`).join("")}</table>`;
+  const siteForm = `<form method="get" action="/secrets/site"><label for="site_name">${esc(t.siteName)}</label>`
+    + `<input id="site_name" name="profile" pattern="[A-Za-z0-9_\\-]+" required autocomplete="off"><button type="submit">${esc(t.siteAdd)}</button></form>`;
+  const siteSection = hub ? "" : `<h2>${esc(t.siteSignIns)}</h2>${siteTable}${siteForm}`;
+  const pluginSection = plugins.length === 0 ? "" : `<h2>${esc(t.plugins)}</h2><p class="mut">${esc(t.pluginHint)}</p><table>${plugins.map((x) => `<tr><td><strong>${esc(x.id)}</strong> <span class="mut">${esc(x.label)}</span></td>`
+    + `<td>${x.waits ? `${esc(t.pluginWaits)} <button type="button" data-plugin="${esc(x.id)}">${esc(t.pluginConfirm)}</button>` : esc(t.pluginOn)}</td>`
+    + `<td>${x.keyId ? `<a href="/secrets/${encodeURIComponent(x.keyId)}">${esc(t.pluginKeys)}</a>` : ""}</td></tr>`).join("")}</table>`;
+  const grantSection = grants.length === 0 ? "" : `<h2>${esc(t.grantsTitle)}</h2><p class="mut">${esc(t.grantsHint)}</p><table>${grants.map((g) => `<tr><td>${esc(g.text)}</td>`
+    + `<td><button type="button" data-grant="${esc(g.key)}" data-allow="1">${esc(t.grantAllow)}</button> <button type="button" data-grant="${esc(g.key)}" data-allow="0">${esc(t.grantDeny)}</button></td></tr>`).join("")}</table>`;
+  const waiting = plugins.some((x) => x.waits) || rows.some((r) => r.mcp?.waits === true) || grants.length > 0;
+  const out = waiting ? `<p id="pl-out" role="status" data-failed="${esc(t.pluginFailed)}"></p>` : "";
+  return layout(lang, t.keys, `<h1>${esc(BRAND.product)}</h1>${warn}${nav(lang, "/", pending, hub)}<h2>${esc(t.keys)}</h2><table>${trs}</table>${grantSection}${pluginSection}${out}${siteSection}<h2>${esc(t.notices)}</h2>${ns}`, nonce, withSignOut(waiting ? PLUGINS_SCRIPT : "", hub));
+}
+
+/** `prefill`: the starting text of a non-secret field. `multiline`: a text area (one value per line). */
+export interface FieldRow { name: string; label: string; secret: boolean; help?: string; registered: boolean; prefill?: string; multiline?: boolean; /** Shown, not sent: the session may not change it. */ readOnly?: boolean }
+
+// In server mode the form carries data-seal: "required" (the page came through the tunnel address: values are sealed
+// to the hub's transport key, never sent plain) or "optional" (a LAN or local address: sealed when the browser can,
+// which on plain HTTP it cannot, since crypto.subtle exists only on HTTPS and localhost). Without data-seal (local
+// mode, 127.0.0.1) values go plain as before. sealValue comes from sealScript(), prepended in server mode.
+// The server judges the address by the Host header, which a tunnel may rewrite to a local name (and a page navigation
+// carries no Origin), so the page also checks its own address: an https page outside localhost came through a tunnel or
+// proxy and always seals, and under data-lanonly (server.secret_entry: lan_only) it refuses key entry, as the server does.
+const SCRIPT = `
+const form = document.getElementById("f"), out = document.getElementById("out"), btn = form.querySelector('button[type="submit"]');
+const remoteHttps = location.protocol === "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname.toLowerCase());
+const sealMode = form.dataset.seal ? (remoteHttps ? "required" : form.dataset.seal) : "";
+const canSeal = typeof sealValue === "function" && !!(globalThis.crypto && globalThis.crypto.subtle);
+const fail = (msg) => { out.className = "bad"; out.textContent = msg; };
+const refusal = sealMode && remoteHttps && form.dataset.lanonly ? form.dataset.lanonly : sealMode === "required" && !canSeal ? form.dataset.nocrypto : "";
+if (refusal) { fail(refusal); btn.disabled = true; for (const i of form.querySelectorAll("input")) i.disabled = true; }
+// Show or hide a key while typing or after pasting, and say how many characters the field holds (spaces at either end
+// are not counted: the server removes them).
+for (const b of form.querySelectorAll("button[data-eye]")) {
+  b.addEventListener("click", () => {
+    const i = document.getElementById(b.dataset.eye), shown = i.type === "text";
+    i.type = shown ? "password" : "text";
+    b.textContent = shown ? form.dataset.show : form.dataset.hide;
+    b.setAttribute("aria-pressed", String(!shown));
+  });
+}
+const count = (i) => {
+  const c = document.querySelector('[data-count="' + i.id + '"]');
+  if (c) c.textContent = i.value === "" ? "" : form.dataset.chars.replace("{n}", String(i.value.trim().length));
+};
+for (const i of form.querySelectorAll("[data-field]")) i.addEventListener("input", () => count(i));
+// Seals every value to the hub's public key (fetched for each save, so a new hub key is picked up), each bound to its
+// key slot "<connector>\\n<field>". Returns undefined after showing why it could not.
+async function sealAll(connector, values) {
+  let jwk;
+  try {
+    const r = await fetch("/api/transport-key");
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.jwk) { fail(form.dataset.failed + ": " + (j.error || ("HTTP " + r.status)) + ". " + form.dataset.retry); return undefined; }
+    jwk = j.jwk;
+  } catch (err) { fail(form.dataset.failed + ": " + form.dataset.unreachable + " (" + err + "). " + form.dataset.retry); return undefined; }
+  try {
+    const sealed = {};
+    for (const [f, v] of Object.entries(values)) sealed[f] = await sealValue(jwk, v, connector + "\\n" + f);
+    return sealed;
+  } catch (err) { fail(form.dataset.sealfailed + " (" + err + ")."); return undefined; }
+}
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (refusal) { fail(refusal); return; }
+  const values = {};
+  for (const i of form.querySelectorAll("[data-field]")) if (i.value !== "") values[i.dataset.field] = i.value;
+  const body = { connector: form.dataset.connector, profile: document.getElementById("profile").value };
+  const pe = document.getElementById("page_entry");
+  if (pe && pe.checked !== (pe.dataset.initial === "true")) body.page_entry = pe.checked;
+  btn.disabled = true; out.className = "mut"; out.textContent = form.dataset.saving;
+  if (sealMode && canSeal) {
+    const sealed = await sealAll(body.connector, values);
+    if (!sealed) { btn.disabled = false; return; }
+    body.sealed = sealed;
+  } else body.values = values;
+  try {
+    const r = await fetch("/api/secrets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      if (pe) pe.dataset.initial = String(pe.checked);
+      for (const i of form.querySelectorAll("[data-field]")) { i.value = ""; count(i); }
+      for (const b of form.querySelectorAll("button[data-eye]")) if (b.getAttribute("aria-pressed") === "true") b.click();
+      out.className = "ok"; out.textContent = form.dataset.saved;
+    } else {
+      // A refusal that says what to do (the hub did not answer: 502/503) gets no session hint; others may be an expired session.
+      const why = String(j.error || ("HTTP " + r.status)).replace(/\.+$/, "");
+      fail(form.dataset.failed + ": " + why + "." + (r.status === 502 || r.status === 503 ? "" : " " + form.dataset.retry));
+    }
+  } catch (err) { fail(form.dataset.failed + ": " + form.dataset.unreachable + " (" + err + "). " + form.dataset.retry); }
+  btn.disabled = false;
+});
+`;
+
+/**
+ * `seal` (server mode): how the form sends values, see SCRIPT. `blocked`: why keys cannot be entered from this address
+ * (server.secret_entry: lan_only on the tunnel address); the page then shows that instead of the form. `lanOnly`: the
+ * setting is on, so the page refuses itself when it finds it is an https page outside localhost (see SCRIPT).
+ */
+export function secretPage(
+  lang: Lang,
+  o: {
+    connector: string; title: string; profile: string; fields: FieldRow[]; seal?: "required" | "optional"; blocked?: string; lanOnly?: boolean; /** Show the "allow page entry" box, set as given (connector keys; not site sign-ins). */ pageEntry?: boolean;
+    /** oauth2 connectors: the sign-in state, the link that starts it, and the callback address to register. */
+    signIn?: { connected: boolean; href: string; callback: string; detail?: string };
+  },
+  nonce: string,
+): string {
+  const t = T[lang];
+  if (o.blocked !== undefined) {
+    return layout(lang, o.title, `<h1>${esc(o.title)} <span class="mut">${esc(o.connector)}</span></h1>`
+      + `<p class="warn" role="alert">${esc(o.blocked)}</p><p><a href="/">${esc(t.back)}</a></p>`, nonce);
+  }
+  const inputs = o.fields.map((f) => `<label for="f_${esc(f.name)}">${esc(f.label)} <span class="mut">(${esc(f.name)})</span> `
+    + `<span class="${f.registered ? "ok" : "mut"}">${esc(f.registered ? t.regd : t.notRegistered)}</span></label>`
+    + (f.secret
+      ? `<div class="sec"><input id="f_${esc(f.name)}" data-field="${esc(f.name)}" type="password" autocomplete="off" spellcheck="false">`
+        + `<button type="button" class="eye" data-eye="f_${esc(f.name)}" aria-pressed="false" aria-controls="f_${esc(f.name)}">${esc(t.show)}</button></div>`
+      : f.readOnly
+        ? `<textarea id="f_${esc(f.name)}" rows="3" readonly aria-readonly="true" spellcheck="false">${esc(f.prefill ?? "")}</textarea>`
+      : f.multiline
+        ? `<textarea id="f_${esc(f.name)}" data-field="${esc(f.name)}" rows="3" autocomplete="off" spellcheck="false">${esc(f.prefill ?? "")}</textarea>`
+        : `<input id="f_${esc(f.name)}" data-field="${esc(f.name)}" type="${f.name === "key_expires" ? `date" min="2000-01-01" max="9999-12-31` : "text"}" autocomplete="off" spellcheck="false"${f.prefill !== undefined ? ` value="${esc(f.prefill)}"` : ""}>`)
+    + `<div class="mut" data-count="f_${esc(f.name)}" aria-live="polite"></div>`
+    + (f.help ? `<div class="mut">${esc(f.help)}</div>` : "")).join("");
+  const pageEntry = o.pageEntry === undefined ? ""
+    : `<label class="opt"><input id="page_entry" type="checkbox" data-initial="${o.pageEntry ? "true" : "false"}"${o.pageEntry ? " checked" : ""}><span>${esc(t.pageEntry)} <span class="mut">${esc(t.pageEntryHint)}</span></span></label>`;
+  const signIn = o.signIn === undefined ? ""
+    : `<section><h2>${esc(t.signIn)}</h2><p><span class="${o.signIn.connected ? "ok" : "mut"}">${esc(o.signIn.connected ? t.signInConnected : t.signInNone)}</span>`
+      + (o.signIn.detail ? ` <span class="mut">${esc(o.signIn.detail)}</span>` : "")
+      + ` <a href="${esc(o.signIn.href)}">${esc(o.signIn.connected ? t.signInAgain : t.signInStart)}</a></p>`
+      + `<p class="mut">${esc(t.signInCallback)} <code>${esc(o.signIn.callback)}</code></p></section>`;
+  const body = `<h1>${esc(o.title)} <span class="mut">${esc(o.connector)}</span></h1>` + signIn
+    + (o.fields.length === 0 ? `<p>${esc(t.noCreds)}</p>` : `<form id="f" data-connector="${esc(o.connector)}" data-saving="${esc(t.saving)}" `
+      + `data-saved="${esc(t.saved)}" data-failed="${esc(t.failed)}" data-retry="${esc(t.retry)}" data-unreachable="${esc(t.unreachable)}" `
+      + `data-show="${esc(t.show)}" data-hide="${esc(t.hide)}" data-chars="${esc(t.chars)}"`
+      + (o.seal ? ` data-seal="${o.seal}" data-nocrypto="${esc(t.noCrypto)}" data-sealfailed="${esc(t.sealFailed)}"` : "")
+      + (o.seal && o.lanOnly ? ` data-lanonly="${esc(t.lanOnly)}"` : "") + `>`
+      + `<label for="profile">${esc(t.profile)}</label><input id="profile" value="${esc(o.profile)}" pattern="[A-Za-z0-9_\\-]+" required autocomplete="off">`
+      + `<div class="mut">${esc(t.profileHint)}</div>${inputs}${pageEntry}<p class="mut">${esc(t.leaveBlank)} ${esc(t.trimmed)} ${esc(t.never)}</p>`
+      + `<button type="submit">${esc(t.save)}</button><p id="out" role="status"></p></form>`)
+    + `<p><a href="/">${esc(t.back)}</a></p>`;
+  return layout(lang, o.title, body, nonce, o.fields.length === 0 ? "" : o.seal ? `${sealScript()}\n${SCRIPT}` : SCRIPT);
+}
+
+// ---- trade approvals (design 6.7, 6.12) ----------------------------------------------------------------------------
+
+/** One approval as the page and GET /api/approvals show it. Summaries come redacted from the store. */
+export interface ApprovalRow {
+  id: string; summary: string; kind: string; amount?: { currency: string; value: number; estimated?: boolean };
+  details?: Array<{ name: string; value: string }>;   // every other field the request sends (masked where needed)
+  possible_duplicate?: true;                          // another waiting approval has the same connector and summary or request
+  connector: string; tool: string; session: { client: string; route: string }; status: string;
+  created: string; expires: string; left_s?: number;
+  decided?: { by: string; decision: string; at: string; note?: string };
+  note?: string;
+  result?: { ok: boolean; cause?: string; error?: string; audit_id?: string };
+}
+
+// Decides with fetch (the CSP allows only same-origin connections) and counts down the time left. Nothing on the page
+// moves by itself, so a click never lands on a card that slid under the pointer: a card that is no longer waiting
+// (decided here or elsewhere, or expired) keeps its place and height, its buttons disabled and hidden, its status
+// shown. New approvals (checked every 5 s while the page is visible) show a fixed banner; the page reloads only when
+// the user clicks it.
+export const APPROVAL_SCRIPT = `
+const q = document.getElementById("q"), D = q.dataset, banner = document.getElementById("new");
+const t0 = Date.now();
+const fmt = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+const cards = () => Array.from(document.querySelectorAll("[data-approval]"));
+const decisionButtons = (card) => Array.from(card.querySelectorAll("button[data-decision]"));
+function settle(card, text, cls) {
+  card.dataset.done = "1";
+  for (const x of decisionButtons(card)) { x.disabled = true; x.style.visibility = "hidden"; }
+  const st = card.querySelector(".st");
+  st.className = "st " + cls; st.textContent = text;
+}
+function tick() {
+  const passed = Math.floor((Date.now() - t0) / 1000);
+  for (const card of cards()) {
+    const el = card.querySelector("[data-left]");
+    if (!el || card.dataset.done) continue;
+    const left = Math.max(0, Number(el.dataset.left) - passed);
+    el.textContent = fmt(left);
+    if (left === 0 && !card.dataset.busy) settle(card, D.s_expired, "mut");
+  }
+}
+tick(); setInterval(tick, 1000);
+for (const card of cards()) for (const b of decisionButtons(card)) b.addEventListener("click", async () => {
+  if (card.dataset.done || card.dataset.busy) return;
+  card.dataset.busy = "1";
+  for (const x of decisionButtons(card)) x.disabled = true;
+  const st = card.querySelector(".st");
+  st.className = "st mut"; st.textContent = D.sending;
+  try {
+    const r = await fetch("/api/approvals/" + encodeURIComponent(card.dataset.approval), { method: "POST",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: b.dataset.decision }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      const res = j.result || {};
+      settle(card, (D["s_" + j.status] || j.status) + (res.cause ? " (" + res.cause + ")" : "") + (res.audit_id ? " · " + D.audit + " " + res.audit_id : ""),
+        j.status === "failed" ? "bad" : "ok");
+    } else if (r.status === 404 || r.status === 409) {
+      settle(card, D.notdone + ": " + (j.error || ("HTTP " + r.status)), "bad");
+    } else {
+      st.className = "st bad"; st.textContent = D.notdone + ": " + (j.error || ("HTTP " + r.status));
+    }
+  } catch (err) { st.className = "st bad"; st.textContent = D.notdone + ": " + D.unreachable; }
+  delete card.dataset.busy;
+});
+async function poll() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch("/api/approvals");
+    if (!r.ok) return;
+    const j = await r.json();
+    const shown = new Set(cards().map((c) => c.dataset.approval));
+    const fresh = j.pending.filter((a) => !shown.has(a.id)).length;
+    if (fresh > 0) { banner.textContent = D.fresh.replace("{n}", String(fresh)); banner.hidden = false; }
+    const waiting = new Set(j.pending.map((a) => a.id));
+    for (const card of cards()) {
+      if (card.dataset.done || card.dataset.busy) continue;
+      if (!waiting.has(card.dataset.approval)) {
+        const rec = j.recent.find((a) => a.id === card.dataset.approval);
+        settle(card, rec ? (D["s_" + rec.status] || rec.status) : D.gone, "mut");
+      } else for (const x of decisionButtons(card)) x.disabled = false;   // still waiting: a failed try may be retried
+    }
+  } catch (err) { /* the daemon may be gone; the page stays as it is */ }
+}
+setInterval(poll, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+banner.addEventListener("click", () => location.reload());
+`;
+
+function amountText(lang: Lang, a: ApprovalRow["amount"]): string {
+  if (!a) return "";
+  return `${a.value} ${a.currency}${a.estimated ? ` (${T[lang].estimated})` : ""}`;
+}
+
+const label = (lang: Lang, prefix: "s_" | "by_" | "k_", key: string): string =>
+  (T[lang] as unknown as Record<string, string>)[`${prefix}${key}`] ?? key;
+
+function resultText(lang: Lang, r: ApprovalRow): string {
+  const parts: string[] = [];
+  if (r.result) {
+    if (r.result.cause) parts.push(r.result.cause);
+    if (r.result.error) parts.push(r.result.error);
+    if (r.result.audit_id) parts.push(`${T[lang].audit} ${r.result.audit_id}`);
+  }
+  if (r.note) parts.push(r.note);
+  else if (r.decided?.note) parts.push(r.decided.note);
+  return parts.join(" · ");
+}
+
+/** `full`: a session that may decide; a keys session sees the queue without decision buttons and is told how to decide. */
+export function approvalsPage(lang: Lang, o: { pending: ApprovalRow[]; history: ApprovalRow[] }, nonce: string, full = true, hub = false): string {
+  const t = T[lang];
+  const buttons = full
+    ? `<div class="row"><button type="button" data-decision="approve">${esc(t.approve)}</button>`
+      + `<button type="button" class="no" data-decision="reject">${esc(t.reject)}</button></div>`
+    : "";
+  const cards = o.pending.map((a) => {
+    const amount = amountText(lang, a.amount);
+    return `<section class="card" id="${esc(a.id)}" data-approval="${esc(a.id)}">`
+      + `<p class="sum">${esc(a.summary)}</p>`
+      + (a.possible_duplicate ? `<p><span class="dup">${esc(t.dup)}</span> <span class="mut">${esc(t.dupHint)}</span></p>` : "")
+      + (a.details?.length
+        ? `<p class="mut">${esc(t.alsoSent)}:</p><ul class="det">${a.details.map((x) => `<li><code>${esc(x.name)}</code> = ${esc(x.value)}</li>`).join("")}</ul>`
+        : "")
+      + `<p class="mut">${esc(label(lang, "k_", a.kind))}${amount ? ` · ${esc(t.amount)} ${esc(amount)}` : ""} · ${esc(t.connector)} <strong>${esc(a.connector)}</strong>`
+      + ` · ${esc(a.session.client || "-")} (${esc(a.session.route)}) · ${esc(t.created)} ${esc(a.created)}</p>`
+      + `<p class="mut">${esc(t.expiresIn)} <strong data-left="${esc(a.left_s ?? 0)}">${esc(Math.floor((a.left_s ?? 0) / 60))}:${esc(String((a.left_s ?? 0) % 60).padStart(2, "0"))}</strong>`
+      + ` (${esc(a.expires)}) · <code>${esc(a.id)}</code></p>`
+      + buttons
+      + `<p class="st" role="status"></p></section>`;
+  }).join("");
+  const rows = o.history.map((a) => {
+    const cls = a.status === "executed" ? "ok" : a.status === "failed" ? "bad" : "mut";
+    const by = a.decided ? `${label(lang, "by_", a.decided.by)} · ${a.decided.at}` : "";
+    return `<tr><td class="mut">${esc(a.created)}</td><td>${esc(a.summary)}<div class="mut">${esc(a.connector)} · <code>${esc(a.id)}</code></div></td>`
+      + `<td class="${cls}">${esc(label(lang, "s_", a.status))}</td><td class="mut">${esc(by)}</td><td class="mut">${esc(resultText(lang, a))}</td></tr>`;
+  }).join("");
+  const dict = {
+    sending: t.sending, notdone: t.notDone, unreachable: t.unreachable, fresh: t.fresh, gone: t.gone, audit: t.audit,
+    s_pending: t.s_pending, s_approved: t.s_approved, s_rejected: t.s_rejected, s_expired: t.s_expired, s_executed: t.s_executed, s_failed: t.s_failed,
+  };
+  // data-s_executed is dataset["s_executed"]: only "-x" changes case, "_" stays.
+  const data = Object.entries(dict).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("");
+  const body = `<h1>${esc(t.approvals)}</h1>${nav(lang, "/approvals", o.pending.length, hub)}`
+    + (full ? "" : `<p class="warn" role="alert">${esc(t.keysOnly)}</p>`)
+    + `<button type="button" id="new" class="fresh" hidden></button>`
+    + `<h2>${esc(t.waiting)} (${o.pending.length})</h2><div id="q"${data}>`
+    + (o.pending.length ? `<p class="mut">${esc(t.approveNote)}</p>${cards}` : `<p class="mut">${esc(t.noneWaiting)}</p>`) + `</div>`
+    + `<h2>${esc(t.history)}</h2>`
+    + (o.history.length ? `<table><tr><th>${esc(t.created)}</th><th>${esc(t.summary)}</th><th>${esc(t.status)}</th><th>${esc(t.decidedBy)}</th><th>${esc(t.result)}</th></tr>${rows}</table>`
+      : `<p class="mut">${esc(t.none)}</p>`);
+  return layout(lang, t.approvals, body, nonce, withSignOut(APPROVAL_SCRIPT, hub));
+}
+
+// ---- trade approval settings (design 6.6) ---------------------------------------------------------------------------
+
+export interface TradeSettingsView {
+  approval: "confirm" | "auto" | "deny"; order_limits: Record<string, number>; transfer_limits: Record<string, number>;
+  daily_max: number; expiry_s: number; chat_approval: "any_session" | "local_only";
+}
+
+// Collects the form into the stored shape and posts it; the server validates (its message comes back as is). The one
+// check made here is a currency listed twice, which a JSON object could not carry to the server.
+const SETTINGS_SCRIPT = `
+const form = document.getElementById("ts"), out = document.getElementById("out"), btn = form.querySelector('button[type="submit"]'), D = form.dataset;
+function addRow(tbody) {
+  const tr = document.createElement("tr");
+  const c = document.createElement("input");
+  c.dataset.cur = ""; c.autocomplete = "off"; c.spellcheck = false; c.maxLength = 16; c.placeholder = "USDT"; c.setAttribute("aria-label", D.currency);
+  const v = document.createElement("input");
+  v.dataset.val = ""; v.type = "number"; v.min = "0"; v.step = "any"; v.setAttribute("aria-label", D.max);
+  const x = document.createElement("button");
+  x.type = "button"; x.className = "sec"; x.textContent = D.remove; x.addEventListener("click", () => tr.remove());
+  for (const el of [c, v, x]) { const td = document.createElement("td"); td.append(el); tr.append(td); }
+  tbody.append(tr);
+  return c;
+}
+for (const b of form.querySelectorAll("[data-add]")) b.addEventListener("click", () => addRow(form.querySelector('[data-limits="' + b.dataset.add + '"] tbody')).focus());
+for (const b of form.querySelectorAll("[data-remove]")) b.addEventListener("click", () => b.closest("tr").remove());
+function limits(name) {
+  const res = {}, seen = new Set(), table = form.querySelector('[data-limits="' + name + '"]');
+  for (const tr of table.querySelectorAll("tbody tr")) {
+    const cur = tr.querySelector("[data-cur]").value.trim(), val = tr.querySelector("[data-val]").value.trim();
+    if (cur === "" && val === "") continue;
+    if (seen.has(cur.toUpperCase())) throw new Error(table.dataset.label + ": " + D.duplicate + ": " + cur.toUpperCase());
+    seen.add(cur.toUpperCase());
+    res[cur] = val === "" ? null : Number(val);
+  }
+  return res;
+}
+const num = (id) => { const s = document.getElementById(id).value.trim(); return s === "" ? null : Number(s); };
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  let body;
+  try {
+    const mode = form.querySelector('input[name="approval"]:checked');
+    body = { approval: mode ? mode.value : null, order_limits: limits("order_limits"), transfer_limits: limits("transfer_limits"),
+      daily_max: num("daily_max"), expiry_s: num("expiry_s"), chat_approval: document.getElementById("chat_approval").value };
+  } catch (err) { out.className = "bad"; out.textContent = D.failed + ": " + err.message; return; }
+  btn.disabled = true; out.className = "mut"; out.textContent = D.saving;
+  try {
+    const r = await fetch("/api/settings/trades", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { out.className = "ok"; out.textContent = D.saved; }
+    else { out.className = "bad"; out.textContent = D.failed + ": " + (j.error || ("HTTP " + r.status)); }
+  } catch (err) { out.className = "bad"; out.textContent = D.failed + ": " + D.unreachable; }
+  btn.disabled = false;
+});
+`;
+
+function limitTable(lang: Lang, name: "order_limits" | "transfer_limits", values: Record<string, number>): string {
+  const t = T[lang];
+  const title = name === "order_limits" ? t.orderLimits : t.transferLimits;
+  const entries = Object.entries(values);
+  const rows = (entries.length ? entries : [["", undefined] as const]).map(([cur, v]) => `<tr>`
+    + `<td><input data-cur value="${esc(cur)}" autocomplete="off" spellcheck="false" maxlength="16" placeholder="USDT" aria-label="${esc(t.currency)}"></td>`
+    + `<td><input data-val type="number" min="0" step="any" value="${v === undefined ? "" : esc(String(v))}" aria-label="${esc(t.maxPerRequest)}"></td>`
+    + `<td><button type="button" class="sec" data-remove>${esc(t.remove)}</button></td></tr>`).join("");
+  return `<table class="lim" data-limits="${name}" data-label="${esc(title)}"><thead><tr><th>${esc(t.currency)}</th><th>${esc(t.maxPerRequest)}</th><th></th></tr></thead>`
+    + `<tbody>${rows}</tbody></table><button type="button" class="sec" data-add="${name}">${esc(t.addRow)}</button>`;
+}
+
+function chatOption(t: (typeof T)[Lang], v: TradeSettingsView["chat_approval"], cur: TradeSettingsView["chat_approval"]): string {
+  return `<option value="${v}"${cur === v ? " selected" : ""}>${esc(v === "any_session" ? t.chat_any : t.chat_local)}</option>`;
+}
+
+/** `full`: a session that may save; a keys session sees the settings, cannot save and is told how to. */
+export function tradeSettingsPage(
+  lang: Lang, s: TradeSettingsView, nonce: string, o: { warning?: string; pending?: number; full?: boolean; hub?: boolean } = {},
+): string {
+  const t = T[lang];
+  const { warning, pending = 0, full = true, hub = false } = o;
+  const mode = (v: TradeSettingsView["approval"], title: string, desc: string) =>
+    `<label class="opt"><input type="radio" name="approval" value="${v}"${s.approval === v ? " checked" : ""}>`
+    + `<span><strong>${esc(title)}</strong><br><span class="mut">${esc(desc)}</span></span></label>`;
+  const body = `<h1>${esc(t.tradeSettings)}</h1>${nav(lang, "/settings/trades", pending, hub)}`
+    + (warning ? `<p class="warn" role="alert">${esc(warning)}</p>` : "")
+    + (full ? "" : `<p class="warn" role="alert">${esc(t.keysOnly)}</p>`)
+    + `<form id="ts" data-saving="${esc(t.saving)}" data-saved="${esc(t.savedSettings)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}"`
+    + ` data-duplicate="${esc(t.duplicate)}" data-remove="${esc(t.remove)}" data-currency="${esc(t.currency)}" data-max="${esc(t.maxPerRequest)}">`
+    + `<fieldset><legend>${esc(t.mode)}</legend>${mode("confirm", t.m_confirm, t.m_confirm_d)}${mode("auto", t.m_auto, t.m_auto_d)}${mode("deny", t.m_deny, t.m_deny_d)}</fieldset>`
+    + `<h2>${esc(t.orderLimits)}</h2><p class="mut">${esc(t.limitsHint)}</p>${limitTable(lang, "order_limits", s.order_limits)}`
+    + `<h2>${esc(t.transferLimits)}</h2><p class="mut">${esc(t.transferHint)}</p>${limitTable(lang, "transfer_limits", s.transfer_limits)}`
+    + `<label for="chat_approval">${esc(t.chatApproval)}</label><select id="chat_approval">`
+    + chatOption(t, "any_session", s.chat_approval) + chatOption(t, "local_only", s.chat_approval) + `</select><p class="mut">${esc(t.chatApprovalHint)}</p>`
+    + `<label for="daily_max">${esc(t.dailyMax)}</label><input id="daily_max" type="number" min="0" step="1" value="${esc(String(s.daily_max))}">`
+    + `<label for="expiry_s">${esc(t.expiry)}</label><input id="expiry_s" type="number" min="60" max="3600" step="1" value="${esc(String(s.expiry_s))}">`
+    + `<button type="submit"${full ? "" : " disabled"}>${esc(t.save)}</button><p id="out" role="status"></p></form>`;
+  return layout(lang, t.tradeSettings, body, nonce, withSignOut(SETTINGS_SCRIPT, hub));
+}
+
+const LOCKS_SCRIPT = `
+const D = document.getElementById("lk").dataset, out = document.getElementById("out");
+for (const box of document.querySelectorAll("input[data-lock]")) box.addEventListener("change", async () => {
+  const want = box.checked;
+  box.disabled = true; out.className = "mut"; out.textContent = D.saving;
+  try {
+    const r = await fetch("/api/locks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: box.dataset.lock, locked: want }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { out.className = "ok"; out.textContent = D.saved; box.closest("tr").dataset.locked = String(want); }
+    else { box.checked = !want; out.className = "bad"; out.textContent = D.failed + ": " + (j.error || ("HTTP " + r.status)); }
+  } catch (err) { box.checked = !want; out.className = "bad"; out.textContent = D.failed + ": " + D.unreachable; }
+  box.disabled = false;
+});
+`;
+
+/** Lockable keys that nothing reads yet: a lock on them is stored but protects nothing. */
+const NOT_ENFORCED = new Set<string>();
+
+export interface LockRow { key: string; file: string; strict: string; locked: boolean }
+
+/** One table: setting, value in config.yaml, strict value, lock toggle. A keys session sees it without working toggles. */
+export function locksPage(lang: Lang, rows: LockRow[], nonce: string, o: { pending?: number; full?: boolean; hub?: boolean; vaultLocked?: string; /** browser.block_admin is off: browser control may open this page. */ blockAdmin?: boolean } = {}): string {
+  const t = T[lang];
+  const { pending = 0, full = true, hub = false, vaultLocked, blockAdmin = true } = o;
+  const off = !full || vaultLocked !== undefined;
+  const trs = rows.map((r) => `<tr data-key="${esc(r.key)}" data-locked="${r.locked}"><td><code>${esc(r.key)}</code>${NOT_ENFORCED.has(r.key) ? ` <span class="mut">(${esc(t.lockNotEnforced)})</span>` : ""}</td><td>${esc(r.file)}</td><td>${esc(r.strict)}</td>`
+    + `<td><input type="checkbox" data-lock="${esc(r.key)}" aria-label="${esc(t.lockToggle)}: ${esc(r.key)}"${r.locked ? " checked" : ""}${off ? " disabled" : ""}></td></tr>`).join("");
+  const body = `<h1>${esc(t.locksTitle)}</h1>${nav(lang, "/locks", pending, hub)}<p>${esc(t.locksIntro)}</p>`
+    + (blockAdmin ? "" : `<p class="mut">${esc(t.lockBlockAdminOff)}</p>`)
+    + `<p class="mut">${esc(t.lockWritesNote)}</p>`
+    + (full ? "" : `<p class="warn" role="alert">${esc(t.lockKeysOnly)}</p>`)
+    + (vaultLocked === undefined ? "" : `<p class="warn" role="alert">${esc(vaultLocked)}</p>`)
+    + `<div id="lk" data-saving="${esc(t.saving)}" data-saved="${esc(t.lockSaved)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}">`
+    + `<table class="locks"><thead><tr><th>${esc(t.lockSetting)}</th><th>${esc(t.lockFile)}</th><th>${esc(t.lockStrict)}</th><th>${esc(t.lockToggle)}</th></tr></thead><tbody>${trs}</tbody></table>`
+    + `<p id="out" role="status"></p></div>`;
+  return layout(lang, t.locksTitle, body, nonce, withSignOut(LOCKS_SCRIPT, hub));
+}
+
+// ---- remote and home server (hub mode, design 6.4) -------------------------------------------------------------------
+
+/** What GET /api/remote returns and the Remote page shows: settings, connected apps, never a token or a hash. */
+export interface RemoteView {
+  /** The public base the hub runs with (absent: server.public_url not set) and the address to paste, base + /mcp. */
+  public_url?: string; mcp_url?: string;
+  secret_entry: "any" | "lan_only"; lan_hosts: string[];
+  token_lifetimes: { access_s: number; refresh_days: number };
+  /** server.oauth.extra_redirects; `usable` false for an entry the redirect rule ignores. */
+  extra_redirects: Array<{ uri: string; usable: boolean }>;
+  /** The token store; `reason` (a classified one) when it did not open. */
+  store: { available: true } | { available: false; reason: string };
+  apps: Array<{ id: string; client: string; client_id: string; scope: string; created: string; last_used: string }>;
+  /** Settings changed in config.yaml that the running hub has not picked up. */
+  restart_to_apply?: string[];
+}
+
+// Copies the address (the Clipboard API exists on HTTPS and localhost only; elsewhere the address is selected for the
+// user to copy) and posts disconnections as JSON, like every admin write. A disconnected row keeps its place.
+const REMOTE_SCRIPT = `
+const D = document.getElementById("r").dataset, addr = document.getElementById("addr"), copied = document.getElementById("copied");
+const copy = document.getElementById("copy");
+if (copy) copy.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(addr.value); copied.className = "ok"; copied.textContent = D.copied; }
+  catch (err) { addr.focus(); addr.select(); copied.className = "mut"; copied.textContent = D.copyfailed; }
+});
+async function revoke(body) {
+  try {
+    const r = await fetch("/api/remote/revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true } : { ok: false, error: j.error || ("HTTP " + r.status) };
+  } catch (err) { return { ok: false, error: D.unreachable }; }
+}
+for (const b of document.querySelectorAll("button[data-grant]")) b.addEventListener("click", async () => {
+  const st = b.closest("tr").querySelector(".st");
+  b.disabled = true; st.className = "st mut"; st.textContent = D.working;
+  const r = await revoke({ grant: b.dataset.grant });
+  if (r.ok) { st.className = "st ok"; st.textContent = D.disconnected; b.style.visibility = "hidden"; }
+  else { st.className = "st bad"; st.textContent = D.failed + ": " + r.error; b.disabled = false; }
+});
+const all = document.getElementById("all");
+if (all) all.addEventListener("click", async () => {
+  if (!confirm(D.confirmall)) return;
+  const st = document.getElementById("allst");
+  all.disabled = true; st.className = "st mut"; st.textContent = D.working;
+  const r = await revoke({ all: true });
+  if (r.ok) location.reload();
+  else { st.className = "st bad"; st.textContent = D.failed + ": " + r.error; all.disabled = false; }
+});
+`;
+
+export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0): string {
+  const t = T[lang];
+  const example = `server:\n  public_url: https://${BRAND.cli}.example.com`;
+  const address = v.mcp_url === undefined
+    ? `<p class="warn" role="alert">${esc(t.noPublicUrl)}</p><p>${esc(t.howPublicUrl)}</p><pre><code>${esc(example)}</code></pre>`
+    : `<p>${esc(t.publicUrl)}: <code>${esc(v.public_url)}</code></p>`
+      + `<label for="addr">${esc(t.paste)}</label><div class="sec"><input id="addr" readonly value="${esc(v.mcp_url)}" spellcheck="false">`
+      + `<button type="button" class="eye" id="copy">${esc(t.copy)}</button></div><p id="copied" role="status"></p>`
+      + `<p class="mut">${esc(t.pasteHint)}</p><pre><code>${esc(`claude mcp add --transport http ${BRAND.cli} ${v.mcp_url}`)}</code></pre>`;
+  const store = v.store.available ? "" : `<p class="warn" role="alert">${esc(t.storeDown.replace("{why}", v.store.reason))}</p>`;
+  const restart = v.restart_to_apply?.length
+    ? `<p class="warn" role="alert">${esc(t.restartToApply.replace("{keys}", v.restart_to_apply.join(", ")))}</p>` : "";
+  const apps = v.apps.length === 0 ? `<p class="mut">${esc(t.noApps)}</p>`
+    : `<table class="apps">`
+      + v.apps.map((a) => `<tr><td><strong>${esc(a.client)}</strong><div class="mut">${esc(t.scope)} <code>${esc(a.scope)}</code>`
+        + ` · ${esc(t.lastUsed)} ${esc(a.last_used)} · ${esc(t.connectedAt)} ${esc(a.created)}</div><div class="st" role="status"></div></td>`
+        + `<td><button type="button" class="sec" data-grant="${esc(a.id)}">${esc(t.disconnect)}</button></td></tr>`).join("")
+      + `</table><p class="mut">${esc(t.disconnectHint)}</p>`
+      + `<div class="row"><button type="button" class="no" id="all">${esc(t.disconnectAll)}</button></div><p class="st" id="allst" role="status"></p>`;
+  const redirects = `<p class="mut">${esc(t.redirectsBuiltIn)}</p>` + (v.extra_redirects.length === 0 ? "" : `<ul class="det">${v.extra_redirects
+    .map((r) => `<li><code>${esc(r.uri)}</code>${r.usable ? "" : ` <span class="bad">${esc(t.redirectUnusable)}</span>`}</li>`).join("")}</ul>`);
+  const lan = v.lan_hosts.length === 0 ? `<span class="mut">${esc(t.none)}</span>` : v.lan_hosts.map((h) => `<code>${esc(h)}</code>`).join(" ");
+  const dict = {
+    copied: t.copied, copyfailed: t.copyFailed, working: t.sending, disconnected: t.disconnected, failed: t.notDone,
+    unreachable: t.unreachable, confirmall: t.confirmAll,
+  };
+  const data = Object.entries(dict).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
+  const body = `<h1>${esc(t.remoteTitle)}</h1>${nav(lang, "/remote", pending, true)}<div id="r"${data}>`
+    + `<p class="mut">${esc(t.remoteIntro)}</p>${store}${restart}${address}`
+    + `<h2>${esc(t.apps)}</h2>${apps}`
+    + `<h2>${esc(t.lifetimes)}</h2><p>${esc(t.accessLife.replace("{n}", String(v.token_lifetimes.access_s)))}<br>`
+    + `${esc(t.refreshLife.replace("{n}", String(v.token_lifetimes.refresh_days)))}</p>`
+    + `<h2>${esc(t.redirects)}</h2>${redirects}`
+    + `<h2>${esc(t.secretEntry)}</h2><p><code>${esc(v.secret_entry)}</code>: ${esc(v.secret_entry === "lan_only" ? t.se_lan_only : t.se_any)}</p>`
+    + `<p>${esc(t.lanHosts)}: ${lan}</p><p class="mut">${esc(t.readOnly)}</p></div>`;
+  return layout(lang, t.remoteTitle, body, nonce, withSignOut(REMOTE_SCRIPT, true));
+}
+
+// ---- attached PCs (hub mode, design 6.5) ------------------------------------------------------------------------------
+
+/** What GET /api/nodes returns and the Attached PCs page shows: no token and no hash. */
+export interface NodesView {
+  /** The node store; `reason` (a classified one) when it did not open. */
+  store: { available: true } | { available: false; reason: string };
+  nodes: Array<{ id: string; name: string; version: string; paired: string; last_signal?: string; connected: boolean }>;
+}
+
+// Creates a pairing code (shown once, in the page, and not kept) and posts disconnections as JSON, like every admin write.
+const NODES_SCRIPT = `
+const D = document.getElementById("r").dataset;
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true, data: j } : { ok: false, error: j.error || ("HTTP " + r.status) };
+  } catch (err) { return { ok: false, error: D.unreachable }; }
+}
+const make = document.getElementById("make");
+if (make) make.addEventListener("click", async () => {
+  const st = document.getElementById("codest"), box = document.getElementById("code");
+  make.disabled = true; st.className = "st mut"; st.textContent = D.working;
+  const r = await post("/api/nodes/pair-code", {});
+  make.disabled = false;
+  if (!r.ok) { st.className = "st bad"; st.textContent = D.failed + ": " + r.error; return; }
+  st.textContent = "";
+  box.hidden = false;
+  document.getElementById("codevalue").textContent = r.data.code;
+  document.getElementById("codeexp").textContent = D.expires.replace("{n}", String(Math.round(r.data.expires_in_s / 60)));
+});
+for (const b of document.querySelectorAll("button[data-node]")) b.addEventListener("click", async () => {
+  if (!confirm(D.confirm)) return;
+  const st = b.closest("tr").querySelector(".st");
+  b.disabled = true; st.className = "st mut"; st.textContent = D.working;
+  const r = await post("/api/nodes/revoke", { id: b.dataset.node });
+  if (r.ok) { st.className = "st ok"; st.textContent = D.disconnected; b.style.visibility = "hidden"; }
+  else { st.className = "st bad"; st.textContent = D.failed + ": " + r.error; b.disabled = false; }
+});
+`;
+
+export function nodesPage(lang: Lang, v: NodesView, nonce: string, pending = 0): string {
+  const t = T[lang];
+  const store = v.store.available ? "" : `<p class="warn" role="alert">${esc(t.storeDown.replace("{why}", v.store.reason))}</p>`;
+  const list = v.nodes.length === 0 ? `<p class="mut">${esc(t.noNodes)}</p>`
+    : `<table class="apps">` + v.nodes.map((n) => `<tr><td><strong>${esc(n.name)}</strong> <span class="${n.connected ? "ok" : "mut"}">${esc(n.connected ? t.nodeOn : t.nodeOff)}</span>`
+      + `<div class="mut">${esc(t.nodeVersion)} ${esc(n.version)} · ${esc(t.nodeSignal)} ${esc(n.last_signal ?? t.nodeNever)} · ${esc(t.nodePaired)} ${esc(n.paired)}</div>`
+      + `<div class="st" role="status"></div></td><td><button type="button" class="sec" data-node="${esc(n.id)}">${esc(t.disconnect)}</button></td></tr>`).join("")
+      + `</table><p class="mut">${esc(t.nodeHint)}</p>`;
+  const dict = {
+    working: t.sending, disconnected: t.disconnected, failed: t.notDone, unreachable: t.unreachable, confirm: t.nodeConfirm, expires: t.codeExpires,
+  };
+  const data = Object.entries(dict).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
+  const body = `<h1>${esc(t.nodesTitle)}</h1>${nav(lang, "/nodes", pending, true)}<div id="r"${data}>`
+    + `<p class="mut">${esc(t.nodesIntro)}</p>${store}${list}`
+    + `<div class="row"><button type="button" id="make"${v.store.available ? "" : " disabled"}>${esc(t.makeCode)}</button></div><p class="st" id="codest" role="status"></p>`
+    + `<div id="code" class="card" hidden><p>${esc(t.codeShown)}: <strong><code id="codevalue"></code></strong></p><p class="mut" id="codeexp"></p><p class="mut">${esc(t.codeHow)}</p></div>`
+    + `</div>`;
+  return layout(lang, t.nodesTitle, body, nonce, withSignOut(NODES_SCRIPT, true));
+}
+
+// ---- the browser extension (local mode, design 4, 7) ------------------------------------------------------------------
+
+/** What GET /api/extension returns and the Browser extension page shows: never a token or its hash. */
+export interface ExtensionPageView {
+  dir: string; installed_build?: string; port: number;
+  pairings: Array<{ id: string; name: string; browser: string; version: string; profile?: string; connected: boolean; last_seen: string; pinned: boolean }>;
+  pending: Array<{ key: string; browser: string; version: string; at: string }>;
+  outcome?: string;
+  /** The install steps in the page's language (installGuide). */
+  guide: { profile: string; steps: string[]; permissions: string[]; fileAccess?: string; update?: string };
+}
+
+// Posts each change as JSON to /api/extension (like every admin write) and reloads on success. While the page is open it
+// asks for the list every 5 s and reloads when an extension starts or stops waiting, connects or goes away.
+const EXTENSION_SCRIPT = `
+const D = document.getElementById("x").dataset;
+async function post(body, st) {
+  st.className = "st mut"; st.textContent = D.working;
+  try {
+    const r = await fetch("/api/extension", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { location.reload(); return; }
+    st.className = "st bad"; st.textContent = D.failed + ": " + (j.error || ("HTTP " + r.status));
+  } catch (err) { st.className = "st bad"; st.textContent = D.failed + ": " + D.unreachable; }
+}
+for (const b of document.querySelectorAll("button[data-act]")) b.addEventListener("click", () => {
+  const box = b.closest("[data-row]"), st = box.querySelector(".st");
+  if (b.dataset.act === "remove" && !confirm(D.confirmremove)) return;
+  const body = { action: b.dataset.act, ...(box.dataset.key ? { key: box.dataset.key } : { id: box.dataset.id }) };
+  if (b.dataset.act === "profile") body.profile = box.querySelector("input[name=profile]").value.trim();
+  b.disabled = true;
+  post(body, st).finally(() => { b.disabled = false; });
+});
+const sig = (v) => JSON.stringify([v.pending.map((p) => p.key), v.pairings.map((p) => [p.id, p.connected])]);
+setInterval(async () => {
+  try {
+    const r = await fetch("/api/extension");
+    if (r.ok && sig(await r.json()) !== D.sig) location.reload();
+  } catch (err) { /* the next poll tries again */ }
+}, 5000);
+`;
+
+/** `control`: the Browser control section (src/admin/browser-control.ts) and its script, shown under the extension. */
+export function extensionPage(lang: Lang, v: ExtensionPageView, nonce: string, o: { pending?: number; full?: boolean; control?: { html: string; script: string } } = {}): string {
+  const t = T[lang];
+  const { pending = 0, full = true } = o;
+  const off = full ? "" : " disabled";
+  const name = (b: string): string => ({ chrome: "Chrome", edge: "Edge", chromium: "Chromium" } as Record<string, string>)[b] ?? b;
+  const waiting = v.pending.length === 0 ? "" : `<h2>${esc(t.extPending)}</h2><p class="mut">${esc(t.extPendingHint)}</p>`
+    + v.pending.map((p) => `<div class="card" data-row data-key="${esc(p.key)}"><p class="sum">${esc(name(p.browser))} ${esc(p.version)}</p>`
+      + `<p class="mut">${esc(t.extAsked)} ${esc(p.at)}</p><div class="row"><button type="button" data-act="accept"${off}>${esc(t.accept)}</button>`
+      + `<button type="button" class="no" data-act="reject"${off}>${esc(t.reject)}</button></div><p class="st" role="status"></p></div>`).join("");
+  const paired = v.pairings.length === 0 ? `<p class="mut">${esc(t.extNone)}</p>`
+    : v.pairings.map((p) => `<div class="card" data-row data-id="${esc(p.id)}"><p class="sum">${esc(p.name)}${p.pinned ? ` <span class="ok">(${esc(t.extDefault)})</span>` : ""}`
+      + ` <span class="${p.connected ? "ok" : "mut"}">${esc(p.connected ? t.extOn : `${t.extSeen} ${p.last_seen}`)}</span></p>`
+      + `<p class="mut">${esc(name(p.browser))} ${esc(p.version)}</p>`
+      + `<label for="pf-${esc(p.id)}">${esc(t.extProfile)}</label><div class="sec"><input id="pf-${esc(p.id)}" name="profile" value="${esc(p.profile ?? "")}" placeholder="${esc(t.extProfileUnknown)}" spellcheck="false"${off}>`
+      + `<button type="button" class="eye" data-act="profile"${off}>${esc(t.save)}</button></div><p class="mut">${esc(t.extProfileHint)}</p>`
+      + `<div class="row"><button type="button" class="sec" data-act="${p.pinned ? "unpin" : "pin"}"${off}>${esc(p.pinned ? t.extUnpin : t.extPin)}</button>`
+      + `<button type="button" class="no" data-act="remove"${off}>${esc(t.extRemove)}</button></div><p class="st" role="status"></p></div>`).join("");
+  const sig = JSON.stringify([v.pending.map((p) => p.key), v.pairings.map((p) => [p.id, p.connected])]);
+  const dict = { working: t.sending, failed: t.notDone, unreachable: t.unreachable, confirmremove: t.extRemoveConfirm, sig };
+  const data = Object.entries(dict).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
+  const body = `<h1>${esc(t.extTitle)}</h1>${nav(lang, "/browser", pending)}<div id="x"${data}>`
+    + `<p class="mut">${esc(t.extIntro)}</p>`
+    + (full ? "" : `<p class="warn" role="alert">${esc(t.extKeysOnly)}</p>`)
+    + (v.outcome === undefined ? "" : `<p class="warn" role="alert">${esc(t.extOutcome)}: ${esc(v.outcome)}</p>`)
+    + waiting
+    + `<h2>${esc(t.extPaired)}</h2>${paired}`
+    + `<h2>${esc(t.extInstall)}</h2><p>${esc(t.extInstallCmd)}</p><pre><code>${esc(`${BRAND.cli} browser extension install`)}</code></pre>`
+    + `<p>${esc(t.extOr)} ${esc(v.guide.profile)}</p><ol>${v.guide.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`
+    + `<p>${esc(t.extPerms)}</p><ul class="det">${v.guide.permissions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
+    + (v.guide.fileAccess !== undefined ? `<p class="mut">${esc(v.guide.fileAccess)}</p>` : "")
+    + (v.guide.update !== undefined ? `<p>${esc(v.guide.update)}</p>` : "")
+    + `<p class="mut">${esc(t.extFolder)}: <code>${esc(v.dir)}</code>${v.installed_build ? ` (${esc(t.extBuild)} ${esc(v.installed_build)})` : ""} · ${esc(t.extPort)}: ${esc(String(v.port))}</p>`
+    + `</div>` + (o.control?.html ?? "");
+  return layout(lang, t.extTitle, body, nonce, EXTENSION_SCRIPT + (o.control?.script ?? ""));
+}
+
+/**
+ * The one-line banner a PC's admin pages carry while the hub cannot be reached: this PC answers on its own (hub.fallback
+ * local), or its tool calls fail (fail).
+ */
+export function standaloneBanner(lang: Lang, cause: string, fallback: "local" | "fail" = "local"): string {
+  const t = text(lang);
+  const line = (fallback === "fail" ? t.standaloneFail : t.standaloneLocal).replace("{cause}", cause);
+  return `<p class="warn" role="alert">${esc(line)}</p>`;
+}
+
+// The backup page: the passphrase is sealed to the hub's transport key on a hub (the tunnel never sees it), plain on a
+// PC's own loopback page. The backup comes back as text and is saved by the browser; a restore sends the file's text.
+const BACKUP_SCRIPT = `
+{
+  const root = document.getElementById("bk");
+  const say = (id, msg, bad) => { const el = document.getElementById(id); el.textContent = msg; el.className = bad ? "warn" : "mut"; };
+  const passBody = async (pass) => {
+    if (root.dataset.seal !== "1") return { passphrase: pass };
+    const k = await (await fetch("/api/transport-key")).json();
+    return { sealed: await sealValue(k.jwk, pass, "_backup\\npassphrase") };
+  };
+  const post = async (path, body) => {
+    const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    return j;
+  };
+  document.getElementById("mk").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const a = document.getElementById("p1").value, b = document.getElementById("p2").value;
+    if (a.length < 12) return say("mks", root.dataset.short, true);
+    if (a !== b) return say("mks", root.dataset.differ, true);
+    try {
+      const j = await post("/api/backup", await passBody(a));
+      const url = URL.createObjectURL(new Blob([j.file], { type: "application/json" }));
+      const link = document.createElement("a"); link.href = url; link.download = j.name; document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      document.getElementById("p1").value = ""; document.getElementById("p2").value = "";
+      say("mks", root.dataset.made.replace("{n}", j.count), false);
+    } catch (e) { say("mks", String(e.message || e), true); }
+  });
+  document.getElementById("rs").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = document.getElementById("rf").files[0];
+    if (!f) return say("rss", root.dataset.nofile, true);
+    try {
+      const body = { file_text: await f.text(), replace: document.getElementById("rr").checked, ...(await passBody(document.getElementById("rp").value)) };
+      const j = await post("/api/restore", body);
+      document.getElementById("rp").value = "";
+      say("rss", root.dataset.done.replace("{a}", j.added).replace("{r}", j.replaced).replace("{k}", j.kept), false);
+    } catch (e) { say("rss", String(e.message || e), true); }
+  });
+}
+`;
+
+export function backupPage(lang: Lang, nonce: string, o: { pending?: number; hub?: boolean; full?: boolean; onHub?: boolean; vaultLocked?: string }): string {
+  const t = T[lang];
+  const { pending = 0, hub = false, full = true } = o;
+  const head = `<h1>${esc(t.backupTitle)}</h1>${nav(lang, "/backup", pending, hub)}<p>${esc(t.backupIntro)}</p>`;
+  const stop = o.onHub ? t.backupOnHub : !full ? t.lockKeysOnly : o.vaultLocked;
+  if (stop !== undefined) return layout(lang, t.backupTitle, `${head}<p class="warn" role="alert">${esc(stop)}</p>`, nonce, withSignOut("", hub));
+  const body = `${head}<div id="bk" data-seal="${hub ? "1" : "0"}" data-short="${esc(t.backupShort)}" data-differ="${esc(t.backupDiffer)}" data-made="${esc(t.backupMade)}" data-done="${esc(t.backupDone)}" data-nofile="${esc(t.backupNoFile)}">`
+    + `<h2>${esc(t.backupMake)}</h2><form id="mk"><label>${esc(t.backupPass)}<input id="p1" type="password" autocomplete="new-password" minlength="12" required></label>`
+    + `<label>${esc(t.backupPass2)}<input id="p2" type="password" autocomplete="new-password" minlength="12" required></label><button type="submit">${esc(t.backupGo)}</button><p id="mks" class="st" role="status"></p></form>`
+    + `<h2>${esc(t.backupRestore)}</h2><form id="rs"><label>${esc(t.backupFile)}<input id="rf" type="file" accept=".json,application/json"></label>`
+    + `<label>${esc(t.backupPass)}<input id="rp" type="password" autocomplete="off" required></label>`
+    + `<label class="opt"><input id="rr" type="checkbox"> ${esc(t.backupReplace)}</label><button type="submit">${esc(t.backupRestoreGo)}</button><p id="rss" class="st" role="status"></p></form></div>`;
+  return layout(lang, t.backupTitle, body, nonce, withSignOut(`${hub ? `${sealScript()}\n` : ""}${BACKUP_SCRIPT}`, hub));
+}

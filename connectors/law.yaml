@@ -1,0 +1,47 @@
+sonbal: 1
+id: law
+kind: http
+title: "국가법령정보 공동활용 (법제처 Open API)"
+category: korea
+docs: https://open.law.go.kr/LSO/openApi/guideList.do
+notes: "Korean statutes, administrative rules, local ordinances, court precedents, Constitutional Court decisions, legal interpretations, treaties and legal terms. law_search (GET /DRF/lawSearch.do) lists by target: law 현행법령, eflaw 시행일 법령, admrul 행정규칙, ordin 자치법규, prec 판례, detc 헌재결정례, expc 법령해석례, decc 행정심판례, trty 조약, lstrm 법령용어, elaw 영문법령 (and committee targets on the guide); query searches names (search=2 searches the body). law_get (GET /DRF/lawService.do) returns one item by ID (or MST for laws). The key is the OC value chosen at sign-up, and every call must come from the server IP or domain registered for it on open.law.go.kr (마이페이지 > API 신청 정보): otherwise the answer is {result: 사용자 정보 검증에 실패하였습니다}. Cite 법제처 국가법령정보센터 as the source; legal effect is the official gazette's."
+hosts:
+  default: https://www.law.go.kr
+credentials:
+  oc:
+    label: API key (OC, API인증키)
+    required: true
+    help: https://open.law.go.kr/LSO/openApi/guideList.do
+    env: [LAW_OC]
+auth:
+  - { in: query, name: OC, value: "{{secret.oc}}" }
+defaults:
+  params: { type: JSON }
+headers_allowed: []
+cache: { ttl: 3600 }
+limits:
+  documented: "No published per-day limit; heavy bursts may be restricted (open.law.go.kr sign-up terms, checked 2026-12-16). display at most 100."
+errors:
+  - { when: { exists: result }, message: "law.go.kr: {{result}} {{msg|default:}}" }
+health: { path: /DRF/lawSearch.do, params: { target: law, query: "민법", display: "1" } }
+tools:
+  - name: search
+    description: "Search one kind of Korean legal text (LawSearch: totalCnt, page, and a list such as law[] with 법령명한글, 법령ID, 법령일련번호(MST), 공포일자, 시행일자, 소관부처명; prec[] with 사건명, 사건번호, 판례일련번호, 선고일자, 법원명)."
+    input:
+      query: { type: string, required: true, description: "Search words, e.g. 자동차관리법, 임대차" }
+      target: { type: string, default: law, enum: [law, eflaw, admrul, ordin, prec, detc, expc, decc, trty, lstrm, elaw], description: "Kind of text" }
+      search: { type: string, default: "1", enum: ["1", "2"], description: "1 names, 2 body text" }
+      page: { type: integer, default: 1 }
+      display: { type: integer, default: 20, description: "At most 100" }
+    request:
+      path: /DRF/lawSearch.do
+      params: { target: "{{target}}", query: "{{query}}", search: "{{search}}", page: "{{page}}", display: "{{display}}" }
+  - name: get
+    description: "One law, rule, precedent or decision in full (articles, 조문, 부칙, 판시사항, 판결요지, 전문...)."
+    input:
+      target: { type: string, default: law, enum: [law, eflaw, admrul, ordin, prec, detc, expc, decc, trty, lstrm, elaw] }
+      id: { type: string, description: "ID (법령ID, 판례일련번호, ...) from law_search" }
+      mst: { type: string, description: "법령일련번호 (MST) for law/eflaw; one of id or mst" }
+    request:
+      path: /DRF/lawService.do
+      params: { target: "{{target}}", ID: "{{id}}", MST: "{{mst}}" }

@@ -1,0 +1,51 @@
+# Weekly refresh of the built-in API lists (connectors/*/apis.json) from their sources (scripts/update-catalogs.py).
+# A list whose functions changed comes back as a pull request with a summary of what was added or removed; a source
+# that could not be read or changed its format keeps its list and fails this run, so the failure is noticed.
+name: API lists
+on:
+  schedule:
+    - cron: "17 21 * * 0"   # Mondays 06:17 KST
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: api-lists
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Regenerate the lists
+        id: gen
+        run: |
+          set +e
+          python -I -X utf8 scripts/update-catalogs.py "$RUNNER_TEMP/catalogs"
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/catalogs/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- connectors map; then echo "No list changed."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C api-lists-update
+          git add connectors map
+          git commit -m "API lists: refresh from their sources"
+          git push -f origin api-lists-update
+          if [ "$(gh pr view api-lists-update --json state -q .state 2>/dev/null)" = "OPEN" ]; then
+            gh pr edit api-lists-update --body-file "$RUNNER_TEMP/catalogs/summary.md"
+          else
+            gh pr create --base main --head api-lists-update --title "API lists: refresh from their sources" --body-file "$RUNNER_TEMP/catalogs/summary.md"
+          fi
+      - name: Fail when a source could not be read
+        if: steps.gen.outputs.status != '0'
+        run: |
+          echo "::error::Some API lists could not be regenerated and were kept; see the run summary."
+          exit 1

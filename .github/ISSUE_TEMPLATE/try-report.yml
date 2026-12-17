@@ -1,0 +1,55 @@
+name: 시험 결과 (Try report)
+description: Sonbal을 설치해 보고 된 것과 막힌 곳을 알려 주세요 / Tell us how installing and first use went
+title: "[시험] "
+labels: ["try-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        감사합니다. 안내는 [docs/ko/TRY.md](https://github.com/sonbal-dev/sonbal/blob/main/docs/ko/TRY.md)에 있습니다.
+        **올리기 전에** 글과 캡처에서 키, 비밀번호, 계좌번호, 이메일 주소를 가려 주세요. 이 글은 누구나 볼 수 있습니다.
+        Please remove keys, passwords, account numbers and email addresses from text and screenshots: this issue is public.
+  - type: dropdown
+    id: os
+    attributes:
+      label: 기기 / Device
+      options: ["Windows 11", "Windows 10", "macOS", "Linux", "기타 / other"]
+    validations:
+      required: true
+  - type: dropdown
+    id: ai
+    attributes:
+      label: 쓴 AI / Assistant
+      multiple: true
+      options: ["Claude Code", "Claude 앱 Code 탭 / Claude app Code tab", "Claude 앱 채팅(mcpb) / Claude app chat (mcpb)", "Codex", "기타 / other"]
+    validations:
+      required: true
+  - type: checkboxes
+    id: done
+    attributes:
+      label: 된 과제 / Tasks that worked
+      options:
+        - label: 1. 설치 / Install
+        - label: 2. 첫 조회 / First data request
+        - label: 3. 웹 읽기 / Reading a web page
+        - label: 4. 관심 있는 것 / Something of your own
+  - type: input
+    id: time
+    attributes:
+      label: 걸린 시간 / Time taken
+      placeholder: "예: 설치 5분, 전체 25분"
+  - type: textarea
+    id: stuck
+    attributes:
+      label: 막힌 곳 / Where you got stuck
+      description: 무엇을 하려던 중이었는지, AI나 화면이 보여 준 문구 그대로 / What you were doing and the exact message
+    validations:
+      required: false
+  - type: textarea
+    id: confusing
+    attributes:
+      label: 헷갈렸거나 불안했던 순간 / What felt confusing or worrying
+  - type: textarea
+    id: other
+    attributes:
+      label: 그 밖에 / Anything else

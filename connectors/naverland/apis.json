@@ -1,0 +1,2791 @@
+{
+ "as_of": "2026-12-19",
+ "source": "fin.land.naver.com page requests seen in a signed-in Chrome (unofficial; no public API document); extended 2026-12-19 with every API call in the site JS (246 files); methods checked 2026-12-19 by calling each read once",
+ "apis": [
+  {
+   "id": "search.autocomplete.complexes",
+   "method": "GET",
+   "path": "/front-api/v1/search/autocomplete/complexes",
+   "name": "단지 검색",
+   "group": "search",
+   "fields": {
+    "keyword": "",
+    "page": ""
+   }
+  },
+  {
+   "id": "search.autocomplete.legalDivisions",
+   "method": "GET",
+   "path": "/front-api/v1/search/autocomplete/legalDivisions",
+   "name": "지역 검색",
+   "group": "search",
+   "fields": {
+    "keyword": "",
+    "page": ""
+   }
+  },
+  {
+   "id": "search.autocomplete.subwayStations",
+   "method": "GET",
+   "path": "/front-api/v1/search/autocomplete/subwayStations",
+   "name": "역 검색",
+   "group": "search",
+   "fields": {
+    "keyword": "",
+    "page": ""
+   }
+  },
+  {
+   "id": "search.autocomplete.elementarySchool",
+   "method": "GET",
+   "path": "/front-api/v1/search/autocomplete/elementarySchool",
+   "name": "초등학교 검색",
+   "group": "search",
+   "fields": {
+    "keyword": "",
+    "page": ""
+   }
+  },
+  {
+   "id": "search.autocomplete.redevelopmentAreas",
+   "method": "GET",
+   "path": "/front-api/v1/search/autocomplete/redevelopmentAreas",
+   "name": "재개발 구역 검색",
+   "group": "search",
+   "fields": {
+    "keyword": "",
+    "page": ""
+   }
+  },
+  {
+   "id": "search.autocomplete.presales",
+   "method": "GET",
+   "path": "/front-api/v1/search/autocomplete/presales",
+   "name": "분양 검색",
+   "group": "search",
+   "fields": {
+    "keyword": "",
+    "page": ""
+   }
+  },
+  {
+   "id": "legalDivision.infoListByLevel",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/infoListByLevel",
+   "name": "법정동 목록(단계별)",
+   "group": "region",
+   "fields": {}
+  },
+  {
+   "id": "legalDivision.allInfoListByLevel",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/allInfoListByLevel",
+   "name": "법정동 전체 목록",
+   "group": "region",
+   "fields": {}
+  },
+  {
+   "id": "legalDivision.subInfoList",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/subInfoList",
+   "name": "하위 법정동",
+   "group": "region",
+   "fields": {}
+  },
+  {
+   "id": "legalDivision.infoList",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/infoList",
+   "name": "법정동 정보",
+   "group": "region",
+   "fields": {
+    "legalDivisionNumbers[]": ""
+   }
+  },
+  {
+   "id": "legalDivision.searchByCoordinate",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/searchByCoordinate",
+   "name": "좌표로 법정동",
+   "group": "region",
+   "fields": {
+    "longitude": "",
+    "latitude": "",
+    "type": ""
+   }
+  },
+  {
+   "id": "legalDivision.pyeongPriceWeeklyList",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/pyeongPriceWeeklyList",
+   "name": "지역 주간 평당가",
+   "group": "region",
+   "fields": {}
+  },
+  {
+   "id": "data-service.naverDongCode",
+   "method": "GET",
+   "path": "/front-api/v1/data-service/naverDongCode",
+   "name": "네이버 동 코드",
+   "group": "region",
+   "fields": {}
+  },
+  {
+   "id": "article.boundedArticlesCount",
+   "method": "POST",
+   "path": "/front-api/v1/article/boundedArticlesCount",
+   "name": "지도 범위 매물 목록",
+   "group": "map",
+   "fields": {
+    "filter": "",
+    "boundingBox": "",
+    "precision": "",
+    "userChannelType": ""
+   }
+  },
+  {
+   "id": "article.map.articleClusters",
+   "method": "POST",
+   "path": "/front-api/v1/article/map/articleClusters",
+   "name": "지도 매물 묶음",
+   "group": "map",
+   "fields": {
+    "filter": "",
+    "boundingBox": "",
+    "precision": ""
+   }
+  },
+  {
+   "id": "article.clusteredArticles",
+   "method": "POST",
+   "path": "/front-api/v1/article/clusteredArticles",
+   "name": "묶음 안 매물 목록(커서)",
+   "group": "map",
+   "fields": {
+    "clusterId": "",
+    "filter": "",
+    "lastInfo": ""
+   }
+  },
+  {
+   "id": "complex.complexClusters",
+   "method": "POST",
+   "path": "/front-api/v1/complex/complexClusters",
+   "name": "지도 범위 단지",
+   "group": "map",
+   "fields": {
+    "filter": "",
+    "boundingBox": "",
+    "precision": ""
+   }
+  },
+  {
+   "id": "development-map.plannedDevelopments",
+   "method": "POST",
+   "path": "/front-api/v1/development-map/plannedDevelopments",
+   "name": "개발 예정(철도 등)",
+   "group": "map",
+   "fields": {
+    "boundingBox": "",
+    "types": "",
+    "precision": "",
+    "limit": ""
+   }
+  },
+  {
+   "id": "preSale.pinExposure",
+   "method": "POST",
+   "path": "/front-api/v1/preSale/pinExposure",
+   "name": "지도 분양 핀",
+   "group": "map",
+   "fields": {
+    "boundingBox": "",
+    "userChannelType": ""
+   }
+  },
+  {
+   "id": "complex.redevelopmentArea.marker",
+   "method": "POST",
+   "path": "/front-api/v1/complex/redevelopmentArea/marker",
+   "name": "재개발 구역 마커",
+   "group": "map",
+   "fields": {
+    "filter": "",
+    "redevelopmentAreaNumber": ""
+   }
+  },
+  {
+   "id": "complex",
+   "method": "GET",
+   "path": "/front-api/v1/complex",
+   "name": "단지 기본",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.mapComplexSummaryInfo",
+   "method": "GET",
+   "path": "/front-api/v1/complex/mapComplexSummaryInfo",
+   "name": "단지 요약",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.photo",
+   "method": "GET",
+   "path": "/front-api/v1/complex/photo",
+   "name": "단지 사진",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.pyeongGroups",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeongGroups",
+   "name": "평형 묶음",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.pyeongList",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeongList",
+   "name": "평형 목록",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.pyeong",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeong",
+   "name": "평형 하나",
+   "group": "complex",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumber": ""
+   }
+  },
+  {
+   "id": "complex.building.pyeongList",
+   "method": "GET",
+   "path": "/front-api/v1/complex/building/pyeongList",
+   "name": "동별 평형",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.buildingList",
+   "method": "GET",
+   "path": "/front-api/v1/complex/buildingList",
+   "name": "동 목록",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.building.article.count",
+   "method": "GET",
+   "path": "/front-api/v1/complex/building/article/count",
+   "name": "동별 매물 수",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.graphInfo",
+   "method": "GET",
+   "path": "/front-api/v1/complex/graphInfo",
+   "name": "그래프 정보",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.reconstruction",
+   "method": "GET",
+   "path": "/front-api/v1/complex/reconstruction",
+   "name": "재건축 단계",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.evStation",
+   "method": "GET",
+   "path": "/front-api/v1/complex/evStation",
+   "name": "전기차 충전소",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.tours",
+   "method": "GET",
+   "path": "/front-api/v1/complex/tours",
+   "name": "단지 투어",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "development.complex",
+   "method": "GET",
+   "path": "/front-api/v1/development/complex",
+   "name": "단지 주변 개발",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "data-service.transport",
+   "method": "GET",
+   "path": "/front-api/v1/data-service/transport",
+   "name": "교통(버스·지하철)",
+   "group": "complex",
+   "fields": {
+    "itemType": "",
+    "itemId": ""
+   }
+  },
+  {
+   "id": "education.complex.school",
+   "method": "GET",
+   "path": "/front-api/v1/education/complex/school",
+   "name": "단지 학교",
+   "group": "complex",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "education.complex.school.allocation-dongs",
+   "method": "GET",
+   "path": "/front-api/v1/education/complex/school/allocation-dongs",
+   "name": "학교 배정 동",
+   "group": "complex",
+   "fields": {
+    "complexNumber": "",
+    "schoolCode": "",
+    "itemType": ""
+   }
+  },
+  {
+   "id": "education.building.school",
+   "method": "GET",
+   "path": "/front-api/v1/education/building/school",
+   "name": "동 학교",
+   "group": "complex",
+   "fields": {
+    "itemType": "",
+    "complexNumber": "",
+    "buildingNumber": ""
+   }
+  },
+  {
+   "id": "complex.vr.representative",
+   "method": "GET",
+   "path": "/front-api/v1/complex/vr/representative",
+   "name": "대표 VR",
+   "group": "complex",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumber": ""
+   }
+  },
+  {
+   "id": "complex.interior.portfolios",
+   "method": "GET",
+   "path": "/front-api/v1/complex/interior/portfolios",
+   "name": "인테리어 사례",
+   "group": "complex",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumber": "",
+    "sortType": "",
+    "page": "",
+    "size": ""
+   }
+  },
+  {
+   "id": "complex.article.stats",
+   "method": "GET",
+   "path": "/front-api/v1/complex/article/stats",
+   "name": "매물 수·가격 범위",
+   "group": "price",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.v2.pyeong.realPrice",
+   "method": "GET",
+   "path": "/front-api/v1/complex/v2/pyeong/realPrice",
+   "name": "실거래가(쪽)",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "tradeType": "",
+    "pyeongTypeNumber": "",
+    "page": "",
+    "size": ""
+   }
+  },
+  {
+   "id": "complex.pyeong.realPrice.list",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeong/realPrice/list",
+   "name": "실거래가(기간)",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumber": "",
+    "startDate": "",
+    "endDate": "",
+    "tradeType": "",
+    "realEstateType": ""
+   }
+  },
+  {
+   "id": "complex.pyeong.realPrice.summary",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeong/realPrice/summary",
+   "name": "실거래 요약",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "tradeType": "",
+    "pyeongTypeNumber": "",
+    "startDate": ""
+   }
+  },
+  {
+   "id": "complex.marketPrice.list",
+   "method": "GET",
+   "path": "/front-api/v1/complex/marketPrice/list",
+   "name": "시세 추이",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumber": "",
+    "realEstateType": "",
+    "startDate": "",
+    "endDate": "",
+    "cpList[]": ""
+   }
+  },
+  {
+   "id": "complex.marketPrice.recent",
+   "method": "GET",
+   "path": "/front-api/v1/complex/marketPrice/recent",
+   "name": "최근 시세",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumber": "",
+    "realEstateType": "",
+    "cpList[]": ""
+   }
+  },
+  {
+   "id": "complex.asking-price",
+   "method": "GET",
+   "path": "/front-api/v1/complex/asking-price",
+   "name": "호가",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumber": "",
+    "realEstateType": "",
+    "tradeType": ""
+   }
+  },
+  {
+   "id": "complex.pyeongPrice.pyeongType",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeongPrice/pyeongType",
+   "name": "평당가",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumber": "",
+    "tradeType": ""
+   }
+  },
+  {
+   "id": "complex.loan.kbPrice",
+   "method": "GET",
+   "path": "/front-api/v1/complex/loan/kbPrice",
+   "name": "대출 기준 KB시세",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumberList[]": ""
+   }
+  },
+  {
+   "id": "complex.declaredValue.pyeongType",
+   "method": "GET",
+   "path": "/front-api/v1/complex/declaredValue/pyeongType",
+   "name": "공시가격(평형)",
+   "group": "price",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.declaredValue.building",
+   "method": "GET",
+   "path": "/front-api/v1/complex/declaredValue/building",
+   "name": "공시가격(동)",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "buildingNumber": ""
+   }
+  },
+  {
+   "id": "complex.holdingTax",
+   "method": "GET",
+   "path": "/front-api/v1/complex/holdingTax",
+   "name": "보유세",
+   "group": "price",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.holdingTaxByHoName",
+   "method": "GET",
+   "path": "/front-api/v1/complex/holdingTaxByHoName",
+   "name": "호별 보유세",
+   "group": "price",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.hoMarketPrice",
+   "method": "GET",
+   "path": "/front-api/v1/complex/hoMarketPrice",
+   "name": "호별 시세",
+   "group": "price",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.hoMarketPriceExist",
+   "method": "GET",
+   "path": "/front-api/v1/complex/hoMarketPriceExist",
+   "name": "호별 시세 여부",
+   "group": "price",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.maintenanceFee",
+   "method": "GET",
+   "path": "/front-api/v1/complex/maintenanceFee",
+   "name": "관리비",
+   "group": "price",
+   "fields": {
+    "complexNumber": "",
+    "pyeongTypeNumber": ""
+   }
+  },
+  {
+   "id": "complex.article.list",
+   "method": "POST",
+   "path": "/front-api/v1/complex/article/list",
+   "name": "단지 매물(커서)",
+   "group": "article",
+   "fields": {
+    "size": "",
+    "complexNumber": "",
+    "tradeTypes": "",
+    "pyeongTypes": "",
+    "dongNumbers": "",
+    "articleSortType": "",
+    "lastInfo": ""
+   }
+  },
+  {
+   "id": "article.galleryImages",
+   "method": "GET",
+   "path": "/front-api/v1/article/galleryImages",
+   "name": "매물 사진",
+   "group": "article",
+   "fields": {
+    "articleNumber": ""
+   }
+  },
+  {
+   "id": "article.maintenanceFee",
+   "method": "GET",
+   "path": "/front-api/v1/article/maintenanceFee",
+   "name": "매물 관리비",
+   "group": "article",
+   "fields": {
+    "articleNumber": ""
+   }
+  },
+  {
+   "id": "article.oldMaintenanceFee",
+   "method": "GET",
+   "path": "/front-api/v1/article/oldMaintenanceFee",
+   "name": "이전 관리비",
+   "group": "article",
+   "fields": {
+    "articleNumber": ""
+   }
+  },
+  {
+   "id": "article.agentFee",
+   "method": "GET",
+   "path": "/front-api/v1/article/agentFee",
+   "name": "중개보수",
+   "group": "article",
+   "fields": {
+    "articleNumber": ""
+   }
+  },
+  {
+   "id": "article.tax",
+   "method": "GET",
+   "path": "/front-api/v1/article/tax",
+   "name": "취득세 등",
+   "group": "article",
+   "fields": {
+    "articleNumber": ""
+   }
+  },
+  {
+   "id": "article.abuse",
+   "method": "GET",
+   "path": "/front-api/v1/article/abuse",
+   "name": "허위매물 신고 여부",
+   "group": "article",
+   "fields": {
+    "articleNumber": ""
+   }
+  },
+  {
+   "id": "article.nonComplexFloorPlanUrls",
+   "method": "GET",
+   "path": "/front-api/v1/article/nonComplexFloorPlanUrls",
+   "name": "비단지 평면도",
+   "group": "article",
+   "fields": {
+    "articleNumber": ""
+   }
+  },
+  {
+   "id": "development.article",
+   "method": "GET",
+   "path": "/front-api/v1/development/article",
+   "name": "매물 주변 개발",
+   "group": "article",
+   "fields": {
+    "articleNumber": ""
+   }
+  },
+  {
+   "id": "complex.redevelopment",
+   "method": "GET",
+   "path": "/front-api/v1/complex/redevelopment",
+   "name": "재개발 구역 정보",
+   "group": "redevelopment",
+   "fields": {
+    "redevelopmentAreaNumber": ""
+   }
+  },
+  {
+   "id": "complex.redevelopmentArea.articleStats",
+   "method": "GET",
+   "path": "/front-api/v1/complex/redevelopmentArea/articleStats",
+   "name": "구역 매물 통계",
+   "group": "redevelopment",
+   "fields": {
+    "redevelopmentAreaNumber": ""
+   }
+  },
+  {
+   "id": "complex.redevelopmentArea.articleList",
+   "method": "POST",
+   "path": "/front-api/v1/complex/redevelopmentArea/articleList",
+   "name": "구역 매물",
+   "group": "redevelopment",
+   "fields": {
+    "size": "",
+    "redevelopmentAreaNumber": "",
+    "tradeTypes": "",
+    "articleSortType": "",
+    "lastInfo": ""
+   }
+  },
+  {
+   "id": "realtor.redevelopmentArea.exists",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/redevelopmentArea/exists",
+   "name": "구역 중개사 여부",
+   "group": "redevelopment",
+   "fields": {
+    "redevelopmentAreaNumber": ""
+   }
+  },
+  {
+   "id": "preSale.surroundingPreSale",
+   "method": "GET",
+   "path": "/front-api/v1/preSale/surroundingPreSale",
+   "name": "주변 분양",
+   "group": "presale",
+   "fields": {
+    "legalDivisionNumber": "",
+    "userChannelType": ""
+   }
+  },
+  {
+   "id": "preSale.legalDivisionPromotion",
+   "method": "GET",
+   "path": "/front-api/v1/preSale/legalDivisionPromotion",
+   "name": "지역 분양 홍보",
+   "group": "presale",
+   "fields": {
+    "legalDivisionNumber": "",
+    "userChannelType": ""
+   }
+  },
+  {
+   "id": "realtor.list",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/list",
+   "name": "단지 중개사",
+   "group": "realtor",
+   "fields": {
+    "complexNumber": "",
+    "orderType": "",
+    "pageSize": "",
+    "pageNumber": ""
+   }
+  },
+  {
+   "id": "realtor.existsInComplex",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/existsInComplex",
+   "name": "단지 중개사 여부",
+   "group": "realtor",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "complex.view.rankings",
+   "method": "GET",
+   "path": "/front-api/v1/complex/view/rankings",
+   "name": "조회 순위",
+   "group": "market",
+   "fields": {
+    "size": ""
+   }
+  },
+  {
+   "id": "complex.rising.rankings",
+   "method": "GET",
+   "path": "/front-api/v1/complex/rising/rankings",
+   "name": "상승 순위",
+   "group": "market",
+   "fields": {}
+  },
+  {
+   "id": "complex.popular",
+   "method": "GET",
+   "path": "/front-api/v1/complex/popular",
+   "name": "인기 단지",
+   "group": "market",
+   "fields": {
+    "cityNumber": ""
+   }
+  },
+  {
+   "id": "complex.real-price.ranking.trade-quantity",
+   "method": "GET",
+   "path": "/front-api/v1/complex/real-price/ranking/trade-quantity",
+   "name": "거래량 순위",
+   "group": "market",
+   "fields": {}
+  },
+  {
+   "id": "complex.real-price.ranking.price-gap",
+   "method": "GET",
+   "path": "/front-api/v1/complex/real-price/ranking/price-gap",
+   "name": "가격차 순위",
+   "group": "market",
+   "fields": {}
+  },
+  {
+   "id": "news.market-report",
+   "method": "GET",
+   "path": "/front-api/v1/news/market-report",
+   "name": "시장 리포트",
+   "group": "market",
+   "fields": {}
+  },
+  {
+   "id": "news.market-report.last-updated-date",
+   "method": "GET",
+   "path": "/front-api/v1/news/market-report/last-updated-date",
+   "name": "리포트 갱신일",
+   "group": "market",
+   "fields": {}
+  },
+  {
+   "id": "news.trendReport",
+   "method": "GET",
+   "path": "/front-api/v1/news/trendReport",
+   "name": "트렌드 리포트",
+   "group": "market",
+   "fields": {}
+  },
+  {
+   "id": "news.trendReport.regionPriceChanges",
+   "method": "GET",
+   "path": "/front-api/v1/news/trendReport/regionPriceChanges",
+   "name": "지역 가격 변동",
+   "group": "market",
+   "fields": {}
+  },
+  {
+   "id": "news.topics",
+   "method": "GET",
+   "path": "/front-api/v1/news/topics",
+   "name": "부동산 뉴스 토픽",
+   "group": "market",
+   "fields": {}
+  },
+  {
+   "id": "loan.mortgage.ltvInfo",
+   "method": "GET",
+   "path": "/front-api/v1/loan/mortgage/ltvInfo",
+   "name": "LTV 규제",
+   "group": "loan",
+   "fields": {
+    "loanPurpose": "",
+    "consumerCategory": "",
+    "legalDivisionNumber": "",
+    "realEstateType": ""
+   }
+  },
+  {
+   "id": "loan.mortgage.partnerProduct",
+   "method": "GET",
+   "path": "/front-api/v1/loan/mortgage/partnerProduct",
+   "name": "주담대 상품",
+   "group": "loan",
+   "fields": {
+    "productTypes[]": ""
+   }
+  },
+  {
+   "id": "loan.partnerProduct",
+   "method": "GET",
+   "path": "/front-api/v1/loan/partnerProduct",
+   "name": "대출 상품",
+   "group": "loan",
+   "fields": {}
+  },
+  {
+   "id": "myAsset.hometownFreeInsuranceList",
+   "method": "GET",
+   "path": "/front-api/v1/myAsset/hometownFreeInsuranceList",
+   "name": "무료 보험",
+   "group": "loan",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.by-complex",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/by-complex",
+   "name": "단지 토론",
+   "group": "community",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "community.posts.by-complex.count",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/by-complex/count",
+   "name": "단지 토론 수",
+   "group": "community",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "community.posts.by-keyword",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/by-keyword",
+   "name": "키워드 글",
+   "group": "community",
+   "fields": {
+    "keyword": ""
+   }
+  },
+  {
+   "id": "community.posts.weekly-best",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/weekly-best",
+   "name": "주간 베스트",
+   "group": "community",
+   "fields": {
+    "size": ""
+   }
+  },
+  {
+   "id": "community.posts.recommend",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/recommend",
+   "name": "추천 글",
+   "group": "community",
+   "fields": {
+    "size": "",
+    "refresh": ""
+   }
+  },
+  {
+   "id": "clip.hashtags",
+   "method": "GET",
+   "path": "/front-api/v1/clip/hashtags",
+   "name": "클립 해시태그",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "moneystory.contentsDisplayableSimple",
+   "method": "GET",
+   "path": "/front-api/v1/moneystory/contentsDisplayableSimple",
+   "name": "머니스토리",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "auth.userInfo",
+   "method": "GET",
+   "path": "/front-api/v1/auth/userInfo",
+   "name": "로그인 사용자",
+   "group": "account",
+   "fields": {}
+  },
+  {
+   "id": "user.recentView",
+   "method": "GET",
+   "path": "/front-api/v1/user/recentView",
+   "name": "최근 본",
+   "group": "account",
+   "fields": {
+    "size": "",
+    "userChannelType": "",
+    "page": ""
+   }
+  },
+  {
+   "id": "user.auth.recentView",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/recentView",
+   "name": "최근 본(로그인)",
+   "group": "account",
+   "fields": {
+    "size": "",
+    "userChannelType": "",
+    "page": ""
+   }
+  },
+  {
+   "id": "user.auth.favoriteCount",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/favoriteCount",
+   "name": "관심 수",
+   "group": "account",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.favoriteExist",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/favoriteExist",
+   "name": "관심 여부",
+   "group": "account",
+   "fields": {
+    "type": "",
+    "itemId": ""
+   }
+  },
+  {
+   "id": "user.auth.favoriteExistDetail",
+   "method": "POST",
+   "path": "/front-api/v1/user/auth/favoriteExistDetail",
+   "name": "관심 지역 조건 여부",
+   "group": "account",
+   "fields": {
+    "concernRegionV2DetailDto": ""
+   }
+  },
+  {
+   "id": "user.auth.notificationComplex",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/notificationComplex",
+   "name": "단지 알림",
+   "group": "account",
+   "fields": {
+    "complexNumber": ""
+   }
+  },
+  {
+   "id": "user.auth.notificationArticle",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/notificationArticle",
+   "name": "매물 알림",
+   "group": "account",
+   "fields": {
+    "type": "",
+    "articleNumber": ""
+   }
+  },
+  {
+   "id": "user.auth.frequentPlaces",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/frequentPlaces",
+   "name": "자주 가는 곳",
+   "group": "account",
+   "fields": {}
+  },
+  {
+   "id": "user.recommendArticleVR",
+   "method": "GET",
+   "path": "/front-api/v1/user/recommendArticleVR",
+   "name": "추천 VR 매물",
+   "group": "account",
+   "fields": {}
+  },
+  {
+   "id": "article.auth.map.favoriteArticleClusters",
+   "method": "POST",
+   "path": "/front-api/v1/article/auth/map/favoriteArticleClusters",
+   "name": "관심 매물 지도",
+   "group": "account",
+   "fields": {
+    "filter": "",
+    "boundingBox": ""
+   }
+  },
+  {
+   "id": "complex.auth.map.favoriteComplexClusters",
+   "method": "POST",
+   "path": "/front-api/v1/complex/auth/map/favoriteComplexClusters",
+   "name": "관심 단지 지도",
+   "group": "account",
+   "fields": {
+    "filter": "",
+    "boundingBox": ""
+   }
+  },
+  {
+   "id": "complex.auth.map.favoriteRedevelopmentAreaMarkers",
+   "method": "POST",
+   "path": "/front-api/v1/complex/auth/map/favoriteRedevelopmentAreaMarkers",
+   "name": "관심 재개발 지도",
+   "group": "account",
+   "fields": {
+    "filter": "",
+    "boundingBox": ""
+   }
+  },
+  {
+   "id": "myhouse.auth.exist",
+   "method": "GET",
+   "path": "/front-api/v1/myhouse/auth/exist",
+   "name": "우리집 등록 여부",
+   "group": "account",
+   "fields": {}
+  },
+  {
+   "id": "myhouse.auth.list",
+   "method": "GET",
+   "path": "/front-api/v1/myhouse/auth/list",
+   "name": "우리집 목록",
+   "group": "account",
+   "fields": {}
+  },
+  {
+   "id": "myhouse.auth.detail",
+   "method": "GET",
+   "path": "/front-api/v1/myhouse/auth/detail",
+   "name": "우리집 상세",
+   "group": "account",
+   "fields": {}
+  },
+  {
+   "id": "myhouse.auth.maintenance-fee",
+   "method": "GET",
+   "path": "/front-api/v1/myhouse/auth/maintenance-fee",
+   "name": "우리집 관리비",
+   "group": "account",
+   "fields": {}
+  },
+  {
+   "id": "complex.myHouseAuthInfo",
+   "method": "GET",
+   "path": "/front-api/v1/complex/myHouseAuthInfo",
+   "name": "우리집 인증",
+   "group": "account",
+   "fields": {
+    "complexNumber": "",
+    "count": "",
+    "needHoMarketPrice": ""
+   }
+  },
+  {
+   "id": "community.auth.profile",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/profile",
+   "name": "커뮤니티 프로필",
+   "group": "account",
+   "fields": {}
+  },
+  {
+   "id": "article.agent",
+   "method": "GET",
+   "path": "/front-api/v1/article/agent",
+   "name": "매물 중개 정보 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.auth.talk.inflow_message",
+   "method": "POST",
+   "path": "/front-api/v1/article/auth/talk/inflow-message",
+   "name": "매물 (로그인) 톡 유입 메시지 (write (send); from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.auth.talk.owner_visit_message",
+   "method": "POST",
+   "path": "/front-api/v1/article/auth/talk/owner-visit-message",
+   "name": "매물 (로그인) 톡 집주인 방문 메시지 (write (send); from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.basicInfo",
+   "method": "GET",
+   "path": "/front-api/v1/article/basicInfo",
+   "name": "매물 기본 정보 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.boundedArticles",
+   "method": "POST",
+   "path": "/front-api/v1/article/boundedArticles",
+   "name": "매물 범위 안 매물 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.clusteredFavoriteArticles",
+   "method": "POST",
+   "path": "/front-api/v1/article/clusteredFavoriteArticles",
+   "name": "매물 묶음 관심 매물 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.counts.batch",
+   "method": "POST",
+   "path": "/front-api/v1/article/counts/batch",
+   "name": "매물 수 묶음 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.key",
+   "method": "GET",
+   "path": "/front-api/v1/article/key",
+   "name": "매물 키 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.key.similarity",
+   "method": "GET",
+   "path": "/front-api/v1/article/key/similarity",
+   "name": "매물 키 비슷한 매물 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.legalDivisionArticleClusters",
+   "method": "POST",
+   "path": "/front-api/v1/article/legalDivisionArticleClusters",
+   "name": "매물 법정동 매물 Clusters (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.legalDivisionArticleList",
+   "method": "POST",
+   "path": "/front-api/v1/article/legalDivisionArticleList",
+   "name": "매물 법정동 매물 목록 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.summaries",
+   "method": "POST",
+   "path": "/front-api/v1/article/summaries",
+   "name": "매물 요약 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.tour",
+   "method": "GET",
+   "path": "/front-api/v1/article/tour",
+   "name": "매물 투어 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "article.vr.representative",
+   "method": "GET",
+   "path": "/front-api/v1/article/vr/representative",
+   "name": "매물 VR 대표 (read; from site JS)",
+   "group": "article",
+   "fields": {}
+  },
+  {
+   "id": "auth.customizedAgree",
+   "method": "GET",
+   "path": "/front-api/v1/auth/customizedAgree",
+   "name": "(로그인) 맞춤 서비스 동의 (write (send); from site JS)",
+   "group": "auth",
+   "fields": {}
+  },
+  {
+   "id": "common.auth.unifiedLocationProvision",
+   "method": "POST",
+   "path": "/front-api/v1/common/auth/unifiedLocationProvision",
+   "name": "공통 (로그인) 위치 제공 동의 (write (send); from site JS)",
+   "group": "common",
+   "fields": {}
+  },
+  {
+   "id": "common.auth.unifiedLocationProvisionHistory",
+   "method": "POST",
+   "path": "/front-api/v1/common/auth/unifiedLocationProvisionHistory",
+   "name": "공통 (로그인) unified Location 제공 기록 (write (send); from site JS)",
+   "group": "common",
+   "fields": {}
+  },
+  {
+   "id": "common.auth.unifiedLocationProvisionStatus",
+   "method": "GET",
+   "path": "/front-api/v1/common/auth/unifiedLocationProvisionStatus",
+   "name": "공통 (로그인) unified Location 제공 상태 (read; from site JS)",
+   "group": "common",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.activities",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/activities",
+   "name": "커뮤니티 (로그인) 활동 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.activities.written_post",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/activities/written-post",
+   "name": "커뮤니티 (로그인) 활동 작성 글 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.blocks",
+   "method": "DELETE",
+   "path": "/front-api/v1/community/auth/blocks",
+   "name": "커뮤니티 (로그인) 차단 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.blocks.anonymous",
+   "method": "POST",
+   "path": "/front-api/v1/community/auth/blocks/anonymous",
+   "name": "커뮤니티 (로그인) 차단 익명 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.bookmarks",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/bookmarks",
+   "name": "커뮤니티 (로그인) 북마크 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.declaration.profile",
+   "method": "POST",
+   "path": "/front-api/v1/community/auth/declaration/profile",
+   "name": "커뮤니티 (로그인) 신고 프로필 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.declaration.record.post",
+   "method": "POST",
+   "path": "/front-api/v1/community/auth/declaration/record/post",
+   "name": "커뮤니티 (로그인) 신고 기록 글 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.declaration.record.reply",
+   "method": "POST",
+   "path": "/front-api/v1/community/auth/declaration/record/reply",
+   "name": "커뮤니티 (로그인) 신고 기록 댓글 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.follows",
+   "method": "DELETE",
+   "path": "/front-api/v1/community/auth/follows",
+   "name": "커뮤니티 (로그인) 팔로우 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.follows.statuses",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/follows/statuses",
+   "name": "커뮤니티 (로그인) 팔로우 상태 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.posts",
+   "method": "DELETE",
+   "path": "/front-api/v1/community/auth/posts",
+   "name": "커뮤니티 (로그인) 글 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.posts.bookmarks",
+   "method": "DELETE",
+   "path": "/front-api/v1/community/auth/posts/bookmarks",
+   "name": "커뮤니티 (로그인) 글 북마크 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.posts.by_following",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/posts/by-following",
+   "name": "커뮤니티 (로그인) 글 별 팔로잉 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.posts.polls.votes",
+   "method": "POST",
+   "path": "/front-api/v1/community/auth/posts/polls/votes",
+   "name": "커뮤니티 (로그인) 글 투표 참여 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.posts.reactions",
+   "method": "DELETE",
+   "path": "/front-api/v1/community/auth/posts/reactions",
+   "name": "커뮤니티 (로그인) 글 반응 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.posts.replies",
+   "method": "DELETE",
+   "path": "/front-api/v1/community/auth/posts/replies",
+   "name": "커뮤니티 (로그인) 글 댓글 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.posts.replies.reactions",
+   "method": "DELETE",
+   "path": "/front-api/v1/community/auth/posts/replies/reactions",
+   "name": "커뮤니티 (로그인) 글 댓글 반응 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.posts.write_limit",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/posts/write-limit",
+   "name": "커뮤니티 (로그인) 글 쓰기 한도 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.profile_badges.settings",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/profile-badges/settings",
+   "name": "커뮤니티 (로그인) 프로필 배지 설정 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.profile.nickname.suggestion",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/profile/nickname/suggestion",
+   "name": "커뮤니티 (로그인) 프로필 닉네임 추천 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.profile.penalty",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/profile/penalty",
+   "name": "커뮤니티 (로그인) 프로필 제재 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.profile.profile_image.suggestion",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/profile/profile-image/suggestion",
+   "name": "커뮤니티 (로그인) 프로필 프로필 이미지 추천 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.auth.profiles.recommendation_setting",
+   "method": "GET",
+   "path": "/front-api/v1/community/auth/profiles/recommendation-setting",
+   "name": "커뮤니티 (로그인) 프로필 추천 설정 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.keywords.ranking",
+   "method": "GET",
+   "path": "/front-api/v1/community/keywords/ranking",
+   "name": "커뮤니티 키워드 순위 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.by_interests",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/by-interests",
+   "name": "커뮤니티 글 별 관심사 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.by_legal_division.count",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/by-legal-division/count",
+   "name": "커뮤니티 글 별 법정동 수 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.by_topic",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/by-topic",
+   "name": "커뮤니티 글 별 주제 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.by_writer",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/by-writer",
+   "name": "커뮤니티 글 별 작성자 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.detail",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/detail",
+   "name": "커뮤니티 글 상세 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.hot",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/hot",
+   "name": "커뮤니티 글 인기 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.recent",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/recent",
+   "name": "커뮤니티 글 최신 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.replies",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/replies",
+   "name": "커뮤니티 글 댓글 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.replies.children",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/replies/children",
+   "name": "커뮤니티 글 댓글 답글 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.replies.detail",
+   "method": "GET",
+   "path": "/front-api/v1/community/posts/replies/detail",
+   "name": "커뮤니티 글 댓글 상세 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.posts.view",
+   "method": "POST",
+   "path": "/front-api/v1/community/posts/view",
+   "name": "커뮤니티 글 조회 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.profiles.detail",
+   "method": "GET",
+   "path": "/front-api/v1/community/profiles/detail",
+   "name": "커뮤니티 프로필 상세 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.profiles.followers",
+   "method": "GET",
+   "path": "/front-api/v1/community/profiles/followers",
+   "name": "커뮤니티 프로필 팔로워 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.profiles.followings",
+   "method": "GET",
+   "path": "/front-api/v1/community/profiles/followings",
+   "name": "커뮤니티 프로필 팔로잉 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.profiles.popular",
+   "method": "GET",
+   "path": "/front-api/v1/community/profiles/popular",
+   "name": "커뮤니티 프로필 인기 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.validation.url",
+   "method": "GET",
+   "path": "/front-api/v1/community/validation/url",
+   "name": "커뮤니티 검증 주소 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.visits",
+   "method": "POST",
+   "path": "/front-api/v1/community/visits",
+   "name": "커뮤니티 방문 (write (send); from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "community.visits.new_post_count",
+   "method": "GET",
+   "path": "/front-api/v1/community/visits/new-post-count",
+   "name": "커뮤니티 방문 새 글 수 (read; from site JS)",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "complex.ait.article.list",
+   "method": "POST",
+   "path": "/front-api/v1/complex/ait/article/list",
+   "name": "단지 AI 투어 매물 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.articleTourListByPyeongTypeNumber",
+   "method": "GET",
+   "path": "/front-api/v1/complex/articleTourListByPyeongTypeNumber",
+   "name": "단지 평형별 투어 매물 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.asking_price.group",
+   "method": "GET",
+   "path": "/front-api/v1/complex/asking-price/group",
+   "name": "단지 호가 가격 (평형 묶음) (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.auth.mount",
+   "method": "PUT",
+   "path": "/front-api/v1/complex/auth/mount",
+   "name": "단지 (로그인) 등록 (write (send); from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.boundedComplexes",
+   "method": "POST",
+   "path": "/front-api/v1/complex/boundedComplexes",
+   "name": "단지 범위 안 단지 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.building.article.list",
+   "method": "GET",
+   "path": "/front-api/v1/complex/building/article/list",
+   "name": "단지 동 매물 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.buildingHoList",
+   "method": "GET",
+   "path": "/front-api/v1/complex/buildingHoList",
+   "name": "단지 동·호 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.buildingRegistration",
+   "method": "GET",
+   "path": "/front-api/v1/complex/buildingRegistration",
+   "name": "단지 건축물대장 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.floor_plan",
+   "method": "GET",
+   "path": "/front-api/v1/complex/floor-plan",
+   "name": "단지 평면도 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.interior.companies",
+   "method": "GET",
+   "path": "/front-api/v1/complex/interior/companies",
+   "name": "단지 인테리어 업체 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.interior.companies.filters",
+   "method": "GET",
+   "path": "/front-api/v1/complex/interior/companies/filters",
+   "name": "단지 인테리어 업체 필터 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.interior.portfolios.exists",
+   "method": "GET",
+   "path": "/front-api/v1/complex/interior/portfolios/exists",
+   "name": "단지 인테리어 사례 유무 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.interior.portfolios.filters",
+   "method": "GET",
+   "path": "/front-api/v1/complex/interior/portfolios/filters",
+   "name": "단지 인테리어 사례 필터 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.interior.portfolios.recommended",
+   "method": "GET",
+   "path": "/front-api/v1/complex/interior/portfolios/recommended",
+   "name": "단지 인테리어 사례 추천 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.interior.portfolios.recommended.exists",
+   "method": "GET",
+   "path": "/front-api/v1/complex/interior/portfolios/recommended/exists",
+   "name": "단지 인테리어 사례 추천 유무 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.legalDivisionComplexClusters",
+   "method": "POST",
+   "path": "/front-api/v1/complex/legalDivisionComplexClusters",
+   "name": "단지 법정동 단지 묶음 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.legalDivisionComplexList",
+   "method": "POST",
+   "path": "/front-api/v1/complex/legalDivisionComplexList",
+   "name": "단지 법정동 단지 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.mapVillaComplexSummaryInfo",
+   "method": "GET",
+   "path": "/front-api/v1/complex/mapVillaComplexSummaryInfo",
+   "name": "단지 지도 빌라 요약 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.marketPrice.list.group",
+   "method": "GET",
+   "path": "/front-api/v1/complex/marketPrice/list/group",
+   "name": "단지 시세 목록 (평형 묶음) (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.marketPrice.recent.group",
+   "method": "GET",
+   "path": "/front-api/v1/complex/marketPrice/recent/group",
+   "name": "단지 시세 최신 (평형 묶음) (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.pin",
+   "method": "POST",
+   "path": "/front-api/v1/complex/pin",
+   "name": "단지 핀 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.pyeong.realPrice.group",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeong/realPrice/group",
+   "name": "단지 평형 실거래가 (평형 묶음) (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.pyeong.realPrice.list.group",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeong/realPrice/list/group",
+   "name": "단지 평형 실거래가 목록 (평형 묶음) (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.pyeong.realPrice.summary.group",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeong/realPrice/summary/group",
+   "name": "단지 평형 실거래가 요약 (평형 묶음) (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.pyeongListByDong",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeongListByDong",
+   "name": "단지 동별 평형 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.pyeongPrice.group",
+   "method": "GET",
+   "path": "/front-api/v1/complex/pyeongPrice/group",
+   "name": "단지 평형 가격 (평형 묶음) (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.redevelopmentArea.legalDivisionClusters",
+   "method": "POST",
+   "path": "/front-api/v1/complex/redevelopmentArea/legalDivisionClusters",
+   "name": "단지 재개발 구역 법정동 묶음 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.redevelopmentArea.legalDivisionList",
+   "method": "POST",
+   "path": "/front-api/v1/complex/redevelopmentArea/legalDivisionList",
+   "name": "단지 재개발 구역 법정동 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.redevelopmentArea.list",
+   "method": "POST",
+   "path": "/front-api/v1/complex/redevelopmentArea/list",
+   "name": "단지 재개발 구역 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.redevelopmentArea.markers",
+   "method": "POST",
+   "path": "/front-api/v1/complex/redevelopmentArea/markers",
+   "name": "단지 재개발 구역 마커 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.region",
+   "method": "GET",
+   "path": "/front-api/v1/complex/region",
+   "name": "단지 지역 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.spaceInfo",
+   "method": "GET",
+   "path": "/front-api/v1/complex/spaceInfo",
+   "name": "단지 공간 정보 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.summaries",
+   "method": "POST",
+   "path": "/front-api/v1/complex/summaries",
+   "name": "단지 요약 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.tour",
+   "method": "GET",
+   "path": "/front-api/v1/complex/tour",
+   "name": "단지 투어 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.tours.legalDivisions",
+   "method": "GET",
+   "path": "/front-api/v1/complex/tours/legalDivisions",
+   "name": "단지 투어 법정동 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.tours.page",
+   "method": "GET",
+   "path": "/front-api/v1/complex/tours/page",
+   "name": "단지 투어 쪽 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.view.popular",
+   "method": "GET",
+   "path": "/front-api/v1/complex/view/popular",
+   "name": "단지 조회 인기 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.view.rising.rankings",
+   "method": "GET",
+   "path": "/front-api/v1/complex/view/rising/rankings",
+   "name": "단지 조회 급상승 순위 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa",
+   "name": "단지 빌라 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.article.list",
+   "method": "POST",
+   "path": "/front-api/v1/complex/villa/article/list",
+   "name": "단지 빌라 매물 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.article.stats",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/article/stats",
+   "name": "단지 빌라 매물 통계 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.asking_price",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/asking-price",
+   "name": "단지 빌라 호가 가격 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.building",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/building",
+   "name": "단지 빌라 동 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.building.declaredValue",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/building/declaredValue",
+   "name": "단지 빌라 동 공시가격 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.building.marketPrice",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/building/marketPrice",
+   "name": "단지 빌라 동 시세 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.building.pyeongList",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/building/pyeongList",
+   "name": "단지 빌라 동 평형 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.buildingHo",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/buildingHo",
+   "name": "단지 빌라 호 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.buildingHoNumber",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/buildingHoNumber",
+   "name": "단지 빌라 호 번호 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.buildingList",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/buildingList",
+   "name": "단지 빌라 동 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.floor_plan",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/floor-plan",
+   "name": "단지 빌라 평면도 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.photo",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/photo",
+   "name": "단지 빌라 사진 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.pyeong",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/pyeong",
+   "name": "단지 빌라 평형 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.pyeongList",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/pyeongList",
+   "name": "단지 빌라 평형 목록 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.realPriceAround",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/realPriceAround",
+   "name": "단지 빌라 주변 실거래 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.realPricePage",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/realPricePage",
+   "name": "단지 빌라 실거래 쪽 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.villa.realPricePyeongPrice",
+   "method": "GET",
+   "path": "/front-api/v1/complex/villa/realPricePyeongPrice",
+   "name": "단지 빌라 평형별 실거래가 (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.vr.representativeSameType",
+   "method": "GET",
+   "path": "/front-api/v1/complex/vr/representativeSameType",
+   "name": "단지 VR 같은 평형 대표 VR (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "complex.vr.representativeSameType.group",
+   "method": "GET",
+   "path": "/front-api/v1/complex/vr/representativeSameType/group",
+   "name": "단지 VR 같은 평형 대표 VR (평형 묶음) (read; from site JS)",
+   "group": "complex",
+   "fields": {}
+  },
+  {
+   "id": "date.time",
+   "method": "GET",
+   "path": "/front-api/v1/date/time",
+   "name": "날짜 시각 (read; from site JS)",
+   "group": "date",
+   "fields": {}
+  },
+  {
+   "id": "interior.ad.article",
+   "method": "GET",
+   "path": "/front-api/v1/interior/ad/article",
+   "name": "인테리어 광고 매물 (read; from site JS)",
+   "group": "interior",
+   "fields": {}
+  },
+  {
+   "id": "interior.ad.vr_tour",
+   "method": "GET",
+   "path": "/front-api/v1/interior/ad/vr-tour",
+   "name": "인테리어 광고 VR 투어 (read; from site JS)",
+   "group": "interior",
+   "fields": {}
+  },
+  {
+   "id": "interior.auth.ad.member",
+   "method": "GET",
+   "path": "/front-api/v1/interior/auth/ad/member",
+   "name": "인테리어 (로그인) 광고 회원 (read; from site JS)",
+   "group": "interior",
+   "fields": {}
+  },
+  {
+   "id": "interior.company",
+   "method": "GET",
+   "path": "/front-api/v1/interior/company",
+   "name": "인테리어 업체 (read; from site JS)",
+   "group": "interior",
+   "fields": {}
+  },
+  {
+   "id": "interior.company.portfolios",
+   "method": "GET",
+   "path": "/front-api/v1/interior/company/portfolios",
+   "name": "인테리어 업체 사례 (read; from site JS)",
+   "group": "interior",
+   "fields": {}
+  },
+  {
+   "id": "interior.company.portfolios.filters",
+   "method": "GET",
+   "path": "/front-api/v1/interior/company/portfolios/filters",
+   "name": "인테리어 업체 사례 필터 (read; from site JS)",
+   "group": "interior",
+   "fields": {}
+  },
+  {
+   "id": "interior.company.profile_id",
+   "method": "GET",
+   "path": "/front-api/v1/interior/company/profile-id",
+   "name": "인테리어 업체 프로필 ID (read; from site JS)",
+   "group": "interior",
+   "fields": {}
+  },
+  {
+   "id": "interior.portfolio",
+   "method": "GET",
+   "path": "/front-api/v1/interior/portfolio",
+   "name": "인테리어 사례 (read; from site JS)",
+   "group": "interior",
+   "fields": {}
+  },
+  {
+   "id": "interior.portfolios",
+   "method": "GET",
+   "path": "/front-api/v1/interior/portfolios",
+   "name": "인테리어 사례 (read; from site JS)",
+   "group": "interior",
+   "fields": {}
+  },
+  {
+   "id": "legalDivision.articleCountWeeklyInfo",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/articleCountWeeklyInfo",
+   "name": "법정동 주간 매물 수 (read; from site JS)",
+   "group": "legalDivision",
+   "fields": {}
+  },
+  {
+   "id": "legalDivision.realTradeCountWeeklyList",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/realTradeCountWeeklyList",
+   "name": "법정동 주간 실거래 수 (read; from site JS)",
+   "group": "legalDivision",
+   "fields": {}
+  },
+  {
+   "id": "legalDivision.searchByBoundingBox",
+   "method": "POST",
+   "path": "/front-api/v1/legalDivision/searchByBoundingBox",
+   "name": "법정동 범위로 법정동 찾기 (read; from site JS)",
+   "group": "legalDivision",
+   "fields": {}
+  },
+  {
+   "id": "legalDivision.view.rankings",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/view/rankings",
+   "name": "법정동 조회 순위 (read; from site JS)",
+   "group": "legalDivision",
+   "fields": {}
+  },
+  {
+   "id": "legalDivision.view.rising.rankings",
+   "method": "GET",
+   "path": "/front-api/v1/legalDivision/view/rising/rankings",
+   "name": "법정동 조회 급상승 순위 (read; from site JS)",
+   "group": "legalDivision",
+   "fields": {}
+  },
+  {
+   "id": "loan.jeonseInfo",
+   "method": "GET",
+   "path": "/front-api/v1/loan/jeonseInfo",
+   "name": "대출 전세 대출 정보 (read; from site JS)",
+   "group": "loan",
+   "fields": {}
+  },
+  {
+   "id": "maps_search.address",
+   "method": "GET",
+   "path": "/front-api/v1/maps-search/address",
+   "name": "지도 검색 주소 (read; from site JS)",
+   "group": "maps-search",
+   "fields": {}
+  },
+  {
+   "id": "news.airsNews",
+   "method": "GET",
+   "path": "/front-api/v1/news/airsNews",
+   "name": "뉴스 AI 뉴스 (read; from site JS)",
+   "group": "news",
+   "fields": {}
+  },
+  {
+   "id": "news.auth.market_report.notification",
+   "method": "DELETE",
+   "path": "/front-api/v1/news/auth/market-report/notification",
+   "name": "뉴스 (로그인) 시장 리포트 알림 (write (send); from site JS)",
+   "group": "news",
+   "fields": {}
+  },
+  {
+   "id": "preSale.announcement",
+   "method": "GET",
+   "path": "/front-api/v1/preSale/announcement",
+   "name": "분양 공고 (read; from site JS)",
+   "group": "preSale",
+   "fields": {}
+  },
+  {
+   "id": "preSale.auth.targetPromotion",
+   "method": "GET",
+   "path": "/front-api/v1/preSale/auth/targetPromotion",
+   "name": "분양 (로그인) 대상 프로모션 (read; from site JS)",
+   "group": "preSale",
+   "fields": {}
+  },
+  {
+   "id": "preSale.complex",
+   "method": "GET",
+   "path": "/front-api/v1/preSale/complex",
+   "name": "분양 단지 (read; from site JS)",
+   "group": "preSale",
+   "fields": {}
+  },
+  {
+   "id": "realtor.advertisement",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/advertisement",
+   "name": "중개사 광고 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.advertisement.complex_pin.v2",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/advertisement/complex-pin/v2",
+   "name": "중개사 광고 단지 핀 v2 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.advertisement.complex_top_banner",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/advertisement/complex-top-banner",
+   "name": "중개사 광고 단지 상단 배너 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.advertisement.complex_tour",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/advertisement/complex-tour",
+   "name": "중개사 광고 단지 투어 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.articles",
+   "method": "POST",
+   "path": "/front-api/v1/realtor/articles",
+   "name": "중개사 기사 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.auth.status.detail",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/auth/status/detail",
+   "name": "중개사 (로그인) 상태 상세 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.auth.talk.agreements",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/auth/talk/agreements",
+   "name": "중개사 (로그인) 톡 동의 (write (send); from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.auth.talk.agreements.third_party",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/auth/talk/agreements/third-party",
+   "name": "중개사 (로그인) 톡 동의 제3자 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.auth.talk.channel",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/auth/talk/channel",
+   "name": "중개사 (로그인) 톡 채널 (write (send); from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.boundedAdvertisementRealtors",
+   "method": "POST",
+   "path": "/front-api/v1/realtor/boundedAdvertisementRealtors",
+   "name": "중개사 범위 안 광고 중개사 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.boundedRealtors",
+   "method": "POST",
+   "path": "/front-api/v1/realtor/boundedRealtors",
+   "name": "중개사 범위 안 중개사 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.complexArticles",
+   "method": "POST",
+   "path": "/front-api/v1/realtor/complexArticles",
+   "name": "중개사 단지 매물 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.info",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/info",
+   "name": "중개사 정보 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.pin",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/pin",
+   "name": "중개사 핀 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.realestateTypes",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/realestateTypes",
+   "name": "중개사 부동산 종류 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.realtorAdvertisementClusters",
+   "method": "POST",
+   "path": "/front-api/v1/realtor/realtorAdvertisementClusters",
+   "name": "중개사 광고 중개사 묶음 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.realtorAdvertisementSummary",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/realtorAdvertisementSummary",
+   "name": "중개사 광고 중개사 요약 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.realtorClusterAdvertisementList",
+   "method": "POST",
+   "path": "/front-api/v1/realtor/realtorClusterAdvertisementList",
+   "name": "중개사 묶음 광고 중개사 목록 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.realtorClusterList",
+   "method": "POST",
+   "path": "/front-api/v1/realtor/realtorClusterList",
+   "name": "중개사 중개사 묶음 목록 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.realtorClusters",
+   "method": "POST",
+   "path": "/front-api/v1/realtor/realtorClusters",
+   "name": "중개사 중개사 묶음 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.redevelopmentArea.count",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/redevelopmentArea/count",
+   "name": "중개사 재개발 구역 수 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.redevelopmentArea.list",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/redevelopmentArea/list",
+   "name": "중개사 재개발 구역 목록 (read; from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "realtor.talk.channel",
+   "method": "GET",
+   "path": "/front-api/v1/realtor/talk/channel",
+   "name": "중개사 톡 채널 (write (send); from site JS)",
+   "group": "realtor",
+   "fields": {}
+  },
+  {
+   "id": "search.articles",
+   "method": "GET",
+   "path": "/front-api/v1/search/articles",
+   "name": "검색 기사 (read; from site JS)",
+   "group": "search",
+   "fields": {}
+  },
+  {
+   "id": "search.autocomplete.apartmentComplexes",
+   "method": "GET",
+   "path": "/front-api/v1/search/autocomplete/apartmentComplexes",
+   "name": "검색 자동완성 아파트 단지 (read; from site JS)",
+   "group": "search",
+   "fields": {}
+  },
+  {
+   "id": "search.complexes.address",
+   "method": "GET",
+   "path": "/front-api/v1/search/complexes/address",
+   "name": "검색 단지 주소 (read; from site JS)",
+   "group": "search",
+   "fields": {}
+  },
+  {
+   "id": "search.maps.place",
+   "method": "GET",
+   "path": "/front-api/v1/search/maps/place",
+   "name": "검색 지도 장소 (read; from site JS)",
+   "group": "search",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.favorite",
+   "method": "DELETE",
+   "path": "/front-api/v1/user/auth/favorite",
+   "name": "사용자 (로그인) 관심 (write (send); from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.favorite.item",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/favorite/item",
+   "name": "사용자 (로그인) 관심 항목 (write (send); from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.favorite.list",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/favorite/list",
+   "name": "사용자 (로그인) 관심 목록 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.favoriteDetail",
+   "method": "POST",
+   "path": "/front-api/v1/user/auth/favoriteDetail",
+   "name": "사용자 (로그인) 관심 상세 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.frequentPlaces.durations",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/frequentPlaces/durations",
+   "name": "사용자 (로그인) 자주 가는 곳 시간 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.frequentPlaces.order",
+   "method": "PUT",
+   "path": "/front-api/v1/user/auth/frequentPlaces/order",
+   "name": "사용자 (로그인) 자주 가는 곳 순서 (write (send); from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.frequentPlaces.provision",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/frequentPlaces/provision",
+   "name": "사용자 (로그인) 자주 가는 곳 제공 (write (send); from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.legalDivisionView",
+   "method": "POST",
+   "path": "/front-api/v1/user/auth/legalDivisionView",
+   "name": "사용자 (로그인) 법정동 조회 (write (send); from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.newsView",
+   "method": "POST",
+   "path": "/front-api/v1/user/auth/newsView",
+   "name": "사용자 (로그인) 뉴스 조회 (write (send); from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.notification",
+   "method": "DELETE",
+   "path": "/front-api/v1/user/auth/notification",
+   "name": "사용자 (로그인) 알림 (write (send); from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.notificationComplexFilter",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/notificationComplexFilter",
+   "name": "사용자 (로그인) 단지 알림 필터 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.notificationCount",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/notificationCount",
+   "name": "사용자 (로그인) 알림 수 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.notificationRealtor",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/notificationRealtor",
+   "name": "사용자 (로그인) 중개사 알림 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.notificationRedevelopmentArea",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/notificationRedevelopmentArea",
+   "name": "사용자 (로그인) 재개발 알림 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.notificationVillaComplex",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/notificationVillaComplex",
+   "name": "사용자 (로그인) 빌라 알림 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.ownerArticles",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/ownerArticles",
+   "name": "사용자 (로그인) 내 매물(집주인) (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.ownerArticles.count",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/ownerArticles/count",
+   "name": "사용자 (로그인) 내 매물(집주인) 수 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.ownerArticles.filters",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/ownerArticles/filters",
+   "name": "사용자 (로그인) 내 매물(집주인) 필터 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.recentView.complex.favoriteSuggestion",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/recentView/complex/favoriteSuggestion",
+   "name": "사용자 (로그인) 최근 본 단지 관심 추천 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.recentViewArticle",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/recentViewArticle",
+   "name": "사용자 (로그인) 최근 본 매물 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.recentViewExist",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/recentViewExist",
+   "name": "사용자 (로그인) 최근 본 유무 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.recentViewInterior",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/recentViewInterior",
+   "name": "사용자 (로그인) 최근 본 인테리어 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.recommendArticleVR",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/recommendArticleVR",
+   "name": "사용자 (로그인) 추천 VR 매물 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.recommendArticles",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/recommendArticles",
+   "name": "사용자 (로그인) 추천 매물 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.recommendInteriorCompanies",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/recommendInteriorCompanies",
+   "name": "사용자 (로그인) 추천 인테리어 업체 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.recommendInteriorPortfolios",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/recommendInteriorPortfolios",
+   "name": "사용자 (로그인) 추천 인테리어 사례 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.talk.agreement",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/talk/agreement",
+   "name": "사용자 (로그인) 톡 agreement (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.talk.articles.favorite",
+   "method": "POST",
+   "path": "/front-api/v1/user/auth/talk/articles/favorite",
+   "name": "사용자 (로그인) 톡 기사 관심 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.talk.articles.favorite.realestate_types",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/talk/articles/favorite/realestate-types",
+   "name": "사용자 (로그인) 톡 기사 관심 부동산 종류 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.talk.articles.recent_view",
+   "method": "POST",
+   "path": "/front-api/v1/user/auth/talk/articles/recent-view",
+   "name": "사용자 (로그인) 톡 기사 최신 조회 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.talk.articles.recent_view.realestate_types",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/talk/articles/recent-view/realestate-types",
+   "name": "사용자 (로그인) 톡 기사 최신 조회 부동산 종류 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.auth.talk.nudge.realtors",
+   "method": "GET",
+   "path": "/front-api/v1/user/auth/talk/nudge/realtors",
+   "name": "사용자 (로그인) 톡 안내 중개사 (write (send); from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.legalDivisionView",
+   "method": "POST",
+   "path": "/front-api/v1/user/legalDivisionView",
+   "name": "사용자 법정동 조회 (write (send); from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.recentViewExist",
+   "method": "GET",
+   "path": "/front-api/v1/user/recentViewExist",
+   "name": "사용자 최근 본 유무 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "user.recommendArticleVRPage",
+   "method": "GET",
+   "path": "/front-api/v1/user/recommendArticleVRPage",
+   "name": "사용자 추천 VR 매물 쪽 (read; from site JS)",
+   "group": "user",
+   "fields": {}
+  }
+ ]
+}

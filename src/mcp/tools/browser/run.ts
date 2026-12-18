@@ -110,27 +110,26 @@ export function sessionHelpers(core: Core, x: BrowserCallCtx, tab: number, start
 export function runSpec(core: Core): ToolSpec {
   return {
     name: "browser_run",
-    description: "Run Playwright code on a tab of the browser session (the session's current tab, or `tab`): code is the body of an async "
-      + "function of page, context, browser, args, state (kept for the session), sonbal (helpers) and files; what it returns is data (JSON). "
-      + 'files: {"name": "path"} gives text files (UTF-8, 5 MB each, 10 MB in all) as files.name. timeout_s (default 60, at most 300) bounds '
-      + "the call: the code is aborted then, and its process stopped 5 s later if it does not stop (state is lost then). timeout_ms is "
+    description: "Run Playwright code on a tab of the browser session (its current tab, or `tab`). code: the body of an async "
+      + "function of page, context, browser, args, state (kept for the session), sonbal (helpers) and files; its return value is the data (JSON). "
+      + "At timeout_s the code is aborted, and its process stopped 5 s later if it does not stop (state is lost). timeout_ms: "
       + "Playwright's action timeout. A timeout_s past the app's answer budget answers still_running: the result comes later "
-      + "(late_results, call_result), never by sending again. on_dialog \"code\": the code answers dialogs itself. The code runs as a "
+      + "(late_results, call_result), never by sending again. on_dialog \"code\": the code answers dialogs itself. Runs as a "
       + "Node process of this computer's user (browser.run.permissions: sandbox, set by the user, limits its files and processes, not the network). "
-      + "sonbal: fill(locator, \"{{secret:<site>.<field>}}\", {mode?}) types a stored secret into the locator's field (the daemon types it; the code never sees it; "
-      + "page.fill, type, press and keyboard refuse a placeholder), setEditorText(text, {selector?}) sets a code editor's whole text through its own API (Monaco, CodeMirror, a field; "
-      + "verified says whether it came through; an editor it does not know gets a clipboard paste; a {{secret:...}} in the text is set by the daemon), "
-      + "keys({text|combo, mode}), paste(text) and holdClick(x, y, ms?) (browser_input's real input, same answer), collectScroll(selector, {key, max?, step?}) scrolls a list from the top and collects its "
-      + "items (virtual lists too), goto(url, {waitForChallenge?}) opens an address as browser_tabs does (bot check, PDF, file), "
-      + "fetchFile(url) saves a file the tab's page could fetch (its own site's cookies) into the file folder, events(), "
-      + "dialog({alert, confirm, prompt, beforeunload}) and screenshot({fullPage?, clip?, format?, scale?}) (at most 5 per call, as images).",
+      + "sonbal: fill(locator, \"{{secret:<site>.<field>}}\", {mode?}) types a stored secret into the field (the daemon types it; the code never sees it; "
+      + "page.fill, type, press and keyboard refuse a placeholder); setEditorText(text, {selector?}) sets a code editor's whole text via its own API (Monaco, CodeMirror, a field; "
+      + "verified says whether it took; an unknown editor gets a clipboard paste; the daemon sets a {{secret:...}} in the text); "
+      + "keys({text|combo, mode}), paste(text), holdClick(x, y, ms?): browser_input's real input, same answer; collectScroll(selector, {key, max?, step?}) scrolls a list from the top collecting its "
+      + "items (virtual lists too); goto(url, {waitForChallenge?}) opens an address as browser_tabs does (bot check, PDF, file); "
+      + "fetchFile(url) saves a file the tab's page could fetch (its site's cookies) into the file folder; events(); "
+      + "dialog({alert, confirm, prompt, beforeunload}); screenshot({fullPage?, clip?, format?, scale?}) (at most 5 per call, as images).",
     readOnly: false,
     view: true,
     viewOmit: ["fields", "where", "fmt"],
     input: {
       code: { type: "string", required: true, description: "The body of an async function: `return await page.title()`." },
       args: { type: ["object", "array", "string", "number", "boolean"], description: "A JSON value the code gets as args." },
-      files: { type: "object", description: '{"name": "path"}: text files the code gets as files.name (a relative path is the workspace\'s).' },
+      files: { type: "object", description: '{"name": "path"}: text files (UTF-8, 5 MB each, 10 MB in all) the code gets as files.name; a relative path is the workspace\'s.' },
       timeout_s: { type: "integer", description: `The call's limit in seconds, 1-${RUN_TIMEOUT_MAX_S} (default ${RUN_TIMEOUT_DEFAULT_S}).` },
       ...BROWSER_COMMON_INPUT,
     },

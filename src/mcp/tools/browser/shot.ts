@@ -41,14 +41,14 @@ export function shotOptions(a: Record<string, unknown>): ShotOptions {
 export function shotSpec(core: Core): ToolSpec {
   return {
     name: "browser_shot",
-    description: "Take a screenshot of a tab of the browser session and return it as an image. By default the visible part; full_page captures "
-      + `the whole page when its long side is at most ${SHOT_MAX_SIDE} px (else the visible part, with a note), clip a region of the page. `
+    description: "Screenshot a tab of the browser session, as an image. By default the visible part; full_page captures "
+      + `the whole page when its long side is at most ${SHOT_MAX_SIDE} px (else the visible part, with a note). `
       + "The long side is kept to " + `${SHOT_MAX_SIDE} px and a PNG over 5 MB is sent as a JPEG; the answer says what was changed. `
       + "css_px in the answer tells how to turn image px into CSS px for clicks.",
     readOnly: true,
     input: {
       ...BROWSER_COMMON_INPUT,
-      full_page: { type: "boolean", description: "Capture the whole page (when it fits) instead of the visible part." },
+      full_page: { type: "boolean", description: "Capture the whole page (when it fits)." },
       clip: { type: "object", description: "A region of the page in CSS px: {x, y, width, height}." },
       format: { type: "string", enum: ["png", "jpeg"], description: "Image format; default png." },
       scale: { type: "number", description: "Shrink the image by this factor (0.1 to 1); default 1." },

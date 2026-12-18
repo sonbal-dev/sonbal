@@ -320,7 +320,7 @@ describe("paginate and all", () => {
     const r = parse(await o.call("get", { connector: "paged", path: "/rows", all: true }));
     expect(s.seen.map((q) => q.get("page"))).toEqual(["2", "1", "2"]);
     expect(r.pages).toMatchObject({ fetched: 2, complete: true, cached_pages: 0 });
-    expect(r.cached).toBe(false);
+    expect(r.cached).toBeUndefined();   // false is left out of the rendered answer
     // The fresh pages were stored: the same set again comes wholly from the cache.
     const again = parse(await o.call("get", { connector: "paged", path: "/rows", all: true }));
     expect(s.seen).toHaveLength(3);
@@ -573,7 +573,7 @@ describe("paginate format", () => {
     const r = parse(await o.call("opendart_filings", { corp_code: "00126380", all: true }));
     expect(r.ok).toBe(true);
     expect(seen).toEqual(["1", "2"]);
-    expect(r.data).toHaveLength(150);
+    expect(r.data.rows).toHaveLength(150);   // uniform rows come as a table
     expect(r.pages).toMatchObject({ fetched: 2, complete: true, stopped: "total_reached" });
   });
 

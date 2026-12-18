@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { BRAND } from "../brand.js";
 import { REPAIR_TEXT, copyAside, syncFolder, writeDurable, type DurableFs, type RepairReporter } from "./durable.js";
 import type { Paths } from "./paths.js";
+import { nativeDpapi, type NativeDpapi } from "./dpapi-native.js";
 import { runPowerShell } from "./powershell.js";
 
 export interface MasterKeyProvider {
@@ -32,7 +33,11 @@ const DPAPI_WRAP =
 const DPAPI_UNWRAP = DPAPI_WRAP.replace("]::Protect(", "]::Unprotect(");
 
 /** Runs a DPAPI script and returns its base64 output, rejecting empty or non-base64 output. */
-async function dpapi(run: Runner, script: string, input: Buffer): Promise<string> {
+async function dpapi(run: Runner, script: string, input: Buffer, native?: NativeDpapi): Promise<string> {
+  // The native call first (milliseconds); PowerShell when it is not there or fails, so a key is never out of reach.
+  if (native) {
+    try { return (script === DPAPI_WRAP ? native.protect(input) : native.unprotect(input)).toString("base64"); } catch { /* PowerShell below */ }
+  }
   const r = await run(script, { stdin: input.toString("base64"), timeoutMs: 30_000 });
   if (r.code !== 0) throw new Error(`DPAPI call failed (exit ${r.code})`);
   const out = r.stdout.trim();
@@ -214,15 +219,17 @@ export function selectMasterKey(
     const create = async (): Promise<Buffer> => (await load())!;
     return { kind: "secret-file", load, create };
   }
+  // A test's own runner means PowerShell is what is under test: the native call is only taken with the real one.
+  const native = platform === "win32" && run === runPowerShell ? nativeDpapi(platform) : undefined;
   // file and dpapi: the key file is created by an exclusive link and kept as `.bak` too (both written durably).
   const k: KeyFile = platform === "win32"
     ? {
       file: join(p.vault, "master.dpapi"),
-      decode: async (text) => parseKey(await dpapi(run, DPAPI_UNWRAP, Buffer.from(text.trim(), "base64")), "DPAPI master key"),
+      decode: async (text) => parseKey(await dpapi(run, DPAPI_UNWRAP, Buffer.from(text.trim(), "base64"), native), "DPAPI master key"),
     }
     : { file: join(p.vault, "master.key"), mode: 0o600, decode: async (text) => parseKey(text, "master.key") };
   const { load, confirm } = loadKeyFile(k, onRepair);
-  const wrap = async (key: Buffer): Promise<string> => (platform === "win32" ? dpapi(run, DPAPI_WRAP, key) : key.toString("base64"));
+  const wrap = async (key: Buffer): Promise<string> => (platform === "win32" ? dpapi(run, DPAPI_WRAP, key, native) : key.toString("base64"));
   return {
     kind: platform === "win32" ? "dpapi" : "file",
     load,

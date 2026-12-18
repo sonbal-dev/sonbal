@@ -127,10 +127,10 @@ export function loginSpec(core: Core, injected: Partial<LoginToolDeps> = {}): To
   return {
     name: "browser_login",
     description: "Sign in to a website in the browser session's tab with the user's saved login: Chrome's saved password (method chrome), or the vault's "
-      + "site.<name> entry (method vault, set with secret_request(\"site:<name>\")); auto uses Chrome's when Chrome filled one. Give url (the sign-in page), site "
-      + "(the entry's name) or both; account picks one of several saved accounts. It fills, submits, fills a TOTP code when the entry has a totp, and judges the "
+      + "site.<name> entry (method vault, set with secret_request(\"site:<name>\")). Give url, site "
+      + "or both. It fills, submits, fills a TOTP code when the entry has a totp, and judges the "
       + "result. Without a tab it opens one. When only the user can go on (a code, a CAPTCHA, a passkey) the answer is ok with data.state \"needs_user\", a "
-      + "screenshot and the window shown: ask the user, then call again with wait: true (judges every 2 s for timeout_s, default 120, at most 600). "
+      + "screenshot and the window shown: ask the user, then call again with wait: true (judges every 2 s). "
       + "Passwords never reach you. help {topic: \"browser\"} has the limits.",
     readOnly: false,
     input: {

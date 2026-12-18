@@ -40,14 +40,14 @@ const NET: Record<Report, [string, string, string]> = {
 const INPUT: Record<string, InputField> = {
   market: {
     type: "string", required: true,
-    description: "6-character CFTC contract market code (067651 WTI crude, 088691 gold, 13874A E-mini S&P 500, 133741 Bitcoin CME) or part of the market name (WTI, GOLD). Six letters/digits with at least one digit are read as a code. cftc_cot_search finds the exact name.",
+    description: "6-character CFTC contract market code (067651 WTI crude, 088691 gold, 13874A E-mini S&P 500, 133741 Bitcoin CME) or part of the market name (WTI, GOLD). Six letters/digits with a digit among them are read as a code. cftc_cot_search finds the exact name.",
   },
   report: {
     type: "string", enum: ["legacy", "disaggregated", "tff"], default: "disaggregated",
-    description: "disaggregated (default): producer, swap, managed money (commodities). legacy: commercial / non-commercial. tff: dealer, asset manager, leveraged funds (financials).",
+    description: "disaggregated: producer, swap, managed money (commodities). legacy: commercial / non-commercial. tff: dealer, asset manager, leveraged funds (financials).",
   },
   combined: { type: "boolean", default: false, description: "true: futures and options combined." },
-  weeks: { type: "integer", default: 12, description: "Number of weekly reports, newest first (1-260). Ignored with all: true, which returns every report (fetched 1000 rows per page)." },
+  weeks: { type: "integer", default: 12, description: "Weekly reports, newest first (1-260). Ignored with all: true, which returns every report of the market (fetched 1000 rows per page)." },
   all_fields: { type: "boolean", default: false, description: "true: all ~150 CFTC columns instead of the key ones." },
 };
 
@@ -57,7 +57,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof
 export const cftc: ConnectorModule = {
   tools: {
     cot: {
-      description: "CFTC Commitments of Traders: the latest `weeks` weekly reports for one market (code or name), newest first, with the key columns (open interest, each trader group's long/short and weekly change) and a computed net position (long - short). Positions are as of Tuesday, released Friday (US/Eastern). dataset names the CFTC dataset used. With all: true every report of the market is returned (weeks is ignored; pages of 1000 rows).",
+      description: "The latest `weeks` weekly reports for one market (code or name), newest first, with the key columns (open interest, each trader group's long/short and weekly change) and a computed net position (long - short). Positions are as of Tuesday, released Friday (US/Eastern). dataset names the CFTC dataset used.",
       input: INPUT,
       async handler(args, ctx) {
         const v = validateInput(INPUT, args);

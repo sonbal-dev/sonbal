@@ -35,6 +35,7 @@ Sonbal은 AI가 **사용자 자신의** API 키, 로그인, 네트워크로 데�
 
 자세한 문서는 영어로 되어 있습니다.
 
+- [AI 지침 파일(CLAUDE.md, AGENTS.md)에 넣을 내용](AGENT-INSTRUCTIONS.md) (한국어)
 - [커넥터 목록과 키·로그인·주문·실시간](../connectors.md)
 - [웹 읽기와 브라우저 확장](../web-reading.md)
 - [브라우저 조작 도구](../browser-control.md)

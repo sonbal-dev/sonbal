@@ -68,19 +68,19 @@ export const SHARED_USE_MS = 30 * 60_000;
 export const BROWSER_COMMON_INPUT: Record<string, InputField> = {
   session: {
     type: "string",
-    description: "Browser session name (letters, digits, _ and -, at most 32): each name has its own tabs, current tab and call line. "
-      + "Workers sharing one connection (sub-agents) pass different names. Default: default.",
+    description: "Session name (letters, digits, _ -; at most 32; default \"default\"): each has its own tabs, current tab and call line. "
+      + "Sub-agents sharing one connection pass different names.",
   },
-  tab: { type: "integer", description: "The tab to act on, one of this session's (browser_tabs list); the session's current tab when omitted." },
+  tab: { type: "integer", description: "Tab id from this session's browser_tabs list; default its current tab." },
   on_dialog: {
     type: ["string", "object"],
-    description: 'How this call answers JavaScript dialogs: "accept", "dismiss", {"text": "..."} (a prompt\'s answer), or "ask" '
-      + "(the call answers needs_decision at once and you answer with browser_dialog). Default: the session's policy.",
+    description: 'JavaScript dialogs in this call: "accept", "dismiss", {"text": "..."} (a prompt\'s answer), or "ask" '
+      + "(returns needs_decision at once; answer with browser_dialog). Default: the session's policy.",
   },
   // No schema default: the audit keeps the arguments as given, and the runner applies the default.
   timeout_ms: {
     type: "integer",
-    description: `Bound of each command (one cmd, or each line of cmds), in ms; default ${COMMAND_TIMEOUT_DEFAULT_MS}, at most ${COMMAND_TIMEOUT_MAX_MS}.`,
+    description: `Time limit per step in ms (a command or cmds line; in browser_run, each Playwright action); default ${COMMAND_TIMEOUT_DEFAULT_MS}, at most ${COMMAND_TIMEOUT_MAX_MS}.`,
   },
 };
 

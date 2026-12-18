@@ -101,8 +101,9 @@ describe("read_url", () => {
     const r = await c.call("read_url", { url: `${base}/article` });
     expect(r.content).toHaveLength(1);
     const e = parse(r);
-    expect(e).toMatchObject({ ok: true, source: "web", final_url: `${base}/article`, title: "Plain article", format: "html", via: "direct", cached: false, notes: [] });
-    expect(e.retrieved_at.utc).toMatch(/Z$/);
+    expect(e).toMatchObject({ ok: true, source: "web", final_url: `${base}/article`, title: "Plain article", format: "html", via: "direct", notes: [] });
+    expect(e.cached).toBeUndefined();
+    expect(e.retrieved_at).toMatch(/[+-]\d\d:\d\d$/);   // local time with its offset
     expect(e.paging).toBeUndefined();
     expect(e.steps.map((s: { step: string }) => s.step)).toEqual(["fetch", "convert"]);
     expect(e.data).toContain(PARA.trim());
@@ -166,7 +167,7 @@ describe("read_url", () => {
     for (;;) {
       const e = parse(await c.call("read_url", { url: `${base}/long.txt`, fresh: true, offset, max_chars: 20_000 }));
       expect(e.ok).toBe(true);
-      expect(e.cached).toBe(offset > 0);
+      expect(e.cached).toBe(offset > 0 ? true : undefined);   // false is left out
       if (offset === 0) expect(e.page.hint).toContain("fresh");
       joined += e.data;
       if (e.page.next_offset === undefined) break;
@@ -184,7 +185,7 @@ describe("read_url", () => {
     expect(next).toBeGreaterThan(0);
     clock.advance(6 * 60_000);
     const again = parse(await c.call("read_url", { url: `${base}/shrinks.txt`, offset: next }));
-    expect(again.cached).toBe(false);
+    expect(again.cached).toBeUndefined();
     expect(again.notes).toEqual(["re-read (content may have changed)"]);
     expect(again.page.offset).toBe(next);
     clock.advance(6 * 60_000);

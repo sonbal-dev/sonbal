@@ -64,7 +64,7 @@ describe("config", () => {
   });
   it("browser: defaults (design 5 section 6), a dialog timeout of 500 to 60000 ms, per-host overrides, unknown keys warn", () => {
     const d = { timeout_ms: 3000, ask_timeout_ms: 60_000, pre_attach: "report", loop: "blank", alert: "accept", confirm: "accept", prompt: "accept", beforeunload: "accept", sites: {} };
-    expect(new ConfigStore(file("")).get().browser).toEqual({ dialogs: d, popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", block_admin: false, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false } });
+    expect(new ConfigStore(file("")).get().browser).toEqual({ dialogs: d, popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", block_admin: false, site_auto_login: true, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false } });
     expect(DEFAULT_CONFIG.browser.dialogs).toEqual(d);
     for (const ok of ["500", "60000"]) expect(new ConfigStore(file(`browser:\n  dialogs:\n    timeout_ms: ${ok}\n`)).get().browser.dialogs.timeout_ms).toBe(Number(ok));
     for (const bad of ["499", "60001", "1.5", "'3s'"]) expect(new ConfigStore(file(`browser:\n  dialogs:\n    timeout_ms: ${bad}\n`)).errors()[0], bad).toMatchObject({ line: 3 });

@@ -26,6 +26,7 @@ import { backoffSeconds, effectiveSpec, limitSpec, RateLimited, type RateLimiter
 import { fetchAll, MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, type PagesInfo } from "./pages.js";
 import { checkPolicy, type PolicyDecision } from "./policy.js";
 import type { SecretUse } from "./secrets.js";
+import { headerNames, sendResultOf, type SiteRequest } from "./site-request.js";
 import { stamp } from "./time.js";
 import { TradeFlow } from "./trade-flow.js";
 import { blockFailure, BlockRests, retryAfterOf, SELF_NETWORK, siteWaitGiven, type Rest, type Started } from "../web/block-rest.js";
@@ -50,6 +51,8 @@ export interface CallOptions {
   progress?: (p: ProgressUpdate) => void;
   /** The tracked tool call this request belongs to; its ids go into the audit records. `late` tells whether it answered still_running. */
   call?: { id: string; sequence?: string; same_as?: string; late?: () => boolean };
+  /** Sent from a tab of the user's browser on the connector's session site (core.siteSender), not from here. Reads only. */
+  site?: boolean;
 }
 /** One progress report: `progress` grows with every report (milliseconds waited), `total` is the wait budget. */
 export interface ProgressUpdate { progress: number; total?: number; message: string; /** A repeat of the same wait (the text only refreshes); the first report of it is not. */ refresh?: boolean }
@@ -141,6 +144,7 @@ export interface Flow {
   approval?: AuditApproval;            // the approval this call made or ran, for the audit record
   saving?: Promise<void>;              // a block rest's store write, finished before the call answers
   sentMark?: number;                   // BlockRests' send mark of the last request sent (a burst's 429s are told apart)
+  note?: string;                       // the audit record's note (a site tab's request: its site and header names)
 }
 
 export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -245,6 +249,7 @@ export class Pipeline {
     const f: Flow = { o, connector: req.connector, method: String(req.method ?? "").toUpperCase(), ...(req.account !== undefined ? { account: req.account } : {}) };
     return this.guard(f, async () => {
       const c = this.connectorOf(f);
+      this.siteCheck(c, f);
       this.checkAccount(c, req.account);
       this.checkKeys(c, req.account);
       const split = splitPath(req.path, req.params);
@@ -307,6 +312,7 @@ export class Pipeline {
     const f: Flow = { o, connector, method: String(req.method ?? "").toUpperCase(), ...(profile !== undefined ? { account: profile } : {}) };
     return this.guard(f, async () => {
       const c = this.connectorOf(f);
+      this.siteCheck(c, f);
       this.checkAccount(c, profile);
       this.checkKeys(c, profile);
       const path = rawPath(req.path);
@@ -366,10 +372,15 @@ export class Pipeline {
       oauthExpired: (carried) => this.core.oauth.expired(connector, profile ?? DEFAULT_PROFILE, carried),
       sign: (s) => broker.sign(s, use()),
       fetch: (req) => this.raw(connector, profile, req, { ...o, via: connector }),
+      // Reads only: the request is checked in read mode whatever the caller's mode.
+      siteFetch: (req) => this.raw(connector, profile, req, { ...o, mode: "get", via: connector, site: true }),
       get: (target, path, opts) => {
-        const { method, ...rest } = opts ?? {};
+        const { method, site, ...rest } = opts ?? {};
         const r = request(target, path, method ?? "GET", rest);
-        const go: CallOptions = { ...o, mode: "get", via: connector };
+        if (site === true && target !== connector) {
+          return Promise.resolve({ ok: false, cause: "bad_request", error: `site: true sends through ${connector}'s own session; ${target} is another connector, so nothing was sent.` });
+        }
+        const go: CallOptions = { ...o, mode: "get", via: connector, ...(site === true ? { site: true } : {}) };
         return pages !== undefined && target === connector ? this.callAll(r, { ...go, pages }) : this.call(r, go);
       },
       // A read-only caller (mode "get") stays read-only: its sends must classify as reads too.
@@ -421,6 +432,14 @@ export class Pipeline {
     if (c) { f.def = c.def; return c; }
     const why = this.unusable(f.connector, undefined);
     throw new SonbalError(why!.cause, why!.error, { next_steps: why!.next_steps });
+  }
+
+  /** A request for the session site's tab needs the connector's session block. */
+  private siteCheck(c: LoadedConnector, f: Flow): void {
+    if (f.o.site !== true || c.def.session !== undefined) return;
+    throw new SonbalError("bad_request", `${c.def.id} declares no session (session: { site, headers }), so it cannot send from a site tab; nothing was sent.`, {
+      next_steps: [`Add a session block to ${c.def.id}'s definition (help("connector-format")), or send the request directly.`],
+    });
   }
 
   /** An account must name a profile the definition declares or the vault holds; a typo must not fall back to defaults. */
@@ -671,7 +690,9 @@ export class Pipeline {
     const sendOnce = async (): Promise<void> => {
       // 5-6. inject secrets, send, retry
       try {
-        sent = await this.sendWithRetries(c, f, prepared, await this.inject(id, f, prepared), limiter);
+        sent = f.o.site === true
+          ? await this.siteSend(c, f, prepared, await this.inject(id, f, prepared))
+          : await this.sendWithRetries(c, f, prepared, await this.inject(id, f, prepared), limiter);
       } catch (e) {
         if (e instanceof SonbalError && e.cause === "unreachable") {
           log.warn(`${id} ${f.endpoint} unreachable: ${e.message}`);
@@ -1030,6 +1051,41 @@ export class Pipeline {
     }
   }
 
+  /**
+   * Sends a read from a tab of the session site (core.siteSender): once, no retry (the tab is the user's browser). The
+   * session's header templates go unfilled: the tab fills them, and the audit note keeps only the header names.
+   */
+  private async siteSend(c: LoadedConnector, f: Flow, p: PreparedRequest, { url, init }: Injected): Promise<SendResult> {
+    const decl = c.def.session!;
+    const sender = this.core.siteSender;
+    f.note = `sent from a tab of ${decl.site}; headers: ${headerNames(decl.headers, init.headers).join(", ")}`;
+    if (sender === undefined) {
+      throw new SonbalError("no_browser", `${c.def.id} sends this request from a tab of ${decl.site} in your browser, and this daemon has no browser to drive; nothing was sent.`, {
+        next_steps: ["Use a client on a PC with your Chrome (attached to the hub, or its own daemon), with the Sonbal extension on."],
+      });
+    }
+    const req: SiteRequest = {
+      connector: c.def.id, site: decl.site, templates: { ...(decl.headers ?? {}) }, url, method: init.method, headers: init.headers,
+      maxBytes: this.core.config.get().web.max_bytes, session: f.o.session,
+      ...(decl.login_check !== undefined ? { login_check: decl.login_check } : {}),
+      ...(decl.logged_in !== undefined ? { logged_in: decl.logged_in } : {}),
+      ...(decl.login !== undefined && this.core.config.get().browser.site_auto_login ? { login: decl.login } : {}),
+      ...(init.body !== undefined ? { body: init.body } : {}),
+      ...(f.o.signal !== undefined ? { signal: f.o.signal } : {}),
+    };
+    f.sentMark = BlockRests.of(this.core).sendMark();
+    try {
+      const answer = await sender.send(req);
+      if (answer.signed_in !== undefined) f.note += `; signed in first (${answer.signed_in.join("; ")})`;
+      return sendResultOf(answer);
+    } catch (e) {
+      if (e instanceof SonbalError) throw e;
+      throw new SonbalError("unreachable", `the request from the ${decl.site} tab failed: ${errorText(e)}`, {
+        next_steps: ["browser_tabs status shows the browser's state; call again once it is back."],
+      });
+    }
+  }
+
   /** @internal used by TradeFlow */
   parse(sent: SendResult): unknown {
     if (sent.body.kind === "binary") {
@@ -1153,6 +1209,7 @@ export class Pipeline {
       },
       ...(f.bodies ? { bodies: f.bodies } : {}),
       ...(f.approval ? { approval: f.approval } : {}),
+      ...(f.note !== undefined ? { note: f.note } : {}),
       ...(f.o.call ? {
         call_id: f.o.call.id,
         ...(f.o.call.sequence !== undefined ? { sequence_id: f.o.call.sequence } : {}),

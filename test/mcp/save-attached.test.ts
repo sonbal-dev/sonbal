@@ -61,7 +61,7 @@ describe("save from an attached session", () => {
     const r = parse(await o.call("get", { connector: "echo", path: "/x", save: "rates.csv" }));
     expect(r.ok).toBe(true);
     expect(r.save_error).toMatchObject({ cause: "unreachable" });
-    expect(JSON.stringify(r.data)).toContain('"i":29');
+    expect(r.data.rows.at(-1)[0]).toBe(29);   // uniform rows come as a table
     expect(hubFiles(o)).toEqual([]);
   });
 

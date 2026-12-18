@@ -56,6 +56,9 @@ import { acquireLock, releaseLock } from "./lock.js";
 import { startControl } from "../web/control/sessions.js";
 import { closeOrphanSessions } from "../web/control/engines/agent-browser.js";
 import { ToolSessions } from "../web/control/tool-session.js";
+import { TabSiteSender } from "../web/control/site-fetch.js";
+import { signIn } from "../web/control/login.js";
+import { HubSiteSender } from "../server/site-forward.js";
 import { listenPipe, pipeAddress } from "./pipe.js";
 import { probeDaemon } from "./probe.js";
 import { removeState, writeState, type DaemonState } from "./state.js";
@@ -256,6 +259,10 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     core.hubBrowsers = new HubBrowsers(jobs, { hubBrowser: () => core.browserTools !== undefined, clock: core.clock, store: core.kv });
     core.hubBrowsers.on("changed", () => toolset.emit("changed"));
   }
+  // Connectors' via: session requests (design 2026-12-18-browser-session-requests): from a tab of this computer's browser
+  // (core.browserTools, read at each request), or on a hub from the PC its session's browser calls go to.
+  const tabSender = new TabSiteSender({ tools: () => core.browserTools, login: () => ({ core, signIn }) });
+  core.siteSender = hubMode ? new HubSiteSender(core, tabSender) : tabSender;
 
   // An attached PC answers on its own while the hub cannot be reached (design 6.5): such sessions' answers carry the
   // notice and keyed connectors run on half their limits (SessionInfo.standalone); on return the records go up.

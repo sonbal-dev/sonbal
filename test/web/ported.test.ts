@@ -214,7 +214,7 @@ describe("features", () => {
     const never = parse(await c.call("read_url", { url: `${base}/short`, render: "never" }));
     const always = parse(await c.call("read_url", { url: `${base}/short`, render: "always" }));
     const neverAgain = parse(await c.call("read_url", { url: `${base}/short`, render: "never" }));
-    expect([never.cached, always.cached, neverAgain.cached]).toEqual([false, false, true]);
+    expect([never.cached, always.cached, neverAgain.cached]).toEqual([undefined, undefined, true]);   // cached false is left out
     expect(count("/short")).toBe(before + 2);
     expect(always.notes).toContain("the page needs a browser (render: always was asked)");
     expect(neverAgain.steps[0]).toMatchObject({ step: "cache", ok: true });

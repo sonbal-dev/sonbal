@@ -86,11 +86,11 @@ export function inputSpec(core: Core): ToolSpec {
     name: "browser_input",
     description: "Send real mouse or keyboard input, or a paste, to a tab of the browser session, for what the page's own elements do not offer: "
       + "a canvas, a remote desktop in a tab, an editor that takes only keys. Give exactly one of mouse, keys and paste. "
-      + "mouse {x, y, action: click|down|up|move|wheel|drag, ...} in CSS px of the page (browser_shot says how to turn image px into them). "
-      + "keys {text or combo, mode}: mode text types characters as the page's text input; physical presses the US-layout keys one by one "
-      + "(a remote desktop; korean: 2beolsik types Hangul as two-set keys, assume says the remote input state). combo is e.g. Ctrl+A. "
-      + "A {{secret:<name>}} in keys text is typed by the daemon into the focused element (origin rule applies, the value is never in an answer). "
-      + "paste {text} puts the text on the PC's clipboard and pastes it (long text; after a secret paste the earlier clipboard text is put back, "
+      + "mouse x, y are CSS px of the page (browser_shot says how to turn image px into them). "
+      + "keys mode text types characters as the page's text input; physical presses US-layout keys one by one "
+      + "(a remote desktop; korean: 2beolsik types Hangul as two-set keys; assume: the remote input state). combo e.g. Ctrl+A. "
+      + "A {{secret:<name>}} in keys text is typed by the daemon into the focused element (origin rule applies; the value is never in an answer). "
+      + "paste puts the text on the PC's clipboard and pastes it (long text; after a secret paste the earlier clipboard text is put back, "
       + "or the clipboard is cleared and the answer says so). On a remote desktop the input arrives as real input on that PC.",
     readOnly: false,
     input: {

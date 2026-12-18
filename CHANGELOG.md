@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.3 (2026-12-19)
+
+- **Sign-in for site tabs.** A connector's `session.login` says how to sign in: open a page and press texts (a
+  pop-up the site opens is followed), or fill a sign-in form with Chrome's saved password, else the vault. A tab
+  request that finds the site signed out signs in once and sends again; the steps go into the audit note. A code, a
+  CAPTCHA, a certificate or a passkey stays the user's (`needs_user`). `browser.site_auto_login` turns it off.
+  `get` and `send` take `from: "session"` to send from the signed-in tab (`session.default` makes it a connector's
+  default), for addresses that need the site's sign-in.
+- **Requests from a signed-in site tab.** A connector can declare `session: { site, headers }` and mark tools
+  `via: session`: the request is sent with the site's cookies from a tab of the user's own Chrome (on a hub, from the
+  session's PC); header templates such as `{{cookie:accessToken_}}` are filled inside the tab and never leave it.
+  Code connectors get `ctx.siteFetch` ([docs/connectors.md](docs/connectors.md)).
+- **Korean real estate.**
+  - New `naverland` (네이버페이 부동산, from the user's fin.land.naver.com tab): complex search, 평형, 매물 with cursor
+    paging, one 매물 in full, 실거래가, 시세 from 한국부동산원/KB/부동산뱅크, 매물 in a map box (any kind), 재개발 구역
+    and 중개사. `describe(naverland, search)` lists 315 more addresses the site calls, each read checked.
+  - New `naverpresale` (네이버 분양, pre.land.naver.com): search, detail, schedule, types and prices, nearby, the
+    nationwide list, map, recently viewed.
+  - `kbland`: `kbland_listings` (매물 of a complex with the user's KB sign-in), `kbland_asking_chart` (호가 차트);
+    the function list has every api.kbland.kr address in the site, 568, with Korean names and checked methods.
+  - The three space their requests (one per 2 s, 20 a minute; a request waits for its turn): Naver answers 429 to
+    bursts.
+- **Smaller answers, nothing lost.** retrieved_at is the local time with its offset; `cached: false`,
+  `http_status: 200` and `effect: "read"` are left out (the defaults). Rows that share their keys come as a table
+  `{columns, rows}` when that is shorter (`fmt: json` keeps rows). `describe` names the tools already in the tool
+  list briefly; `describe(id, tool: "<name>")` shows one in full. The audit keeps the full answer. Tool and argument
+  descriptions say the same in fewer words.
+- `fields` on a short page (a few rows, each holding a longer list) applies to the rows.
+- The daemon starts in about 0.4 s instead of 5 s on Windows: the vault key is unwrapped with DPAPI through Node's
+  built-in FFI (Node 26), not a PowerShell process; PowerShell is still used when the FFI is missing or refuses.
+- [docs/agent-instructions.md](docs/agent-instructions.md) (and a Korean copy): a block to add to `CLAUDE.md`,
+  `AGENTS.md` or claude.ai preferences so an AI uses Sonbal to the full.
+
 ## 0.1.2 (2026-12-18)
 
 - **MCP servers that need a sign-in.** An http MCP server that asks for OAuth is attached like any other: Sonbal

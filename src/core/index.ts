@@ -49,6 +49,7 @@ import { userBrowserLauncher } from "../web/extension/launch.js";
 import { ExtensionRenderer, type LaunchIfNeeded } from "../web/extension/renderer.js";
 import type { Control } from "../web/control/gate.js";
 import type { ToolSessions } from "../web/control/tool-session.js";
+import type { SiteSender } from "./site-request.js";
 import { FakeRenderer, fakeRendererSelected } from "../web/fake-renderer.js";
 
 export interface CoreOptions {
@@ -141,6 +142,11 @@ export interface Core {
   extension: ExtensionHub;
   /** The CDP gate and what drives it (local mode only; the daemon sets it once it listens). */
   control?: Control;
+  /**
+   * Sends a connector's `via: session` requests from a tab of the user's browser on its site (web/control/site-fetch.ts
+   * on a PC, server/site-forward.ts on a hub). Unset where there is no browser: those requests are no_browser.
+   */
+  siteSender?: SiteSender;
   /**
    * The browser tools' sessions over core.control (B2; local mode only, set with it once the gate listens). Tools read it
    * when they are called, never at registration (P21).

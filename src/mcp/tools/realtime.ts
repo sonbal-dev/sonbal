@@ -22,15 +22,14 @@ export function realtimeTools(core: Core): ToolSpec[] {
       name: "realtime_subscribe",
       description: "Start streaming a realtime channel of a connector (describe(connector) lists its realtime channels): live trades, quotes, "
         + "order books, or with account=<profile> the account's own orders and fills. The daemon keeps the WebSocket and buffers what comes; "
-        + "read it with realtime_read. With collect_s (up to 25) it gathers for that long, answers the events and ends the subscription. "
-        + `A subscription nobody reads ends after idle_s (default ${IDLE_DEFAULT_S}, at most ${IDLE_MAX_S}). Read-only: it never places orders.`,
+        + "read it with realtime_read. Read-only: it never places orders.",
       input: {
         connector: { type: "string", required: true },
         channel: { type: "string", required: true, description: "A realtime channel of the connector." },
         keys: { type: ["array", "string"], items: { type: "string" }, description: "Symbols or markets, e.g. [\"KRW-BTC\"] or [\"005930\"]; an account channel takes none." },
         account: { type: "string", description: "The profile whose keys are used; required for account channels." },
-        idle_s: { type: "number", description: `End after this many seconds without a read (default ${IDLE_DEFAULT_S}).` },
-        collect_s: { type: "number", description: `Gather for this many seconds (at most ${WAIT_MAX_S}), answer the events and end.` },
+        idle_s: { type: "number", description: `End the subscription after this many seconds without a read (default ${IDLE_DEFAULT_S}, at most ${IDLE_MAX_S}).` },
+        collect_s: { type: "number", description: `Gather for this many seconds (at most ${WAIT_MAX_S}), answer the events and end the subscription.` },
       },
       readOnly: true,
       auditArgs: ["connector", "channel", "keys", "account", "idle_s", "collect_s"],
@@ -52,8 +51,7 @@ export function realtimeTools(core: Core): ToolSpec[] {
     },
     {
       name: "realtime_read",
-      description: "Events of a realtime subscription after the cursor (default: after the last read), oldest first. With wait_s (up to 25) "
-        + "it waits for the first new event. kind gap marks a time the connection was down (nothing from then is missing silently); dropped "
+      description: "Events of a realtime subscription after the cursor, oldest first; wait_s waits for the first new event. kind gap marks a time the connection was down (nothing from then is missing silently); dropped "
         + "counts events pushed out of the buffer before they were read. Read-only.",
       input: {
         subscription: { type: "string", required: true },

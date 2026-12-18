@@ -48,13 +48,13 @@ Connectors may declare their own tools, exposed as <connector>_<tool> (for examp
 Ready-made data tools: macro_series (FRED, ECOS, BLS, DBnomics by id shape), equity_ohlcv (Yahoo, Tiingo, Twelve Data, Massive, KIS; coverage and tried), crypto_funding_compare (Binance, Bybit, OKX, Hyperliquid), binance_* (ticker, depth, funding_history, premium_index, open_interest, index_constituents, account_commission, leverage_bracket, pm_account; order and cancel are trades that wait for approval, account=testnet for the testnet; order_status), kis_quote, kis_daily, kis_balance, kis_order and kis_cancel (trades that wait for approval; account=paper for paper trading), kis_order_status, cftc_cot, hyperliquid_info. Anything else: get.
 
 ## Answers
-Every answer is a JSON envelope: ok, source, connector, endpoint, params (keys removed), account, http_status, retrieved_at (utc and local), elapsed_ms, cached, upstream (limit headers, quota), effect, audit_id, data, and on failure error, cause, retry_in_s, alternatives, next_steps.
+Every answer is a JSON envelope: ok, source, connector, endpoint, params (keys removed), account, http_status (left out when 200 on success), retrieved_at (local time with its UTC offset), elapsed_ms, cached (only when true), upstream (limit headers, quota), effect (left out for reads), audit_id, data, and on failure error, cause, retry_in_s, alternatives, next_steps.
 
 View options (get, send, batch, status with a connector, connector tools; batch pages over its list of results):
 - offset: continue a read from page.next_offset. Big answers are split by whole items, never mid-item; keep calling until page.next_offset is gone. Writes are never paged (that would send them again): a long write answer points to its audit record instead, and write tools take no offset.
 - fields: keep only these keys of each row.
 - where: {"field": value | [values] | "~substring"}, case-insensitive.
-- fmt: auto, json, or table ({columns, rows}).
+- fmt: auto (default: a provider's rows that share their keys come as a table when that is shorter, and any rows that do not fit a page otherwise; page.format says so), json, or table ({columns, rows}).
 - max_chars: answer size (default 45000, min 2000, max 140000).
 - all: true (get, and read tools of connectors that declare paginate; describe shows it): fetch every page and merge the lists into the first page's answer. Each page is a request of its own (limits, cache and audit apply per page). The answer gets pages: { fetched, complete, stopped, items, total?, next?: { param, value }, failed?, hint?, audit_ids }. complete: false means the set was cut short (max_pages, a failed page, a repeated cursor or page, the caller stopped): the rows so far are kept and hint says how to continue with next. A failure on the first page comes back as that failure. max_pages: 1 to 500, default 50. In batch, all goes inside a call's args. With big sets pass save as well.
 - save: a file name ending in .csv, .json or .ndjson (.md for a text answer such as read_url's, .txt for any answer as text). The whole answer (after where and fields; offset and max_chars are ignored) is written to the workspace folder and the answer becomes {saved, rows, columns, head}. A name that exists gets -1, -2, ... (nothing is overwritten); keys are masked in the file. .csv and .ndjson need a list of records (an empty list gives an empty file, rows 0); a list of plain values is refused, use .json. If the request ran but the file could not be written, the answer is returned whole with save_error; a save that can never work (remote session, bad name, policy) is refused before anything is sent. A remote session cannot save: page with offset instead. config files.save: listed limits absolute paths to the workspace and files.dirs.
@@ -143,6 +143,7 @@ ${FENCE}
 | money | true: any non-GET request to this connector's hosts without an effects rule is a trade |
 | redirects | none (default) or same_host |
 | paginate | { type: page \\| offset \\| cursor, param, size_param?, size?, start?, next?, items, total?, defaults?, paths? }: how the API pages a list, followed by all: true. See Paging |
+| session | { site, login_check?, logged_in?: { text \\| cookie }, headers }: requests sent from a tab of the user's own browser on site (their sign-in cookies, the site's tokens). See Signed-in site requests |
 | tools[] | Connector tools, see below |
 | members | kind: bundle only: the connector ids it combines (at least one). A bundle has no hosts, auth, credentials or tools in YAML |
 
@@ -155,7 +156,28 @@ Templates: {{name}} with filters upper, lower, default:value and path. A value w
 - input.<arg>: { type: string, number, integer, boolean, array or object (or a list of them), required, description, enum, default, items: { type, enum? } for arrays }.
 - Input names account, offset, fields, where, fmt, max_chars, save, all and max_pages are reserved: connector tools get them (profile choice, view options, fetch every page), so a file that declares them is rejected.
 - request: { method (GET by default), path, params, headers, json (a body template) }.
+- via: session sends the request from the session site's tab (see Signed-in site requests); reads only.
 - result: { rows (dot path of the list), fields (columns to keep), meta (fixed notes such as units) }.
+
+## Signed-in site requests
+A site that answers only its signed-in users (no API key) can be read through the user's own browser:
+${FENCE}yaml
+session:
+  site: https://example.com            # the tab that sends the requests (the user's Chrome, signed in by the user)
+  login_check: /my                     # optional: the page opened first, and again when logged_in fails
+  logged_in: { text: "Log out" }       # optional: a text on that page, or { cookie: <name> }
+  headers:                             # filled inside the tab; the values never leave it
+    authorization: "bearer {{cookie:accessToken_}}"
+    x-token: "{{local:auth.token}}"    # localStorage (session: sessionStorage); .path reads into a JSON value
+tools:
+  - name: listings
+    via: session
+    request: { method: POST, path: /list, json: { page: "{{page}}" } }
+${FENCE}
+- The request runs as fetch(..., {credentials: "include"}) in a tab of the site in the user's Chrome (one browser session per connector, closed after 10 idle minutes). On a hub it runs on the PC the session's browser calls go to.
+- An empty template or a failed logged_in check answers needs_user: the user signs in on the site in Chrome, then the call is made again. ${P} never signs in.
+- Reads only: a via: session tool must be a read (a POST needs an effects rule that calls it one), or the definition is refused. The answer goes through the usual steps (errors, rows, cache, audit); the audit keeps the site and the header names, never their values.
+- Code connectors use ctx.siteFetch(request) (or ctx.get(..., {site: true})) with the same session.
 
 ## Paging
 paginate tells ${P} how to fetch every page when a read is called with all: true (get, or a read tool of the connector). Each page is a request of its own.

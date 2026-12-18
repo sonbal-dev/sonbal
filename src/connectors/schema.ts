@@ -4,7 +4,10 @@ import { BRAND } from "../brand.js";
 import { yamlErrorLines } from "../core/config.js";
 import { addKeyExpiryField } from "../core/key-expiry.js";
 import { parseWindows } from "../core/limiter.js";
+import { EffectIndex, resolveHost } from "../core/effects.js";
+import { templateIssues, type SiteSessionDecl } from "../core/site-request.js";
 import { PROFILE_PATTERN, type Effect } from "../core/types.js";
+import { toParams } from "./paths.js";
 
 export const ID_PATTERN = /^[a-z0-9_]+$/;
 
@@ -25,6 +28,8 @@ export interface EffectRule {
 }
 export interface ToolDecl {
   name: string; description: string; input?: Record<string, InputField>; effect?: Effect;
+  /** session: sent from a tab of the user's browser on the connector's session site (a read only). */
+  via?: "session";
   request: { method?: string; path: string; params?: Record<string, string>; headers?: Record<string, string>; json?: unknown; /** A form body (application/x-www-form-urlencoded); needs content-type in headers_allowed. */ form?: Record<string, string> };
   result?: { rows?: string; fields?: string[]; meta?: Record<string, unknown> };
 }
@@ -59,6 +64,8 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
   cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string> }; errors?: Array<{ when: Cond; message: string }>;
   health?: { path: string; params?: Record<string, string>; headers?: Record<string, string>; method?: string; account?: string; json?: unknown };
   effects?: EffectRule[]; money?: boolean; redirects?: "none" | "same_host"; tools?: ToolDecl[]; paginate?: PaginateDecl;
+  /** Requests sent from a tab of the user's own browser on this site (design 2026-12-18-browser-session-requests). */
+  session?: SiteSessionDecl;
   runtime?: "node" | "python"; entry?: string; uses?: Record<string, unknown>;                     // kind: plugin
   // kind: mcp (design 7 section 4)
   transport?: "stdio" | "http"; command?: string; args?: string[]; cwd?: string; env?: Record<string, string>;
@@ -99,6 +106,7 @@ export const RESERVED_INPUT_NAMES: readonly string[] = ["account", "offset", "fi
 
 const toolDecl = z.strictObject({
   name: idString, description: str, input: z.record(z.string(), inputField).optional(), effect: effect.optional(),
+  via: z.literal("session").optional(),
   request: z.strictObject({ method: str.optional(), path: str, params: strMap.optional(), headers: strMap.optional(), json: z.unknown().optional(), form: strMap.optional() }),
   result: z.strictObject({ rows: str.optional(), fields: z.array(str).optional(), meta: z.record(z.string(), z.unknown()).optional() }).optional(),
 });
@@ -115,6 +123,16 @@ const effectRule = z.strictObject({
     host: str.optional(), method: str.optional(), path: str.optional(), header: strMap.optional(), param: strMap.optional(), tool: str.optional(),
   }),
   effect,
+});
+
+const siteSession = z.strictObject({
+  site: z.string().regex(/^https?:\/\/[^/?#\s]+$/i, "site must be an http(s) origin without a path, e.g. https://example.com"),
+  login_check: z.string().regex(/^\//, "login_check is a path of the site starting with /").optional(),
+  logged_in: z.strictObject({ text: str.min(1).optional(), cookie: str.min(1).optional() })
+    .refine((o) => (o.text === undefined) !== (o.cookie === undefined), "logged_in takes exactly one of text or cookie").optional(),
+  headers: strMap.optional(),
+  login: z.strictObject({ url: str.min(1), click: z.array(str.min(1)).min(1).optional() }).optional(),
+  default: z.boolean().optional(),
 });
 
 const credential = z.strictObject({
@@ -150,7 +168,7 @@ const SCHEMA = z.strictObject({
   errors: z.array(z.strictObject({ when: cond, message: str })).optional(),
   health: z.strictObject({ path: str, params: strMap.optional(), headers: strMap.optional(), method: str.optional(), account: str.optional(), json: z.unknown().optional() }).optional(),
   effects: z.array(effectRule).optional(), money: z.boolean().optional(), redirects: z.enum(["none", "same_host"]).optional(),
-  tools: z.array(toolDecl).optional(), paginate: paginate.optional(),
+  tools: z.array(toolDecl).optional(), paginate: paginate.optional(), session: siteSession.optional(),
   runtime: z.enum(["node", "python"]).optional(), entry: str.optional(), uses: z.record(z.string(), z.unknown()).optional(),
   transport: z.enum(["stdio", "http"]).optional(), command: str.optional(), args: z.array(str).optional(),
   env: strMap.optional(), cwd: str.optional(), url: str.optional(), headers: strMap.optional(),
@@ -267,6 +285,7 @@ function crossCheck(def: ConnectorDef, expectedId: string | undefined): Issue[] 
       }
     }
   });
+  sessionIssues(def, issues);
   const refs: Array<{ path: PropertyKey[]; field: string }> = [];
   for (const [key, value] of Object.entries(def)) if (key !== "credentials" && key !== "uses") secretRefs(value, [key], refs);
   for (const { path, field } of refs) {
@@ -276,9 +295,43 @@ function crossCheck(def: ConnectorDef, expectedId: string | undefined): Issue[] 
   return issues;
 }
 
+/**
+ * The session block and its tools: templates that the tab can fill, a session for every via: session tool, and (first
+ * version) only reads go that way: the tool's declared effect, and the effect its request classifies as.
+ */
+function sessionIssues(def: ConnectorDef, issues: Issue[]): void {
+  const s = def.session;
+  for (const [name, value] of Object.entries(s?.headers ?? {})) {
+    for (const message of templateIssues(value)) issues.push({ path: ["session", "headers", name], message });
+  }
+  const tools = (def.tools ?? []).map((t, i) => ({ t, i })).filter(({ t }) => t.via === "session");
+  if (tools.length === 0) return;
+  const index = new EffectIndex();
+  index.rebuild([{ def, builtin: false }]);
+  for (const { t, i } of tools) {
+    if (s === undefined) {
+      issues.push({ path: ["tools", i, "via"], message: `tool ${t.name} is via: session, so the connector needs a session block (session: { site, headers })` });
+      continue;
+    }
+    if (t.effect !== undefined && t.effect !== "read") {
+      issues.push({ path: ["tools", i, "effect"], message: `tool ${t.name} is a ${t.effect}; via: session sends reads only in this version` });
+      continue;
+    }
+    const path = t.request.path.replace(/\{\{[^{}]*\}\}/g, "x");
+    const method = (t.request.method ?? "GET").toUpperCase();
+    let origin: string;
+    try { origin = resolveHost(def, path).origin; } catch { continue; }   // no host: reported elsewhere
+    const params = toParams(t.request.params).map(([k, v]) => [k, v.replace(/\{\{[^{}]*\}\}/g, "x")] as [string, string]);
+    const { effect } = index.classify({ origin, method, path, params, ...(t.request.headers ? { headers: t.request.headers } : {}), connector: def.id });
+    if (effect !== "read") {
+      issues.push({ path: ["tools", i, "request"], message: `tool ${t.name} (${method} ${t.request.path}) is classified as ${effect}; via: session sends reads only in this version (an effects rule can call it a read)` });
+    }
+  }
+}
+
 /** Keys only a kind: mcp definition has, and keys an mcp definition does not take (its tools come from the server). */
 const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "headers", "list", "exclude", "timeout_s", "idle_minutes", "remote", "oauth"] as const;
-const NOT_FOR_MCP = ["routes", "profiles", "auth", "defaults", "headers_allowed", "cache", "errors", "health", "money", "redirects", "tools", "runtime", "entry", "uses"] as const;
+const NOT_FOR_MCP = ["routes", "profiles", "auth", "defaults", "headers_allowed", "cache", "errors", "health", "money", "redirects", "tools", "runtime", "entry", "uses", "session"] as const;
 
 function mcpIssues(def: ConnectorDef & { expose?: unknown }, hostCount: number, issues: Array<{ path: PropertyKey[]; message: string }>): void {
   if (def.expose !== undefined) issues.push({ path: ["expose"], message: "expose was replaced by list and exclude (list: tools to show in the tool list; exclude: tools to hide entirely)" });

@@ -237,7 +237,7 @@ export function orderLookupHint(p: PreparedRequest): string {
 
 export const ORDER_INPUT: Record<string, InputField> = {
   symbol: { type: "string", required: true, description: "stock code (PDNO): 6 characters such as 005930, or an ETN code such as Q500001" },
-  side: { type: "string", required: true, enum: ["buy", "sell"], description: "buy or sell" },
+  side: { type: "string", required: true, enum: ["buy", "sell"] },
   order_type: { type: "string", required: true, enum: ["limit", "market"], description: "limit (ORD_DVSN 00) or market (01)" },
   quantity: { type: ["integer", "string"], required: true, description: "number of shares, a whole positive number" },
   price: { type: ["integer", "string"], description: "limit price in KRW, a whole positive number; required for limit, not allowed for market" },

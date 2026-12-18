@@ -19,8 +19,7 @@ export function readSpec(core: Core): ToolSpec {
     name: "browser_read",
     description: "Read a tab of the browser session into Markdown, as read_url reads a page: the page as the tab shows it now (its scripts run, "
       + "its frames in place), without navigating. data is the Markdown; long results come in parts: the next part comes from call_result "
-      + "{call_id, offset} (the same snapshot), never by sending the call again. mode article (default) is the main text, full the whole page. "
-      + 'images: "attach" adds the first max_images images as image blocks.',
+      + "{call_id, offset} (the same snapshot), never by sending the call again.",
     readOnly: true,
     view: true,
     viewOmit: ["fields", "where", "fmt"],
@@ -29,7 +28,7 @@ export function readSpec(core: Core): ToolSpec {
       ...BROWSER_COMMON_INPUT,
       mode: { type: "string", enum: ["article", "full"], description: "article (default): the main text only; full: the whole page." },
       images: { type: "string", enum: ["links", "none", "attach"], description: "links (default): Markdown image links; none; attach: image blocks as well." },
-      max_images: { type: "integer", description: `With images: "attach", how many images: 1-${MAX_IMAGES} (default ${DEFAULT_IMAGES}).` },
+      max_images: { type: "integer", description: `With images: "attach", how many of the first images: 1-${MAX_IMAGES} (default ${DEFAULT_IMAGES}).` },
       links: { type: "string", enum: [...LINKS_MODES], description: LINKS_DESCRIPTION },
     },
     handler: (a, t) => {

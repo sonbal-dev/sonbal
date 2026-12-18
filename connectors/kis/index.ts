@@ -255,7 +255,7 @@ async function quote(a: Params, ctx: ConnectorContext): Promise<Envelope> {
 
 const QUOTE_INPUT: Record<string, InputField> = {
   symbol: { type: "string", required: true, description: "domestic_stock: 6-digit code (005930). overseas_stock: ticker. domestic_futures: KRX futures code (A01612 = KOSPI200 futures Dec 2026; the old 101W12 style returns nothing). overseas_futures: series code (ESZ26)" },
-  market: { type: "string", enum: MARKETS, default: "domestic_stock", description: "domestic_stock (default), overseas_stock, domestic_futures or overseas_futures" },
+  market: { type: "string", enum: MARKETS, default: "domestic_stock" },
   exchange: EXCHANGE,
 };
 
@@ -315,7 +315,7 @@ const DAILY_INPUT: Record<string, InputField> = {
   symbol: { type: "string", required: true, description: "domestic_stock: 6-digit code (005930). domestic_index: index code (0001 KOSPI, 1001 KOSDAQ, 2001 KOSPI 200). overseas_stock: ticker" },
   start: { type: "string", description: "domestic only, first day (YYYY-MM-DD and other usual forms); default end minus 140 days. At most 100 bars come back per call" },
   end: { type: "string", description: "last day; default today in Korea. Overseas returns 100 bars ending at this day" },
-  market: { type: "string", enum: ["domestic_stock", "domestic_index", "overseas_stock"], default: "domestic_stock", description: "domestic_stock (default), domestic_index (KRX indexes) or overseas_stock" },
+  market: { type: "string", enum: ["domestic_stock", "domestic_index", "overseas_stock"], default: "domestic_stock", description: "domestic_stock, domestic_index (KRX indexes) or overseas_stock" },
   period: { type: "string", enum: ["D", "W", "M", "Y"], default: "D", description: "D, W, M or Y (Y: domestic only)" },
   adjusted: { type: "boolean", default: true, description: "true = KIS adjusted prices (수정주가: splits, rights issues and other capital changes; cash dividends are not adjusted, so this is not a total-return series)" },
   exchange: EXCHANGE,
@@ -475,7 +475,7 @@ export const kis: ConnectorModule = {
     return cont ? { tr_cont: cont } : {};
   },
   tools: {
-    quote: tool(QUOTE_INPUT, "Current price: domestic stock (default), overseas stock, domestic futures or overseas futures. Needs no account.", quote),
+    quote: tool(QUOTE_INPUT, "Current price of a domestic or overseas stock or futures contract. Needs no account.", quote),
     daily: tool(DAILY_INPUT, "Daily, weekly, monthly or yearly bars of a domestic stock, a KRX index (KOSPI, KOSDAQ, KOSPI 200) or an overseas stock (up to 100 bars per call).", daily),
     balance: tool(BALANCE_INPUT, "Own-account inquiry (balance, positions, deposit, assets) of the profile named in account; the profile's account number is filled in. Never places orders.", balance),
     order: tool(ORDER_INPUT,
@@ -488,7 +488,7 @@ export const kis: ConnectorModule = {
         + "order answer. On the real host it is a trade that waits for approval; account=paper (or a paper_<x> profile) cancels in paper trading without approval.",
       cancelOrder, "trade"),
     order_status: tool(STATUS_INPUT,
-      "Domestic stock orders and fills of the profile named in account (default today in Korea; up to the last 3 months), optionally "
+      "Domestic stock orders and fills of the profile named in account, optionally "
         + "for one stock code or order number. Use it to check an order whose outcome was unclear before sending anything again.",
       orderStatus),
   },

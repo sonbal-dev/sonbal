@@ -38,9 +38,9 @@ health:
 
 tools:
   - name: stock_price
-    description: "Daily prices of KRX-listed stocks from 금융위원회_주식시세정보; kind Securities = beneficiary certificates (수익증권), PreemptiveRightSecurities = warrants (신주인수권증권), PreemptiveRightCertificate = subscription rights (신주인수권증서) (response.body.items.item, a list, or one object when there is one row; totalCount in response.body: basDt, srtnCd, isinCd, itmsNm, mrktCtg, clpr close, vs change, fltRt %, mkp open, hipr, lopr, trqu volume, trPrc value, lstgStCnt shares, mrktTotAmt market cap). Data appears one business day later. The service must be approved for the key."
+    description: "Daily prices of KRX-listed stocks from 금융위원회_주식시세정보; kind Securities = beneficiary certificates (수익증권), PreemptiveRightSecurities = warrants (신주인수권증권), PreemptiveRightCertificate = subscription rights (신주인수권증서) (response.body.items.item, a list, or an object when one row; totalCount in response.body; fields: basDt, srtnCd, isinCd, itmsNm, mrktCtg, clpr close, vs change, fltRt %, mkp open, hipr, lopr, trqu volume, trPrc value, lstgStCnt shares, mrktTotAmt market cap). Data appears one business day later. The service must be approved for the key."
     input:
-      kind: { type: string, default: Stock, enum: [Stock, Securities, PreemptiveRightSecurities, PreemptiveRightCertificate], description: "Which table" }
+      kind: { type: string, default: Stock, enum: [Stock, Securities, PreemptiveRightSecurities, PreemptiveRightCertificate] }
       code: { type: string, description: "Short stock code (likeSrtnCd, prefix match), e.g. 005930" }
       name: { type: string, description: "Exact issue name (itmsNm), e.g. 삼성전자" }
       date: { type: string, description: "basDt, YYYYMMDD (one day)" }
@@ -52,7 +52,7 @@ tools:
       path: "/1160100/GetStockSecuritiesInfoService_V2/get{{kind}}PriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", itmsNm: "{{name}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: index_price
-    description: "Daily KRX index values from 금융위원회_지수시세정보 (Stock: KOSPI/KOSDAQ/KRX series, idxNm, idxCsf family, clpr, vs, fltRt, mkp, hipr, lopr, trqu, trPrc, lstgMrktTotAmt; Bond: bond indices with total-return, zero-reinvest, market-price indices, duration, convexity, ytm; DerivationProduct: derivative indices). The KRX OPEN API (krx connector) items moved here; KRX ends that API on 2027-01-29. Data appears one business day later (after 13:00). Rows are response.body.items.item (one object when there is one row), totalCount in response.body; all: true pages through."
+    description: "Daily KRX index values from 금융위원회_지수시세정보 (Stock: KOSPI/KOSDAQ/KRX series, idxNm, idxCsf family, clpr, vs, fltRt, mkp, hipr, lopr, trqu, trPrc, lstgMrktTotAmt; Bond: bond indices with total-return, zero-reinvest, market-price indices, duration, convexity, ytm; DerivationProduct: derivative indices). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
     input:
       kind: { type: string, default: Stock, enum: [Stock, Bond, DerivationProduct], description: "Stock (주가지수), Bond (채권지수), DerivationProduct (파생상품지수)" }
       index: { type: string, description: "Exact index name (idxNm), e.g. 코스피, 코스닥, 코스피 200" }
@@ -66,7 +66,7 @@ tools:
       path: "/1160100/GetMarketIndexInfoService_V2/get{{kind}}MarketIndex_V2"
       params: { resultType: json, idxNm: "{{index}}", likeIdxNm: "{{index_like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: listed_items
-    description: "KRX listed issue basics from 금융위원회_KRX상장종목정보 (basDt, srtnCd, isinCd, mrktCtg KOSPI/KOSDAQ/KONEX, itmsNm, crno corporate number, corpNm). The KRX OPEN API (krx connector) items moved here; KRX ends that API on 2027-01-29. Data appears one business day later (after 13:00). Rows are response.body.items.item (one object when there is one row), totalCount in response.body; all: true pages through."
+    description: "KRX listed issue basics from 금융위원회_KRX상장종목정보 (basDt, srtnCd, isinCd, mrktCtg KOSPI/KOSDAQ/KONEX, itmsNm, crno corporate number, corpNm). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
     input:
       code: { type: string, description: "Short code (likeSrtnCd, prefix match)" }
       isin: { type: string, description: "ISIN (isinCd)" }
@@ -81,7 +81,7 @@ tools:
       path: "/1160100/GetKrxListedInfoService_V2/getItemInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", isinCd: "{{isin}}", itmsNm: "{{name}}", likeItmsNm: "{{like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: product_price
-    description: "Daily prices of exchange-traded products from 금융위원회_증권상품시세정보 (ETF: clpr, vs, fltRt, nav, mkp, hipr, lopr, trqu, trPrc, mrktTotAmt, stLstgCnt, bssIdxIdxNm base index, bssIdxClpr, nPptTotAmt net assets; ETN: indcVal indicative value, indcValTotAmt; ELW: udasAstNm underlying, udasAstClpr). The KRX OPEN API (krx connector) items moved here; KRX ends that API on 2027-01-29. Data appears one business day later (after 13:00). Rows are response.body.items.item (one object when there is one row), totalCount in response.body; all: true pages through."
+    description: "Daily prices of exchange-traded products from 금융위원회_증권상품시세정보 (ETF: clpr, vs, fltRt, nav, mkp, hipr, lopr, trqu, trPrc, mrktTotAmt, stLstgCnt, bssIdxIdxNm base index, bssIdxClpr, nPptTotAmt net assets; ETN: indcVal indicative value, indcValTotAmt; ELW: udasAstNm underlying, udasAstClpr). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
     input:
       kind: { type: string, default: ETF, enum: [ETF, ETN, ELW], description: "Product type" }
       code: { type: string, description: "Short code (likeSrtnCd, prefix match)" }
@@ -97,7 +97,7 @@ tools:
       path: "/1160100/GetSecuritiesProductInfoService_V2/get{{kind}}PriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", isinCd: "{{isin}}", itmsNm: "{{name}}", likeItmsNm: "{{like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: bond_price
-    description: "Daily bond trading from 금융위원회_채권시세정보 (mrktCtg 국채전문유통/일반채권/소액채권, itmsNm, clprPrc, clprVs, clprBnfRt yield, mkpPrc, hiprPrc, loprPrc with yields, trqu, trPrc). The KRX OPEN API (krx connector) items moved here; KRX ends that API on 2027-01-29. Data appears one business day later (after 13:00). Rows are response.body.items.item (one object when there is one row), totalCount in response.body; all: true pages through."
+    description: "Daily bond trading from 금융위원회_채권시세정보 (mrktCtg 국채전문유통/일반채권/소액채권, itmsNm, clprPrc, clprVs, clprBnfRt yield, mkpPrc, hiprPrc, loprPrc with yields, trqu, trPrc). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
     input:
       code: { type: string, description: "Short code (likeSrtnCd, prefix match)" }
       isin: { type: string, description: "ISIN (isinCd)" }
@@ -112,7 +112,7 @@ tools:
       path: "/1160100/GetBondSecuritiesInfoService_V2/getBondPriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", isinCd: "{{isin}}", itmsNm: "{{name}}", likeItmsNm: "{{like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: derivative_price
-    description: "Daily futures and options from 금융위원회_파생상품시세정보 (prdCtg product, itmsNm, clpr, vs, mkp, hipr, lopr, sptPrc spot, stmPrc settlement, trqu, trPrc, opnint open interest; options also iptVlty implied volatility where given). Give a date: the whole table is large and an unfiltered Options call can time out. The KRX OPEN API (krx connector) items moved here; KRX ends that API on 2027-01-29. Data appears one business day later (after 13:00). Rows are response.body.items.item (one object when there is one row), totalCount in response.body; all: true pages through."
+    description: "Daily futures and options from 금융위원회_파생상품시세정보 (prdCtg product, itmsNm, clpr, vs, mkp, hipr, lopr, sptPrc spot, stmPrc settlement, trqu, trPrc, opnint open interest; options also iptVlty implied volatility where given). Give a date: the whole table is large and an unfiltered Options call can time out. Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
     input:
       kind: { type: string, default: StockFutures, enum: [StockFutures, Options], description: "StockFutures (all futures: 선물), Options (all options: 옵션)" }
       code: { type: string, description: "Short code (likeSrtnCd, prefix match)" }
@@ -128,7 +128,7 @@ tools:
       path: "/1160100/GetDerivativeProductInfoService_V2/get{{kind}}PriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", isinCd: "{{isin}}", itmsNm: "{{name}}", likeItmsNm: "{{like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: commodity_price
-    description: "Daily KRX commodity markets from 금융위원회_일반상품시세정보 (Oil: oilCtg, wtAvgPrcCptn/wtAvgPrcDisc weighted average prices, trqu, trPrc; Gold: 금 99.99_1kg and mini gold, clpr per gram, vs, fltRt, mkp, hipr, lopr, trqu, trPrc; CertifiedEmissionReduction: KAU/KCU emission allowances). The KRX OPEN API (krx connector) items moved here; KRX ends that API on 2027-01-29. Data appears one business day later (after 13:00). Rows are response.body.items.item (one object when there is one row), totalCount in response.body; all: true pages through."
+    description: "Daily KRX commodity markets from 금융위원회_일반상품시세정보 (Oil: oilCtg, wtAvgPrcCptn/wtAvgPrcDisc weighted average prices, trqu, trPrc; Gold: 금 99.99_1kg and mini gold, clpr per gram, vs, fltRt, mkp, hipr, lopr, trqu, trPrc; CertifiedEmissionReduction: KAU/KCU emission allowances). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
     input:
       kind: { type: string, default: Gold, enum: [Oil, Gold, CertifiedEmissionReduction], description: "Oil (석유), Gold (금), CertifiedEmissionReduction (배출권)" }
       code: { type: string, description: "Short code (likeSrtnCd, prefix match)" }

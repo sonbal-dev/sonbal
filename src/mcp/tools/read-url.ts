@@ -139,21 +139,19 @@ export function readUrlTool(core: Core): ToolSpec {
   return {
     name: "read_url",
     description: "Read a web page or document (HTML, PDF, HWPX, DOCX, XLSX, JSON, text) at an http(s) address into Markdown, "
-      + "from this machine with its own network. data is the Markdown; long results come in parts by characters: while page.next_offset is there, "
-      + "call again with offset=next_offset (later parts come from a 5-minute cache). steps lists every attempt, notes say what to keep in mind "
-      + "(cut results, fallbacks, a page that needs a browser). images: \"attach\" adds the first max_images images as image blocks; "
-      + "frames of the page are read in place. save: \"page.md\" writes the whole Markdown to a file; "
-      + "save_original: \"name\" keeps the received file itself (extension from its format; \"folder/\" keeps its own name).",
+      + "from this machine with its own network. data is the Markdown; long results come in character parts: while page.next_offset is set, "
+      + "call again with offset=next_offset (later parts come from a 5-minute cache). steps lists every attempt; notes say what to keep in mind "
+      + "(cut results, fallbacks, a page that needs a browser). Page frames are read in place. save: \"page.md\" writes the whole Markdown to a file.",
     input: {
       url: { type: "string", required: true, description: "http(s) address, at most 4096 characters." },
-      render: { type: "string", enum: ["auto", "always", "never"], description: "auto (default): read in a browser when the page needs one (JavaScript only, a bot check, a sign-in page): the user's own Chrome or Edge when its extension is paired, else this computer's dedicated browser; always; never. When the browser read fails, the server HTML comes back with a note." },
-      via: { type: "string", description: "auto (default); direct (no browser), browser or local (the browser at once, no direct read) force one route, for diagnosis; pc (on a hub: render on an attached PC only; an attached session's own PC fetches too); server (on a hub: the hub's own browser only); plugin:<id> (only that installed renderer plugin; installed ones also follow the built-in renderers in auto)." },
+      render: { type: "string", enum: ["auto", "always", "never"], description: "auto (default): a browser when the page needs one (JavaScript only, a bot check, a sign-in page): the user's own Chrome or Edge when its extension is paired, else this computer's dedicated browser. If the browser read fails, the server HTML comes back with a note." },
+      via: { type: "string", description: "auto (default); for diagnosis, force one route: direct (no browser), browser or local (the browser at once, no direct read); pc (hub: render on an attached PC only; an attached session's own PC fetches too); server (hub: the hub's own browser only); plugin:<id> (only that installed renderer plugin; in auto installed ones also follow the built-in renderers)." },
       mode: { type: "string", enum: ["article", "full"], description: "article (default): the main text only; full: the whole page." },
       images: { type: "string", enum: ["links", "none", "attach"], description: "links (default): Markdown image links; none; attach: image blocks as well." },
       links: { type: "string", enum: [...LINKS_MODES], description: LINKS_DESCRIPTION },
-      max_images: { type: "integer", description: `With images: "attach", how many images: 1-${MAX_IMAGES} (default ${DEFAULT_IMAGES}).` },
-      fresh: { type: "boolean", description: "true: read again instead of using the 5-minute cache (with the first part; later parts page through that read)." },
-      save_original: { type: ["string", "boolean"], description: "Keep the received file: a base name (the extension follows its format: report -> report.pdf), or a folder ending in / for its own name; true keeps its own name in the workspace. Same rules as save." },
+      max_images: { type: "integer", description: `With images: "attach", how many of the first images: 1-${MAX_IMAGES} (default ${DEFAULT_IMAGES}).` },
+      fresh: { type: "boolean", description: "true: skip the 5-minute cache (with the first part; later parts page through that read)." },
+      save_original: { type: ["string", "boolean"], description: "Keep the received file: a base name (extension from its format: report -> report.pdf), or a folder ending in / for its own name; true: its own name in the workspace. Same rules as save." },
     },
     readOnly: true,
     view: true,

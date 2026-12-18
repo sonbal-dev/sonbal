@@ -1,0 +1,125 @@
+sonbal: 1
+id: naverpresale
+kind: http
+title: "네이버페이 부동산 분양 (pre.land.naver.com)"
+category: korea
+docs: https://pre.land.naver.com/
+notes: "Pre-sale (분양) complexes of Naver Pay real estate, the site behind fin.land.naver.com's 분양 screens. Every address is a POST with a JSON body and answers {isSuccess, result}; reads need no sign-in, except recent (your recently viewed pre-sales, sent from your signed-in pre.land.naver.com tab). A pre-sale is two numbers: build_dtl_cd (preSaleComplexNumber) and supp_cd (announcementPreSaleSequence), both in search and schedule answers; naverland_search kind presales gives them too. Prices are in 원. Map boxes use the site's own order: top = west longitude, right = south latitude, bottom = east longitude, left = north latitude. sort is one of LATEST, PRESALE_STEP, NAME_ASC, HOUSE_DESC, PRICE_ASC, PRICE_DESC (POPULARITY for schedule). Unofficial; no public API document. describe(naverpresale, search) lists every address in the site's JS."
+hosts:
+  default: https://pre.land.naver.com
+session:
+  site: https://pre.land.naver.com
+  login: { url: "https://nid.naver.com/nidlogin.login?url=https%3A%2F%2Fpre.land.naver.com%2F" }
+headers_allowed: [content-type]
+effects:
+  - { match: { method: POST, path: "/api/complex/view" }, effect: write }
+  - { match: { method: POST, path: "/api/region/view" }, effect: write }
+  - { match: { method: POST, path: "/api/region/userView" }, effect: write }
+  - { match: { method: POST, path: "/api/location/*" }, effect: write }
+  - { match: { method: POST, path: "/api/user/auth/favorite" }, effect: write }
+  - { match: { method: POST, path: "/api/user/auth/notification" }, effect: write }
+  - { match: { method: POST, path: "/api/*" }, effect: read }
+cache: { ttl: 300 }
+limits:
+  enforce: "1/2s, 20/min"
+  documented: "No published limit (unofficial endpoint). Naver answers 429 to bursts, so Sonbal spaces requests: one per 2 seconds, 20 a minute; a request waits for its turn."
+errors:
+  - { when: { eq: { isSuccess: false } }, message: "네이버 분양 {{errorCode}}: {{message}}" }
+health: { method: POST, path: /api/region/sido, json: { bubdong_code: "00000" } }
+
+tools:
+  - name: search
+    description: "Search pre-sale complexes by name or place (result.list: preSaleComplexNumber = build_dtl_cd, latestAnnouncementPreSaleSequence = supp_cd, preSaleComplexName, legalDivisionName, preSaleRealestateType, status; hasNextPage, totalCount)."
+    input:
+      query: { type: string, required: true, description: "keyword, e.g. 롯데캐슬, 서초동" }
+      page: { type: integer, default: 1 }
+    request:
+      method: POST
+      path: /api/search/pre-sale
+      headers: { content-type: application/json }
+      json: { keyword: "{{query}}", page: "{{page}}", limit: "5" }
+
+  - name: detail
+    description: "One pre-sale: name, address, 법정동코드, min/max price, households, developer and builder, move-in month, 분양 step, homepage, model house, coordinates."
+    input:
+      build_dtl_cd: { type: string, required: true, description: "preSaleComplexNumber, e.g. 6028744" }
+      supp_cd: { type: string, required: true, description: "announcement sequence, e.g. 9049917" }
+    request:
+      method: POST
+      path: /api/complex/detail
+      headers: { content-type: application/json }
+      json: { build_dtl_cd: "{{build_dtl_cd}}", supp_cd: "{{supp_cd}}" }
+
+  - name: schedule
+    description: "Subscription schedule of one pre-sale (result.list: schdl_code such as 입주자모집공고, 특별공급청약접수, 1순위, 당첨자발표, 계약; start_ymd, end_ymd)."
+    input:
+      build_dtl_cd: { type: string, required: true }
+      supp_cd: { type: string, required: true }
+    request:
+      method: POST
+      path: /api/complex/schedule
+      headers: { content-type: application/json }
+      json: { build_dtl_cd: "{{build_dtl_cd}}", supp_cd: "{{supp_cd}}" }
+
+  - name: types
+    description: "Types and supply of one pre-sale (result.list per 평형: py_nm, supply and exclusive area, house_supp_cnt, supp_price 분양가, deposit_price, month_rent_price, rooms, floor plan image)."
+    input:
+      build_dtl_cd: { type: string, required: true }
+      supp_cd: { type: string, required: true }
+    request:
+      method: POST
+      path: /api/complex/scale
+      headers: { content-type: application/json }
+      json: { build_dtl_cd: "{{build_dtl_cd}}", supp_cd: "{{supp_cd}}" }
+
+  - name: nearby
+    description: "Pre-sales near one pre-sale (same type), with price ranges and steps. bubdong_code and bclass come from detail."
+    input:
+      build_dtl_cd: { type: string, required: true }
+      supp_cd: { type: string, required: true }
+      bubdong_code: { type: string, required: true, description: "법정동코드 from detail, e.g. 1165010800" }
+      bclass: { type: string, default: "IA01", description: "type code from detail (IA01 아파트)" }
+    request:
+      method: POST
+      path: /api/complex/nearby
+      headers: { content-type: application/json }
+      json: { build_dtl_cd: "{{build_dtl_cd}}", supp_cd: "{{supp_cd}}", bubdong_code: "{{bubdong_code}}", bclass: "{{bclass}}" }
+
+  - name: schedule_list
+    description: "Pre-sales nationwide or in one region, newest or most popular first (result.list with build_dtl_cd, supp_cd, build_nm, address, min/max price, step; has_next_page, total_count)."
+    input:
+      region: { type: string, default: "0000000000", description: "법정동코드; 0000000000 = 전국, 1100000000 = 서울" }
+      sort: { type: string, default: "LATEST", enum: [LATEST, POPULARITY, PRESALE_STEP, NAME_ASC, HOUSE_DESC, PRICE_ASC, PRICE_DESC] }
+      page: { type: integer, default: 1 }
+      limit: { type: integer, default: 10 }
+    request:
+      method: POST
+      path: /api/home/preSaleScheduleList
+      headers: { content-type: application/json }
+      json: { bubdong_code: "{{region}}", sort: "{{sort}}", page: "{{page}}", limit: "{{limit}}" }
+
+  - name: map
+    description: "Pre-sales inside a map box (result.list with build_dtl_cd, supp_cd, name, prices, step, coordinates). Give the box as west/east longitude and south/north latitude."
+    input:
+      west: { type: string, required: true, description: "west longitude, e.g. 127.01" }
+      east: { type: string, required: true }
+      south: { type: string, required: true, description: "south latitude, e.g. 37.45" }
+      north: { type: string, required: true }
+      zoom: { type: string, default: "13" }
+    request:
+      method: POST
+      path: /api/map/complex
+      headers: { content-type: application/json }
+      json: { top: "{{west}}", right: "{{south}}", bottom: "{{east}}", left: "{{north}}", zoom: "{{zoom}}", bclass: "", supp_proc_step: "", supp_sclass: "", schdl_cd: "", bankbook_info: "", brand_cd: "", min_price: "", max_price: "", min_scale: "", max_scale: "", min_house_count: "", max_house_count: "", mvi_ymd: "", bubdong_code: "0000000000", subs_type: "" }
+
+  - name: recent
+    description: "Pre-sales and complexes you viewed recently on Naver real estate (from your signed-in tab)."
+    via: session
+    input:
+      page: { type: integer, default: 0 }
+      limit: { type: integer, default: 20 }
+    request:
+      method: POST
+      path: /api/user/recentView
+      headers: { content-type: application/json }
+      json: { page: "{{page}}", limit: "{{limit}}", userChannelType: "PC" }

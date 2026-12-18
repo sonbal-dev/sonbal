@@ -25,7 +25,7 @@ function exampleArgs(input: Record<string, InputField> | undefined): Record<stri
   return out;
 }
 
-type ToolInfo = { name: string; description: string; effect: string; input: Record<string, InputField> };
+type ToolInfo = { name: string; description: string; effect: string; input: Record<string, InputField> } | { name: string; summary: string; effect: string; args: string[] };
 
 /** A hub: an MCP server on attached PCs, its PCs and tools; with a tool, that tool's input schema. */
 function describeRemote(id: string, remote: RemoteTool[], toolArg: string | undefined): Envelope {
@@ -115,6 +115,7 @@ function describeBundle(core: Core, c: LoadedConnector, tools: ToolInfo[], first
       source_order: sourceText,
       ...(warnings ? { warnings } : {}),
       tools,
+      ...(tools.some((x) => "summary" in x) ? { tools_note: `These tools are in your tool list with their full description and inputs; describe("${def.id}", tool: "<name>") shows one here in full.` } : {}),
       examples: first ? [{ tool: first.name, args: exampleArgs(c.module.tools?.[first.tool]?.input) }] : [],
     },
   };
@@ -151,7 +152,7 @@ export function describeTool(core: Core): ToolSpec {
       + "limits, its tools with their effect, and example calls.",
     input: {
       connector: { type: "string", required: true, description: "Connector id, e.g. from find." },
-      tool: { type: "string", description: "One tool of an external MCP server connector (its exposed name, or the server's own): shows its full input schema." },
+      tool: { type: "string", description: "One of the connector's tools (its listed name, or an MCP server's own name): shows it in full." },
       search: { type: "string", description: "Words to look up in the connector's list of API functions (name, id, path, group, fields; Korean or English), e.g. \"체결 내역\" or \"balance\": answers the matching functions with their path, method, id and request fields." },
     },
     readOnly: true,
@@ -169,9 +170,25 @@ export function describeTool(core: Core): ToolSpec {
       if (typeof a.search === "string") return describeSearch(id, c.module.catalog, a.search, c.module.catalogInfo);
       const stored = core.vault.list(id);
       const exposed = core.registry.exposedTools().filter((e) => e.id === id);
-      const tools = exposed.map((e) => {
+      const toolArg = typeof a.tool === "string" ? a.tool : undefined;
+      const full = (e: { name: string; tool: string }) => {
         const t = c.module.tools?.[e.tool];
         return { name: e.name, description: t?.description ?? "", effect: t?.effect ?? "read", input: t?.input ?? {} };
+      };
+      // A tool already in the client's tool list carries its description and inputs there: here it is named with its
+      // first sentence and argument names only, and describe(id, tool) gives it in full (nothing is lost, only not said twice).
+      const exposure = core.config.get().tools.exposure;
+      const listed = exposure === "all" || (exposure === "auto" && core.registry.usable(id));
+      const picked = toolArg !== undefined && def.kind !== "mcp" ? exposed.filter((e) => e.name === toolArg || e.tool === toolArg) : exposed;
+      if (toolArg !== undefined && def.kind !== "mcp" && picked.length === 0) {
+        return fail(`${id} has no tool ${toolArg}.`, "bad_request", { next_steps: [`describe("${id}") lists its tools.`] });
+      }
+      const short = listed && toolArg === undefined;
+      const tools = picked.map((e) => {
+        const f = full(e);
+        if (!short) return f;
+        const first = /^[\s\S]*?[.;](?=\s|$)/.exec(f.description)?.[0] ?? f.description;
+        return { name: f.name, summary: first, effect: f.effect, args: Object.keys(f.input) };
       });
       const examples: Array<{ tool: string; args: Record<string, unknown> }> = [];
       if (def.kind === "bundle") return describeBundle(core, c, tools, exposed[0]);
@@ -238,7 +255,9 @@ export function describeTool(core: Core): ToolSpec {
               how: `describe {"connector": "${id}", "search": "<words>"} lists matching functions (path, method, id, request fields); call them with get or send.`,
             },
           } : {}),
-          tools, examples, effects: def.effects ?? [],
+          tools,
+          ...(short && tools.length > 0 ? { tools_note: `These tools are in your tool list with their full description and inputs; describe("${id}", tool: "<name>") shows one here in full.` } : {}),
+          examples, effects: def.effects ?? [],
           ...(def.paginate ? { paginate: { ...def.paginate, use: "all: true on get or a read tool of this connector fetches every page (max_pages, default 50)." } } : {}),
         },
       };

@@ -272,21 +272,21 @@ function whenMissingOf(action: string, a: Record<string, unknown>): (() => Brows
 export function tabsSpec(core: Core): ToolSpec {
   return {
     name: "browser_tabs",
-    description: "The tabs of the browser session. Actions: new <url> (a new tab, opened and loaded, now the current tab), use <tab> (make a tab "
-      + "current), take <tab> [force] (take the user's tab, or with force another session's, and make it the current tab; starts the browser if no session is open), release <tab> (give a taken tab back, it stays "
+    description: "The browser session's tabs. Actions: new <url> (opens and loads a tab, now current), use <tab> (make it "
+      + "current), take <tab> [force] (take the user's tab, or another session's, and make it current; starts the browser if no session is open), release <tab> (give a taken tab back; it stays "
       + "open), close <tab>, reload [tab], show [tab] (bring the window forward; Windows may keep it behind), list [all] (this session's tabs, or "
-      + "every tab of the browser with its owner; all starts the browser if no session is open), events [since] (what happened in the browser), status (the call line, tabs, engines and link: "
-      + "check it before sending a call again after a time-out; on a hub it also names the browser the session is bound to), use_node <node> (hub only: drive the browser of the attached PC called <node>, or of the hub itself with server; the old browser's session ends), quiet on|off (quiet mode for the whole session: no engine runs on a quiet tab and no Runtime.enable reaches the page; sites in browser.quiet_sites are quiet always), end (end the session), reset (restart this session's engines; the tabs stay). "
+      + "every browser tab with its owner; all starts the browser if no session is open), events [since] (what happened in the browser), status (the call line, tabs, engines and link; "
+      + "check it before sending a call again after a time-out; on a hub it also names the session's bound browser), use_node <node> (hub only: drive the browser of attached PC <node>, or the hub's own with server; the old browser's session ends), quiet on|off (whole session: no engine runs on a quiet tab, no Runtime.enable reaches the page; sites in browser.quiet_sites are always quiet), end (end the session), reset (restart this session's engines; tabs stay). "
       + "list, events, status, end and reset answer at once, even while another call runs; the rest wait in the session's line.",
     readOnly: false,
     input: {
-      action: { type: "string", enum: [...ACTIONS], description: "What to do.", required: true },
+      action: { type: "string", enum: [...ACTIONS], required: true },
       ...BROWSER_COMMON_INPUT,
       tab: { type: "integer", description: "The tab to act on (browser_tabs list). use, take, release and close need it; reload and show act on the session's current tab when it is omitted." },
       url: { type: "string", description: "new: the address to open." },
       force: { type: "boolean", description: "take: also take a tab another session holds." },
       all: { type: "boolean", description: "list: every tab of the browser, not only this session's." },
-      value: { type: "string", enum: ["on", "off"], description: "quiet: on or off." },
+      value: { type: "string", enum: ["on", "off"], description: "For quiet." },
       node: { type: "string", description: "use_node: the name of an attached PC with a browser, or server for the hub's own browser." },
       since: { type: "integer", description: "events: only the events after this sequence number (the `last` of an earlier answer)." },
     },

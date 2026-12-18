@@ -2,32 +2,32 @@
 import { BRAND } from "../brand.js";
 import type { Core } from "../core/index.js";
 
-export const INSTRUCTIONS: string = `${BRAND.product} calls web APIs for you with the user's own keys, logins and network. Keys stay in the user's local vault; you never see or handle their values, and answers have them masked.
+export const INSTRUCTIONS: string = `${BRAND.product} calls web APIs with the user's own keys, logins and network. Keys stay in the user's local vault; you never see their values, and answers mask them.
 
 Basic flow:
-1. find("<keywords>") to search connectors (APIs) and their tools.
-2. describe(connector) for its paths, examples, limits, tools and whether its keys are registered.
-3. get(connector, path, params) for reads, or a connector's own tool (named <connector>_<tool>). A tool missing from your list can still be run with use("<name>", {args}).
+1. find("<keywords>") searches connectors (APIs) and their tools.
+2. describe(connector): paths, examples, limits, tools, whether its keys are registered.
+3. get(connector, path, params) for reads, or a connector tool (<connector>_<tool>). A tool missing from your list still runs with use("<name>", {args}).
    Several reads at once: batch({calls: [{tool, args}]}), up to 20 in parallel.
 
 Results:
-- Long answers come in parts: while page.next_offset is set, call again with offset=<next_offset>; do not conclude from the first part. fields, where, fmt, max_chars and save narrow, reshape or store an answer; all: true fetches every page (pages.complete false: follow pages.hint); account picks a key profile (connector tools list these by name only; help("overview")).
-- Never repeat a write to see more of its answer; its full response is kept in the audit log (audit_query).
-- Every answer says its source, endpoint, retrieved_at and audit_id. In replies cite the endpoint URL (not a connector name or audit_id), give retrieved_at as the time read, and put data tables in the reply (a saved file is extra).
+- Long answers come in parts: while page.next_offset is set, call again with offset=<next_offset>; do not conclude from the first part. fields, where, fmt, max_chars and save narrow, reshape or store an answer; all: true fetches every page (pages.complete false: follow pages.hint); account picks a key profile (connector tools list these by name only; help("overview")). Rows sharing their keys may come as a table {columns, rows} (page.format).
+- Never repeat a write to see more of its answer; its full response is in the audit log (audit_query).
+- Every answer says its source, endpoint, retrieved_at (local time with offset) and audit_id. In replies cite the endpoint URL (not a connector name or audit_id), give retrieved_at as the time read, and put data tables in the reply (a saved file is extra).
 
-Failures come back as ok:false with cause. Follow the answer's next_steps and alternatives (other connectors of the same category; say so when you switch source). Never replace a failed value silently with one from memory. rate_limited carries retry_in_s. A Sonbal problem you or the user hit (confusing answer, missing feature, workaround): note it once with feedback(text, kind).
+Failures come back as ok:false with cause. Follow next_steps and alternatives (same-category connectors; say so when you switch source). Never silently replace a failed value with one from memory. rate_limited carries retry_in_s. A Sonbal problem you or the user hit (confusing answer, missing feature, workaround): note it once with feedback(text, kind).
 
-Keys: when a connector is not_configured, call secret_request(connector); it opens a key entry page for the user (or returns its address). Only if the user has already pasted a key into the chat, store it with secret_set instead of repeating it.
+Keys: for a not_configured connector call secret_request(connector); it opens a key entry page for the user (or returns its address). Only if the user already pasted a key into the chat, store it with secret_set instead of repeating it.
 
-Writes: get only sends requests classified as reads. Use send(connector, path, method, ...) for anything that changes state.
+Writes: get only sends requests classified as reads; send(connector, path, method, ...) for anything that changes state.
 Trades (orders, cancels, transfers on a real-money host) wait for the user's approval. On needs_approval do not send again: read the outcome with approval_result(id). help("approvals") explains.
-If an answer says still_running, do not send the call again: its result comes with your next call (late_results) or from call_result(call_id).
+On still_running do not send the call again: its result comes with your next call (late_results) or from call_result(call_id).
 
 Adding APIs: connector_add(id, definition) from a small YAML definition.
 
 Web pages: read_url(url) reads a page or document (HTML, PDF, HWPX, DOCX, XLSX) into Markdown from the user's own network, in character parts (follow page.next_offset). images: "attach" or read_image(url) returns image blocks. Use read_url, not curl or another HTTP client, for pages, files and a site's JSON endpoints: it waits its turn per site, and it stops requesting a site that blocked this network. One page of a site at a time.
 
-Browser: browser, browser_run and browser_read drive the user's own Chrome (their sign-ins) for pages that need clicks or a login; help("browser").
+Browser: browser, browser_run and browser_read drive the user's own Chrome (their sign-ins) for pages needing clicks or a login; help("browser").
 Realtime: realtime_subscribe/realtime_read stream live quotes and fills; help("realtime").
 
 Settings: config(get|set|remove, key, value) for config.yaml (its description names the other settings).

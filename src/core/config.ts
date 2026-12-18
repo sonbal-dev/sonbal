@@ -56,6 +56,8 @@ export interface Config {
     file_urls: "allow" | "deny";
     /** Whether browser control may not open this daemon's admin page (B2, 9.4). Off: it may (decision 4, J9). Set by the user only. */
     block_admin: boolean;
+    /** Whether a connector's tab request that finds the site signed out signs in by the connector's session.login and sends again (design 2026-12-19-session-auto-login). */
+    site_auto_login: boolean;
     /** Which agent-browser build runs: the pinned one, or the newest (falls back to the pinned one if it will not start). User only. */
     engines: { agent_browser: "pinned" | "latest" };
     /** The folders uploads may come from (B2, 7.5); empty: any file outside the home (its workspace exempt). User only. */
@@ -111,7 +113,7 @@ export const DEFAULT_CONFIG: Config = {
   web: { max_bytes: 52_428_800, browser: { path: "", tabs: 4, downloads_dir: "", use: "auto", exclude: [], launch: true }, block_rest_minutes: 30, renderers: [] },
   browser: {
     dialogs: { timeout_ms: 3000, ask_timeout_ms: 60_000, pre_attach: "report", loop: "blank", alert: "accept", confirm: "accept", prompt: "accept", beforeunload: "accept", sites: {} },
-    popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", block_admin: false, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false },
+    popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", block_admin: false, site_auto_login: true, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false },
   },
   calls: { budget: { "claude-code": { wait_s: 90, answer_s: 170 }, codex: { wait_s: 90, answer_s: 170 }, default: { wait_s: 20, answer_s: 50 } } },
   audit: { reads: "summary", writes: "full", retention_days: 365, fsync: "writes" },
@@ -217,6 +219,7 @@ const makeSchema = (strict: boolean) => {
       interstitial: z.enum(["blank", "report"]).optional(),
       file_urls: z.enum(["allow", "deny"]).optional(),
       block_admin: z.boolean().optional(),
+      site_auto_login: z.boolean().optional(),
       engines: section({ agent_browser: z.enum(["pinned", "latest"]).optional() }),
       upload_dirs: z.array(uploadDir).optional(),
       quiet_sites: z.array(quietSite).optional(),

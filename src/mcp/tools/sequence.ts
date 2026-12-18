@@ -27,14 +27,14 @@ const hasSecret = (core: Core, v: unknown): boolean =>
 export function sequenceTool(core: Core, toolset: Toolset): ToolSpec {
   return {
     name: "sequence",
-    description: `Run up to ${SEQUENCE_MAX} calls one after another, in order, and stop at the first failure: `
+    description: `Run up to ${SEQUENCE_MAX} calls in order, one by one, stopping at the first failure: `
       + 'sequence({"calls": [{"tool": "get", "args": {...}}, {"tool": "send", "args": {"body": {"price": {"$ref": "0.data.price"}}}}]}). '
-      + 'An argument written as {"$ref": "<i>.<path>"} (the whole value) is replaced by a value of step i\'s answer, e.g. "0.data.price" or "1.data.rows[0].id"; '
-      + "i must be an earlier step. Any tool may be a step, writes and trades too (a trade waits for approval and stops the sequence there); a step cannot be sequence. "
+      + 'An argument whose whole value is {"$ref": "<i>.<path>"} gets that value of earlier step i\'s answer, e.g. "0.data.price" or "1.data.rows[0].id". '
+      + "Any tool except sequence may be a step, writes and trades too (a trade waits for approval and stops the sequence there). "
       + "A step with optional: true may fail without stopping the rest, except needs_approval and outcome_unknown, which always stop it. "
       + "A $ref whose value holds a registered key is refused (bad_request): keys are not passed between steps. "
       + "Answer: {ok, sequence_id, ran, stopped_at?, stopped_because?, data: [{i, tool, ok, ...}]}; steps that did not run are {cause: \"not_executed\"}. "
-      + "Unlike batch (reads only, all at once, in parallel) steps run one by one and depend on each other. "
+      + "Unlike batch (reads only, in parallel) steps can depend on each other. "
       + "View options (save, fields, where, max_chars, offset, fmt) go next to calls, not inside a step; a step carrying one is refused. "
       + "If it answers still_running, read the finished steps and the result with call_result; do not send it again.",
     input: {

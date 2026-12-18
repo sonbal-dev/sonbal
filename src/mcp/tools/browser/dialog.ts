@@ -78,7 +78,7 @@ export function dialogSpec(core: Core): ToolSpec {
       + "config's), list (the open dialogs). It answers at once, even while the call that hit the dialog holds the line.",
     readOnly: false,
     input: {
-      action: { type: "string", enum: [...ACTIONS], description: "What to do.", required: true },
+      action: { type: "string", enum: [...ACTIONS], required: true },
       session: BROWSER_COMMON_INPUT.session!,
       dialog_id: { type: "string", description: "answer: the dialog to answer (from needs_decision, or list)." },
       accept: { type: "boolean", description: "answer: true accepts (OK), false dismisses (Cancel)." },

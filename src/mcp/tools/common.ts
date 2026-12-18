@@ -39,6 +39,20 @@ export const ACCOUNT_FIELD: InputField = {
   type: "string", description: "Key profile; default when omitted.",
 };
 
+/** get / send: where the request leaves from (design 2026-12-19-session-auto-login). */
+export const FROM_FIELD: InputField = {
+  type: "string", enum: ["session", "direct"],
+  description: "session: send from the connector's signed-in site tab in the user's Chrome (for addresses that need the site's sign-in); direct: from Sonbal. Default: the connector's session.default, else direct.",
+};
+
+/** Whether a get / send goes from the connector's site tab: `from`, else the connector's session.default. */
+export function fromSession(core: Pick<Core, "registry">, a: Record<string, unknown>): { site?: true } {
+  if (a.from === "session") return { site: true };
+  if (a.from === "direct") return {};
+  const id = typeof a.connector === "string" ? a.connector : "";
+  return core.registry.get(id)?.def.session?.default === true ? { site: true } : {};
+}
+
 export const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export function fail(error: string, cause: Cause, extra: Record<string, unknown> = {}): Envelope {

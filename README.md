@@ -55,6 +55,8 @@ to retry and which other source to try. `help()` lists the topics.
 
 ## Documents
 
+- [docs/agent-instructions.md](docs/agent-instructions.md): what to add to `CLAUDE.md`, `AGENTS.md` or claude.ai
+  preferences so your assistant uses Sonbal first and fetches to the end
 - [docs/connectors.md](docs/connectors.md): built-in connectors, profiles, key expiry, sign-in (OAuth 2), order
   tools, realtime
 - [docs/web-reading.md](docs/web-reading.md): `read_url`, the browser extension, the dedicated browser, site rules

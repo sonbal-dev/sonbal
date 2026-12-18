@@ -2,6 +2,10 @@
 // (주간 아파트 시계열, 월간 주택 시계열, 월간 오피스텔 시계열) is the source: the newest file from the 통계 자료실 list, kept in
 // memory until a newer one is listed. The 데이터허브 JSON (data-api.kbland.kr) answers only when the file cannot be
 // read, for the weekly apartment sale/jeonse indices, and the answer says so.
+//
+// kbland_listings: a complex's 매물 list, sent from the user's signed-in kbland.kr tab (the connector's session block;
+// design 2026-12-18-browser-session-requests), with the body the site itself sends (confirmed in a signed-in Chrome on
+// 2026-12-18: without 중복타입 the server answers 30500, without the token it resets the connection).
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
@@ -17,6 +21,15 @@ const INPUT: Record<string, InputField> = {
   to: { type: "string", description: "Last date" },
   source: { type: "string", default: "auto", enum: ["auto", "excel", "json"], description: "auto: the xlsx, and the 데이터허브 JSON only when the xlsx fails (weekly 매매지수/전세지수); excel or json: that one only" },
 };
+
+const LISTINGS_INPUT: Record<string, InputField> = {
+  complex: { type: "integer", required: true, description: "단지기본일련번호 (from kbland_search)" },
+  kind: { type: "string", default: "1", enum: ["1", "2", "3"], description: "매물거래구분: 1 매매, 2 전세, 3 월세" },
+  area: { type: "integer", description: "면적일련번호 (from kbland_types); omitted: every 주택형" },
+  page: { type: "integer", default: 1, description: "페이지번호, from 1" },
+  size: { type: "integer", default: 20, description: "페이지목록수, 1 to 50" },
+};
+const LISTINGS_MAX = 50;
 
 const MAX_COLUMNS = 40;
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -207,8 +220,39 @@ async function fromJson(ctx: ConnectorContext, a: Record<string, unknown>): Prom
   };
 }
 
+/** kbland_listings: one page of the complex's 매물 as {page, pages, rows}. */
+async function listings(args: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
+  const v = validateInput(LISTINGS_INPUT, args);
+  if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
+  const a = v.value as { complex: number; kind: string; area?: number; page: number; size: number };
+  if (a.size < 1 || a.size > LISTINGS_MAX) return { ok: false, cause: "bad_request", error: `size is 1 to ${LISTINGS_MAX} (got ${a.size}); nothing was sent.` };
+  if (a.page < 1) return { ok: false, cause: "bad_request", error: `page starts at 1 (got ${a.page}); nothing was sent.` };
+  const env = await ctx.get("kbland", "/land-property/propList/main", {
+    method: "POST", site: true,
+    body: {
+      단지기본일련번호: a.complex, 매물종별구분: "01", 매물거래구분: a.kind, 면적일련번호: a.area !== undefined ? String(a.area) : "",
+      페이지번호: a.page, 페이지목록수: a.size, 정렬타입: "date", 중복타입: "01",
+    },
+  });
+  if (!env.ok) return env;
+  const data = isObj(env.data) && isObj(env.data.dataBody) && isObj(env.data.dataBody.data) ? env.data.dataBody.data : undefined;
+  if (data === undefined || !Array.isArray(data.propertyList)) {
+    return { ...env, ok: false, cause: "upstream_error", error: "KB부동산 answered without dataBody.data.propertyList (the site may have changed its answer)." };
+  }
+  return { ...env, data: { page: data["페이지번호"] ?? a.page, pages: data["페이지개수"] ?? null, rows: data.propertyList } };
+}
+
 export const kbland: ConnectorModule = {
   tools: {
+    listings: {
+      description: "매물 (listings) of a complex as kbland.kr shows them to a signed-in user, one page as {page, pages, rows}. "
+        + "Sent from the user's own kbland.kr tab in Chrome (their KB sign-in). Signed out, Sonbal signs in with the user's Naver sign-in in Chrome and sends again; when that needs the user it answers needs_user, they sign in there and you call again. "
+        + "Row fields: 매물일련번호, 매물거래구분명 (매매/전세/월세), 매매가 / 전세가 / 월세보증금·월세가 (만원), 해당층구분·해당층수, 건물동명, 전용면적·공급면적 (㎡), "
+        + "방수·욕실수, 등록년월일·확인년월일, 특징광고내용, 중개업소명·중개업소주소·대표자명·전화, 매물유입구분명. Newest first (정렬타입 date), duplicates merged (중복타입 01).",
+      input: LISTINGS_INPUT,
+      effect: "read",
+      handler: listings,
+    },
     series: {
       description: "A KB부동산 time series in full from the newest published xlsx (주간 아파트, 월간 주택, 월간 오피스텔 시계열): one sheet, the columns asked for, as {columns: [date, ...], rows}. Weekly back to 2008, monthly back to 1986 (sheet by sheet). The file is downloaded once and kept until a newer one is listed. A wrong sheet or column name lists the choices.",
       input: INPUT,

@@ -219,7 +219,7 @@ export function orderLookupHint(p: PreparedRequest): string {
 
 export const ORDER_MARKET = {
   type: "string", enum: ORDER_MARKETS, default: "um",
-  description: "spot, um (USDS-M futures, default), cm (COIN-M futures), pm_um or pm_cm (Portfolio Margin USDS-M / COIN-M; no testnet)",
+  description: "spot, um (USDS-M futures), cm (COIN-M futures), pm_um or pm_cm (Portfolio Margin USDS-M / COIN-M; no testnet)",
 } as const;
 export const ORDER_ID = { type: ["string", "integer"], description: "Binance's order id (orderId); give this or client_order_id" } as const;
 export const CLIENT_ORDER_ID = { type: "string", description: "the client order id (newClientOrderId of the order, e.g. ap<approval id>); give this or order_id" } as const;

@@ -54,7 +54,7 @@ export function readPathOf(params: unknown): string | undefined {
 
 export type JobHandler = (args: unknown) => Promise<unknown>;
 /** The jobs of a PC: the four basic kinds (always) and the web kinds of createWebJobHandlers (registered when attached). */
-export type JobHandlers = Partial<Record<"notify" | "save_file" | "open_url" | "read_file" | "browser.read" | "browser.open" | "browser.control" | "site.request" | "web.fetch" | "mcp.call", JobHandler>>;
+export type JobHandlers = Partial<Record<"notify" | "save_file" | "open_url" | "read_file" | "browser.read" | "browser.open" | "browser.control" | "browser.site_fetch" | "site.request" | "web.fetch" | "mcp.call", JobHandler>>;
 
 export interface JobHandlerDeps {
   /** The hub's origin (see hubUrl): `open_url` opens only addresses on it, or on `publicOrigin`. */

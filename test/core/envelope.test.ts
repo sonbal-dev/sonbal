@@ -27,6 +27,14 @@ describe("render", () => {
     expect(calls).toBeGreaterThan(1);
   });
 
+  it("fields apply to a short list's rows, not to a bigger list nested in one of them", () => {
+    const copy = (i: number) => ({ articleNumber: String(i), brokerageName: "x".repeat(40), priceInfo: { dealPrice: i } });
+    const row = (n: string) => ({ representativeArticleInfo: { articleNumber: n }, duplicatedArticleInfo: { articleInfoList: Array.from({ length: 16 }, (_, i) => copy(i)) } });
+    const out = parse(render({ ok: true, data: { total: 789, rows: [row("1"), row("2")] } }, { fields: ["representativeArticleInfo"] }, r()));
+    expect(out.page.list_path).toBe("data['rows']");
+    expect(out.data.rows).toEqual([{ representativeArticleInfo: { articleNumber: "1" } }, { representativeArticleInfo: { articleNumber: "2" } }]);
+  });
+
   it("applies fields and where to the rows of a short list of wide records (e.g. a one-market ticker)", () => {
     const wide = (m: string): Record<string, unknown> => ({ market: m, trade_price: 1, ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`k${i}`, i])) });
     const env = { ok: true, data: [wide("KRW-BTC")] };
@@ -73,6 +81,25 @@ describe("render", () => {
     expect(out.data.response.body.items.item).toEqual([{ basDt: "20261116", clpr: "1" }]);
     expect(out.data.response.header).toEqual({ resultCode: "00" });
     expect(out.page.list_path).toBe("data['response']['body']['items']['item']");
+  });
+
+  it("auto shows a provider's uniform rows as a table and leaves the defaults out; mixed rows and Sonbal's own lists stay JSON", () => {
+    const red = new Redactor();
+    const rows = Array.from({ length: 12 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, "0")}`, value: i }));
+    const base = { ok: true, endpoint: "GET https://x.test/s", http_status: 200, cached: false, effect: "read" as const,
+      retrieved_at: { utc: "2026-12-18T00:00:00Z", local: "2026-12-18T09:00:00+09:00" } };
+    const t = JSON.parse(render({ ...base, data: rows } as never, {}, red));
+    expect(t.data.columns).toEqual(["date", "value"]);
+    expect(t.data.rows[11]).toEqual(["2026-12-12", 11]);
+    expect(t.page.format).toContain("table");
+    expect(t.retrieved_at).toBe("2026-12-18T09:00:00+09:00");
+    expect([t.http_status, t.cached, t.effect]).toEqual([undefined, undefined, undefined]);
+    const mixed = JSON.parse(render({ ...base, data: [...rows, { date: "x" }] } as never, {}, red));
+    expect(Array.isArray(mixed.data)).toBe(true);
+    const own = JSON.parse(render({ ok: true, data: rows } as never, {}, red));
+    expect(Array.isArray(own.data)).toBe(true);
+    const small = JSON.parse(render({ ...base, data: rows.slice(0, 2) } as never, {}, red));   // too few rows to gain
+    expect(Array.isArray(small.data)).toBe(true);
   });
 
   it("supports where, fields and table views", () => {

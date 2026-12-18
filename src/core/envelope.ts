@@ -166,6 +166,16 @@ function locate(
       if (list !== null && Array.isArray(rows) && rows.some((r) => isObj(r) && fields.some((k) => k in r))) path = [...path, ...list];
     }
   }
+  // A list nested in the rows of a short list (each 매물 carries its other 중개사' copies) can outweigh it, while the
+  // fields name keys of the outer rows: the nearest enclosing list whose rows have them is the one meant.
+  if (path !== null && fields) {
+    const has = (v: unknown) => Array.isArray(v) && v.some((r) => isObj(r) && fields.some((k) => k in r));
+    if (!has(getAt(data, path))) {
+      for (let n = path.length - 1; n >= 0; n--) {
+        if (has(getAt(data, path.slice(0, n)))) { path = path.slice(0, n); break; }
+      }
+    }
+  }
   return path;
 }
 
@@ -215,7 +225,30 @@ export function narrow(env: Envelope, fields: string[] | undefined, where: Recor
  * `main` names the collection to page (a path inside `data`) when the caller knows it, instead of the size-based guess;
  * a tool whose `data` is itself a short list of big records (batch) needs this, or the guess walks into one record.
  */
-export function render(given: Envelope, view: ViewOptions, redactor: Redactor, main?: ReadonlyArray<string | number>): string {
+/**
+ * What the model reads, without what it can work out: retrieved_at as the local time with its offset (the UTC time
+ * follows from it), and cached false, http_status 200 on success and effect "read" (the defaults) left out. Only the
+ * rendered text changes: the envelope kept for the audit, call_result and the hub is the full one.
+ */
+export function compactEnvelope(env: Envelope): Envelope {
+  const out: Envelope = { ...env };
+  const at = out.retrieved_at as unknown;
+  if (isObj(at) && typeof at.local === "string") out.retrieved_at = at.local as never;
+  if (out.cached === false) delete out.cached;
+  if (out.ok === true && out.http_status === 200) delete out.http_status;
+  if (out.effect === "read") delete out.effect;
+  return out;
+}
+
+const AUTO_TABLE_ROWS = 3;
+
+function sameKeys(rows: Obj[]): boolean {
+  const first = Object.keys(rows[0] ?? {}).join("\u0000");
+  return rows.every((r) => Object.keys(r).join("\u0000") === first);
+}
+
+export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor, main?: ReadonlyArray<string | number>): string {
+  const given = compactEnvelope(rawGiven);
   const limit = Math.min(Math.max(Math.floor(view.max_chars || DEFAULT_MAX_CHARS), MIN_CHARS), HARD_MAX_CHARS);
   const offset = Number.isFinite(view.offset) ? Math.max(0, Math.floor(view.offset ?? 0)) : 0;
   const fmt = view.fmt ?? "auto";
@@ -290,7 +323,7 @@ export function render(given: Envelope, view: ViewOptions, redactor: Redactor, m
         "More items: call again with offset=next_offset, or narrow with where / fields / provider parameters, " +
         `or raise max_chars (up to ${HARD_MAX_CHARS}).`;
     }
-    if (viewRequested || "next_offset" in page) out.page = page;
+    if (viewRequested || table || "next_offset" in page) out.page = page;   // a table says so (page.format)
     return out;
   };
 
@@ -301,6 +334,14 @@ export function render(given: Envelope, view: ViewOptions, redactor: Redactor, m
   if (fmt === "auto" && tabular && n < rest.length) {
     const nTable = most(true);
     if (nTable > n) (n = nTable, (useTable = true));
+  }
+  // Rows that all have the same keys read the same as a table, which names each key once instead of on every row:
+  // auto picks it from AUTO_TABLE_ROWS rows on when it is shorter (nothing is lost; a missing key would be, so mixed
+  // rows stay JSON unless they do not fit otherwise).
+  // Only a provider's data (an answer with an endpoint): Sonbal's own lists (find, describe, help) keep their shape.
+  if (fmt === "auto" && !useTable && tabular && typeof env.endpoint === "string" && n >= AUTO_TABLE_ROWS && sameKeys(rest as Obj[])) {
+    const nTable = most(true);
+    if (nTable >= n && dumps(build(nTable, true)).length < dumps(build(n, false)).length) (n = nTable, (useTable = true));
   }
   if (n === 0 && rest.length > 0) {
     // a single item is bigger than the budget: show it as text so the caller still sees its shape

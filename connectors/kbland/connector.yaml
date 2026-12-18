@@ -4,21 +4,58 @@ kind: http
 title: "KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial)"
 category: korea
 docs: https://data.kbland.kr/kbstats/wmh
-notes: "Unofficial: KB has no public Open API; these are the addresses the kbland.kr pages themselves read (api.kbland.kr), which may change without notice. Complexes: kbland_search finds a complex (COMPLEX_NO = 단지기본일련번호); kbland_complex, kbland_types (주택형 with 면적일련번호 and the current KB시세 per type), kbland_price (KB시세 of one type), kbland_price_history (월별 KB시세 of a year), kbland_trades (실거래가), kbland_volume, kbland_asking (호가 from other listing sites), kbland_dongs, kbland_public_price (공시가격), kbland_redevelopment, kbland_schools, kbland_agents; by area: kbland_regions, kbland_dong_complexes, kbland_map (단지 in a box), kbland_region_price. Prices are in 만원. The 매물 list itself (POST /land-property/propList/...) is not reachable this way: the site resets the connection or answers userinfo Error without a KB login, so use kbland_asking, the 매물 counts in kbland_types/kbland_map, or the browser tools on kbland.kr. Villas (매물종별구분 08) use /land-complex/vlaHscmDtail/...; describe(kbland, search) lists every address found in the site (apis.json). Statistics: kbland_files lists the published files for a date range: 주월간구분 0 weekly (주간 아파트 시계열 xlsx, 보도자료), 1 monthly (월간 주택/오피스텔 시계열 xlsx, 보고서 pdf, 보도자료 docx). Each entry has 파일경로, 파일명, 원본파일명, 기준년월일, 내용. Read a file with read_url(\"https://api.kbland.kr/land-extra/statistics/getfiledown?urlpath=<파일경로>/<파일명>&filename=<원본파일명>\") (the monthly 시계열 is about 15 MB with sheets 매매APT, 전세APT, PIR, 매수우위, 평균매매, 중위매매...; use save_original to keep the whole xlsx). The time-series files sit under //kbstar/land/statc/tmsr/... rather than the month folder: take the path the list gives. kbland_series reads one sheet of the newest 시계열 xlsx in full (dates by the columns asked for); the 데이터허브 JSON (GET /bfmstat/weekMnthlyHuseTrnd/priceIndex, data-api.kbland.kr) answers only when the xlsx cannot be read, for the weekly apartment 매매/전세 지수 (its dataList ends with one extra number, the last change). Cite KB부동산 as the source. Official government series of the same kind are in the rone connector (한국부동산원)."
+notes: "Unofficial: KB has no public Open API; these are the addresses the kbland.kr pages themselves read (api.kbland.kr), which may change without notice. Complexes: kbland_search finds a complex (COMPLEX_NO = 단지기본일련번호); kbland_complex, kbland_types (주택형 with 면적일련번호 and the current KB시세 per type), kbland_price (KB시세 of one type), kbland_price_history (월별 KB시세 of a year), kbland_trades (실거래가), kbland_volume, kbland_asking (실거래 with 최고/최저가 flags, as KB collects them), kbland_listings (매물, signed in), kbland_asking_chart (호가 차트), kbland_dongs, kbland_public_price (공시가격), kbland_redevelopment, kbland_schools, kbland_agents; by area: kbland_regions, kbland_dong_complexes, kbland_map (단지 in a box), kbland_region_price. Prices are in 만원. 매물 (listings): kbland_listings sends the site's own POST /land-property/propList/main from the user's signed-in kbland.kr tab in Chrome (KB sign-in required; not signed in answers needs_user, and the user signs in there); kbland_asking_chart is the 호가 차트 (asking-price range over time), read directly. Without a sign-in, the 매물 counts and averages are in kbland_types, kbland_price and kbland_map. Villas (매물종별구분 08) use /land-complex/vlaHscmDtail/...; describe(kbland, search) lists every address found in the site (apis.json). Statistics: kbland_files lists the published files for a date range: 주월간구분 0 weekly (주간 아파트 시계열 xlsx, 보도자료), 1 monthly (월간 주택/오피스텔 시계열 xlsx, 보고서 pdf, 보도자료 docx). Each entry has 파일경로, 파일명, 원본파일명, 기준년월일, 내용. Read a file with read_url(\"https://api.kbland.kr/land-extra/statistics/getfiledown?urlpath=<파일경로>/<파일명>&filename=<원본파일명>\") (the monthly 시계열 is about 15 MB with sheets 매매APT, 전세APT, PIR, 매수우위, 평균매매, 중위매매...; use save_original to keep the whole xlsx). The time-series files sit under //kbstar/land/statc/tmsr/... rather than the month folder: take the path the list gives. kbland_series reads one sheet of the newest 시계열 xlsx in full (dates by the columns asked for); the 데이터허브 JSON (GET /bfmstat/weekMnthlyHuseTrnd/priceIndex, data-api.kbland.kr) answers only when the xlsx cannot be read, for the weekly apartment 매매/전세 지수 (its dataList ends with one extra number, the last change). Cite KB부동산 as the source. Official government series of the same kind are in the rone connector (한국부동산원)."
 
 hosts:
   default: https://api.kbland.kr
   datahub: https://data-api.kbland.kr
 routes:
   - { prefix: /bfmstat/, host: datahub }
+# 매물 lists need a KB sign-in: kbland_listings is sent from the user's signed-in kbland.kr tab in Chrome, with the
+# site's own bearer token read from its accessToken_ cookie inside the tab (design 2026-12-18-browser-session-requests).
+session:
+  site: https://kbland.kr
+  headers: { authorization: "bearer {{cookie:accessToken_}}", webservice: "1" }
+  # Signed out (KB logs out by itself after a while): sign in with the user's Naver sign-in in Chrome, one press.
+  login: { url: /menu, click: ["로그인해보세요", "네이버 로그인"] }
+# The site sends webservice: 1 with its requests; some addresses (preSaleChart) reset a request without it.
+defaults:
+  headers: { webservice: "1" }
 
 effects:
   - { match: { method: POST, path: "/land-property/propList/*" }, effect: read }
   - { match: { method: POST, path: "/land-complex/map/*" }, effect: read }
+  - { match: { method: POST, path: "/land-property-suggestion/cmn/getListAreaWithCnt" }, effect: read }
+  - { match: { method: POST, path: "/land-property-suggestion/ghLeseSvc/psale/getPsaleRcmdnList" }, effect: read }
+  - { match: { method: POST, path: "/land-property-suggestion/hugRelRntHouse/getAreaList" }, effect: read }
+  - { match: { method: POST, path: "/land-property-suggestion/hugRelRntHouse/getInventoryList" }, effect: read }
+  - { match: { method: POST, path: "/land-property-suggestion/hugRelRntHouse/getSearchFilterList" }, effect: read }
+  - { match: { method: POST, path: "/land-property-suggestion/list/getListSubPropertySuggest" }, effect: read }
+  - { match: { method: POST, path: "/land-property-suggestion/list/getListSubViviRamu" }, effect: read }
+  - { match: { method: POST, path: "/land-property-suggestion/publcTnant/psale/getPsaleRcmdnList" }, effect: read }
+  - { match: { method: POST, path: "/land-query-processor/v2/aicomplex/search" }, effect: read }
+  - { match: { method: POST, path: "/land-query-processor/v2/aisearch/ner-search" }, effect: read }
+  - { match: { method: POST, path: "/land-community/talk/cnrnComplexList" }, effect: read }
+  - { match: { method: POST, path: "/land-extra/today/property/trendChart" }, effect: read }
+  - { match: { method: POST, path: "/land-extra/today/property/trendCounts" }, effect: read }
+  - { match: { method: POST, path: "/land-extra/today/property/upDownCounts" }, effect: read }
+  - { match: { method: POST, path: "/land-extra/v1/today/property/trendChart" }, effect: read }
+  - { match: { method: POST, path: "/land-extra/v1/today/property/trendCounts" }, effect: read }
+  - { match: { method: POST, path: "/land-extra/v1/today/property/upDownCounts" }, effect: read }
+  - { match: { method: POST, path: "/land-benefit/benefit/benefitDayCount" }, effect: read }
+  - { match: { method: POST, path: "/land-benefit/benefit/v2/pointInfo" }, effect: read }
+  - { match: { method: POST, path: "/land-benefit/localAd/account/myAccount" }, effect: read }
+  - { match: { method: POST, path: "/land-community/concernTown/info" }, effect: read }
+  - { match: { method: POST, path: "/land-extra/loanCnsel/info" }, effect: read }
+  - { match: { method: POST, path: "/land-extra/news/news" }, effect: read }
+  - { match: { method: POST, path: "/land-extra/noticeSettings/custNotiDtailInto" }, effect: read }
+  - { match: { method: POST, path: "/land-lots/selotInfo/honeyInfoList" }, effect: read }
+  - { match: { method: POST, path: "/land-lots/selotInfo/v3/infoList" }, effect: read }
 headers_allowed: [content-type]
 cache: { ttl: 3600 }
 limits:
-  documented: "No published limit (unofficial endpoint); read sparingly."
+  enforce: "1/2s, 20/min"
+  documented: "No published limit (unofficial endpoint). Sonbal spaces requests like a person browsing: one per 2 seconds, 20 a minute; a request waits for its turn."
 errors:
   - { when: { all: [{ exists: dataHeader.resultCode }, { ne: { dataHeader.resultCode: "10000" } }] }, message: "KB부동산 {{dataHeader.resultCode}}: {{dataHeader.message}}" }
 health: { path: /land-extra/statistics/reference, params: { "주월간구분": "1", "기준년월시작일": "2026-11-01", "기준년월종료일": "2026-11-30" } }
@@ -86,7 +123,7 @@ tools:
     request: { path: /land-price/price/complex/volumeTrendChart, params: { "단지기본일련번호": "{{complex}}", "조회시작일": "{{from}}", "조회종료일": "{{to}}" } }
     result: { rows: dataBody.data.거래량 }
   - name: asking
-    description: "호가 (asking prices) collected from other listing sites for one 주택형 (dataList: 가격, 층, 등록일)."
+    description: "Transactions of one 주택형 as KB collects them from outside sources (despite the address preSalePrices these are 실거래, not asking prices): 계약년월일, 물건거래명 매매/전세/월세, 해당층수, 매매실거래금액 / 전세실거래금액 / 보증금액·월세금액, 계약취소여부·취소년월일, 등기일자, 역대·최근1년 최고/최저가 여부, 평당가격 (만원). For 매물 themselves use kbland_listings (needs the user's KB sign-in in Chrome); for the 호가 range over time, kbland_asking_chart."
     input:
       complex: { type: integer, required: true }
       area: { type: integer, required: true }
@@ -96,6 +133,16 @@ tools:
       path: /land-price/price/complex/preSalePrices
       params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}", "거래구분": "0", "면적그룹여부": "0", "첫페이지갯수": "{{size}}", "페이지갯수": "{{size}}", "현재페이지": "{{page}}" }
     result: { rows: dataBody.data.dataList }
+  - name: asking_chart
+    description: "호가 차트 of one 주택형: the 매물 asking-price range over time as the site's chart draws it (차트최소값·최대값, 매물매매·전세 최고/최저가, 시세 by month, 거래량, 전세가율; 만원), from (조회시작일) to (조회종료일). Read directly; the site shows it without a sign-in."
+    input:
+      complex: { type: integer, required: true }
+      area: { type: integer, required: true, description: "면적일련번호 (from kbland_types); without it KB answers No Data (31210)" }
+      from: { type: string, required: true, description: "조회시작일, YYYYMMDD (the site asks for the last 5 years)" }
+      to: { type: string, required: true, description: "조회종료일, YYYYMMDD" }
+    request:
+      path: /land-price/price/complex/preSaleChart
+      params: { "단지기본일련번호": "{{complex}}", "거래구분": "0", "조회구분": "2", "면적그룹여부": "0", "면적일련번호": "{{area}}", "조회시작일": "{{from}}", "조회종료일": "{{to}}" }
   - name: dongs
     description: "Buildings (동) of the complex: 동명, 동일련번호, 건물최고층수, 사용승인일."
     input: { complex: { type: integer, required: true } }

@@ -1,7 +1,7 @@
 // send: any request, including writes. It takes no offset: paging a write would send it again.
 import type { Core } from "../../core/index.js";
 import type { ToolSpec } from "../toolset.js";
-import { ACCOUNT_FIELD, callOption, requestOf } from "./common.js";
+import { ACCOUNT_FIELD, callOption, FROM_FIELD, fromSession, requestOf } from "./common.js";
 
 export function sendTool(core: Core): ToolSpec {
   return {
@@ -16,17 +16,18 @@ export function sendTool(core: Core): ToolSpec {
       body: { type: ["object", "array", "string", "number", "boolean"], description: "Request body." },
       headers: { type: "object", description: "Extra headers, only those the connector allows." },
       account: ACCOUNT_FIELD,
+      from: FROM_FIELD,
     },
     readOnly: false,
     view: true,
     viewOmit: ["offset"],
-    auditArgs: ["connector", "path", "method", "account"],
+    auditArgs: ["connector", "path", "method", "account", "from"],
     handler: (a, t) => core.pipeline.call(
       requestOf(a, String(a.method)),
       // Run from a read-only call (ctx.use), send stays read-only: only requests that classify as reads go out.
       {
         tool: "send", session: t.session.info, mode: t.mode === "get" ? "get" : "send", resent: t.resent, ...(t.via !== undefined ? { via: t.via } : {}),
-        ...(t.progress !== undefined ? { progress: t.progress } : {}), ...callOption(t),
+        ...(t.progress !== undefined ? { progress: t.progress } : {}), ...fromSession(core, a), ...callOption(t),
       },
     ),
   };

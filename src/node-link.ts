@@ -159,6 +159,18 @@ export interface BrowserControlJob {
 export interface SiteRequestJob { site: string; url?: string; fields?: string[] }
 
 /**
+ * The job that sends a connector's request from a tab of the PC's browser on the connector's site (design
+ * 2026-12-18-browser-session-requests). Its args are SiteFetchJob (the session's header templates unfilled: the PC's tab
+ * fills them); the answer is a SiteAnswer (core/site-request.ts). Sent to the PC the hub session's browser calls go to.
+ */
+export const SITE_FETCH = "browser.site_fetch";
+export interface SiteFetchJob {
+  connector: string; site: string; login_check?: string; logged_in?: { text?: string; cookie?: string };
+  templates: Record<string, string>; url: string; method: string; headers: Record<string, string>; body?: string; max_bytes: number;
+  login?: { url: string; click?: string[] };
+}
+
+/**
  * How long after a `browser.control` job arrives its call may start on the PC (a PC never answers `still_running` into a
  * job): the session's open (browser launch, engine install) and the line wait both count, and a call not started by then
  * answers not_executed (B5 M4). The work then has its own limit, so 5 s of the grace are left for the answer's way back.

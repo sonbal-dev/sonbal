@@ -90,6 +90,13 @@ the extension in Chrome or Edge once).
 automation) into `~/.claude/skills/`. A skill the user changed is kept unless `--force`. Other clients read the same text
 with `help("procedure")`.
 
+## 8. Optional: the user's instruction file
+
+Offer to add the block in [docs/agent-instructions.md](docs/agent-instructions.md) to the user's instruction file
+(`~/.claude/CLAUDE.md` for Claude Code, `~/.codex/AGENTS.md` for Codex; claude.ai users paste it into their
+preferences). With it, the assistant reaches for Sonbal first and fetches to the end. Show the user the block and add it
+only when they agree; append it, keeping what the file already has.
+
 ## Common failures
 
 | Line | What to do |

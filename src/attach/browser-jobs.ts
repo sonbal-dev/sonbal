@@ -1,7 +1,8 @@
 // What an attached PC does for the two browser jobs of its hub (B5, design 10.2): `browser.control` runs one browser tool
 // call under a PC-side session keyed by the hub's (client, session), and answers with the whole masked envelope; and
 // `site.request` opens this PC's own site entry page, so a hub session's sign-ins are stored on the PC that types them
-// (J16). A hub job is a local call on this PC: its vault, guards and policy apply, and the PC's stricter policy wins.
+// (J16). `browser.site_fetch` sends a connector's request from a tab of this PC's browser on the connector's site
+// (design 2026-12-18-browser-session-requests) and answers the tab's answer. A hub job is a local call on this PC: its vault, guards and policy apply, and the PC's stricter policy wins.
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { BRAND } from "../brand.js";
@@ -9,8 +10,9 @@ import type { CallHandle } from "../core/calls.js";
 import type { Core } from "../core/index.js";
 import { SonbalError, type Envelope } from "../core/types.js";
 import {
-  BROWSER_CONTROL_TOOLS, CONTROL_WAIT_MS, parseWireEnvelope, type BrowserControlJob, type ControlTool, type SiteRequestJob, type WireAnswer,
+  BROWSER_CONTROL_TOOLS, CONTROL_WAIT_MS, parseWireEnvelope, SITE_FETCH, type BrowserControlJob, type ControlTool, type SiteFetchJob, type SiteRequestJob, type WireAnswer,
 } from "../node-link.js";
+import type { SiteRequest } from "../core/site-request.js";
 import { SESSION_NAME_PATTERN } from "../mcp/tools/browser/common.js";
 import { ownBrowserRoute } from "../mcp/tools/browser-open.js";
 import { Session } from "../mcp/session.js";
@@ -74,8 +76,30 @@ function wireOf(core: Core, env: Envelope): WireAnswer {
   return parseWireEnvelope(out);
 }
 
-/** The `browser.control` and `site.request` handlers of a PC (registered when it is attached). */
-export function createBrowserJobHandlers(core: Core, toolset: Pick<Toolset, "run">, deps: BrowserJobDeps = {}): { "browser.control": JobHandler; "site.request": JobHandler } {
+/** A `browser.site_fetch` job's args, checked. */
+function parseSiteFetch(raw: unknown): SiteFetchJob {
+  const no = (what: string): SonbalError => bad(`${SITE_FETCH}: ${what}`);
+  if (!isRecord(raw)) throw no("the job is not an object");
+  const strings = (v: unknown): v is Record<string, string> => isRecord(v) && Object.values(v).every((x) => typeof x === "string");
+  const { connector, site, login_check: check, logged_in: logged, templates, url, method, headers, body, max_bytes: max, login } = raw;
+  for (const [k, v] of Object.entries({ connector, site, url, method })) if (typeof v !== "string" || v === "") throw no(`${k} must be a string`);
+  if (!strings(templates) || !strings(headers)) throw no("templates and headers must map names to strings");
+  if (body !== undefined && typeof body !== "string") throw no("body must be a string");
+  if (check !== undefined && typeof check !== "string") throw no("login_check must be a string");
+  if (logged !== undefined && !strings(logged)) throw no("logged_in must be { text } or { cookie }");
+  if (typeof max !== "number" || !Number.isFinite(max) || max < 1) throw no("max_bytes must be a number");
+  const loginOk = login === undefined || (isRecord(login) && typeof login.url === "string" && login.url !== ""
+    && (login.click === undefined || (Array.isArray(login.click) && login.click.every((c) => typeof c === "string" && c !== ""))));
+  if (!loginOk) throw no("login must be { url, click?: [text] }");
+  return {
+    connector: connector as string, site: site as string, url: url as string, method: method as string, templates, headers, max_bytes: max,
+    ...(body !== undefined ? { body } : {}), ...(check !== undefined ? { login_check: check } : {}), ...(logged !== undefined ? { logged_in: logged } : {}),
+    ...(login !== undefined ? { login: login as { url: string; click?: string[] } } : {}),
+  };
+}
+
+/** The `browser.control`, `browser.site_fetch` and `site.request` handlers of a PC (registered when it is attached). */
+export function createBrowserJobHandlers(core: Core, toolset: Pick<Toolset, "run">, deps: BrowserJobDeps = {}): { "browser.control": JobHandler; "browser.site_fetch": JobHandler; "site.request": JobHandler } {
   // The entry page is this PC's admin page: the dedicated window refuses it (its pages are readable by browser control),
   // so it opens in the paired browser, else in the system's default browser, as `secret_request` does on a PC.
   const open: SiteEntryOpener = deps.open ?? (async (u) => {
@@ -89,15 +113,18 @@ export function createBrowserJobHandlers(core: Core, toolset: Pick<Toolset, "run
     }
     return "system";
   });
+  // M9: the PC's own switch. The capability is not offered then, but a hub may still send the job (an older capability
+  // list, a hub that does not check): it is refused here, whatever it asks.
+  const controlAllowed = (): void => {
+    if (!core.config.get().hub.browser_control) {
+      throw new SonbalError("blocked_by_policy", "this PC does not let the hub's sessions drive its browser (hub.browser_control is false in its config.yaml)", {
+        next_steps: ["Set hub.browser_control: true in that PC's config.yaml to allow it, or use another PC (browser_tabs use_node <name>)."],
+      });
+    }
+  };
   return {
     async "browser.control"(raw) {
-      // M9: the PC's own switch. The capability is not offered then, but a hub may still send the job (an older capability
-      // list, a hub that does not check): it is refused here, whatever tool it names.
-      if (!core.config.get().hub.browser_control) {
-        throw new SonbalError("blocked_by_policy", "this PC does not let the hub's sessions drive its browser (hub.browser_control is false in its config.yaml)", {
-          next_steps: ["Set hub.browser_control: true in that PC's config.yaml to allow it, or use another PC (browser_tabs use_node <name>)."],
-        });
-      }
+      controlAllowed();
       const job = parseControl(raw);
       const { session: _given, ...args } = job.args;
       // The hub's call is a local call on this PC (its vault, its policy), made on behalf of the hub's client.
@@ -121,6 +148,20 @@ export function createBrowserJobHandlers(core: Core, toolset: Pick<Toolset, "run
       } finally {
         settleCall(settle);
       }
+    },
+
+    // The hub's pipeline audits and renders the request; this PC only sends it from its tab (its own site sender).
+    async [SITE_FETCH](raw) {
+      controlAllowed();
+      const job = parseSiteFetch(raw);
+      if (core.siteSender === undefined) throw new SonbalError("no_browser", "this PC has no browser to send the request from");
+      const req: SiteRequest = {
+        connector: job.connector, site: job.site, templates: job.templates, url: job.url, method: job.method, headers: job.headers, maxBytes: job.max_bytes,
+        session: { id: `${HUB_KEY_PREFIX}site`, client: "hub", route: "local", via: "hub", capabilities: {} },
+        ...(job.body !== undefined ? { body: job.body } : {}), ...(job.login_check !== undefined ? { login_check: job.login_check } : {}),
+        ...(job.logged_in !== undefined ? { logged_in: job.logged_in } : {}), ...(job.login !== undefined ? { login: job.login } : {}),
+      };
+      return await core.siteSender.send(req);
     },
 
     async "site.request"(raw) {

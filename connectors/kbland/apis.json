@@ -1,348 +1,5374 @@
 {
-"as_of": "2026-12-16","source": "kbland.kr web app requests and bundle (unofficial; no public API document)","apis": [{
-"id": "land-complex.serch.intgraSerch","method": "GET","path": "/land-complex/serch/intgraSerch","name": "통합검색 (단지·지역·지하철·학교). 검색설정명=SRC_NTOTAL","group": "complex > serch","fields": {
-"검색설정명": "","검색키워드": "","출력갯수": "","페이지설정값": ""
-}
-},{
-"id": "land-complex.serch.autoKywrSerch","method": "GET","path": "/land-complex/serch/autoKywrSerch","name": "검색어 자동완성. 컬렉션설정명=COL_AT_JUSO:100;COL_AT_SCHOOL:100;COL_AT_SUBWAY:100;COL_AT_HSCM:100;COL_AT_VILLA:100","group": "complex > serch","fields": {
-"컬렉션설정명": "","검색키워드": ""
-}
-},{
-"id": "land-complex.complex.main","method": "GET","path": "/land-complex/complex/main","name": "단지 기본정보 (준공, 세대수, 주소, 재건축여부...)","group": "complex > complex","fields": {
-"단지기본일련번호": "","매물종별구분": ""
-}
-},{
-"id": "land-complex.complex.complexMain","method": "GET","path": "/land-complex/complex/complexMain","name": "단지 메인 요약","group": "complex > complex","fields": {
-"단지기본일련번호": ""
-}
-},{
-"id": "land-complex.complex.brif","method": "GET","path": "/land-complex/complex/brif","name": "단지 요약","group": "complex > complex","fields": {
-"단지기본일련번호": "","매물종별구분": ""
-}
-},{
-"id": "land-complex.complex.brifs","method": "GET","path": "/land-complex/complex/brifs","name": "단지 요약 여러 건","group": "complex > complex","fields": {
-"단지기본일련번호": "","매물종별구분": "","정렬기준": ""
-}
-},{
-"id": "land-complex.complex.complexBrif","method": "GET","path": "/land-complex/complex/complexBrif","name": "단지 요약","group": "complex > complex","fields": {
-"단지기본일련번호": ""
-}
-},{
-"id": "land-complex.complex.info","method": "GET","path": "/land-complex/complex/info","name": "단지 상세","group": "complex > complex","fields": {
-"단지기본일련번호": "","매물일련번호": ""
-}
-},{
-"id": "land-complex.complex.typInfo","method": "GET","path": "/land-complex/complex/typInfo","name": "주택형(평형) 정보: 면적, 방·욕실 수, 세대수, 평면도","group": "complex > complex","fields": {
-"단지기본일련번호": "","면적일련번호": ""
-}
-},{
-"id": "land-complex.complex.mpriByType","method": "GET","path": "/land-complex/complex/mpriByType","name": "주택형별 KB시세 요약 (매매·전세 일반가/상한가/하한가, 매물 건수)","group": "complex > complex","fields": {
-"단지기본일련번호": ""
-}
-},{
-"id": "land-complex.complex.mpriByDong","method": "GET","path": "/land-complex/complex/mpriByDong","name": "동별 시세","group": "complex > complex","fields": {
-"단지기본일련번호": "","동일련번호": ""
-}
-},{
-"id": "land-complex.complex.mpriByDongAll","method": "GET","path": "/land-complex/complex/mpriByDongAll","name": "동별 시세 전체","group": "complex > complex","fields": {
-"단지기본일련번호": "","동일련번호": ""
-}
-},{
-"id": "land-complex.complex.dongHoList","method": "GET","path": "/land-complex/complex/dongHoList","name": "동의 호 목록","group": "complex > complex","fields": {
-"단지기본일련번호": "","동일련번호": ""
-}
-},{
-"id": "land-complex.complex.main.dongHo","method": "GET","path": "/land-complex/complex/main/dongHo","name": "호 정보","group": "complex > complex","fields": {
-"단지기본일련번호": "","매물종별구분": "","동일련번호": "","호일련번호": ""
-}
-},{
-"id": "land-complex.complex.pubLandPriceByDong","method": "GET","path": "/land-complex/complex/pubLandPriceByDong","name": "동별 공시가격","group": "complex > complex","fields": {
-"단지기본일련번호": ""
-}
-},{
-"id": "land-complex.complex.rcnsInfo","method": "GET","path": "/land-complex/complex/rcnsInfo","name": "재건축 정보","group": "complex > complex","fields": {
-"단지기본일련번호": ""
-}
-},{
-"id": "land-complex.complex.rdvlpInfo","method": "GET","path": "/land-complex/complex/rdvlpInfo","name": "재개발·재건축 사업 정보 (사업단계, 시공사, 예상세대수)","group": "complex > complex","fields": {
-"단지기본일련번호": ""
-}
-},{
-"id": "land-complex.complex.phtoCgryList","method": "GET","path": "/land-complex/complex/phtoCgryList","name": "사진 분류","group": "complex > complex","fields": {
-"단지기본일련번호": "","사진구분": ""
-}
-},{
-"id": "land-complex.complex.phtoList","method": "GET","path": "/land-complex/complex/phtoList","name": "사진 목록","group": "complex > complex","fields": {
-"단지기본일련번호": "","매물종별구분": ""
-}
-},{
-"id": "land-complex.complexComm.dongList","method": "GET","path": "/land-complex/complexComm/dongList","name": "동 목록 (층수, 사용승인일)","group": "complex > complexComm","fields": {
-"단지기본일련번호": "","매물종별구분": ""
-}
-},{
-"id": "land-complex.complexComm.dongTypeList","method": "GET","path": "/land-complex/complexComm/dongTypeList","name": "동의 주택형","group": "complex > complexComm","fields": {
-"단지기본일련번호": "","동일련번호": ""
-}
-},{
-"id": "land-complex.complexComm.hscmList","method": "GET","path": "/land-complex/complexComm/hscmList","name": "법정동 안의 단지 목록","group": "complex > complexComm","fields": {
-"법정동코드": ""
-}
-},{
-"id": "land-complex.complexComm.dongUseDayChk","method": "GET","path": "/land-complex/complexComm/dongUseDayChk","name": "동 사용승인일","group": "complex > complexComm","fields": {
-"단지기본일련번호": ""
-}
-},{
-"id": "land-complex.complexResteBrhs.list","method": "GET","path": "/land-complex/complexResteBrhs/list","name": "단지 주변 중개업소","group": "complex > complexResteBrhs","fields": {
-"단지기본일련번호": ""
-}
-},{
-"id": "land-complex.complexResteBrhs.infoByKey","method": "GET","path": "/land-complex/complexResteBrhs/infoByKey","name": "중개업소 정보","group": "complex > complexResteBrhs","fields": {
-"중개업소식별자": "","매물일련번호": ""
-}
-},{
-"id": "land-complex.complexSchool.list","method": "GET","path": "/land-complex/complexSchool/list","name": "학군 (01 어린이집, 02 유치원, 03 초, 04 중, 05 고)","group": "complex > complexSchool","fields": {
-"단지기본일련번호": "","학교과정분류구분": "","페이지갯수": "","페이지사용여부": "","현재페이지": ""
-}
-},{
-"id": "land-complex.complexSchool.dtail","method": "GET","path": "/land-complex/complexSchool/dtail","name": "학교 상세","group": "complex > complexSchool","fields": {
-"단지기본일련번호": "","학교과정분류구분": "","학교식별자": ""
-}
-},{
-"id": "land-complex.aptPolygon.danjiPolygon","method": "GET","path": "/land-complex/aptPolygon/danjiPolygon","name": "단지 경계","group": "complex > aptPolygon","fields": {
-"단지기본일련번호": ""
-}
-},{
-"id": "land-complex.aptPolygon.dongPolygons","method": "GET","path": "/land-complex/aptPolygon/dongPolygons","name": "동 경계","group": "complex > aptPolygon","fields": {
-"단지기본일련번호": "","면적일련번호": ""
-}
-},{
-"id": "land-complex.map.siDoAreaNameList","method": "GET","path": "/land-complex/map/siDoAreaNameList","name": "시도 목록","group": "complex > map","fields": {}
-},{
-"id": "land-complex.map.siGunGuAreaNameList","method": "GET","path": "/land-complex/map/siGunGuAreaNameList","name": "시군구 목록 (법정동코드, 중심좌표)","group": "complex > map","fields": {
-"시도명": ""
-}
-},{
-"id": "land-complex.map.stutDongAreaNameList","method": "GET","path": "/land-complex/map/stutDongAreaNameList","name": "법정동 목록","group": "complex > map","fields": {
-"법정동코드": "","시도명": "","시군구명": ""
-}
-},{
-"id": "land-complex.map.allAreaNameList","method": "GET","path": "/land-complex/map/allAreaNameList","name": "지도 범위의 지역 이름·매물 수","group": "complex > map","fields": {
-"selectCode": "","zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": "","물건종류": "","거래유형": ""
-}
-},{
-"id": "land-complex.map.map250mBlwInfoList","method": "POST","path": "/land-complex/map/map250mBlwInfoList","name": "지도 범위의 단지 마커 (단지명, 평균 시세, 전세가율, 세대수)","group": "complex > map","fields": {
-"selectCode": "","zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": "","물건종류": "","거래유형": ""
-}
-},{
-"id": "land-complex.map.getAgentInfoList","method": "POST","path": "/land-complex/map/getAgentInfoList","name": "지도 범위의 중개업소","group": "complex > map","fields": {
-"zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": ""
-}
-},{
-"id": "land-complex.map.scholMarkerList","method": "GET","path": "/land-complex/map/scholMarkerList","name": "지도 범위의 학교","group": "complex > map","fields": {
-"scholCode": "","zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": ""
-}
-},{
-"id": "land-complex.honeyLocation.subwayMarkerList","method": "GET","path": "/land-complex/honeyLocation/subwayMarkerList","name": "지하철역 마커","group": "complex > honeyLocation","fields": {}
-},{
-"id": "land-complex.honeyLocation.schoolMarkerList","method": "GET","path": "/land-complex/honeyLocation/schoolMarkerList","name": "학교 마커","group": "complex > honeyLocation","fields": {}
-},{
-"id": "land-complex.honeyLocation.hospitalMarkerList","method": "GET","path": "/land-complex/honeyLocation/hospitalMarkerList","name": "병원 마커","group": "complex > honeyLocation","fields": {}
-},{
-"id": "land-complex.honeyLocation.academyMarkerList","method": "GET","path": "/land-complex/honeyLocation/academyMarkerList","name": "학원 마커","group": "complex > honeyLocation","fields": {}
-},{
-"id": "land-complex.honeyLocation.starbucksMarkerList","method": "GET","path": "/land-complex/honeyLocation/starbucksMarkerList","name": "스타벅스 마커","group": "complex > honeyLocation","fields": {}
-},{
-"id": "land-complex.tmap.pois.search.around","method": "GET","path": "/land-complex/tmap/pois/search/around","name": "주변 시설 (TMAP)","group": "complex > tmap","fields": {
-"중심좌표위도": "","중심좌표경도": "","거리": ""
-}
-},{
-"id": "land-complex.count.complexes.rankings.views","method": "GET","path": "/land-complex/count/complexes/rankings/views","name": "많이 본 단지 순위","group": "complex > count","fields": {}
-},{
-"id": "land-complex.vlaHscmDtail.vlaRealPriceInq","method": "GET","path": "/land-complex/vlaHscmDtail/vlaRealPriceInq","name": "빌라 실거래 (매물종별구분 08)","group": "complex > vlaHscmDtail","fields": {
-"동일련번호": "","호일련번호": "","매물종별구분": ""
-}
-},{
-"id": "land-complex.vlaHscmDtail.vlaPastDealPriceInqByYear","method": "GET","path": "/land-complex/vlaHscmDtail/vlaPastDealPriceInqByYear","name": "빌라 연도별 과거 시세","group": "complex > vlaHscmDtail","fields": {
-"동일련번호": "","호일련번호": "","매물종별구분": "","기준년월일배열": ""
-}
-},{
-"id": "land-complex.vlaHscmDtail.vlaDealPricePastYearInq","method": "GET","path": "/land-complex/vlaHscmDtail/vlaDealPricePastYearInq","name": "빌라 과거 시세 연도","group": "complex > vlaHscmDtail","fields": {
-"동일련번호": "","호일련번호": "","매물종별구분": ""
-}
-},{
-"id": "land-complex.vlaHscmDtail.vlaDealDtailPriceInq","method": "GET","path": "/land-complex/vlaHscmDtail/vlaDealDtailPriceInq","name": "빌라 시세 상세","group": "complex > vlaHscmDtail","fields": {}
-},{
-"id": "land-complex.vlaHscmDtail.LatestRealTranPrc","method": "GET","path": "/land-complex/vlaHscmDtail/LatestRealTranPrc","name": "빌라 최근 실거래","group": "complex > vlaHscmDtail","fields": {
-"단지기본일련번호": "","거래구분": "","조회구분": "","첫페이지갯수": "","페이지갯수": "","현재페이지": ""
-}
-},{
-"id": "land-price.price.BasePrcInfoNew","method": "GET","path": "/land-price/price/BasePrcInfoNew","name": "주택형의 현재 KB시세 (매매·전세 일반가/상한가/하한가, 월세, 시세기준일)","group": "price > price","fields": {
-"단지기본일련번호": "","면적일련번호": ""
-}
-},{
-"id": "land-price.price.QuotBaseYear","method": "GET","path": "/land-price/price/QuotBaseYear","name": "KB시세가 있는 연도 목록","group": "price > price","fields": {
-"단지기본일련번호": "","면적일련번호": ""
-}
-},{
-"id": "land-price.price.WholQuotList","method": "GET","path": "/land-price/price/WholQuotList","name": "연도의 월별 KB시세 (매매·전세 일반/상한/하한, 월세)","group": "price > price","fields": {
-"단지기본일련번호": "","면적일련번호": "","기준년": ""
-}
-},{
-"id": "land-price.price.PerMn.IntgrationChart","method": "GET","path": "/land-price/price/PerMn/IntgrationChart","name": "KB시세·실거래 통합 차트 (조회구분 0 전체, 1 1년, 2 3년...)","group": "price > price","fields": {
-"단지기본일련번호": "","면적일련번호": "","조회구분": "","거래구분": ""
-}
-},{
-"id": "land-price.price.LatestRealTranPrc","method": "GET","path": "/land-price/price/LatestRealTranPrc","name": "실거래가 목록 (거래구분 0 전체, 1 매매, 2 전월세; 총갯수, 총페이지수)","group": "price > price","fields": {
-"단지기본일련번호": "","면적일련번호": "","거래구분": "","조회구분": "","첫페이지갯수": "","현재페이지": "","페이지갯수": ""
-}
-},{
-"id": "land-price.price.complex.volumeTrendChart","method": "GET","path": "/land-price/price/complex/volumeTrendChart","name": "월별 거래량 (매매·전세·월세)","group": "price > price","fields": {
-"단지기본일련번호": "","조회시작일": "","조회종료일": ""
-}
-},{
-"id": "land-price.price.complex.preSaleChart","method": "GET","path": "/land-price/price/complex/preSaleChart","name": "매물 호가 차트","group": "price > price","fields": {
-"단지기본일련번호": "","거래구분": "","조회구분": "","면적그룹여부": "","조회시작일": "","조회종료일": ""
-}
-},{
-"id": "land-price.price.complex.preSalePrices","method": "GET","path": "/land-price/price/complex/preSalePrices","name": "매물 호가 목록 (외부 수집)","group": "price > price","fields": {
-"단지기본일련번호": "","면적일련번호": "","거래구분": "","면적그룹여부": "","첫페이지갯수": "","페이지갯수": "","현재페이지": ""
-}
-},{
-"id": "land-price.price.complex.preSaleDetail","method": "GET","path": "/land-price/price/complex/preSaleDetail","name": "매물 호가 상세","group": "price > price","fields": {
-"수집일련번호": "","면적일련번호": "","외부기관물건식별자": ""
-}
-},{
-"id": "land-price.price.hscmVillPrcMtc","method": "GET","path": "/land-price/price/hscmVillPrcMtc","name": "단지·빌라 시세 비교","group": "price > price","fields": {
-"단지기본일련번호": "","면적일련번호": ""
-}
-},{
-"id": "land-price.price.frcsPriceInq","method": "GET","path": "/land-price/price/frcsPriceInq","name": "KB 예측시세","group": "price > price","fields": {
-"단지기본일련번호": "","면적일련번호": ""
-}
-},{
-"id": "land-price.price.regionPrice","method": "GET","path": "/land-price/price/regionPrice","name": "지도 범위의 지역별 시세 (레벨 = 지도 확대 단계)","group": "price > price","fields": {
-"법정동코드": "","레벨": "","시세상태구분": "","시작위도지점": "","시작경도지점": "","종료위도지점": "","종료경도지점": "","webCheck": ""
-}
-},{
-"id": "land-price.price.subRegionPrice","method": "GET","path": "/land-price/price/subRegionPrice","name": "하위 지역 시세","group": "price > price","fields": {
-"법정동코드": ""
-}
-},{
-"id": "land-price.price.regionPrice.detailBaseInfo","method": "GET","path": "/land-price/price/regionPrice/detailBaseInfo","name": "지역 시세 상세","group": "price > price","fields": {
-"법정동코드": ""
-}
-},{
-"id": "land-price.price.regionPrice.detailChartList","method": "GET","path": "/land-price/price/regionPrice/detailChartList","name": "지역 시세 차트","group": "price > price","fields": {
-"법정동코드": ""
-}
-},{
-"id": "land-price.price.areaName","method": "GET","path": "/land-price/price/areaName","name": "지역 이름","group": "price > price","fields": {}
-},{
-"id": "land-price.price.hsngDvlpTop","method": "GET","path": "/land-price/price/hsngDvlpTop","name": "주택 개발 상위","group": "price > price","fields": {}
-},{
-"id": "land-price.price.vlaRealPriceInq","method": "GET","path": "/land-price/price/vlaRealPriceInq","name": "빌라 실거래","group": "price > price","fields": {
-"조회구분": "","단지기본일련번호": "","기준년월일배열": ""
-}
-},{
-"id": "land-price.price.vlaRealPriceYearInq","method": "GET","path": "/land-price/price/vlaRealPriceYearInq","name": "빌라 실거래 연도","group": "price > price","fields": {
-"조회구분": "","단지기본일련번호": ""
-}
-},{
-"id": "land-price.loan.lnbzPbnotiLtr","method": "GET","path": "/land-price/loan/lnbzPbnotiLtr","name": "대출 한도 안내","group": "price > loan","fields": {
-"조회구분": "","대출구분": "","단지기본일련번호": "","면적일련번호": "","매물일련번호": ""
-}
-},{
-"id": "land-property.propList.main","method": "POST","path": "/land-property/propList/main","name": "단지 매물 목록 (매물거래구분 1 매매, 2 전세, 3 월세)","group": "property > propList","fields": {
-"단지기본일련번호": "","매물종별구분": "","매물거래구분": "","면적일련번호": "","페이지번호": "","페이지목록수": "","중복타입": "","정렬타입": ""
-}
-},{
-"id": "land-property.propList.main.sub","method": "POST","path": "/land-property/propList/main/sub","name": "같은 매물의 다른 중개사 등록","group": "property > propList","fields": {
-"매물일련번호": "","정렬타입": ""
-}
-},{
-"id": "land-property.propList.filter","method": "POST","path": "/land-property/propList/filter","name": "조건 매물 목록","group": "property > propList","fields": {
-"법정동코드": "","물건종류": "","거래유형": ""
-}
-},{
-"id": "land-property.propList.stutCdFilter","method": "POST","path": "/land-property/propList/stutCdFilter","name": "법정동 매물 목록","group": "property > propList","fields": {
-"법정동코드": ""
-}
-},{
-"id": "land-property.propList.stutCdFilter.count","method": "POST","path": "/land-property/propList/stutCdFilter/count","name": "지도 범위 매물 수","group": "property > propList","fields": {
-"selectCode": "","zoomLevel": "","startLat": "","startLng": "","endLat": "","endLng": "","물건종류": "","거래유형": ""
-}
-},{
-"id": "land-property.propList.oneTwFilter","method": "POST","path": "/land-property/propList/oneTwFilter","name": "원룸·투룸 매물","group": "property > propList","fields": {
-"페이지목록수": "","정렬타입": "","거래유형": "","물건종류": ""
-}
-},{
-"id": "land-property.property.bascInfo","method": "GET","path": "/land-property/property/bascInfo","name": "매물 기본정보","group": "property > property","fields": {
-"매물일련번호": ""
-}
-},{
-"id": "land-property.property.dtailInfo","method": "GET","path": "/land-property/property/dtailInfo","name": "매물 상세","group": "property > property","fields": {
-"매물일련번호": ""
-}
-},{
-"id": "land-property.property.phtoList","method": "GET","path": "/land-property/property/phtoList","name": "매물 사진","group": "property > property","fields": {
-"매물일련번호": "","단지기본일련번호": ""
-}
-},{
-"id": "land-property.resteBrhs.info","method": "GET","path": "/land-property/resteBrhs/info","name": "매물의 중개업소","group": "property > resteBrhs","fields": {
-"매물일련번호": ""
-}
-},{
-"id": "land-property.propertySchool.list","method": "GET","path": "/land-property/propertySchool/list","name": "매물 학군","group": "property > propertySchool","fields": {
-"매물일련번호": ""
-}
-},{
-"id": "land-lots.lots.selotLwprBrifInfo","method": "GET","path": "/land-lots/lots/selotLwprBrifInfo","name": "분양 단지 요약","group": "lots > lots","fields": {
-"분양단지일련번호": ""
-}
-},{
-"id": "land-lots.lots.allSelotPhtoList","method": "GET","path": "/land-lots/lots/allSelotPhtoList","name": "분양 사진","group": "lots > lots","fields": {
-"단지기본일련번호": "","분양단지일련번호": ""
-}
-},{
-"id": "land-lots.lots.nghbMvihsHscmCmprInq","method": "GET","path": "/land-lots/lots/nghbMvihsHscmCmprInq","name": "분양 주변 입주 단지 비교","group": "lots > lots","fields": {
-"분양단지일련번호": ""
-}
-},{
-"id": "land-lots.lots.calculateNbngHuseDateAsScore","method": "GET","path": "/land-lots/lots/calculateNbngHuseDateAsScore","name": "청약 무주택기간 점수 계산","group": "lots > lots","fields": {
-"무주택기간입력일자": "","청약통장가입기간입력일자": ""
-}
-},{
-"id": "land-lots.lots.calculateScripBnkbkDateAsScore","method": "GET","path": "/land-lots/lots/calculateScripBnkbkDateAsScore","name": "청약통장 가입기간 점수 계산","group": "lots > lots","fields": {
-"무주택기간입력일자": "","청약통장가입기간입력일자": ""
-}
-},{
-"id": "land-extra.srndFac.subway.list","method": "GET","path": "/land-extra/srndFac/subway/list","name": "주변 지하철","group": "extra > srndFac","fields": {
-"거리": "","현재페이지": "","페이지갯수": "","페이지사용여부": ""
-}
-},{
-"id": "land-extra.srndFac.hspl.list","method": "GET","path": "/land-extra/srndFac/hspl/list","name": "주변 병원","group": "extra > srndFac","fields": {
-"거리": "","현재페이지": "","페이지갯수": "","페이지사용여부": ""
-}
-},{
-"id": "land-extra.srndFac.cctv.list","method": "GET","path": "/land-extra/srndFac/cctv/list","name": "주변 CCTV","group": "extra > srndFac","fields": {
-"거리": "","현재페이지": "","페이지갯수": "","페이지사용여부": ""
-}
-},{
-"id": "land-extra.srndFac.school.list","method": "GET","path": "/land-extra/srndFac/school/list","name": "주변 학교","group": "extra > srndFac","fields": {
-"학교과정분류구분": "","현재페이지": "","페이지갯수": "","페이지사용여부": ""
-}
-},{
-"id": "land-extra.news.newsList","method": "GET","path": "/land-extra/news/newsList","name": "부동산 뉴스","group": "extra > news","fields": {
-"구독구분": ""
-}
-},{
-"id": "land-extra.statistics.reference","method": "GET","path": "/land-extra/statistics/reference","name": "통계 자료실 파일 목록","group": "extra > statistics","fields": {
-"주월간구분": "","기준년월시작일": "","기준년월종료일": ""
-}
-},{
-"id": "land-extra.statistics.getfiledown","method": "GET","path": "/land-extra/statistics/getfiledown","name": "통계 자료실 파일 받기","group": "extra > statistics","fields": {
-"urlpath": "","filename": ""
-}
-}
-]
+ "as_of": "2026-12-19",
+ "source": "kbland.kr web app requests and bundle (unofficial; no public API document); extended 2026-12-19 with every api.kbland.kr address in the site JS (all 199 files)",
+ "apis": [
+  {
+   "id": "land-complex.serch.intgraSerch",
+   "method": "GET",
+   "path": "/land-complex/serch/intgraSerch",
+   "name": "통합검색 (단지·지역·지하철·학교). 검색설정명=SRC_NTOTAL",
+   "group": "complex > serch",
+   "fields": {
+    "검색설정명": "",
+    "검색키워드": "",
+    "출력갯수": "",
+    "페이지설정값": ""
+   }
+  },
+  {
+   "id": "land-complex.serch.autoKywrSerch",
+   "method": "GET",
+   "path": "/land-complex/serch/autoKywrSerch",
+   "name": "검색어 자동완성. 컬렉션설정명=COL_AT_JUSO:100;COL_AT_SCHOOL:100;COL_AT_SUBWAY:100;COL_AT_HSCM:100;COL_AT_VILLA:100",
+   "group": "complex > serch",
+   "fields": {
+    "컬렉션설정명": "",
+    "검색키워드": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.main",
+   "method": "GET",
+   "path": "/land-complex/complex/main",
+   "name": "단지 기본정보 (준공, 세대수, 주소, 재건축여부...)",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "매물종별구분": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.complexMain",
+   "method": "GET",
+   "path": "/land-complex/complex/complexMain",
+   "name": "단지 메인 요약",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.brif",
+   "method": "GET",
+   "path": "/land-complex/complex/brif",
+   "name": "단지 요약",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "매물종별구분": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.brifs",
+   "method": "GET",
+   "path": "/land-complex/complex/brifs",
+   "name": "단지 요약 여러 건",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "매물종별구분": "",
+    "정렬기준": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.complexBrif",
+   "method": "GET",
+   "path": "/land-complex/complex/complexBrif",
+   "name": "단지 요약",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.info",
+   "method": "GET",
+   "path": "/land-complex/complex/info",
+   "name": "단지 상세",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.typInfo",
+   "method": "GET",
+   "path": "/land-complex/complex/typInfo",
+   "name": "주택형(평형) 정보: 면적, 방·욕실 수, 세대수, 평면도",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.mpriByType",
+   "method": "GET",
+   "path": "/land-complex/complex/mpriByType",
+   "name": "주택형별 KB시세 요약 (매매·전세 일반가/상한가/하한가, 매물 건수)",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.mpriByDong",
+   "method": "GET",
+   "path": "/land-complex/complex/mpriByDong",
+   "name": "동별 시세",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "동일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.mpriByDongAll",
+   "method": "GET",
+   "path": "/land-complex/complex/mpriByDongAll",
+   "name": "동별 시세 전체",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "동일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.dongHoList",
+   "method": "GET",
+   "path": "/land-complex/complex/dongHoList",
+   "name": "동의 호 목록",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "동일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.main.dongHo",
+   "method": "GET",
+   "path": "/land-complex/complex/main/dongHo",
+   "name": "호 정보",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "매물종별구분": "",
+    "동일련번호": "",
+    "호일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.pubLandPriceByDong",
+   "method": "GET",
+   "path": "/land-complex/complex/pubLandPriceByDong",
+   "name": "동별 공시가격",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.rcnsInfo",
+   "method": "GET",
+   "path": "/land-complex/complex/rcnsInfo",
+   "name": "재건축 정보",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.rdvlpInfo",
+   "method": "GET",
+   "path": "/land-complex/complex/rdvlpInfo",
+   "name": "재개발·재건축 사업 정보 (사업단계, 시공사, 예상세대수)",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.phtoCgryList",
+   "method": "GET",
+   "path": "/land-complex/complex/phtoCgryList",
+   "name": "사진 분류",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "사진구분": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.phtoList",
+   "method": "GET",
+   "path": "/land-complex/complex/phtoList",
+   "name": "사진 목록",
+   "group": "complex > complex",
+   "fields": {
+    "단지기본일련번호": "",
+    "매물종별구분": ""
+   }
+  },
+  {
+   "id": "land-complex.complexComm.dongList",
+   "method": "GET",
+   "path": "/land-complex/complexComm/dongList",
+   "name": "동 목록 (층수, 사용승인일)",
+   "group": "complex > complexComm",
+   "fields": {
+    "단지기본일련번호": "",
+    "매물종별구분": ""
+   }
+  },
+  {
+   "id": "land-complex.complexComm.dongTypeList",
+   "method": "GET",
+   "path": "/land-complex/complexComm/dongTypeList",
+   "name": "동의 주택형",
+   "group": "complex > complexComm",
+   "fields": {
+    "단지기본일련번호": "",
+    "동일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complexComm.hscmList",
+   "method": "GET",
+   "path": "/land-complex/complexComm/hscmList",
+   "name": "법정동 안의 단지 목록",
+   "group": "complex > complexComm",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-complex.complexComm.dongUseDayChk",
+   "method": "GET",
+   "path": "/land-complex/complexComm/dongUseDayChk",
+   "name": "동 사용승인일",
+   "group": "complex > complexComm",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complexResteBrhs.list",
+   "method": "GET",
+   "path": "/land-complex/complexResteBrhs/list",
+   "name": "단지 주변 중개업소",
+   "group": "complex > complexResteBrhs",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complexResteBrhs.infoByKey",
+   "method": "GET",
+   "path": "/land-complex/complexResteBrhs/infoByKey",
+   "name": "중개업소 정보",
+   "group": "complex > complexResteBrhs",
+   "fields": {
+    "중개업소식별자": "",
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complexSchool.list",
+   "method": "GET",
+   "path": "/land-complex/complexSchool/list",
+   "name": "학군 (01 어린이집, 02 유치원, 03 초, 04 중, 05 고)",
+   "group": "complex > complexSchool",
+   "fields": {
+    "단지기본일련번호": "",
+    "학교과정분류구분": "",
+    "페이지갯수": "",
+    "페이지사용여부": "",
+    "현재페이지": ""
+   }
+  },
+  {
+   "id": "land-complex.complexSchool.dtail",
+   "method": "GET",
+   "path": "/land-complex/complexSchool/dtail",
+   "name": "학교 상세",
+   "group": "complex > complexSchool",
+   "fields": {
+    "단지기본일련번호": "",
+    "학교과정분류구분": "",
+    "학교식별자": ""
+   }
+  },
+  {
+   "id": "land-complex.aptPolygon.danjiPolygon",
+   "method": "GET",
+   "path": "/land-complex/aptPolygon/danjiPolygon",
+   "name": "단지 경계",
+   "group": "complex > aptPolygon",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.aptPolygon.dongPolygons",
+   "method": "GET",
+   "path": "/land-complex/aptPolygon/dongPolygons",
+   "name": "동 경계",
+   "group": "complex > aptPolygon",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.map.siDoAreaNameList",
+   "method": "GET",
+   "path": "/land-complex/map/siDoAreaNameList",
+   "name": "시도 목록",
+   "group": "complex > map",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.map.siGunGuAreaNameList",
+   "method": "GET",
+   "path": "/land-complex/map/siGunGuAreaNameList",
+   "name": "시군구 목록 (법정동코드, 중심좌표)",
+   "group": "complex > map",
+   "fields": {
+    "시도명": ""
+   }
+  },
+  {
+   "id": "land-complex.map.stutDongAreaNameList",
+   "method": "GET",
+   "path": "/land-complex/map/stutDongAreaNameList",
+   "name": "법정동 목록",
+   "group": "complex > map",
+   "fields": {
+    "법정동코드": "",
+    "시도명": "",
+    "시군구명": ""
+   }
+  },
+  {
+   "id": "land-complex.map.allAreaNameList",
+   "method": "GET",
+   "path": "/land-complex/map/allAreaNameList",
+   "name": "지도 범위의 지역 이름·매물 수",
+   "group": "complex > map",
+   "fields": {
+    "selectCode": "",
+    "zoomLevel": "",
+    "startLat": "",
+    "startLng": "",
+    "endLat": "",
+    "endLng": "",
+    "물건종류": "",
+    "거래유형": ""
+   }
+  },
+  {
+   "id": "land-complex.map.map250mBlwInfoList",
+   "method": "POST",
+   "path": "/land-complex/map/map250mBlwInfoList",
+   "name": "지도 범위의 단지 마커 (단지명, 평균 시세, 전세가율, 세대수)",
+   "group": "complex > map",
+   "fields": {
+    "selectCode": "",
+    "zoomLevel": "",
+    "startLat": "",
+    "startLng": "",
+    "endLat": "",
+    "endLng": "",
+    "물건종류": "",
+    "거래유형": ""
+   }
+  },
+  {
+   "id": "land-complex.map.getAgentInfoList",
+   "method": "POST",
+   "path": "/land-complex/map/getAgentInfoList",
+   "name": "지도 범위의 중개업소",
+   "group": "complex > map",
+   "fields": {
+    "zoomLevel": "",
+    "startLat": "",
+    "startLng": "",
+    "endLat": "",
+    "endLng": ""
+   }
+  },
+  {
+   "id": "land-complex.map.scholMarkerList",
+   "method": "GET",
+   "path": "/land-complex/map/scholMarkerList",
+   "name": "지도 범위의 학교",
+   "group": "complex > map",
+   "fields": {
+    "scholCode": "",
+    "zoomLevel": "",
+    "startLat": "",
+    "startLng": "",
+    "endLat": "",
+    "endLng": ""
+   }
+  },
+  {
+   "id": "land-complex.honeyLocation.subwayMarkerList",
+   "method": "GET",
+   "path": "/land-complex/honeyLocation/subwayMarkerList",
+   "name": "지하철역 마커",
+   "group": "complex > honeyLocation",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.honeyLocation.schoolMarkerList",
+   "method": "GET",
+   "path": "/land-complex/honeyLocation/schoolMarkerList",
+   "name": "학교 마커",
+   "group": "complex > honeyLocation",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.honeyLocation.hospitalMarkerList",
+   "method": "GET",
+   "path": "/land-complex/honeyLocation/hospitalMarkerList",
+   "name": "병원 마커",
+   "group": "complex > honeyLocation",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.honeyLocation.academyMarkerList",
+   "method": "GET",
+   "path": "/land-complex/honeyLocation/academyMarkerList",
+   "name": "학원 마커",
+   "group": "complex > honeyLocation",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.honeyLocation.starbucksMarkerList",
+   "method": "GET",
+   "path": "/land-complex/honeyLocation/starbucksMarkerList",
+   "name": "스타벅스 마커",
+   "group": "complex > honeyLocation",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.tmap.pois.search.around",
+   "method": "GET",
+   "path": "/land-complex/tmap/pois/search/around",
+   "name": "주변 시설 (TMAP)",
+   "group": "complex > tmap",
+   "fields": {
+    "중심좌표위도": "",
+    "중심좌표경도": "",
+    "거리": ""
+   }
+  },
+  {
+   "id": "land-complex.count.complexes.rankings.views",
+   "method": "GET",
+   "path": "/land-complex/count/complexes/rankings/views",
+   "name": "많이 본 단지 순위",
+   "group": "complex > count",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.vlaRealPriceInq",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/vlaRealPriceInq",
+   "name": "빌라 실거래 (매물종별구분 08)",
+   "group": "complex > vlaHscmDtail",
+   "fields": {
+    "동일련번호": "",
+    "호일련번호": "",
+    "매물종별구분": ""
+   }
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.vlaPastDealPriceInqByYear",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/vlaPastDealPriceInqByYear",
+   "name": "빌라 연도별 과거 시세",
+   "group": "complex > vlaHscmDtail",
+   "fields": {
+    "동일련번호": "",
+    "호일련번호": "",
+    "매물종별구분": "",
+    "기준년월일배열": ""
+   }
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.vlaDealPricePastYearInq",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/vlaDealPricePastYearInq",
+   "name": "빌라 과거 시세 연도",
+   "group": "complex > vlaHscmDtail",
+   "fields": {
+    "동일련번호": "",
+    "호일련번호": "",
+    "매물종별구분": ""
+   }
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.vlaDealDtailPriceInq",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/vlaDealDtailPriceInq",
+   "name": "빌라 시세 상세",
+   "group": "complex > vlaHscmDtail",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.LatestRealTranPrc",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/LatestRealTranPrc",
+   "name": "빌라 최근 실거래",
+   "group": "complex > vlaHscmDtail",
+   "fields": {
+    "단지기본일련번호": "",
+    "거래구분": "",
+    "조회구분": "",
+    "첫페이지갯수": "",
+    "페이지갯수": "",
+    "현재페이지": ""
+   }
+  },
+  {
+   "id": "land-price.price.BasePrcInfoNew",
+   "method": "GET",
+   "path": "/land-price/price/BasePrcInfoNew",
+   "name": "주택형의 현재 KB시세 (매매·전세 일반가/상한가/하한가, 월세, 시세기준일)",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": ""
+   }
+  },
+  {
+   "id": "land-price.price.QuotBaseYear",
+   "method": "GET",
+   "path": "/land-price/price/QuotBaseYear",
+   "name": "KB시세가 있는 연도 목록",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": ""
+   }
+  },
+  {
+   "id": "land-price.price.WholQuotList",
+   "method": "GET",
+   "path": "/land-price/price/WholQuotList",
+   "name": "연도의 월별 KB시세 (매매·전세 일반/상한/하한, 월세)",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": "",
+    "기준년": ""
+   }
+  },
+  {
+   "id": "land-price.price.PerMn.IntgrationChart",
+   "method": "GET",
+   "path": "/land-price/price/PerMn/IntgrationChart",
+   "name": "KB시세·실거래 통합 차트 (조회구분 0 전체, 1 1년, 2 3년...)",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": "",
+    "조회구분": "",
+    "거래구분": ""
+   }
+  },
+  {
+   "id": "land-price.price.LatestRealTranPrc",
+   "method": "GET",
+   "path": "/land-price/price/LatestRealTranPrc",
+   "name": "실거래가 목록 (거래구분 0 전체, 1 매매, 2 전월세; 총갯수, 총페이지수)",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": "",
+    "거래구분": "",
+    "조회구분": "",
+    "첫페이지갯수": "",
+    "현재페이지": "",
+    "페이지갯수": ""
+   }
+  },
+  {
+   "id": "land-price.price.complex.volumeTrendChart",
+   "method": "GET",
+   "path": "/land-price/price/complex/volumeTrendChart",
+   "name": "월별 거래량 (매매·전세·월세)",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "조회시작일": "",
+    "조회종료일": ""
+   }
+  },
+  {
+   "id": "land-price.price.complex.preSaleChart",
+   "method": "GET",
+   "path": "/land-price/price/complex/preSaleChart",
+   "name": "매물 호가 차트",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "거래구분": "",
+    "조회구분": "",
+    "면적그룹여부": "",
+    "조회시작일": "",
+    "조회종료일": ""
+   }
+  },
+  {
+   "id": "land-price.price.complex.preSalePrices",
+   "method": "GET",
+   "path": "/land-price/price/complex/preSalePrices",
+   "name": "매물 호가 목록 (외부 수집)",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": "",
+    "거래구분": "",
+    "면적그룹여부": "",
+    "첫페이지갯수": "",
+    "페이지갯수": "",
+    "현재페이지": ""
+   }
+  },
+  {
+   "id": "land-price.price.complex.preSaleDetail",
+   "method": "GET",
+   "path": "/land-price/price/complex/preSaleDetail",
+   "name": "매물 호가 상세",
+   "group": "price > price",
+   "fields": {
+    "수집일련번호": "",
+    "면적일련번호": "",
+    "외부기관물건식별자": ""
+   }
+  },
+  {
+   "id": "land-price.price.hscmVillPrcMtc",
+   "method": "GET",
+   "path": "/land-price/price/hscmVillPrcMtc",
+   "name": "단지·빌라 시세 비교",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": ""
+   }
+  },
+  {
+   "id": "land-price.price.frcsPriceInq",
+   "method": "GET",
+   "path": "/land-price/price/frcsPriceInq",
+   "name": "KB 예측시세",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": ""
+   }
+  },
+  {
+   "id": "land-price.price.regionPrice",
+   "method": "GET",
+   "path": "/land-price/price/regionPrice",
+   "name": "지도 범위의 지역별 시세 (레벨 = 지도 확대 단계)",
+   "group": "price > price",
+   "fields": {
+    "법정동코드": "",
+    "레벨": "",
+    "시세상태구분": "",
+    "시작위도지점": "",
+    "시작경도지점": "",
+    "종료위도지점": "",
+    "종료경도지점": "",
+    "webCheck": ""
+   }
+  },
+  {
+   "id": "land-price.price.subRegionPrice",
+   "method": "GET",
+   "path": "/land-price/price/subRegionPrice",
+   "name": "하위 지역 시세",
+   "group": "price > price",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-price.price.regionPrice.detailBaseInfo",
+   "method": "GET",
+   "path": "/land-price/price/regionPrice/detailBaseInfo",
+   "name": "지역 시세 상세",
+   "group": "price > price",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-price.price.regionPrice.detailChartList",
+   "method": "GET",
+   "path": "/land-price/price/regionPrice/detailChartList",
+   "name": "지역 시세 차트",
+   "group": "price > price",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-price.price.areaName",
+   "method": "GET",
+   "path": "/land-price/price/areaName",
+   "name": "지역 이름",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.hsngDvlpTop",
+   "method": "GET",
+   "path": "/land-price/price/hsngDvlpTop",
+   "name": "주택 개발 상위",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.vlaRealPriceInq",
+   "method": "GET",
+   "path": "/land-price/price/vlaRealPriceInq",
+   "name": "빌라 실거래",
+   "group": "price > price",
+   "fields": {
+    "조회구분": "",
+    "단지기본일련번호": "",
+    "기준년월일배열": ""
+   }
+  },
+  {
+   "id": "land-price.price.vlaRealPriceYearInq",
+   "method": "GET",
+   "path": "/land-price/price/vlaRealPriceYearInq",
+   "name": "빌라 실거래 연도",
+   "group": "price > price",
+   "fields": {
+    "조회구분": "",
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-price.loan.lnbzPbnotiLtr",
+   "method": "GET",
+   "path": "/land-price/loan/lnbzPbnotiLtr",
+   "name": "대출 한도 안내",
+   "group": "price > loan",
+   "fields": {
+    "조회구분": "",
+    "대출구분": "",
+    "단지기본일련번호": "",
+    "면적일련번호": "",
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-property.propList.main",
+   "method": "POST",
+   "path": "/land-property/propList/main",
+   "name": "단지 매물 목록 (매물거래구분 1 매매, 2 전세, 3 월세)",
+   "group": "property > propList",
+   "fields": {
+    "단지기본일련번호": "",
+    "매물종별구분": "",
+    "매물거래구분": "",
+    "면적일련번호": "",
+    "페이지번호": "",
+    "페이지목록수": "",
+    "중복타입": "",
+    "정렬타입": ""
+   }
+  },
+  {
+   "id": "land-property.propList.main.sub",
+   "method": "POST",
+   "path": "/land-property/propList/main/sub",
+   "name": "같은 매물의 다른 중개사 등록",
+   "group": "property > propList",
+   "fields": {
+    "매물일련번호": "",
+    "정렬타입": ""
+   }
+  },
+  {
+   "id": "land-property.propList.filter",
+   "method": "POST",
+   "path": "/land-property/propList/filter",
+   "name": "조건 매물 목록",
+   "group": "property > propList",
+   "fields": {
+    "법정동코드": "",
+    "물건종류": "",
+    "거래유형": ""
+   }
+  },
+  {
+   "id": "land-property.propList.stutCdFilter",
+   "method": "POST",
+   "path": "/land-property/propList/stutCdFilter",
+   "name": "법정동 매물 목록",
+   "group": "property > propList",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-property.propList.stutCdFilter.count",
+   "method": "POST",
+   "path": "/land-property/propList/stutCdFilter/count",
+   "name": "지도 범위 매물 수",
+   "group": "property > propList",
+   "fields": {
+    "selectCode": "",
+    "zoomLevel": "",
+    "startLat": "",
+    "startLng": "",
+    "endLat": "",
+    "endLng": "",
+    "물건종류": "",
+    "거래유형": ""
+   }
+  },
+  {
+   "id": "land-property.propList.oneTwFilter",
+   "method": "POST",
+   "path": "/land-property/propList/oneTwFilter",
+   "name": "원룸·투룸 매물",
+   "group": "property > propList",
+   "fields": {
+    "페이지목록수": "",
+    "정렬타입": "",
+    "거래유형": "",
+    "물건종류": ""
+   }
+  },
+  {
+   "id": "land-property.property.bascInfo",
+   "method": "GET",
+   "path": "/land-property/property/bascInfo",
+   "name": "매물 기본정보",
+   "group": "property > property",
+   "fields": {
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-property.property.dtailInfo",
+   "method": "GET",
+   "path": "/land-property/property/dtailInfo",
+   "name": "매물 상세",
+   "group": "property > property",
+   "fields": {
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-property.property.phtoList",
+   "method": "GET",
+   "path": "/land-property/property/phtoList",
+   "name": "매물 사진",
+   "group": "property > property",
+   "fields": {
+    "매물일련번호": "",
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-property.resteBrhs.info",
+   "method": "GET",
+   "path": "/land-property/resteBrhs/info",
+   "name": "매물의 중개업소",
+   "group": "property > resteBrhs",
+   "fields": {
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-property.propertySchool.list",
+   "method": "GET",
+   "path": "/land-property/propertySchool/list",
+   "name": "매물 학군",
+   "group": "property > propertySchool",
+   "fields": {
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-lots.lots.selotLwprBrifInfo",
+   "method": "GET",
+   "path": "/land-lots/lots/selotLwprBrifInfo",
+   "name": "분양 단지 요약",
+   "group": "lots > lots",
+   "fields": {
+    "분양단지일련번호": ""
+   }
+  },
+  {
+   "id": "land-lots.lots.allSelotPhtoList",
+   "method": "GET",
+   "path": "/land-lots/lots/allSelotPhtoList",
+   "name": "분양 사진",
+   "group": "lots > lots",
+   "fields": {
+    "단지기본일련번호": "",
+    "분양단지일련번호": ""
+   }
+  },
+  {
+   "id": "land-lots.lots.nghbMvihsHscmCmprInq",
+   "method": "GET",
+   "path": "/land-lots/lots/nghbMvihsHscmCmprInq",
+   "name": "분양 주변 입주 단지 비교",
+   "group": "lots > lots",
+   "fields": {
+    "분양단지일련번호": ""
+   }
+  },
+  {
+   "id": "land-lots.lots.calculateNbngHuseDateAsScore",
+   "method": "GET",
+   "path": "/land-lots/lots/calculateNbngHuseDateAsScore",
+   "name": "청약 무주택기간 점수 계산",
+   "group": "lots > lots",
+   "fields": {
+    "무주택기간입력일자": "",
+    "청약통장가입기간입력일자": ""
+   }
+  },
+  {
+   "id": "land-lots.lots.calculateScripBnkbkDateAsScore",
+   "method": "GET",
+   "path": "/land-lots/lots/calculateScripBnkbkDateAsScore",
+   "name": "청약통장 가입기간 점수 계산",
+   "group": "lots > lots",
+   "fields": {
+    "무주택기간입력일자": "",
+    "청약통장가입기간입력일자": ""
+   }
+  },
+  {
+   "id": "land-extra.srndFac.subway.list",
+   "method": "GET",
+   "path": "/land-extra/srndFac/subway/list",
+   "name": "주변 지하철",
+   "group": "extra > srndFac",
+   "fields": {
+    "거리": "",
+    "현재페이지": "",
+    "페이지갯수": "",
+    "페이지사용여부": ""
+   }
+  },
+  {
+   "id": "land-extra.srndFac.hspl.list",
+   "method": "GET",
+   "path": "/land-extra/srndFac/hspl/list",
+   "name": "주변 병원",
+   "group": "extra > srndFac",
+   "fields": {
+    "거리": "",
+    "현재페이지": "",
+    "페이지갯수": "",
+    "페이지사용여부": ""
+   }
+  },
+  {
+   "id": "land-extra.srndFac.cctv.list",
+   "method": "GET",
+   "path": "/land-extra/srndFac/cctv/list",
+   "name": "주변 CCTV",
+   "group": "extra > srndFac",
+   "fields": {
+    "거리": "",
+    "현재페이지": "",
+    "페이지갯수": "",
+    "페이지사용여부": ""
+   }
+  },
+  {
+   "id": "land-extra.srndFac.school.list",
+   "method": "GET",
+   "path": "/land-extra/srndFac/school/list",
+   "name": "주변 학교",
+   "group": "extra > srndFac",
+   "fields": {
+    "학교과정분류구분": "",
+    "현재페이지": "",
+    "페이지갯수": "",
+    "페이지사용여부": ""
+   }
+  },
+  {
+   "id": "land-extra.news.newsList",
+   "method": "GET",
+   "path": "/land-extra/news/newsList",
+   "name": "부동산 뉴스",
+   "group": "extra > news",
+   "fields": {
+    "구독구분": ""
+   }
+  },
+  {
+   "id": "land-extra.statistics.reference",
+   "method": "GET",
+   "path": "/land-extra/statistics/reference",
+   "name": "통계 자료실 파일 목록",
+   "group": "extra > statistics",
+   "fields": {
+    "주월간구분": "",
+    "기준년월시작일": "",
+    "기준년월종료일": ""
+   }
+  },
+  {
+   "id": "land-extra.statistics.getfiledown",
+   "method": "GET",
+   "path": "/land-extra/statistics/getfiledown",
+   "name": "통계 자료실 파일 받기",
+   "group": "extra > statistics",
+   "fields": {
+    "urlpath": "",
+    "filename": ""
+   }
+  },
+  {
+   "id": "land-agent.agencyNameList",
+   "method": "GET",
+   "path": "/land-agent/agencyNameList",
+   "name": "중개사무소 이름 목록 (read; from site JS)",
+   "group": "agent > agencyNameList",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.agent.sso.info",
+   "method": "GET",
+   "path": "/land-auth/agent/sso/info",
+   "name": "중개사 SSO 로그인 정보 (write (send); from site JS)",
+   "group": "auth > agent",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.auth.stpulConsent",
+   "method": "GET",
+   "path": "/land-auth/auth/stpulConsent",
+   "name": "약관 동의 여부 조회·저장 (write (send); from site JS)",
+   "group": "auth > auth",
+   "fields": {
+    "약관구분": ""
+   }
+  },
+  {
+   "id": "land-auth.auth.stpulConsentAll",
+   "method": "GET",
+   "path": "/land-auth/auth/stpulConsentAll",
+   "name": "약관 전체 동의 여부 (write (send); from site JS)",
+   "group": "auth > auth",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.certInfo",
+   "method": "GET",
+   "path": "/land-auth/certInfo",
+   "name": "본인인증 정보 (write (send); from site JS)",
+   "group": "auth > certInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.checkNickname",
+   "method": "GET",
+   "path": "/land-auth/checkNickname",
+   "name": "닉네임 중복 확인 (write (send); from site JS)",
+   "group": "auth > checkNickname",
+   "fields": {
+    "nickname": ""
+   }
+  },
+  {
+   "id": "land-auth.confirmNickname",
+   "method": "GET",
+   "path": "/land-auth/confirmNickname",
+   "name": "닉네임 확정 (write (send); from site JS)",
+   "group": "auth > confirmNickname",
+   "fields": {
+    "userseq": "",
+    "nickname": ""
+   }
+  },
+  {
+   "id": "land-auth.createNickname",
+   "method": "GET",
+   "path": "/land-auth/createNickname",
+   "name": "닉네임 생성 (write (send); from site JS)",
+   "group": "auth > createNickname",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.findUser.phone",
+   "method": "GET",
+   "path": "/land-auth/findUser/phone",
+   "name": "휴대폰으로 회원 찾기 (write (send); from site JS)",
+   "group": "auth > findUser",
+   "fields": {
+    "phone": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.certNum",
+   "method": "GET",
+   "path": "/land-auth/intgra/certNum",
+   "name": "통합회원 인증번호 요청 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "email": "",
+    "certNumDstic": "",
+    "existCheck": "",
+    "CertNumRqstClsf": "",
+    "phone": "",
+    "smphMchtlDstic": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.certNum.phnValdnFnsh",
+   "method": "POST",
+   "path": "/land-auth/intgra/certNum/phnValdnFnsh",
+   "name": "휴대폰 인증 완료 처리 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.certNum.valdnFnsh",
+   "method": "GET",
+   "path": "/land-auth/intgra/certNum/valdnFnsh",
+   "name": "인증 완료 처리 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "provider": "",
+    "email": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.certNum.vrfctn",
+   "method": "GET",
+   "path": "/land-auth/intgra/certNum/vrfctn",
+   "name": "인증번호 확인 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.changePassword",
+   "method": "POST",
+   "path": "/land-auth/intgra/changePassword",
+   "name": "비밀번호 변경 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.channel.login",
+   "method": "GET",
+   "path": "/land-auth/intgra/channel/login",
+   "name": "채널 로그인 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.crm.info",
+   "method": "GET",
+   "path": "/land-auth/intgra/crm/info",
+   "name": "통합회원 CRM 정보 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.findNickname",
+   "method": "GET",
+   "path": "/land-auth/intgra/findNickname",
+   "name": "닉네임 찾기 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "phone": "",
+    "email": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.findUser.email",
+   "method": "GET",
+   "path": "/land-auth/intgra/findUser/email",
+   "name": "이메일로 회원 찾기 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "provider": "",
+    "email": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.kbsign",
+   "method": "POST",
+   "path": "/land-auth/intgra/kbsign/",
+   "name": "KB국민인증서 인증 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.kbsign.hold.info",
+   "method": "GET",
+   "path": "/land-auth/intgra/kbsign/hold/info",
+   "name": "KB국민인증서 대기 정보 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.kbsign.smptyPushSend",
+   "method": "POST",
+   "path": "/land-auth/intgra/kbsign/smptyPushSend",
+   "name": "KB국민인증서 간편 푸시 발송 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "phoneNo": "",
+    "timestamp": "",
+    "userNm": "",
+    "birthday": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.kbsign.sso",
+   "method": "POST",
+   "path": "/land-auth/intgra/kbsign/sso",
+   "name": "KB국민인증서 SSO (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "certnCd": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.kbsignLite.CheckVerify",
+   "method": "POST",
+   "path": "/land-auth/intgra/kbsignLite/CheckVerify",
+   "name": "KB국민인증서 라이트 확인 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "ogtxtIdnfr": "",
+    "elctrSignCtnt": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.login.certNum",
+   "method": "GET",
+   "path": "/land-auth/intgra/login/certNum",
+   "name": "인증번호 로그인 요청 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "tempLnkdSerno": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.login.certNum.vrfctn",
+   "method": "GET",
+   "path": "/land-auth/intgra/login/certNum/vrfctn",
+   "name": "인증번호 로그인 확인 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "tempLnkdSerno": "",
+    "certNum": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.login.niceAuth",
+   "method": "POST",
+   "path": "/land-auth/intgra/login/niceAuth",
+   "name": "NICE 본인인증 로그인 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "tempLnkdSerno": "",
+    "sRequestNumber": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.profile",
+   "method": "GET",
+   "path": "/land-auth/intgra/profile",
+   "name": "내 프로필 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "chngEmail": "",
+    "certNumDstic": "",
+    "chngPhone": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.pwdRset",
+   "method": "POST",
+   "path": "/land-auth/intgra/pwdRset",
+   "name": "비밀번호 재설정 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.signout",
+   "method": "POST",
+   "path": "/land-auth/intgra/signout",
+   "name": "로그아웃 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.signup",
+   "method": "POST",
+   "path": "/land-auth/intgra/signup",
+   "name": "통합회원 가입 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.signup.kbsign",
+   "method": "GET",
+   "path": "/land-auth/intgra/signup/kbsign",
+   "name": "KB국민인증서로 가입 (write (send), method not checked; from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.signup.kbsignLite",
+   "method": "GET",
+   "path": "/land-auth/intgra/signup/kbsignLite",
+   "name": "KB국민인증서 라이트로 가입 (write (send), method not checked; from site JS)",
+   "group": "auth > intgra",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.intgra.signup.social",
+   "method": "POST",
+   "path": "/land-auth/intgra/signup/social",
+   "name": "소셜 계정으로 가입 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "selfCertnMethd": "",
+    "sRequestNumber": "",
+    "certTxId": "",
+    "accessToken": "",
+    "provider": "",
+    "smphMchtlDstic": "",
+    "channel": "",
+    "약관동의정보": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.signup.stuplConsent",
+   "method": "POST",
+   "path": "/land-auth/intgra/signup/stuplConsent",
+   "name": "가입 약관 동의 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "selfCertnMethd": "",
+    "sRequestNumber": "",
+    "certTxId": "",
+    "provider": "",
+    "email": "",
+    "phone": "",
+    "약관동의정보": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.social.checkVerify",
+   "method": "POST",
+   "path": "/land-auth/intgra/social/checkVerify",
+   "name": "소셜 인증 확인 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "provider": "",
+    "accessToken": "",
+    "email": ""
+   }
+  },
+  {
+   "id": "land-auth.intgra.social.stuplConsent",
+   "method": "POST",
+   "path": "/land-auth/intgra/social/stuplConsent",
+   "name": "소셜 가입 약관 동의 (write (send); from site JS)",
+   "group": "auth > intgra",
+   "fields": {
+    "selfCertnMethd": "",
+    "sRequestNumber": "",
+    "certTxId": "",
+    "provider": "",
+    "accessToken": "",
+    "약관동의정보": ""
+   }
+  },
+  {
+   "id": "land-auth.marketing",
+   "method": "GET",
+   "path": "/land-auth/marketing",
+   "name": "마케팅 수신 동의 (write (send); from site JS)",
+   "group": "auth > marketing",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.marketing.reExposure",
+   "method": "POST",
+   "path": "/land-auth/marketing/reExposure",
+   "name": "마케팅 동의 재노출 (write (send); from site JS)",
+   "group": "auth > marketing",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.oauth.token",
+   "method": "POST",
+   "path": "/land-auth/oauth/token",
+   "name": "OAuth 토큰 발급 (write (send); from site JS)",
+   "group": "auth > oauth",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.passwordRset",
+   "method": "POST",
+   "path": "/land-auth/passwordRset",
+   "name": "비밀번호 재설정(구) (write (send); from site JS)",
+   "group": "auth > passwordRset",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.pushMarketingOuter",
+   "method": "POST",
+   "path": "/land-auth/pushMarketingOuter",
+   "name": "앱 푸시 마케팅 동의 (write (send); from site JS)",
+   "group": "auth > pushMarketingOuter",
+   "fields": {
+    "outer": ""
+   }
+  },
+  {
+   "id": "land-auth.pushMarketingOuterInfo",
+   "method": "GET",
+   "path": "/land-auth/pushMarketingOuterInfo",
+   "name": "앱 푸시 마케팅 동의 정보 (write (send); from site JS)",
+   "group": "auth > pushMarketingOuterInfo",
+   "fields": {
+    "outer": ""
+   }
+  },
+  {
+   "id": "land-auth.signup",
+   "method": "GET",
+   "path": "/land-auth/signup",
+   "name": "회원가입(구) (write (send), method not checked; from site JS)",
+   "group": "auth > signup",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.signup.addRegi",
+   "method": "POST",
+   "path": "/land-auth/signup/addRegi",
+   "name": "가입 추가정보 등록 (write (send); from site JS)",
+   "group": "auth > signup",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.signup.social",
+   "method": "GET",
+   "path": "/land-auth/signup/social",
+   "name": "소셜 가입(구) (write (send), method not checked; from site JS)",
+   "group": "auth > signup",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.v1.appLogin",
+   "method": "GET",
+   "path": "/land-auth/v1/appLogin",
+   "name": "앱 로그인 (write (send); from site JS)",
+   "group": "auth > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.v1.appLogin.check",
+   "method": "POST",
+   "path": "/land-auth/v1/appLogin/check",
+   "name": "앱 로그인 확인 (write (send); from site JS)",
+   "group": "auth > v1",
+   "fields": {
+    "hash": ""
+   }
+  },
+  {
+   "id": "land-auth.v1.kbsignLite.CheckVerify",
+   "method": "POST",
+   "path": "/land-auth/v1/kbsignLite/CheckVerify",
+   "name": "KB국민인증서 라이트 확인(v1) (write (send); from site JS)",
+   "group": "auth > v1",
+   "fields": {
+    "ogtxtIdnfr": "",
+    "elctrSignCtnt": ""
+   }
+  },
+  {
+   "id": "land-auth.v1.signup.kbsignLite",
+   "method": "POST",
+   "path": "/land-auth/v1/signup/kbsignLite",
+   "name": "KB국민인증서 라이트 가입(v1) (write (send); from site JS)",
+   "group": "auth > v1",
+   "fields": {
+    "provider": "",
+    "nickname": "",
+    "smphMchtlDstic": "",
+    "channel": "",
+    "약관동의정보": "",
+    "ogtxtIdnfr": ""
+   }
+  },
+  {
+   "id": "land-auth.v2.marketing",
+   "method": "POST",
+   "path": "/land-auth/v2/marketing",
+   "name": "마케팅 수신 동의(v2) (write (send); from site JS)",
+   "group": "auth > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.webhook.kakaoShare.seq",
+   "method": "POST",
+   "path": "/land-auth/webhook/kakaoShare/seq",
+   "name": "카카오 공유 일련번호 (write (send); from site JS)",
+   "group": "auth > webhook",
+   "fields": {
+    "이벤트일련번호": ""
+   }
+  },
+  {
+   "id": "land-benefit.benefit.benefitDayCount",
+   "method": "POST",
+   "path": "/land-benefit/benefit/benefitDayCount",
+   "name": "혜택 일별 참여 횟수 (read; from site JS)",
+   "group": "benefit > benefit",
+   "fields": {
+    "제휴사코드": "",
+    "등록기기구분코드": ""
+   }
+  },
+  {
+   "id": "land-benefit.benefit.benefitMonth",
+   "method": "GET",
+   "path": "/land-benefit/benefit/benefitMonth",
+   "name": "월별 혜택 내역 (read; from site JS)",
+   "group": "benefit > benefit",
+   "fields": {}
+  },
+  {
+   "id": "land-benefit.benefit.benefitPointToWallet",
+   "method": "POST",
+   "path": "/land-benefit/benefit/benefitPointToWallet",
+   "name": "포인트를 지갑으로 전환 (write (send); from site JS)",
+   "group": "benefit > benefit",
+   "fields": {
+    "등록기기구분코드": ""
+   }
+  },
+  {
+   "id": "land-benefit.benefit.benefitSystemCheck",
+   "method": "GET",
+   "path": "/land-benefit/benefit/benefitSystemCheck",
+   "name": "혜택 시스템 점검 여부 (write (send); from site JS)",
+   "group": "benefit > benefit",
+   "fields": {}
+  },
+  {
+   "id": "land-benefit.benefit.v1.BenefitReward",
+   "method": "POST",
+   "path": "/land-benefit/benefit/v1/BenefitReward",
+   "name": "혜택 보상 지급 (write (send); from site JS)",
+   "group": "benefit > benefit",
+   "fields": {
+    "제휴사코드": "",
+    "적립항목": "",
+    "등록기기구분코드": ""
+   }
+  },
+  {
+   "id": "land-benefit.benefit.v2.benefitPartnerJoin",
+   "method": "POST",
+   "path": "/land-benefit/benefit/v2/benefitPartnerJoin",
+   "name": "혜택 제휴 가입 (write (send); from site JS)",
+   "group": "benefit > benefit",
+   "fields": {}
+  },
+  {
+   "id": "land-benefit.benefit.v2.pointInfo",
+   "method": "POST",
+   "path": "/land-benefit/benefit/v2/pointInfo",
+   "name": "내 포인트 정보 (read; from site JS)",
+   "group": "benefit > benefit",
+   "fields": {
+    "등록기기구분코드": ""
+   }
+  },
+  {
+   "id": "land-benefit.localAd.account.bizNoList",
+   "method": "GET",
+   "path": "/land-benefit/localAd/account/bizNoList",
+   "name": "동네 광고 사업자번호 목록 (read; from site JS)",
+   "group": "benefit > localAd",
+   "fields": {}
+  },
+  {
+   "id": "land-benefit.localAd.account.myAccount",
+   "method": "POST",
+   "path": "/land-benefit/localAd/account/myAccount",
+   "name": "동네 광고 내 계정 (read; from site JS)",
+   "group": "benefit > localAd",
+   "fields": {
+    "사업자등록번호": "",
+    "사업자명": "",
+    "표준산업분류코드": "",
+    "표준산업분류코드명": ""
+   }
+  },
+  {
+   "id": "land-benefit.localAd.banner.bannerList",
+   "method": "GET",
+   "path": "/land-benefit/localAd/banner/bannerList",
+   "name": "동네 광고 배너 목록 (read; from site JS)",
+   "group": "benefit > localAd",
+   "fields": {
+    "단지기본일련번호": "",
+    "광고영역구분": ""
+   }
+  },
+  {
+   "id": "land-benefit.localAd.banner.fcfsBanner",
+   "method": "GET",
+   "path": "/land-benefit/localAd/banner/fcfsBanner",
+   "name": "선착순 배너 (read; from site JS)",
+   "group": "benefit > localAd",
+   "fields": {}
+  },
+  {
+   "id": "land-benefit.localAd.banner.police",
+   "method": "POST",
+   "path": "/land-benefit/localAd/banner/police",
+   "name": "동네 광고 신고 (write (send); from site JS)",
+   "group": "benefit > localAd",
+   "fields": {
+    "광고일련번호": "",
+    "신고구분": "",
+    "신고내용": ""
+   }
+  },
+  {
+   "id": "land-benefit.localAd.voucher.myVoucherList",
+   "method": "GET",
+   "path": "/land-benefit/localAd/voucher/myVoucherList",
+   "name": "내 광고 이용권 목록 (read; from site JS)",
+   "group": "benefit > localAd",
+   "fields": {}
+  },
+  {
+   "id": "land-community.cmntSerch.deleteAllRcntSerchWords",
+   "method": "POST",
+   "path": "/land-community/cmntSerch/deleteAllRcntSerchWords",
+   "name": "커뮤니티 최근 검색어 전체 삭제 (write (send); from site JS)",
+   "group": "community > cmntSerch",
+   "fields": {}
+  },
+  {
+   "id": "land-community.cmntSerch.deleteRcntSerchWord",
+   "method": "POST",
+   "path": "/land-community/cmntSerch/deleteRcntSerchWord",
+   "name": "커뮤니티 최근 검색어 삭제 (write (send); from site JS)",
+   "group": "community > cmntSerch",
+   "fields": {}
+  },
+  {
+   "id": "land-community.cmntSerch.getListPplrSrchWd",
+   "method": "GET",
+   "path": "/land-community/cmntSerch/getListPplrSrchWd",
+   "name": "커뮤니티 인기 검색어 (read; from site JS)",
+   "group": "community > cmntSerch",
+   "fields": {}
+  },
+  {
+   "id": "land-community.cmntSerch.getListRcntSerch",
+   "method": "GET",
+   "path": "/land-community/cmntSerch/getListRcntSerch",
+   "name": "커뮤니티 최근 검색어 (read; from site JS)",
+   "group": "community > cmntSerch",
+   "fields": {}
+  },
+  {
+   "id": "land-community.cmntSerch.intgraSerch",
+   "method": "GET",
+   "path": "/land-community/cmntSerch/intgraSerch",
+   "name": "커뮤니티 통합검색 (read; from site JS)",
+   "group": "community > cmntSerch",
+   "fields": {}
+  },
+  {
+   "id": "land-community.cmntUserCert.cmntUserJoin",
+   "method": "POST",
+   "path": "/land-community/cmntUserCert/cmntUserJoin",
+   "name": "커뮤니티 회원 가입 (write (send); from site JS)",
+   "group": "community > cmntUserCert",
+   "fields": {
+    "지역인증법정동코드": ""
+   }
+  },
+  {
+   "id": "land-community.cmntUserCert.situStutDong",
+   "method": "GET",
+   "path": "/land-community/cmntUserCert/situStutDong",
+   "name": "커뮤니티 거주 동네 인증 (read; from site JS)",
+   "group": "community > cmntUserCert",
+   "fields": {
+    "위도": "",
+    "경도": "",
+    "제한거리": "",
+    "페이지번호": "",
+    "페이지목록수": ""
+   }
+  },
+  {
+   "id": "land-community.cmntUserMgt.cmntUserInfo",
+   "method": "GET",
+   "path": "/land-community/cmntUserMgt/cmntUserInfo",
+   "name": "커뮤니티 회원 정보 (read; from site JS)",
+   "group": "community > cmntUserMgt",
+   "fields": {}
+  },
+  {
+   "id": "land-community.concernTown.Rset",
+   "method": "POST",
+   "path": "/land-community/concernTown/Rset",
+   "name": "관심 동네 재설정 (write (send); from site JS)",
+   "group": "community > concernTown",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-community.concernTown.info",
+   "method": "POST",
+   "path": "/land-community/concernTown/info",
+   "name": "관심 동네 정보 (read; from site JS)",
+   "group": "community > concernTown",
+   "fields": {
+    "위도": "",
+    "경도": ""
+   }
+  },
+  {
+   "id": "land-community.follow.followUsrList",
+   "method": "GET",
+   "path": "/land-community/follow/followUsrList",
+   "name": "팔로우 사용자 목록 (read; from site JS)",
+   "group": "community > follow",
+   "fields": {}
+  },
+  {
+   "id": "land-community.follow.followingUserTalk",
+   "method": "GET",
+   "path": "/land-community/follow/followingUserTalk",
+   "name": "팔로잉 사용자의 글 (read; from site JS)",
+   "group": "community > follow",
+   "fields": {}
+  },
+  {
+   "id": "land-community.follow.userFollowNoticeMod",
+   "method": "POST",
+   "path": "/land-community/follow/userFollowNoticeMod",
+   "name": "팔로우 알림 변경 (write (send); from site JS)",
+   "group": "community > follow",
+   "fields": {}
+  },
+  {
+   "id": "land-community.follow.userFollowReq",
+   "method": "GET",
+   "path": "/land-community/follow/userFollowReq",
+   "name": "팔로우 요청 (write (send), method not checked; from site JS)",
+   "group": "community > follow",
+   "fields": {}
+  },
+  {
+   "id": "land-community.follow.weeklyFollowerMember",
+   "method": "GET",
+   "path": "/land-community/follow/weeklyFollowerMember",
+   "name": "주간 팔로워 순위 (read; from site JS)",
+   "group": "community > follow",
+   "fields": {}
+  },
+  {
+   "id": "land-community.hscmTalk.cnrnHscmTalkList",
+   "method": "GET",
+   "path": "/land-community/hscmTalk/cnrnHscmTalkList",
+   "name": "관심 단지 톡 목록 (read; from site JS)",
+   "group": "community > hscmTalk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.hscmTalk.hscmTalkCntnList",
+   "method": "GET",
+   "path": "/land-community/hscmTalk/hscmTalkCntnList",
+   "name": "단지 톡 첨부 목록 (read; from site JS)",
+   "group": "community > hscmTalk",
+   "fields": {
+    "커뮤니티컨텐츠구분": "",
+    "노출갯수": "",
+    "단지기본일련번호": "",
+    "분양단지일련번호": ""
+   }
+  },
+  {
+   "id": "land-community.hscmTalk.przwinWrksCntnInfo",
+   "method": "GET",
+   "path": "/land-community/hscmTalk/przwinWrksCntnInfo",
+   "name": "수상작 첨부 정보 (read; from site JS)",
+   "group": "community > hscmTalk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.hscmTalk.przwinWrksList",
+   "method": "GET",
+   "path": "/land-community/hscmTalk/przwinWrksList",
+   "name": "수상작 목록 (read; from site JS)",
+   "group": "community > hscmTalk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.hscmTalk.przwinWrksSerchList",
+   "method": "GET",
+   "path": "/land-community/hscmTalk/przwinWrksSerchList",
+   "name": "수상작 검색 (read; from site JS)",
+   "group": "community > hscmTalk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.lightReward.lightPolicyInfo",
+   "method": "GET",
+   "path": "/land-community/lightReward/lightPolicyInfo",
+   "name": "라이트(응원) 정책 (read; from site JS)",
+   "group": "community > lightReward",
+   "fields": {}
+  },
+  {
+   "id": "land-community.lightReward.myLightInfo",
+   "method": "GET",
+   "path": "/land-community/lightReward/myLightInfo",
+   "name": "내 라이트 정보 (read; from site JS)",
+   "group": "community > lightReward",
+   "fields": {}
+  },
+  {
+   "id": "land-community.lightReward.saveLightPoint",
+   "method": "POST",
+   "path": "/land-community/lightReward/saveLightPoint",
+   "name": "라이트 포인트 저장 (write (send); from site JS)",
+   "group": "community > lightReward",
+   "fields": {
+    "입주민톡일련번호": "",
+    "등록기기구분": ""
+   }
+  },
+  {
+   "id": "land-community.notice.receive.custNotiStorgList",
+   "method": "GET",
+   "path": "/land-community/notice/receive/custNotiStorgList",
+   "name": "커뮤니티 받은 알림 목록 (write (send); from site JS)",
+   "group": "community > notice",
+   "fields": {
+    "알림매핑구분": "",
+    "조회구분": "",
+    "현재페이지": "",
+    "페이지갯수": "",
+    "웹호출": ""
+   }
+  },
+  {
+   "id": "land-community.notice.receive.delCustNotiStorg",
+   "method": "POST",
+   "path": "/land-community/notice/receive/delCustNotiStorg",
+   "name": "커뮤니티 알림 삭제 (write (send); from site JS)",
+   "group": "community > notice",
+   "fields": {}
+  },
+  {
+   "id": "land-community.notice.receive.notCnfrmNotiLastDate",
+   "method": "GET",
+   "path": "/land-community/notice/receive/notCnfrmNotiLastDate",
+   "name": "안 읽은 알림 최근 일시 (read; from site JS)",
+   "group": "community > notice",
+   "fields": {
+    "웹호출": ""
+   }
+  },
+  {
+   "id": "land-community.notice.receive.notiCnfrmPrcss",
+   "method": "GET",
+   "path": "/land-community/notice/receive/notiCnfrmPrcss",
+   "name": "알림 읽음 처리 (read; from site JS)",
+   "group": "community > notice",
+   "fields": {}
+  },
+  {
+   "id": "land-community.notice.receive.notiCnfrmPrcssAll",
+   "method": "GET",
+   "path": "/land-community/notice/receive/notiCnfrmPrcssAll",
+   "name": "알림 전체 읽음 처리 (read; from site JS)",
+   "group": "community > notice",
+   "fields": {}
+  },
+  {
+   "id": "land-community.notice.setting.custChkKywr",
+   "method": "GET",
+   "path": "/land-community/notice/setting/custChkKywr",
+   "name": "알림 키워드 확인 (read; from site JS)",
+   "group": "community > notice",
+   "fields": {}
+  },
+  {
+   "id": "land-community.notice.setting.custKywd",
+   "method": "POST",
+   "path": "/land-community/notice/setting/custKywd",
+   "name": "알림 키워드 저장 (write (send); from site JS)",
+   "group": "community > notice",
+   "fields": {
+    "dmndTypeCd": "",
+    "키워드내용": "",
+    "키워드알림일련번호": ""
+   }
+  },
+  {
+   "id": "land-community.notice.setting.custKywrData",
+   "method": "POST",
+   "path": "/land-community/notice/setting/custKywrData",
+   "name": "알림 키워드 목록 (write (send); from site JS)",
+   "group": "community > notice",
+   "fields": {}
+  },
+  {
+   "id": "land-community.notice.setting.getSettingInfo",
+   "method": "GET",
+   "path": "/land-community/notice/setting/getSettingInfo",
+   "name": "커뮤니티 알림 설정 조회 (write (send); from site JS)",
+   "group": "community > notice",
+   "fields": {}
+  },
+  {
+   "id": "land-community.notice.setting.settingInfo",
+   "method": "GET",
+   "path": "/land-community/notice/setting/settingInfo",
+   "name": "커뮤니티 알림 설정 저장 (write (send); from site JS)",
+   "group": "community > notice",
+   "fields": {
+    "알림동의구분": "",
+    "알림동의여부": ""
+   }
+  },
+  {
+   "id": "land-community.notice.setting.stpulCommunity",
+   "method": "GET",
+   "path": "/land-community/notice/setting/stpulCommunity",
+   "name": "커뮤니티 약관 동의 (read; from site JS)",
+   "group": "community > notice",
+   "fields": {
+    "알림매핑구분": "",
+    "사용여부": ""
+   }
+  },
+  {
+   "id": "land-community.notice.setting.stpulCommunityAll",
+   "method": "GET",
+   "path": "/land-community/notice/setting/stpulCommunityAll",
+   "name": "커뮤니티 약관 전체 동의 (read; from site JS)",
+   "group": "community > notice",
+   "fields": {
+    "dmndTypeCd": "",
+    "내집네집일련번호": "",
+    "기기구분": ""
+   }
+  },
+  {
+   "id": "land-community.notice.setting.talk",
+   "method": "GET",
+   "path": "/land-community/notice/setting/talk",
+   "name": "톡 알림 설정 (read; from site JS)",
+   "group": "community > notice",
+   "fields": {}
+  },
+  {
+   "id": "land-community.notice.setting.v2.stpulCommunity",
+   "method": "POST",
+   "path": "/land-community/notice/setting/v2/stpulCommunity",
+   "name": "커뮤니티 약관 동의(v2) (write (send); from site JS)",
+   "group": "community > notice",
+   "fields": {
+    "사용여부": ""
+   }
+  },
+  {
+   "id": "land-community.pollattach.managePoll",
+   "method": "POST",
+   "path": "/land-community/pollattach/managePoll",
+   "name": "투표 관리 (write (send); from site JS)",
+   "group": "community > pollattach",
+   "fields": {}
+  },
+  {
+   "id": "land-community.pollattach.manageUserPollAll",
+   "method": "POST",
+   "path": "/land-community/pollattach/manageUserPollAll",
+   "name": "사용자 투표 참여 (write (send); from site JS)",
+   "group": "community > pollattach",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talk.cnrnComplexList",
+   "method": "POST",
+   "path": "/land-community/talk/cnrnComplexList",
+   "name": "톡 관심 단지 목록 (read; from site JS)",
+   "group": "community > talk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talk.likeUser",
+   "method": "GET",
+   "path": "/land-community/talk/likeUser",
+   "name": "좋아요한 사용자 (write (send), method not checked; from site JS)",
+   "group": "community > talk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talk.talk",
+   "method": "POST",
+   "path": "/land-community/talk/talk",
+   "name": "톡 글 쓰기·수정 (write (send); from site JS)",
+   "group": "community > talk",
+   "fields": {
+    "dmndTypCd": "",
+    "입주민톡일련번호": ""
+   }
+  },
+  {
+   "id": "land-community.talk.talkCntnList",
+   "method": "GET",
+   "path": "/land-community/talk/talkCntnList",
+   "name": "톡 첨부 목록 (read; from site JS)",
+   "group": "community > talk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talk.talkCount",
+   "method": "GET",
+   "path": "/land-community/talk/talkCount",
+   "name": "톡 개수 (read; from site JS)",
+   "group": "community > talk",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-community.talk.talkDtail",
+   "method": "GET",
+   "path": "/land-community/talk/talkDtail",
+   "name": "톡 글 상세 (read; from site JS)",
+   "group": "community > talk",
+   "fields": {
+    "입주민톡일련번호": "",
+    "조회수처리여부": "",
+    "답글계층번호": ""
+   }
+  },
+  {
+   "id": "land-community.talk.talkHscmApndxPsaleInfo",
+   "method": "GET",
+   "path": "/land-community/talk/talkHscmApndxPsaleInfo",
+   "name": "톡에 첨부한 단지·분양 정보 (read; from site JS)",
+   "group": "community > talk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talk.talkList",
+   "method": "GET",
+   "path": "/land-community/talk/talkList",
+   "name": "톡 목록 (read; from site JS)",
+   "group": "community > talk",
+   "fields": {
+    "목록구분": "",
+    "목록포함여부": "",
+    "분양단지일련번호": "",
+    "페이지갯수": "",
+    "현재페이지": "",
+    "정렬순서": ""
+   }
+  },
+  {
+   "id": "land-community.talk.talkRegiCount",
+   "method": "GET",
+   "path": "/land-community/talk/talkRegiCount",
+   "name": "오늘 쓴 톡 개수 (write (send), method not checked; from site JS)",
+   "group": "community > talk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talk.talkRplList",
+   "method": "GET",
+   "path": "/land-community/talk/talkRplList",
+   "name": "톡 댓글 목록 (read; from site JS)",
+   "group": "community > talk",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talk.talkSubRplList",
+   "method": "GET",
+   "path": "/land-community/talk/talkSubRplList",
+   "name": "톡 대댓글 목록 (read; from site JS)",
+   "group": "community > talk",
+   "fields": {
+    "입주민톡일련번호": "",
+    "정렬순서": ""
+   }
+  },
+  {
+   "id": "land-community.talk.v2.talkList",
+   "method": "GET",
+   "path": "/land-community/talk/v2/talkList",
+   "name": "톡 목록(v2; 목록구분·정렬순서·페이지) (read; from site JS)",
+   "group": "community > talk",
+   "fields": {
+    "목록구분": "",
+    "목록포함여부": "",
+    "커뮤니티게시글구분": "",
+    "정렬순서": "",
+    "페이지갯수": "",
+    "현재페이지": "",
+    "기준일시": "",
+    "검색어구분": "",
+    "검색어": "",
+    "게시글토픽구분": "",
+    "단지기본일련번호": "",
+    "지역톡법정동코드": "",
+    "o": "",
+    "지역톡레벨": ""
+   }
+  },
+  {
+   "id": "land-community.talkEtc.bookMark",
+   "method": "POST",
+   "path": "/land-community/talkEtc/bookMark",
+   "name": "톡 북마크 (write (send); from site JS)",
+   "group": "community > talkEtc",
+   "fields": {
+    "입주민톡일련번호": "",
+    "사용여부": "",
+    "기기구분": ""
+   }
+  },
+  {
+   "id": "land-community.talkEtc.cnrnArea",
+   "method": "GET",
+   "path": "/land-community/talkEtc/cnrnArea",
+   "name": "톡 관심 지역 (read; from site JS)",
+   "group": "community > talkEtc",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talkEtc.hashtagAutoSearch",
+   "method": "GET",
+   "path": "/land-community/talkEtc/hashtagAutoSearch",
+   "name": "해시태그 자동완성 (read; from site JS)",
+   "group": "community > talkEtc",
+   "fields": {
+    "해시태그내용": ""
+   }
+  },
+  {
+   "id": "land-community.talkEtc.hotIssueInqCd",
+   "method": "GET",
+   "path": "/land-community/talkEtc/hotIssueInqCd",
+   "name": "핫이슈 조회 코드 (read; from site JS)",
+   "group": "community > talkEtc",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talkEtc.newTalkWritten",
+   "method": "GET",
+   "path": "/land-community/talkEtc/newTalkWritten",
+   "name": "새 글 여부 (read; from site JS)",
+   "group": "community > talkEtc",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talkEtc.talkLike",
+   "method": "POST",
+   "path": "/land-community/talkEtc/talkLike",
+   "name": "톡 좋아요 (write (send); from site JS)",
+   "group": "community > talkEtc",
+   "fields": {
+    "입주민톡일련번호": "",
+    "사용여부": "",
+    "기기구분": ""
+   }
+  },
+  {
+   "id": "land-community.talkEtc.talkTopicList",
+   "method": "GET",
+   "path": "/land-community/talkEtc/talkTopicList",
+   "name": "톡 주제 목록 (read; from site JS)",
+   "group": "community > talkEtc",
+   "fields": {
+    "게시글구분": ""
+   }
+  },
+  {
+   "id": "land-community.talkEtc.visitArea",
+   "method": "GET",
+   "path": "/land-community/talkEtc/visitArea",
+   "name": "방문 지역 기록 (read; from site JS)",
+   "group": "community > talkEtc",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-community.talkreport.registerReportBlts",
+   "method": "POST",
+   "path": "/land-community/talkreport/registerReportBlts",
+   "name": "글 신고 (write (send); from site JS)",
+   "group": "community > talkreport",
+   "fields": {}
+  },
+  {
+   "id": "land-community.talkreport.reportCdList",
+   "method": "GET",
+   "path": "/land-community/talkreport/reportCdList",
+   "name": "신고 사유 코드 (write (send); from site JS)",
+   "group": "community > talkreport",
+   "fields": {}
+  },
+  {
+   "id": "land-community.townMissionTalk.missionList",
+   "method": "GET",
+   "path": "/land-community/townMissionTalk/missionList",
+   "name": "동네 미션 목록 (read; from site JS)",
+   "group": "community > townMissionTalk",
+   "fields": {
+    "페이지갯수": "",
+    "현재페이지": ""
+   }
+  },
+  {
+   "id": "land-community.userInfo.myBlockList",
+   "method": "GET",
+   "path": "/land-community/userInfo/myBlockList",
+   "name": "내 차단 목록 (write (send); from site JS)",
+   "group": "community > userInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-community.userInfo.myBookMarkList",
+   "method": "GET",
+   "path": "/land-community/userInfo/myBookMarkList",
+   "name": "내 북마크 목록 (read; from site JS)",
+   "group": "community > userInfo",
+   "fields": {
+    "페이지갯수": "",
+    "현재페이지": ""
+   }
+  },
+  {
+   "id": "land-community.userInfo.myExplainBase",
+   "method": "GET",
+   "path": "/land-community/userInfo/myExplainBase",
+   "name": "내 소명 기본 정보 (read; from site JS)",
+   "group": "community > userInfo",
+   "fields": {
+    "입주민톡일련번호": ""
+   }
+  },
+  {
+   "id": "land-community.userInfo.myExplainResult",
+   "method": "GET",
+   "path": "/land-community/userInfo/myExplainResult",
+   "name": "내 소명 결과 (read; from site JS)",
+   "group": "community > userInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-community.userInfo.myExplainResultDtails",
+   "method": "GET",
+   "path": "/land-community/userInfo/myExplainResultDtails",
+   "name": "내 소명 결과 상세 (read; from site JS)",
+   "group": "community > userInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-community.userInfo.myReportDetails",
+   "method": "GET",
+   "path": "/land-community/userInfo/myReportDetails",
+   "name": "내 신고 내역 (write (send); from site JS)",
+   "group": "community > userInfo",
+   "fields": {
+    "입주민톡일련번호": ""
+   }
+  },
+  {
+   "id": "land-community.userInfo.myUserBlock",
+   "method": "GET",
+   "path": "/land-community/userInfo/myUserBlock",
+   "name": "사용자 차단 (write (send), method not checked; from site JS)",
+   "group": "community > userInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-community.userInfo.postList",
+   "method": "GET",
+   "path": "/land-community/userInfo/postList",
+   "name": "사용자 글 목록 (read; from site JS)",
+   "group": "community > userInfo",
+   "fields": {
+    "일련번호": "",
+    "페이지갯수": "",
+    "현재페이지": ""
+   }
+  },
+  {
+   "id": "land-community.userInfo.postRpl",
+   "method": "GET",
+   "path": "/land-community/userInfo/postRpl",
+   "name": "사용자 댓글 목록 (read; from site JS)",
+   "group": "community > userInfo",
+   "fields": {
+    "일련번호": "",
+    "페이지갯수": "",
+    "현재페이지": ""
+   }
+  },
+  {
+   "id": "land-community.userInfo.registerExplainBlts",
+   "method": "POST",
+   "path": "/land-community/userInfo/registerExplainBlts",
+   "name": "소명 등록 (write (send); from site JS)",
+   "group": "community > userInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-community.userInfo.selectUserInfo",
+   "method": "GET",
+   "path": "/land-community/userInfo/selectUserInfo",
+   "name": "사용자 정보 (read; from site JS)",
+   "group": "community > userInfo",
+   "fields": {
+    "일련번호": ""
+   }
+  },
+  {
+   "id": "land-community.userInfo.usrCommentMod",
+   "method": "POST",
+   "path": "/land-community/userInfo/usrCommentMod",
+   "name": "댓글 수정 (write (send); from site JS)",
+   "group": "community > userInfo",
+   "fields": {
+    "본인소개글내용": ""
+   }
+  },
+  {
+   "id": "land-complex.complex.complexMapping",
+   "method": "GET",
+   "path": "/land-complex/complex/complexMapping",
+   "name": "단지 번호 매핑 (read; from site JS)",
+   "group": "complex > complex",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complex.complexName",
+   "method": "GET",
+   "path": "/land-complex/complex/complexName",
+   "name": "단지명 (read; from site JS)",
+   "group": "complex > complex",
+   "fields": {
+    "법정동코드": "",
+    "유형": ""
+   }
+  },
+  {
+   "id": "land-complex.complexComm.cdList",
+   "method": "GET",
+   "path": "/land-complex/complexComm/cdList",
+   "name": "공통 코드 목록 (read; from site JS)",
+   "group": "complex > complexComm",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexComm.typeList",
+   "method": "GET",
+   "path": "/land-complex/complexComm/typeList",
+   "name": "단지 주택형 목록 (read; from site JS)",
+   "group": "complex > complexComm",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complexConcern.cnrnHscmInfo",
+   "method": "GET",
+   "path": "/land-complex/complexConcern/cnrnHscmInfo",
+   "name": "관심 단지 정보 (read; from site JS)",
+   "group": "complex > complexConcern",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.complexResteBrhs.propCountByPropType",
+   "method": "GET",
+   "path": "/land-complex/complexResteBrhs/propCountByPropType",
+   "name": "중개사 매물 수(물건 종류별) (read; from site JS)",
+   "group": "complex > complexResteBrhs",
+   "fields": {
+    "중개업소식별자": "",
+    "매물거래구분": ""
+   }
+  },
+  {
+   "id": "land-complex.complexResteBrhs.propCountByTradeKind",
+   "method": "GET",
+   "path": "/land-complex/complexResteBrhs/propCountByTradeKind",
+   "name": "중개사 매물 수(거래 종류별) (read; from site JS)",
+   "group": "complex > complexResteBrhs",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.pol",
+   "method": "POST",
+   "path": "/land-complex/complexReview/pol",
+   "name": "단지 리뷰 설문 (write (send); from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.polItemList",
+   "method": "GET",
+   "path": "/land-complex/complexReview/polItemList",
+   "name": "단지 리뷰 설문 항목 (read; from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.revw",
+   "method": "POST",
+   "path": "/land-complex/complexReview/revw",
+   "name": "단지 리뷰 쓰기 (write (send); from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.revwAmndDtail",
+   "method": "GET",
+   "path": "/land-complex/complexReview/revwAmndDtail",
+   "name": "단지 리뷰 수정용 상세 (write (send); from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.revwCntn",
+   "method": "POST",
+   "path": "/land-complex/complexReview/revwCntn",
+   "name": "단지 리뷰 첨부 등록 (write (send); from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.revwCntnDtailList",
+   "method": "GET",
+   "path": "/land-complex/complexReview/revwCntnDtailList",
+   "name": "단지 리뷰 첨부 상세 목록 (read; from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.revwDtail",
+   "method": "GET",
+   "path": "/land-complex/complexReview/revwDtail",
+   "name": "단지 리뷰 상세 (read; from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.revwHeart",
+   "method": "POST",
+   "path": "/land-complex/complexReview/revwHeart",
+   "name": "단지 리뷰 하트 (write (send); from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.revwRegi",
+   "method": "GET",
+   "path": "/land-complex/complexReview/revwRegi",
+   "name": "단지 리뷰 등록 화면 정보 (write (send); from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.complexReview.revwRprt",
+   "method": "POST",
+   "path": "/land-complex/complexReview/revwRprt",
+   "name": "단지 리뷰 신고 (write (send); from site JS)",
+   "group": "complex > complexReview",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.count",
+   "method": "POST",
+   "path": "/land-complex/count/",
+   "name": "조회수 기록 (read, the site posts to /land-complex/count/{단지기본일련번호}/views; from site JS)",
+   "group": "complex > count",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.count.complexes",
+   "method": "POST",
+   "path": "/land-complex/count/complexes/",
+   "name": "단지 조회수 기록 (write (send); from site JS)",
+   "group": "complex > count",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.count.pre-sale-complexes",
+   "method": "POST",
+   "path": "/land-complex/count/pre-sale-complexes/",
+   "name": "분양 단지 조회수 기록 (write (send); from site JS)",
+   "group": "complex > count",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.count.regions",
+   "method": "POST",
+   "path": "/land-complex/count/regions/",
+   "name": "지역 조회수 기록 (write (send); from site JS)",
+   "group": "complex > count",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.count.regions.rankings.views",
+   "method": "GET",
+   "path": "/land-complex/count/regions/rankings/views",
+   "name": "지역 조회수 순위 (read; from site JS)",
+   "group": "complex > count",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.filter.myFltrAllClear",
+   "method": "POST",
+   "path": "/land-complex/filter/myFltrAllClear",
+   "name": "내 필터 전체 삭제 (write (send); from site JS)",
+   "group": "complex > filter",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.filter.myFltrData",
+   "method": "POST",
+   "path": "/land-complex/filter/myFltrData",
+   "name": "내 필터 저장 (write (send); from site JS)",
+   "group": "complex > filter",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.filter.myFltrList",
+   "method": "GET",
+   "path": "/land-complex/filter/myFltrList",
+   "name": "내 필터 목록 (read; from site JS)",
+   "group": "complex > filter",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.honeyComplex.imgList",
+   "method": "GET",
+   "path": "/land-complex/honeyComplex/imgList",
+   "name": "꿀단지 이미지 목록 (read; from site JS)",
+   "group": "complex > honeyComplex",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.honeyComplex.youtubeMkngAplcn",
+   "method": "POST",
+   "path": "/land-complex/honeyComplex/youtubeMkngAplcn",
+   "name": "꿀단지 유튜브 제작 신청 (write (send); from site JS)",
+   "group": "complex > honeyComplex",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.housePlanner.prparaInfo",
+   "method": "GET",
+   "path": "/land-complex/housePlanner/prparaInfo",
+   "name": "하우스플래너 준비 정보 (read; from site JS)",
+   "group": "complex > housePlanner",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.housePlanner.rePrparaInfo",
+   "method": "GET",
+   "path": "/land-complex/housePlanner/rePrparaInfo",
+   "name": "하우스플래너 재준비 정보 (read; from site JS)",
+   "group": "complex > housePlanner",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.map.getAllPremiumComplexMarkerList",
+   "method": "GET",
+   "path": "/land-complex/map/getAllPremiumComplexMarkerList",
+   "name": "지도 프리미엄 단지 마커 (read; from site JS)",
+   "group": "complex > map",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.mpriInqyNewRsultAmnd",
+   "method": "POST",
+   "path": "/land-complex/mpriInvtg/mpriInqyNewRsultAmnd",
+   "name": "시세 조사 신규 결과 수정 (write (send); from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.mpriInqyOpinRsultAmnd",
+   "method": "POST",
+   "path": "/land-complex/mpriInvtg/mpriInqyOpinRsultAmnd",
+   "name": "시세 조사 의견 결과 수정 (write (send); from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.mpriInqyRsultDtailInfo",
+   "method": "GET",
+   "path": "/land-complex/mpriInvtg/mpriInqyRsultDtailInfo",
+   "name": "시세 조사 결과 상세 (read; from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.mpriInqyRsultList",
+   "method": "GET",
+   "path": "/land-complex/mpriInvtg/mpriInqyRsultList",
+   "name": "시세 조사 결과 목록 (read; from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.mpriOpinRegi",
+   "method": "POST",
+   "path": "/land-complex/mpriInvtg/mpriOpinRegi",
+   "name": "시세 의견 등록 (write (send); from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.mpriOpinStusInfo",
+   "method": "GET",
+   "path": "/land-complex/mpriInvtg/mpriOpinStusInfo",
+   "name": "시세 의견 진행 상태 (write (send); from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.newDmndOferDstic",
+   "method": "GET",
+   "path": "/land-complex/mpriInvtg/newDmndOferDstic",
+   "name": "신규 시세 요청 제공 구분 (write (send); from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.newDmndRegi",
+   "method": "POST",
+   "path": "/land-complex/mpriInvtg/newDmndRegi",
+   "name": "신규 시세 요청 등록 (write (send); from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.newDmndStusInfo",
+   "method": "GET",
+   "path": "/land-complex/mpriInvtg/newDmndStusInfo",
+   "name": "신규 시세 요청 상태 (write (send); from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.mpriInvtg.rsultNotiDmnd",
+   "method": "POST",
+   "path": "/land-complex/mpriInvtg/rsultNotiDmnd",
+   "name": "시세 조사 결과 알림 요청 (write (send); from site JS)",
+   "group": "complex > mpriInvtg",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.ohou.portfolios",
+   "method": "GET",
+   "path": "/land-complex/ohou/portfolios",
+   "name": "오늘의집 인테리어 사례(단지) (read; from site JS)",
+   "group": "complex > ohou",
+   "fields": {
+    "ids": ""
+   }
+  },
+  {
+   "id": "land-complex.ohou.townPortfolios",
+   "method": "GET",
+   "path": "/land-complex/ohou/townPortfolios",
+   "name": "오늘의집 인테리어 사례(동네) (read; from site JS)",
+   "group": "complex > ohou",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.prmMk.lct",
+   "method": "POST",
+   "path": "/land-complex/prmMk/lct",
+   "name": "프리미엄 마커 위치 (write (send); from site JS)",
+   "group": "complex > prmMk",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.prmMk.lndPrmMk",
+   "method": "GET",
+   "path": "/land-complex/prmMk/lndPrmMk",
+   "name": "토지 프리미엄 마커 (read; from site JS)",
+   "group": "complex > prmMk",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.relieve.v1.cctvInfo",
+   "method": "GET",
+   "path": "/land-complex/relieve/v1/cctvInfo",
+   "name": "안심 CCTV 정보 (read; from site JS)",
+   "group": "complex > relieve",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.sellymon.service.kb.tax.Acquisition",
+   "method": "GET",
+   "path": "/land-complex/sellymon/service/kb/tax/Acquisition",
+   "name": "취득세 계산 (read; from site JS)",
+   "group": "complex > sellymon",
+   "fields": {
+    "reason": "",
+    "kinds": "",
+    "area": "",
+    "adjArea": "",
+    "price_buy": ""
+   }
+  },
+  {
+   "id": "land-complex.sellymon.service.kb.tax.property",
+   "method": "GET",
+   "path": "/land-complex/sellymon/service/kb/tax/property",
+   "name": "보유세(재산세·종부세) 계산 (read; from site JS)",
+   "group": "complex > sellymon",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.serch.delFiuComplex",
+   "method": "POST",
+   "path": "/land-complex/serch/delFiuComplex",
+   "name": "최근 본 단지 삭제 (write (send); from site JS)",
+   "group": "complex > serch",
+   "fields": {
+    "자주가는단지일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.serch.fiuComplexList",
+   "method": "GET",
+   "path": "/land-complex/serch/fiuComplexList",
+   "name": "최근 본 단지 목록 (read; from site JS)",
+   "group": "complex > serch",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.serch.srchLstMsg",
+   "method": "POST",
+   "path": "/land-complex/serch/srchLstMsg",
+   "name": "검색 결과 안내 문구 (write (send); from site JS)",
+   "group": "complex > serch",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.tmap.pois.search.id",
+   "method": "GET",
+   "path": "/land-complex/tmap/pois/search/id",
+   "name": "TMAP 장소 상세(ID) (read; from site JS)",
+   "group": "complex > tmap",
+   "fields": {
+    "poi아이디": ""
+   }
+  },
+  {
+   "id": "land-complex.villaPolygon.dongPolygons",
+   "method": "GET",
+   "path": "/land-complex/villaPolygon/dongPolygons",
+   "name": "빌라 동 경계 (read; from site JS)",
+   "group": "complex > villaPolygon",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.typeInfo",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/typeInfo",
+   "name": "빌라 주택형 정보 (read; from site JS)",
+   "group": "complex > vlaHscmDtail",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.v2.vlaFirstRealTran",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/v2/vlaFirstRealTran",
+   "name": "빌라 첫 실거래 (read; from site JS)",
+   "group": "complex > vlaHscmDtail",
+   "fields": {
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.vlaDealPriceAllSumry",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/vlaDealPriceAllSumry",
+   "name": "빌라 매매가 전체 요약 (read; from site JS)",
+   "group": "complex > vlaHscmDtail",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.vlaHscmAvmPriceExistInq",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/vlaHscmAvmPriceExistInq",
+   "name": "빌라 AI 시세 유무 (read; from site JS)",
+   "group": "complex > vlaHscmDtail",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.vlaMpriByHouseMuch",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/vlaMpriByHouseMuch",
+   "name": "빌라 세대별 시세 (read; from site JS)",
+   "group": "complex > vlaHscmDtail",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.vlaHscmDtail.vlaPriceExistInq",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmDtail/vlaPriceExistInq",
+   "name": "빌라 시세 유무 (read; from site JS)",
+   "group": "complex > vlaHscmDtail",
+   "fields": {}
+  },
+  {
+   "id": "land-complex.vlaHscmPolygon.polygon",
+   "method": "GET",
+   "path": "/land-complex/vlaHscmPolygon/polygon",
+   "name": "빌라 단지 경계 (read; from site JS)",
+   "group": "complex > vlaHscmPolygon",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.StarCon.StarConList",
+   "method": "GET",
+   "path": "/land-extra/StarCon/StarConList",
+   "name": "별 콘텐츠 목록 (read; from site JS)",
+   "group": "extra > StarCon",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.aihomechat.visit.user.add",
+   "method": "POST",
+   "path": "/land-extra/aihomechat/visit/user/add",
+   "name": "집찾는AI 방문 기록 (write (send); from site JS)",
+   "group": "extra > aihomechat",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.appVsn.lastVsninfo",
+   "method": "GET",
+   "path": "/land-extra/appVsn/lastVsninfo",
+   "name": "앱 최신 버전 (read; from site JS)",
+   "group": "extra > appVsn",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.auction.kmrak.custAuctionMovingStorg",
+   "method": "GET",
+   "path": "/land-extra/auction/kmrak/custAuctionMovingStorg",
+   "name": "경매 이동 기록 저장 (write (send); from site JS)",
+   "group": "extra > auction",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.auction.kmrak.id",
+   "method": "GET",
+   "path": "/land-extra/auction/kmrak/id",
+   "name": "경매 물건 ID (read; from site JS)",
+   "group": "extra > auction",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.banner.byPageType",
+   "method": "GET",
+   "path": "/land-extra/banner/byPageType",
+   "name": "화면별 배너 (read; from site JS)",
+   "group": "extra > banner",
+   "fields": {
+    "홈화면구분": ""
+   }
+  },
+  {
+   "id": "land-extra.banner.byPageTypeAds",
+   "method": "GET",
+   "path": "/land-extra/banner/byPageTypeAds",
+   "name": "화면별 광고 배너 (read; from site JS)",
+   "group": "extra > banner",
+   "fields": {
+    "홈화면구분": "",
+    "분양지역": ""
+   }
+  },
+  {
+   "id": "land-extra.benefit.list",
+   "method": "GET",
+   "path": "/land-extra/benefit/list",
+   "name": "혜택 목록 (read; from site JS)",
+   "group": "extra > benefit",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.campaignLog.save",
+   "method": "GET",
+   "path": "/land-extra/campaignLog/save",
+   "name": "캠페인 기록 저장 (write (send); from site JS)",
+   "group": "extra > campaignLog",
+   "fields": {
+    "contactId": ""
+   }
+  },
+  {
+   "id": "land-extra.communityMap.v1.communityMapList",
+   "method": "GET",
+   "path": "/land-extra/communityMap/v1/communityMapList",
+   "name": "지도 커뮤니티 글 (read; from site JS)",
+   "group": "extra > communityMap",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.concernNotice.hscmCnrnNotiYn",
+   "method": "GET",
+   "path": "/land-extra/concernNotice/hscmCnrnNotiYn",
+   "name": "관심 단지 알림 여부 (read; from site JS)",
+   "group": "extra > concernNotice",
+   "fields": {
+    "단지기본일련번호": "",
+    "매물일련번호": "",
+    "propertyId": "",
+    "r": ""
+   }
+  },
+  {
+   "id": "land-extra.concernNotice.hscmNotiSettInfo",
+   "method": "GET",
+   "path": "/land-extra/concernNotice/hscmNotiSettInfo",
+   "name": "관심 단지 알림 설정 (write (send); from site JS)",
+   "group": "extra > concernNotice",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.concernNotice.lumpNotiSettSelot",
+   "method": "POST",
+   "path": "/land-extra/concernNotice/lumpNotiSettSelot",
+   "name": "분양 알림 일괄 설정 (write (send); from site JS)",
+   "group": "extra > concernNotice",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.concernNotice.selotCnrnNotiYn",
+   "method": "GET",
+   "path": "/land-extra/concernNotice/selotCnrnNotiYn",
+   "name": "관심 분양 알림 여부 (read; from site JS)",
+   "group": "extra > concernNotice",
+   "fields": {
+    "분양단지일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.concernNotice.selotNotiSettEach",
+   "method": "POST",
+   "path": "/land-extra/concernNotice/selotNotiSettEach",
+   "name": "분양 알림 개별 설정 (write (send); from site JS)",
+   "group": "extra > concernNotice",
+   "fields": {
+    "기기구분": "",
+    "분양단지일련번호": "",
+    "법정동코드": "",
+    "분양단지알림": "",
+    "단지글알림": "",
+    "분양지역알림": ""
+   }
+  },
+  {
+   "id": "land-extra.concernNotice.selotNotiSettInfo",
+   "method": "GET",
+   "path": "/land-extra/concernNotice/selotNotiSettInfo",
+   "name": "분양 알림 설정 정보 (write (send); from site JS)",
+   "group": "extra > concernNotice",
+   "fields": {
+    "분양단지일련번호": "",
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-extra.crypt.encodeParam",
+   "method": "GET",
+   "path": "/land-extra/crypt/encodeParam",
+   "name": "매개변수 암호화 (write (send); from site JS)",
+   "group": "extra > crypt",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.crypt.intgra.decodeData",
+   "method": "GET",
+   "path": "/land-extra/crypt/intgra/decodeData",
+   "name": "데이터 복호화 (write (send); from site JS)",
+   "group": "extra > crypt",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.eventExperience.complete",
+   "method": "POST",
+   "path": "/land-extra/eventExperience/complete",
+   "name": "체험 이벤트 완료 (write (send); from site JS)",
+   "group": "extra > eventExperience",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.eventExperience.hist",
+   "method": "GET",
+   "path": "/land-extra/eventExperience/hist",
+   "name": "체험 이벤트 내역 (read; from site JS)",
+   "group": "extra > eventExperience",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.eventInfo.eventEnter",
+   "method": "POST",
+   "path": "/land-extra/eventInfo/eventEnter",
+   "name": "이벤트 응모 (write (send); from site JS)",
+   "group": "extra > eventInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.eventInfo.eventInfo",
+   "method": "GET",
+   "path": "/land-extra/eventInfo/eventInfo",
+   "name": "이벤트 정보 (read; from site JS)",
+   "group": "extra > eventInfo",
+   "fields": {
+    "이벤트일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.eventInfo.eventInfoList",
+   "method": "GET",
+   "path": "/land-extra/eventInfo/eventInfoList",
+   "name": "이벤트 목록 (read; from site JS)",
+   "group": "extra > eventInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.eventInfo.eventJoinCk",
+   "method": "GET",
+   "path": "/land-extra/eventInfo/eventJoinCk",
+   "name": "이벤트 참여 여부 (write (send); from site JS)",
+   "group": "extra > eventInfo",
+   "fields": {
+    "이벤트일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.eventInfo.eventPrwnNew",
+   "method": "GET",
+   "path": "/land-extra/eventInfo/eventPrwnNew",
+   "name": "이벤트 당첨자 (read; from site JS)",
+   "group": "extra > eventInfo",
+   "fields": {
+    "이벤트일련번호": "",
+    "사용자일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.eventInfo.eventSharePrize",
+   "method": "GET",
+   "path": "/land-extra/eventInfo/eventSharePrize",
+   "name": "이벤트 공유 경품 (read; from site JS)",
+   "group": "extra > eventInfo",
+   "fields": {
+    "이벤트일련번호": "",
+    "카카오공유일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.eventInfo.isEligExtEvnt",
+   "method": "POST",
+   "path": "/land-extra/eventInfo/isEligExtEvnt",
+   "name": "외부 이벤트 자격 여부 (write (send); from site JS)",
+   "group": "extra > eventInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.fb.shortLink",
+   "method": "POST",
+   "path": "/land-extra/fb/shortLink",
+   "name": "단축 링크 만들기 (write (send); from site JS)",
+   "group": "extra > fb",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.hauction.api.v1.affiliation",
+   "method": "GET",
+   "path": "/land-extra/hauction/api/v1/affiliation",
+   "name": "경매 제휴 정보 (read; from site JS)",
+   "group": "extra > hauction",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.hubLink.hubLinkedInfo",
+   "method": "GET",
+   "path": "/land-extra/hubLink/hubLinkedInfo",
+   "name": "허브 연결 정보 (read; from site JS)",
+   "group": "extra > hubLink",
+   "fields": {
+    "메뉴구분번호": ""
+   }
+  },
+  {
+   "id": "land-extra.infoUsageAgree.statMod",
+   "method": "POST",
+   "path": "/land-extra/infoUsageAgree/statMod",
+   "name": "정보 이용 동의 변경 (write (send); from site JS)",
+   "group": "extra > infoUsageAgree",
+   "fields": {
+    "동의여부": ""
+   }
+  },
+  {
+   "id": "land-extra.infoUsageAgree.status",
+   "method": "GET",
+   "path": "/land-extra/infoUsageAgree/status",
+   "name": "정보 이용 동의 상태 (read; from site JS)",
+   "group": "extra > infoUsageAgree",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.liivCon.liivConList",
+   "method": "GET",
+   "path": "/land-extra/liivCon/liivConList",
+   "name": "리브 콘텐츠 목록 (read; from site JS)",
+   "group": "extra > liivCon",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.loanCnsel.dlbrCtnt",
+   "method": "GET",
+   "path": "/land-extra/loanCnsel/dlbrCtnt",
+   "name": "대출 상담 신청 내용 (read; from site JS)",
+   "group": "extra > loanCnsel",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.loanCnsel.info",
+   "method": "POST",
+   "path": "/land-extra/loanCnsel/info",
+   "name": "대출 상담 정보 (read; from site JS)",
+   "group": "extra > loanCnsel",
+   "fields": {
+    "금융상담구분": ""
+   }
+  },
+  {
+   "id": "land-extra.market-conditions.forecast",
+   "method": "GET",
+   "path": "/land-extra/market-conditions/forecast",
+   "name": "시황 전망 (read; from site JS)",
+   "group": "extra > market-conditions",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-extra.market-conditions.ref-date",
+   "method": "GET",
+   "path": "/land-extra/market-conditions/ref-date",
+   "name": "시황 기준일 목록 (read; from site JS)",
+   "group": "extra > market-conditions",
+   "fields": {
+    "페이지목록수": "",
+    "페이지번호": ""
+   }
+  },
+  {
+   "id": "land-extra.market-conditions.weeks",
+   "method": "GET",
+   "path": "/land-extra/market-conditions/weeks",
+   "name": "시황 주차 목록 (read; from site JS)",
+   "group": "extra > market-conditions",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-extra.menu.appSettingListInfo",
+   "method": "GET",
+   "path": "/land-extra/menu/appSettingListInfo",
+   "name": "앱 설정 목록 (write (send); from site JS)",
+   "group": "extra > menu",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.menu.menuList",
+   "method": "GET",
+   "path": "/land-extra/menu/menuList",
+   "name": "메뉴 목록 (read; from site JS)",
+   "group": "extra > menu",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.message.sendMms",
+   "method": "POST",
+   "path": "/land-extra/message/sendMms",
+   "name": "문자(MMS) 보내기 (write (send); from site JS)",
+   "group": "extra > message",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.contactList",
+   "method": "GET",
+   "path": "/land-extra/my/contactList",
+   "name": "문의한 매물 목록 (read; from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.contactMemoMgt",
+   "method": "POST",
+   "path": "/land-extra/my/contactMemoMgt",
+   "name": "문의 매물 메모 관리 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.getAreaAlamCheck",
+   "method": "GET",
+   "path": "/land-extra/my/getAreaAlamCheck",
+   "name": "지역 알림 확인 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.getAreaAlamList",
+   "method": "GET",
+   "path": "/land-extra/my/getAreaAlamList",
+   "name": "지역 알림 목록 (read; from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.getMyInterestCount",
+   "method": "GET",
+   "path": "/land-extra/my/getMyInterestCount",
+   "name": "내 관심 개수 (read; from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.getMyInterestSettInfo",
+   "method": "GET",
+   "path": "/land-extra/my/getMyInterestSettInfo",
+   "name": "내 관심 설정 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.interestCount",
+   "method": "GET",
+   "path": "/land-extra/my/interestCount",
+   "name": "관심 개수 (read; from site JS)",
+   "group": "extra > my",
+   "fields": {
+    "유입구분": ""
+   }
+  },
+  {
+   "id": "land-extra.my.interestDanjiFltrMgt",
+   "method": "POST",
+   "path": "/land-extra/my/interestDanjiFltrMgt",
+   "name": "관심 단지 필터 관리 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.interestList",
+   "method": "GET",
+   "path": "/land-extra/my/interestList",
+   "name": "관심 목록(단지·매물·분양) (read; from site JS)",
+   "group": "extra > my",
+   "fields": {
+    "유입구분": "",
+    "첫페이지갯수": "",
+    "현재페이지": "",
+    "페이지갯수": ""
+   }
+  },
+  {
+   "id": "land-extra.my.interestMgt",
+   "method": "POST",
+   "path": "/land-extra/my/interestMgt",
+   "name": "관심 추가·삭제 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {
+    "관리타입": "",
+    "관심단지일련번호": "",
+    "유입구분": "",
+    "일련번호": "",
+    "complexId": "",
+    "propertyId": "",
+    "i": "",
+    "r": ""
+   }
+  },
+  {
+   "id": "land-extra.my.interestRwMgt",
+   "method": "POST",
+   "path": "/land-extra/my/interestRwMgt",
+   "name": "관심 순서 관리 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.laSeeList",
+   "method": "GET",
+   "path": "/land-extra/my/laSeeList",
+   "name": "최근 본 매물 목록 (read; from site JS)",
+   "group": "extra > my",
+   "fields": {
+    "유입구분": "",
+    "첫페이지갯수": "",
+    "현재페이지": "",
+    "페이지갯수": "",
+    "정렬조건": ""
+   }
+  },
+  {
+   "id": "land-extra.my.laSeeMgt",
+   "method": "POST",
+   "path": "/land-extra/my/laSeeMgt",
+   "name": "최근 본 매물 관리 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.modifyAreaAlam",
+   "method": "POST",
+   "path": "/land-extra/my/modifyAreaAlam",
+   "name": "지역 알림 변경 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {
+    "기기구분": "",
+    "법정동코드": "",
+    "분양지역알림": ""
+   }
+  },
+  {
+   "id": "land-extra.my.propertyCheckListMgt",
+   "method": "POST",
+   "path": "/land-extra/my/propertyCheckListMgt",
+   "name": "매물 체크리스트 관리 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.my.situIfraInfoHist",
+   "method": "POST",
+   "path": "/land-extra/my/situIfraInfoHist",
+   "name": "입지 정보 열람 기록 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {
+    "smphMchtlDstic": ""
+   }
+  },
+  {
+   "id": "land-extra.my.sortMyInterestManage",
+   "method": "POST",
+   "path": "/land-extra/my/sortMyInterestManage",
+   "name": "관심 정렬 관리 (write (send); from site JS)",
+   "group": "extra > my",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.arndFclt.academy.list",
+   "method": "GET",
+   "path": "/land-extra/myHouse/arndFclt/academy/list",
+   "name": "우리집 주변 학원 (read, turned off on the site (404); from site JS)",
+   "group": "extra > myHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.arndFclt.cctv.list",
+   "method": "GET",
+   "path": "/land-extra/myHouse/arndFclt/cctv/list",
+   "name": "우리집 주변 CCTV (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.arndFclt.hspl.list",
+   "method": "GET",
+   "path": "/land-extra/myHouse/arndFclt/hspl/list",
+   "name": "우리집 주변 병원 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.arndFclt.starbucks.list",
+   "method": "GET",
+   "path": "/land-extra/myHouse/arndFclt/starbucks/list",
+   "name": "우리집 주변 스타벅스 (read, turned off on the site (404); from site JS)",
+   "group": "extra > myHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.arndFclt.subway.list",
+   "method": "GET",
+   "path": "/land-extra/myHouse/arndFclt/subway/list",
+   "name": "우리집 주변 지하철 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.complexInfo",
+   "method": "GET",
+   "path": "/land-extra/myHouse/complexInfo",
+   "name": "우리집 단지 정보 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.cplxTpCtg",
+   "method": "GET",
+   "path": "/land-extra/myHouse/cplxTpCtg",
+   "name": "우리집 단지 유형 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "단지기본일련번호": "",
+    "면적일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.dongHoList",
+   "method": "GET",
+   "path": "/land-extra/myHouse/dongHoList",
+   "name": "우리집 동·호 목록 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "단지기본일련번호": "",
+    "동일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.dongHoTypeInfo",
+   "method": "GET",
+   "path": "/land-extra/myHouse/dongHoTypeInfo",
+   "name": "우리집 동·호 주택형 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "단지기본일련번호": "",
+    "동일련번호": "",
+    "호일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.dtlInfo",
+   "method": "GET",
+   "path": "/land-extra/myHouse/dtlInfo",
+   "name": "우리집 상세 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.expcMgivstYild",
+   "method": "GET",
+   "path": "/land-extra/myHouse/expcMgivstYild",
+   "name": "우리집 예상 투자 수익률 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "내집네집일련번호": "",
+    "기대운용수익률사용여부": "",
+    "기대운용수익률": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.mainInfo",
+   "method": "GET",
+   "path": "/land-extra/myHouse/mainInfo",
+   "name": "우리집 메인 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.manage",
+   "method": "POST",
+   "path": "/land-extra/myHouse/manage",
+   "name": "우리집 등록·삭제 (write (send); from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "dmndTypeCd": "",
+    "내집네집일련번호": "",
+    "기기구분": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.myHousehsngDvlpTop",
+   "method": "GET",
+   "path": "/land-extra/myHouse/myHousehsngDvlpTop",
+   "name": "우리집 주변 주택 개발 순위 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "법정동코드": "",
+    "레벨": "",
+    "첫페이지갯수": "",
+    "현재페이지": "",
+    "페이지갯수": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.nonRegiPopup",
+   "method": "GET",
+   "path": "/land-extra/myHouse/nonRegiPopup",
+   "name": "우리집 미등록 안내 (write (send); from site JS)",
+   "group": "extra > myHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.reDtlInfo",
+   "method": "GET",
+   "path": "/land-extra/myHouse/reDtlInfo",
+   "name": "우리집 상세(재조회) (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "내집네집일련번호": "",
+    "조회구분": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.regiDstic.mainInfo",
+   "method": "GET",
+   "path": "/land-extra/myHouse/regiDstic/mainInfo",
+   "name": "우리집 등록 구분 메인 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "등록구분": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.sortManage",
+   "method": "POST",
+   "path": "/land-extra/myHouse/sortManage",
+   "name": "우리집 정렬 관리 (write (send); from site JS)",
+   "group": "extra > myHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.myHouse.typeInfo",
+   "method": "GET",
+   "path": "/land-extra/myHouse/typeInfo",
+   "name": "우리집 주택형 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.myHouse.uptInfo",
+   "method": "GET",
+   "path": "/land-extra/myHouse/uptInfo",
+   "name": "우리집 정보 수정 (read; from site JS)",
+   "group": "extra > myHouse",
+   "fields": {
+    "내집네집일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.myaddr.info",
+   "method": "GET",
+   "path": "/land-extra/myaddr/info",
+   "name": "내 주소 정보 (read; from site JS)",
+   "group": "extra > myaddr",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.news.news",
+   "method": "POST",
+   "path": "/land-extra/news/news",
+   "name": "뉴스 상세 (read; from site JS)",
+   "group": "extra > news",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.custNotiDtailInto",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/custNotiDtailInto",
+   "name": "알림 상세 설정 조회 (read; from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {
+    "dmndTypeCd": "",
+    "부동산알림업무구분": "",
+    "알림수신여부": ""
+   }
+  },
+  {
+   "id": "land-extra.noticeSettings.lumpHscmNotiSett",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/lumpHscmNotiSett",
+   "name": "단지 알림 일괄 설정 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.lumpHscmNotiSettMyHouse",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/lumpHscmNotiSettMyHouse",
+   "name": "우리집 단지 알림 일괄 설정 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.lumpNotiSett",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/lumpNotiSett",
+   "name": "알림 일괄 설정 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {
+    "저장여부": "",
+    "기기구분": ""
+   }
+  },
+  {
+   "id": "land-extra.noticeSettings.lumpNotiSettBenefit",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/lumpNotiSettBenefit",
+   "name": "혜택 알림 일괄 설정 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {
+    "알림구분": "",
+    "저장여부": ""
+   }
+  },
+  {
+   "id": "land-extra.noticeSettings.lumpNotiSettLocalAd",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/lumpNotiSettLocalAd",
+   "name": "동네 광고 알림 일괄 설정 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {
+    "알림구분": "",
+    "저장여부": ""
+   }
+  },
+  {
+   "id": "land-extra.noticeSettings.lumpNotiSettMpri",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/lumpNotiSettMpri",
+   "name": "시세 알림 일괄 설정 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {
+    "알림구분": "",
+    "저장여부": ""
+   }
+  },
+  {
+   "id": "land-extra.noticeSettings.notiAlarmHelpPop",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiAlarmHelpPop",
+   "name": "알림 도움말 (read; from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {
+    "고객알림사용구분": ""
+   }
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettAllClear",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/notiSettAllClear",
+   "name": "알림 설정 전체 해제 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettHscmList",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettHscmList",
+   "name": "단지 알림 설정 목록 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettHscmMyHouseList",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettHscmMyHouseList",
+   "name": "우리집 단지 알림 설정 목록 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {
+    "우리집조회구분": ""
+   }
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettLumpInfo",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettLumpInfo",
+   "name": "일괄 알림 설정 정보 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettLumpInfoBenefit",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettLumpInfoBenefit",
+   "name": "혜택 알림 설정 정보 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettLumpInfoLocalAd",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettLumpInfoLocalAd",
+   "name": "동네 광고 알림 설정 정보 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettLumpInfoMpri",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettLumpInfoMpri",
+   "name": "시세 알림 설정 정보 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettLumpInfoMyHouse",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettLumpInfoMyHouse",
+   "name": "우리집 알림 설정 정보 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettLumpInfoSelot",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettLumpInfoSelot",
+   "name": "분양 알림 설정 정보 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettMpriRealTranPsaleClear",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/notiSettMpriRealTranPsaleClear",
+   "name": "시세·실거래·분양 알림 해제 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettMpriRealTranPsaleList",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettMpriRealTranPsaleList",
+   "name": "시세·실거래·분양 알림 목록 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettMyHouseList",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettMyHouseList",
+   "name": "우리집 알림 목록 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettReste",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettReste",
+   "name": "중개사 알림 설정 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.notiSettSelotList",
+   "method": "GET",
+   "path": "/land-extra/noticeSettings/notiSettSelotList",
+   "name": "분양 알림 목록 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.removeNotiSett",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/removeNotiSett",
+   "name": "알림 설정 삭제 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.noticeSettings.removeNotiSettAll",
+   "method": "POST",
+   "path": "/land-extra/noticeSettings/removeNotiSettAll",
+   "name": "알림 설정 전체 삭제 (write (send); from site JS)",
+   "group": "extra > noticeSettings",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.openapi.v1.partnerJoinIdInfo",
+   "method": "POST",
+   "path": "/land-extra/openapi/v1/partnerJoinIdInfo",
+   "name": "제휴 가입 ID 정보 (write (send); from site JS)",
+   "group": "extra > openapi",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.rd.kakaoShare",
+   "method": "POST",
+   "path": "/land-extra/rd/kakaoShare",
+   "name": "카카오 공유 (write (send); from site JS)",
+   "group": "extra > rd",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.rd.link.deep",
+   "method": "POST",
+   "path": "/land-extra/rd/link/deep",
+   "name": "딥링크 만들기 (write (send); from site JS)",
+   "group": "extra > rd",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.rd.link.short",
+   "method": "POST",
+   "path": "/land-extra/rd/link/short",
+   "name": "단축 링크 (write (send); from site JS)",
+   "group": "extra > rd",
+   "fields": {
+    "URL": "",
+    "유효일수": ""
+   }
+  },
+  {
+   "id": "land-extra.receiveNotice.custNotiStorgList",
+   "method": "GET",
+   "path": "/land-extra/receiveNotice/custNotiStorgList",
+   "name": "받은 알림 목록 (write (send); from site JS)",
+   "group": "extra > receiveNotice",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.receiveNotice.custPrtEsIdList",
+   "method": "GET",
+   "path": "/land-extra/receiveNotice/custPrtEsIdList",
+   "name": "알림 단지 목록 (read; from site JS)",
+   "group": "extra > receiveNotice",
+   "fields": {
+    "부동산알림업무구분": ""
+   }
+  },
+  {
+   "id": "land-extra.receiveNotice.delCustNotiStorg",
+   "method": "POST",
+   "path": "/land-extra/receiveNotice/delCustNotiStorg",
+   "name": "받은 알림 삭제 (write (send); from site JS)",
+   "group": "extra > receiveNotice",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.receiveNotice.notCnfrmNotiCnt",
+   "method": "GET",
+   "path": "/land-extra/receiveNotice/notCnfrmNotiCnt",
+   "name": "안 읽은 알림 수 (read; from site JS)",
+   "group": "extra > receiveNotice",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.receiveNotice.notiCnfrmPrcss",
+   "method": "POST",
+   "path": "/land-extra/receiveNotice/notiCnfrmPrcss",
+   "name": "알림 읽음 처리 (write (send); from site JS)",
+   "group": "extra > receiveNotice",
+   "fields": {
+    "dmndTypeCd": ""
+   }
+  },
+  {
+   "id": "land-extra.statistics.referenceKBOt",
+   "method": "GET",
+   "path": "/land-extra/statistics/referenceKBOt",
+   "name": "KB 통계 자료실(오피스텔) (read; from site JS)",
+   "group": "extra > statistics",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.temp.serviceAllowCnt",
+   "method": "GET",
+   "path": "/land-extra/temp/serviceAllowCnt",
+   "name": "서비스 허용 횟수 (read; from site JS)",
+   "group": "extra > temp",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.V1.getBenefitExposureEtcList",
+   "method": "GET",
+   "path": "/land-extra/today/V1/getBenefitExposureEtcList",
+   "name": "오늘 화면 기타 혜택 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.V1.getBenefitExposureNaverAD",
+   "method": "GET",
+   "path": "/land-extra/today/V1/getBenefitExposureNaverAD",
+   "name": "오늘 화면 네이버 광고 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {
+    "svcCode": ""
+   }
+  },
+  {
+   "id": "land-extra.today.V2.getBenefitExposureList",
+   "method": "GET",
+   "path": "/land-extra/today/V2/getBenefitExposureList",
+   "name": "오늘 화면 혜택 목록 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.getLotsMenu",
+   "method": "GET",
+   "path": "/land-extra/today/getLotsMenu",
+   "name": "오늘 화면 분양 메뉴 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.headlines",
+   "method": "GET",
+   "path": "/land-extra/today/headlines",
+   "name": "오늘의 Pick(헤드라인) (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.headlines.detail",
+   "method": "GET",
+   "path": "/land-extra/today/headlines/detail",
+   "name": "오늘의 Pick 상세 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {
+    "콘텐츠일련번호": ""
+   }
+  },
+  {
+   "id": "land-extra.today.lots.extSvcDp",
+   "method": "GET",
+   "path": "/land-extra/today/lots/extSvcDp",
+   "name": "오늘 화면 외부 분양 서비스 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.lots.list",
+   "method": "GET",
+   "path": "/land-extra/today/lots/list",
+   "name": "오늘 화면 분양 목록 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-extra.today.property.daily",
+   "method": "GET",
+   "path": "/land-extra/today/property/daily",
+   "name": "오늘의 매물 일별 집계 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.property.minMaxDate",
+   "method": "GET",
+   "path": "/land-extra/today/property/minMaxDate",
+   "name": "오늘의 매물 집계 기간 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.property.trendChart",
+   "method": "POST",
+   "path": "/land-extra/today/property/trendChart",
+   "name": "오늘의 매물 추이 차트 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.property.trendCounts",
+   "method": "POST",
+   "path": "/land-extra/today/property/trendCounts",
+   "name": "오늘의 매물 추이 건수 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.property.upDownCounts",
+   "method": "POST",
+   "path": "/land-extra/today/property/upDownCounts",
+   "name": "오늘의 매물 가격 상승·하락 건수 (read; from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.top.lastUpdated",
+   "method": "GET",
+   "path": "/land-extra/today/top/lastUpdated",
+   "name": "가장 많이 오른 단지 갱신일 (write (send); from site JS)",
+   "group": "extra > today",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.today.top.priceIncreases",
+   "method": "GET",
+   "path": "/land-extra/today/top/priceIncreases",
+   "name": "가장 많이 오른 단지(법정동코드·조회시작일·조회종료일) (read; from site JS)",
+   "group": "extra > today",
+   "fields": {
+    "법정동코드": "",
+    "조회시작일": "",
+    "조회종료일": ""
+   }
+  },
+  {
+   "id": "land-extra.todays-auction",
+   "method": "GET",
+   "path": "/land-extra/todays-auction",
+   "name": "오늘의 경매 (read; from site JS)",
+   "group": "extra > todays-auction",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.travel.festivals",
+   "method": "GET",
+   "path": "/land-extra/travel/festivals",
+   "name": "축제 정보 (read; from site JS)",
+   "group": "extra > travel",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.userNotice.getUrgentNotice",
+   "method": "GET",
+   "path": "/land-extra/userNotice/getUrgentNotice",
+   "name": "긴급 공지 (read; from site JS)",
+   "group": "extra > userNotice",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.userOpinion.dailyCnt",
+   "method": "GET",
+   "path": "/land-extra/userOpinion/dailyCnt",
+   "name": "개선의견 일별 횟수 (read; from site JS)",
+   "group": "extra > userOpinion",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.userOpinion.deleteOpinion",
+   "method": "POST",
+   "path": "/land-extra/userOpinion/deleteOpinion",
+   "name": "개선의견 삭제 (write (send); from site JS)",
+   "group": "extra > userOpinion",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.userOpinion.getOpinionList",
+   "method": "GET",
+   "path": "/land-extra/userOpinion/getOpinionList",
+   "name": "개선의견 목록 (write (send); from site JS)",
+   "group": "extra > userOpinion",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.userOpinion.getTempOpinion",
+   "method": "GET",
+   "path": "/land-extra/userOpinion/getTempOpinion",
+   "name": "임시 저장 개선의견 (write (send); from site JS)",
+   "group": "extra > userOpinion",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.userOpinion.setOpinion",
+   "method": "POST",
+   "path": "/land-extra/userOpinion/setOpinion",
+   "name": "개선의견 등록 (write (send); from site JS)",
+   "group": "extra > userOpinion",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.v1.today.property.daily",
+   "method": "GET",
+   "path": "/land-extra/v1/today/property/daily",
+   "name": "오늘의 매물 일별 집계(v1) (read; from site JS)",
+   "group": "extra > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.v1.today.property.trendChart",
+   "method": "POST",
+   "path": "/land-extra/v1/today/property/trendChart",
+   "name": "오늘의 매물 추이 차트(v1) (read; from site JS)",
+   "group": "extra > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.v1.today.property.trendCounts",
+   "method": "POST",
+   "path": "/land-extra/v1/today/property/trendCounts",
+   "name": "오늘의 매물 추이 건수(v1) (read; from site JS)",
+   "group": "extra > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.v1.today.property.upDownCounts",
+   "method": "POST",
+   "path": "/land-extra/v1/today/property/upDownCounts",
+   "name": "오늘의 매물 가격 상승·하락 건수(v1) (read; from site JS)",
+   "group": "extra > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.wallet.getWalletMemberInfo",
+   "method": "GET",
+   "path": "/land-extra/wallet/getWalletMemberInfo",
+   "name": "지갑 회원 정보 (read; from site JS)",
+   "group": "extra > wallet",
+   "fields": {
+    "등록기기구분코드": ""
+   }
+  },
+  {
+   "id": "land-lots.lhlease.leaseRegistAlim",
+   "method": "POST",
+   "path": "/land-lots/lhlease/leaseRegistAlim",
+   "name": "LH 임대 알림 등록 (write (send); from site JS)",
+   "group": "lots > lhlease",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lhlease.leaseRequestList",
+   "method": "GET",
+   "path": "/land-lots/lhlease/leaseRequestList",
+   "name": "LH 임대 신청 목록 (write (send); from site JS)",
+   "group": "lots > lhlease",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lhlease.lhLeaseById",
+   "method": "GET",
+   "path": "/land-lots/lhlease/lhLeaseById",
+   "name": "LH 임대 상세(ID) (read; from site JS)",
+   "group": "lots > lhlease",
+   "fields": {
+    "공고id": ""
+   }
+  },
+  {
+   "id": "land-lots.lhlease.lhLeaseRndmId",
+   "method": "GET",
+   "path": "/land-lots/lhlease/lhLeaseRndmId",
+   "name": "LH 임대 임의 ID (read; from site JS)",
+   "group": "lots > lhlease",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lhlease.registLhLand",
+   "method": "POST",
+   "path": "/land-lots/lhlease/registLhLand",
+   "name": "LH 토지 등록 (write (send); from site JS)",
+   "group": "lots > lhlease",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lhlease.v2.leaseList",
+   "method": "GET",
+   "path": "/land-lots/lhlease/v2/leaseList",
+   "name": "LH 임대 목록 (read; from site JS)",
+   "group": "lots > lhlease",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lots.adhcNAvgRivryRatoByPynInq",
+   "method": "GET",
+   "path": "/land-lots/lots/adhcNAvgRivryRatoByPynInq",
+   "name": "평형별 청약 경쟁률(최고·평균) (read; from site JS)",
+   "group": "lots > lots",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lots.nghbSelotHscmInq",
+   "method": "GET",
+   "path": "/land-lots/lots/nghbSelotHscmInq",
+   "name": "주변 분양 단지 (read; from site JS)",
+   "group": "lots > lots",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lots.scripAdscSelctBoxList",
+   "method": "GET",
+   "path": "/land-lots/lots/scripAdscSelctBoxList",
+   "name": "청약 가점 선택 항목 (read; from site JS)",
+   "group": "lots > lots",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lots.scripAdscUserInfo",
+   "method": "GET",
+   "path": "/land-lots/lots/scripAdscUserInfo",
+   "name": "내 청약 가점 정보 (read; from site JS)",
+   "group": "lots > lots",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lots.scripAdscUserInfoStorg",
+   "method": "POST",
+   "path": "/land-lots/lots/scripAdscUserInfoStorg",
+   "name": "내 청약 가점 저장 (write (send); from site JS)",
+   "group": "lots > lots",
+   "fields": {
+    "무주택자여부": "",
+    "무주택기간점수일련번호": "",
+    "무주택기간입력일자": "",
+    "부양가족수점수일련번호": "",
+    "청약통장가입기간점수일련번호": "",
+    "청약통장가입기간입력일자": "",
+    "청약가점점수": ""
+   }
+  },
+  {
+   "id": "land-lots.lots.selotHscmDtailInfo",
+   "method": "GET",
+   "path": "/land-lots/lots/selotHscmDtailInfo",
+   "name": "분양 단지 상세 (read; from site JS)",
+   "group": "lots > lots",
+   "fields": {
+    "분양단지일련번호": ""
+   }
+  },
+  {
+   "id": "land-lots.lots.selotHscmInAreaInq",
+   "method": "GET",
+   "path": "/land-lots/lots/selotHscmInAreaInq",
+   "name": "지역 안 분양 단지 (read; from site JS)",
+   "group": "lots > lots",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lots.selotPhtoCgryList",
+   "method": "GET",
+   "path": "/land-lots/lots/selotPhtoCgryList",
+   "name": "분양 사진 분류 (read; from site JS)",
+   "group": "lots > lots",
+   "fields": {
+    "분양단지일련번호": ""
+   }
+  },
+  {
+   "id": "land-lots.lots.selotSchedInq",
+   "method": "GET",
+   "path": "/land-lots/lots/selotSchedInq",
+   "name": "분양 일정 (read; from site JS)",
+   "group": "lots > lots",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.lots.typeInfoInq",
+   "method": "GET",
+   "path": "/land-lots/lots/typeInfoInq",
+   "name": "분양 주택형 정보 (read; from site JS)",
+   "group": "lots > lots",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.selotInfo.announcements",
+   "method": "GET",
+   "path": "/land-lots/selotInfo/announcements",
+   "name": "분양 공고 (read; from site JS)",
+   "group": "lots > selotInfo",
+   "fields": {
+    "노출유형": ""
+   }
+  },
+  {
+   "id": "land-lots.selotInfo.honeyInfoList",
+   "method": "POST",
+   "path": "/land-lots/selotInfo/honeyInfoList",
+   "name": "꿀분양 정보 목록 (read; from site JS)",
+   "group": "lots > selotInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.selotInfo.recommend",
+   "method": "GET",
+   "path": "/land-lots/selotInfo/recommend",
+   "name": "추천 분양 (read; from site JS)",
+   "group": "lots > selotInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.selotInfo.rental-notice",
+   "method": "GET",
+   "path": "/land-lots/selotInfo/rental-notice",
+   "name": "임대 공고 (read; from site JS)",
+   "group": "lots > selotInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.selotInfo.v3.infoList",
+   "method": "POST",
+   "path": "/land-lots/selotInfo/v3/infoList",
+   "name": "분양 정보 목록(v3) (read; from site JS)",
+   "group": "lots > selotInfo",
+   "fields": {}
+  },
+  {
+   "id": "land-lots.speclSelot.speclList",
+   "method": "GET",
+   "path": "/land-lots/speclSelot/speclList",
+   "name": "특별 분양 목록 (read; from site JS)",
+   "group": "lots > speclSelot",
+   "fields": {}
+  },
+  {
+   "id": "land-price.loan.oneTwLnbzPbnotiLtr",
+   "method": "GET",
+   "path": "/land-price/loan/oneTwLnbzPbnotiLtr",
+   "name": "원투룸 대출 공시 (read; from site JS)",
+   "group": "price > loan",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.ChartBriefInfo",
+   "method": "GET",
+   "path": "/land-price/price/ChartBriefInfo",
+   "name": "시세 차트 요약 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.RealPriceBaseYear",
+   "method": "GET",
+   "path": "/land-price/price/RealPriceBaseYear",
+   "name": "실거래 기준 연도 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.SmlrSqrmsr.QuotLncrdcRate",
+   "method": "GET",
+   "path": "/land-price/price/SmlrSqrmsr/QuotLncrdcRate",
+   "name": "비슷한 면적 시세 증감률 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.SmlrSqrmsr.RealTranNoitm",
+   "method": "GET",
+   "path": "/land-price/price/SmlrSqrmsr/RealTranNoitm",
+   "name": "비슷한 면적 실거래 건수 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.WholRealPriceList",
+   "method": "GET",
+   "path": "/land-price/price/WholRealPriceList",
+   "name": "전체 실거래 목록 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.fastPriceComplexName",
+   "method": "GET",
+   "path": "/land-price/price/fastPriceComplexName",
+   "name": "시세 간편조회 단지명 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.fastPriceDongHoInfo",
+   "method": "GET",
+   "path": "/land-price/price/fastPriceDongHoInfo",
+   "name": "시세 간편조회 동·호 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.fastPriceInfo",
+   "method": "GET",
+   "path": "/land-price/price/fastPriceInfo",
+   "name": "시세 간편조회 결과 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.frcsPriceExistInq",
+   "method": "GET",
+   "path": "/land-price/price/frcsPriceExistInq",
+   "name": "예측 시세 유무 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.inqAIModelScore",
+   "method": "GET",
+   "path": "/land-price/price/inqAIModelScore",
+   "name": "AI 시세 모델 점수 (write (send); from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.pastPriceExcelDownloadCheck",
+   "method": "GET",
+   "path": "/land-price/price/pastPriceExcelDownloadCheck",
+   "name": "과거 시세 엑셀 내려받기 확인 (write (send); from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-price.price.villa.integrationChart",
+   "method": "GET",
+   "path": "/land-price/price/villa/integrationChart",
+   "name": "빌라 통합 시세 차트 (read; from site JS)",
+   "group": "price > price",
+   "fields": {}
+  },
+  {
+   "id": "land-property.falseProperty.astn.info",
+   "method": "GET",
+   "path": "/land-property/falseProperty/astn/info",
+   "name": "허위매물 정보(부동산써브 외 협회) (read; from site JS)",
+   "group": "property > falseProperty",
+   "fields": {}
+  },
+  {
+   "id": "land-property.falseProperty.cpfalse.info",
+   "method": "GET",
+   "path": "/land-property/falseProperty/cpfalse/info",
+   "name": "허위매물 정보(CP) (read; from site JS)",
+   "group": "property > falseProperty",
+   "fields": {}
+  },
+  {
+   "id": "land-property.falseProperty.hankyung.info",
+   "method": "GET",
+   "path": "/land-property/falseProperty/hankyung/info",
+   "name": "허위매물 정보(한경) (read; from site JS)",
+   "group": "property > falseProperty",
+   "fields": {}
+  },
+  {
+   "id": "land-property.falseProperty.kb.info",
+   "method": "GET",
+   "path": "/land-property/falseProperty/kb/info",
+   "name": "허위매물 정보(KB) (read; from site JS)",
+   "group": "property > falseProperty",
+   "fields": {}
+  },
+  {
+   "id": "land-property.falseProperty.r114.info",
+   "method": "GET",
+   "path": "/land-property/falseProperty/r114/info",
+   "name": "허위매물 정보(부동산114) (read; from site JS)",
+   "group": "property > falseProperty",
+   "fields": {}
+  },
+  {
+   "id": "land-property.falseProperty.serve.info",
+   "method": "GET",
+   "path": "/land-property/falseProperty/serve/info",
+   "name": "허위매물 정보(부동산써브) (read; from site JS)",
+   "group": "property > falseProperty",
+   "fields": {}
+  },
+  {
+   "id": "land-property.propList.filter.sub",
+   "method": "POST",
+   "path": "/land-property/propList/filter/sub",
+   "name": "매물 목록 필터(하위) (write (send); from site JS)",
+   "group": "property > propList",
+   "fields": {}
+  },
+  {
+   "id": "land-property.propList.listByBrhs",
+   "method": "POST",
+   "path": "/land-property/propList/listByBrhs",
+   "name": "중개사별 매물 목록 (read; from site JS)",
+   "group": "property > propList",
+   "fields": {}
+  },
+  {
+   "id": "land-property.propList.stutCdFilter.sub",
+   "method": "POST",
+   "path": "/land-property/propList/stutCdFilter/sub",
+   "name": "법정동 매물 필터(하위) (write (send); from site JS)",
+   "group": "property > propList",
+   "fields": {}
+  },
+  {
+   "id": "land-property.property.cnrnPsale",
+   "method": "POST",
+   "path": "/land-property/property/cnrnPsale",
+   "name": "매물 관심 분양 (write (send); from site JS)",
+   "group": "property > property",
+   "fields": {}
+  },
+  {
+   "id": "land-property.property.mblLn.loan",
+   "method": "POST",
+   "path": "/land-property/property/mblLn/loan",
+   "name": "매물 모바일 대출 (write (send); from site JS)",
+   "group": "property > property",
+   "fields": {}
+  },
+  {
+   "id": "land-property.property.phtoCgryList",
+   "method": "GET",
+   "path": "/land-property/property/phtoCgryList",
+   "name": "매물 사진 분류 (read; from site JS)",
+   "group": "property > property",
+   "fields": {
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-property.property.rcnsInfo",
+   "method": "GET",
+   "path": "/land-property/property/rcnsInfo",
+   "name": "매물 재건축 정보 (read; from site JS)",
+   "group": "property > property",
+   "fields": {}
+  },
+  {
+   "id": "land-property.property.rdvlpInfo",
+   "method": "GET",
+   "path": "/land-property/property/rdvlpInfo",
+   "name": "매물 재개발 정보 (read; from site JS)",
+   "group": "property > property",
+   "fields": {}
+  },
+  {
+   "id": "land-property.property.typInfo",
+   "method": "GET",
+   "path": "/land-property/property/typInfo",
+   "name": "매물 주택형 정보 (read; from site JS)",
+   "group": "property > property",
+   "fields": {}
+  },
+  {
+   "id": "land-property.property.updateCntViewCount",
+   "method": "POST",
+   "path": "/land-property/property/updateCntViewCount",
+   "name": "매물 조회수 올리기 (write (send); from site JS)",
+   "group": "property > property",
+   "fields": {
+    "콘텐츠일련번호": ""
+   }
+  },
+  {
+   "id": "land-property.propertyPrvw.bascInfo",
+   "method": "GET",
+   "path": "/land-property/propertyPrvw/bascInfo",
+   "name": "매물 미리보기 기본 정보 (read; from site JS)",
+   "group": "property > propertyPrvw",
+   "fields": {}
+  },
+  {
+   "id": "land-property.propertyPrvw.cnrnPsaleInfo",
+   "method": "GET",
+   "path": "/land-property/propertyPrvw/cnrnPsaleInfo",
+   "name": "매물 미리보기 관심 분양 (read; from site JS)",
+   "group": "property > propertyPrvw",
+   "fields": {
+    "매물일련번호": ""
+   }
+  },
+  {
+   "id": "land-property.propertyPrvw.dtailInfo",
+   "method": "GET",
+   "path": "/land-property/propertyPrvw/dtailInfo",
+   "name": "매물 미리보기 상세 (read; from site JS)",
+   "group": "property > propertyPrvw",
+   "fields": {}
+  },
+  {
+   "id": "land-property.propertyPrvw.phtoList",
+   "method": "GET",
+   "path": "/land-property/propertyPrvw/phtoList",
+   "name": "매물 미리보기 사진 (read; from site JS)",
+   "group": "property > propertyPrvw",
+   "fields": {}
+  },
+  {
+   "id": "land-property.propertyPrvw.rcnsInfo",
+   "method": "GET",
+   "path": "/land-property/propertyPrvw/rcnsInfo",
+   "name": "매물 미리보기 재건축 (read; from site JS)",
+   "group": "property > propertyPrvw",
+   "fields": {}
+  },
+  {
+   "id": "land-property.propertyPrvw.rdvlpInfo",
+   "method": "GET",
+   "path": "/land-property/propertyPrvw/rdvlpInfo",
+   "name": "매물 미리보기 재개발 (read; from site JS)",
+   "group": "property > propertyPrvw",
+   "fields": {}
+  },
+  {
+   "id": "land-property.propertyPrvw.typInfo",
+   "method": "GET",
+   "path": "/land-property/propertyPrvw/typInfo",
+   "name": "매물 미리보기 주택형 (read; from site JS)",
+   "group": "property > propertyPrvw",
+   "fields": {}
+  },
+  {
+   "id": "land-property.resteBrhsPrvw.info",
+   "method": "GET",
+   "path": "/land-property/resteBrhsPrvw/info",
+   "name": "중개사 미리보기 정보 (read; from site JS)",
+   "group": "property > resteBrhsPrvw",
+   "fields": {}
+  },
+  {
+   "id": "land-property.smn.changeSmn",
+   "method": "POST",
+   "path": "/land-property/smn/changeSmn",
+   "name": "소환(알림) 변경 (write (send); from site JS)",
+   "group": "property > smn",
+   "fields": {}
+  },
+  {
+   "id": "land-property.smn.info",
+   "method": "GET",
+   "path": "/land-property/smn/info",
+   "name": "소환(알림) 정보 (read; from site JS)",
+   "group": "property > smn",
+   "fields": {}
+  },
+  {
+   "id": "land-property.smn.numCheck",
+   "method": "GET",
+   "path": "/land-property/smn/numCheck",
+   "name": "소환(알림) 번호 확인 (write (send); from site JS)",
+   "group": "property > smn",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.market-conditions.sales",
+   "method": "GET",
+   "path": "/land-extra/market-conditions/sales",
+   "name": "시황: 매매 (기준년월일 YYYYMMDD from ref-date, 법정동코드 0000000000 = 전국) (read; from site JS)",
+   "group": "extra > market-conditions",
+   "fields": {
+    "기준년월일": "",
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-extra.market-conditions.rent",
+   "method": "GET",
+   "path": "/land-extra/market-conditions/rent",
+   "name": "시황: 전세 (기준년월일 YYYYMMDD from ref-date, 법정동코드 0000000000 = 전국) (read; from site JS)",
+   "group": "extra > market-conditions",
+   "fields": {
+    "기준년월일": "",
+    "법정동코드": ""
+   }
+  },
+  {
+   "id": "land-price.price.villa.realPrices",
+   "method": "GET",
+   "path": "/land-price/price/villa/realPrices",
+   "name": "빌라 실거래가 목록 (read; from site JS)",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": "",
+    "첫페이지갯수": "",
+    "페이지갯수": "",
+    "현재페이지": "",
+    "거래구분": "",
+    "면적그룹여부": ""
+   }
+  },
+  {
+   "id": "land-price.price.villa.volumeTrendChart",
+   "method": "GET",
+   "path": "/land-price/price/villa/volumeTrendChart",
+   "name": "빌라 거래량 추이 차트 (read; from site JS)",
+   "group": "price > price",
+   "fields": {
+    "단지기본일련번호": ""
+   }
+  },
+  {
+   "id": "land-log-collect.ad.setAdLog",
+   "method": "POST",
+   "path": "/land-log-collect/ad/setAdLog",
+   "name": "광고 노출 기록 (write (send); from site JS)",
+   "group": "log-collect > ad",
+   "fields": {
+    "추적배너일련번호": "",
+    "광고통계구분": ""
+   }
+  },
+  {
+   "id": "land-log-collect.localAd.localAdLog",
+   "method": "POST",
+   "path": "/land-log-collect/localAd/localAdLog",
+   "name": "동네 광고 노출 기록 (write (send); from site JS)",
+   "group": "log-collect > localAd",
+   "fields": {
+    "광고일련번호": "",
+    "광고통계구분": ""
+   }
+  },
+  {
+   "id": "land-log-collect.v1.logData",
+   "method": "POST",
+   "path": "/land-log-collect/v1/logData",
+   "name": "사용 기록 수집 (write (send); from site JS)",
+   "group": "log-collect > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.cmn.getLcbsCndnCnt",
+   "method": "GET",
+   "path": "/land-property-suggestion/cmn/getLcbsCndnCnt",
+   "name": "입지 조건 개수 (read; from site JS)",
+   "group": "property-suggestion > cmn",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.cmn.getListAreaWithCnt",
+   "method": "POST",
+   "path": "/land-property-suggestion/cmn/getListAreaWithCnt",
+   "name": "지역별 매물 수 (read; from site JS)",
+   "group": "property-suggestion > cmn",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.cmn.getListLcbsCndn",
+   "method": "GET",
+   "path": "/land-property-suggestion/cmn/getListLcbsCndn",
+   "name": "입지 조건 목록 (입지조건구분·법정동코드·법정동레벨) (read; from site JS)",
+   "group": "property-suggestion > cmn",
+   "fields": {
+    "입지조건구분": "",
+    "법정동코드": "",
+    "법정동레벨": ""
+   }
+  },
+  {
+   "id": "land-property-suggestion.cmn.getListSubway",
+   "method": "GET",
+   "path": "/land-property-suggestion/cmn/getListSubway",
+   "name": "지하철역 목록 (read; from site JS)",
+   "group": "property-suggestion > cmn",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.ghLeseSvc.getGhLeaseCode",
+   "method": "GET",
+   "path": "/land-property-suggestion/ghLeseSvc/getGhLeaseCode",
+   "name": "GH 전세임대 코드 (read; from site JS)",
+   "group": "property-suggestion > ghLeseSvc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.ghLeseSvc.histInq",
+   "method": "GET",
+   "path": "/land-property-suggestion/ghLeseSvc/histInq",
+   "name": "GH 전세임대 조회 내역 (read; from site JS)",
+   "group": "property-suggestion > ghLeseSvc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.ghLeseSvc.mngGhQualification",
+   "method": "POST",
+   "path": "/land-property-suggestion/ghLeseSvc/mngGhQualification",
+   "name": "GH 전세임대 자격 관리 (write (send); from site JS)",
+   "group": "property-suggestion > ghLeseSvc",
+   "fields": {
+    "dmndTypeCd": ""
+   }
+  },
+  {
+   "id": "land-property-suggestion.ghLeseSvc.psale.getPsaleRcmdn",
+   "method": "GET",
+   "path": "/land-property-suggestion/ghLeseSvc/psale/getPsaleRcmdn",
+   "name": "GH 추천 분양 (read; from site JS)",
+   "group": "property-suggestion > ghLeseSvc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.ghLeseSvc.psale.getPsaleRcmdnList",
+   "method": "POST",
+   "path": "/land-property-suggestion/ghLeseSvc/psale/getPsaleRcmdnList",
+   "name": "GH 추천 분양 목록 (read; from site JS)",
+   "group": "property-suggestion > ghLeseSvc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.ghLeseSvc.psale.psaleRcmdn",
+   "method": "POST",
+   "path": "/land-property-suggestion/ghLeseSvc/psale/psaleRcmdn",
+   "name": "GH 분양 추천 받기 (write (send); from site JS)",
+   "group": "property-suggestion > ghLeseSvc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.hugRelRntHouse.getAreaList",
+   "method": "POST",
+   "path": "/land-property-suggestion/hugRelRntHouse/getAreaList",
+   "name": "HUG 든든전세 지역 목록 (read; from site JS)",
+   "group": "property-suggestion > hugRelRntHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.hugRelRntHouse.getHugDtail",
+   "method": "GET",
+   "path": "/land-property-suggestion/hugRelRntHouse/getHugDtail",
+   "name": "HUG 든든전세 주택 상세 (건축물대장일련번호) (read; from site JS)",
+   "group": "property-suggestion > hugRelRntHouse",
+   "fields": {
+    "건축물대장일련번호": ""
+   }
+  },
+  {
+   "id": "land-property-suggestion.hugRelRntHouse.getHugHouseCheck",
+   "method": "GET",
+   "path": "/land-property-suggestion/hugRelRntHouse/getHugHouseCheck",
+   "name": "HUG 든든전세 주택 확인 (read; from site JS)",
+   "group": "property-suggestion > hugRelRntHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.hugRelRntHouse.getInventoryList",
+   "method": "POST",
+   "path": "/land-property-suggestion/hugRelRntHouse/getInventoryList",
+   "name": "HUG 든든전세 주택 목록 (read; from site JS)",
+   "group": "property-suggestion > hugRelRntHouse",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.hugRelRntHouse.getSearchFilterList",
+   "method": "POST",
+   "path": "/land-property-suggestion/hugRelRntHouse/getSearchFilterList",
+   "name": "HUG 든든전세 검색 필터 (시도명) (read; from site JS)",
+   "group": "property-suggestion > hugRelRntHouse",
+   "fields": {
+    "시도명": ""
+   }
+  },
+  {
+   "id": "land-property-suggestion.list.getListSubPropertySuggest",
+   "method": "POST",
+   "path": "/land-property-suggestion/list/getListSubPropertySuggest",
+   "name": "매물집사 추천 매물 목록 (read; from site JS)",
+   "group": "property-suggestion > list",
+   "fields": {
+    "매물집사구분": "",
+    "매물일련번호": "",
+    "단지기본일련번호": "",
+    "정렬타입": "",
+    "페이지번호": "",
+    "페이지목록수": ""
+   }
+  },
+  {
+   "id": "land-property-suggestion.list.getListSubViviRamu",
+   "method": "POST",
+   "path": "/land-property-suggestion/list/getListSubViviRamu",
+   "name": "매물집사 비슷한 매물 목록 (read; from site JS)",
+   "group": "property-suggestion > list",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.list.getPropCntByArea",
+   "method": "GET",
+   "path": "/land-property-suggestion/list/getPropCntByArea",
+   "name": "매물집사 지역별 매물 수 (read; from site JS)",
+   "group": "property-suggestion > list",
+   "fields": {
+    "매물집사구분": ""
+   }
+  },
+  {
+   "id": "land-property-suggestion.list.getPropCntByRatio",
+   "method": "GET",
+   "path": "/land-property-suggestion/list/getPropCntByRatio",
+   "name": "매물집사 비율별 매물 수 (read; from site JS)",
+   "group": "property-suggestion > list",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.main.common.getInitialData",
+   "method": "GET",
+   "path": "/land-property-suggestion/main/common/getInitialData",
+   "name": "매물집사 공통 초기 정보 (read; from site JS)",
+   "group": "property-suggestion > main",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.main.getInitialData",
+   "method": "GET",
+   "path": "/land-property-suggestion/main/getInitialData",
+   "name": "매물집사 초기 정보 (read; from site JS)",
+   "group": "property-suggestion > main",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.main.getListMyHouse",
+   "method": "GET",
+   "path": "/land-property-suggestion/main/getListMyHouse",
+   "name": "매물집사 내 집 목록 (read; from site JS)",
+   "group": "property-suggestion > main",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.main.getListPropertySuggest",
+   "method": "GET",
+   "path": "/land-property-suggestion/main/getListPropertySuggest",
+   "name": "매물집사 내 조건 목록 (read; from site JS)",
+   "group": "property-suggestion > main",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.proc.addPropertySuggest",
+   "method": "POST",
+   "path": "/land-property-suggestion/proc/addPropertySuggest",
+   "name": "매물집사 조건 추가 (write (send); from site JS)",
+   "group": "property-suggestion > proc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.proc.getPropertySuggest",
+   "method": "GET",
+   "path": "/land-property-suggestion/proc/getPropertySuggest",
+   "name": "매물집사 조건 조회 (read; from site JS)",
+   "group": "property-suggestion > proc",
+   "fields": {
+    "매물집사구분": "",
+    "내집네집일련번호": ""
+   }
+  },
+  {
+   "id": "land-property-suggestion.proc.modAreaCdPropertySuggest",
+   "method": "POST",
+   "path": "/land-property-suggestion/proc/modAreaCdPropertySuggest",
+   "name": "매물집사 지역 변경 (write (send); from site JS)",
+   "group": "property-suggestion > proc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.proc.modLbcsCndn",
+   "method": "POST",
+   "path": "/land-property-suggestion/proc/modLbcsCndn",
+   "name": "매물집사 입지 조건 변경 (write (send); from site JS)",
+   "group": "property-suggestion > proc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.proc.modPiecePropertySuggest",
+   "method": "GET",
+   "path": "/land-property-suggestion/proc/modPiecePropertySuggest",
+   "name": "매물집사 조건 일부 변경 (write (send); from site JS)",
+   "group": "property-suggestion > proc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.proc.modPropertySuggest",
+   "method": "POST",
+   "path": "/land-property-suggestion/proc/modPropertySuggest",
+   "name": "매물집사 조건 변경 (write (send); from site JS)",
+   "group": "property-suggestion > proc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.proc.modSeqPropertySuggest",
+   "method": "POST",
+   "path": "/land-property-suggestion/proc/modSeqPropertySuggest",
+   "name": "매물집사 순서 변경 (write (send); from site JS)",
+   "group": "property-suggestion > proc",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.proc.removePropertySuggest",
+   "method": "GET",
+   "path": "/land-property-suggestion/proc/removePropertySuggest",
+   "name": "매물집사 조건 삭제 (write (send); from site JS)",
+   "group": "property-suggestion > proc",
+   "fields": {
+    "매물집사구분": ""
+   }
+  },
+  {
+   "id": "land-property-suggestion.publcTnant.getPublcTnantCode",
+   "method": "GET",
+   "path": "/land-property-suggestion/publcTnant/getPublcTnantCode",
+   "name": "공공임대 코드 (read; from site JS)",
+   "group": "property-suggestion > publcTnant",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.publcTnant.getPublcTnantQusnChk",
+   "method": "GET",
+   "path": "/land-property-suggestion/publcTnant/getPublcTnantQusnChk",
+   "name": "공공임대 설문 확인 (read; from site JS)",
+   "group": "property-suggestion > publcTnant",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.publcTnant.psale.getPsaleContent",
+   "method": "GET",
+   "path": "/land-property-suggestion/publcTnant/psale/getPsaleContent",
+   "name": "공공임대 분양 내용 (read; from site JS)",
+   "group": "property-suggestion > publcTnant",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.publcTnant.psale.getPsaleRcmdn",
+   "method": "GET",
+   "path": "/land-property-suggestion/publcTnant/psale/getPsaleRcmdn",
+   "name": "공공임대 추천 분양 (자격유형상품구분) (read; from site JS)",
+   "group": "property-suggestion > publcTnant",
+   "fields": {
+    "자격유형상품구분": ""
+   }
+  },
+  {
+   "id": "land-property-suggestion.publcTnant.psale.getPsaleRcmdnList",
+   "method": "POST",
+   "path": "/land-property-suggestion/publcTnant/psale/getPsaleRcmdnList",
+   "name": "공공임대 추천 분양 목록 (read; from site JS)",
+   "group": "property-suggestion > publcTnant",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.publcTnant.psale.psaleRcmdn",
+   "method": "POST",
+   "path": "/land-property-suggestion/publcTnant/psale/psaleRcmdn",
+   "name": "공공임대 분양 추천 받기 (write (send); from site JS)",
+   "group": "property-suggestion > publcTnant",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.publcTnant.publcTnantInfo",
+   "method": "POST",
+   "path": "/land-property-suggestion/publcTnant/publcTnantInfo",
+   "name": "공공임대 정보 저장 (write (send); from site JS)",
+   "group": "property-suggestion > publcTnant",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.publcTnant.publcTnantSetInfo",
+   "method": "GET",
+   "path": "/land-property-suggestion/publcTnant/publcTnantSetInfo",
+   "name": "공공임대 설정 정보 (read; from site JS)",
+   "group": "property-suggestion > publcTnant",
+   "fields": {}
+  },
+  {
+   "id": "land-property-suggestion.publcTnant.resetPublcTnantQusn",
+   "method": "POST",
+   "path": "/land-property-suggestion/publcTnant/resetPublcTnantQusn",
+   "name": "공공임대 설문 초기화 (write (send); from site JS)",
+   "group": "property-suggestion > publcTnant",
+   "fields": {
+    "공공전세설문일련번호": ""
+   }
+  },
+  {
+   "id": "land-query-processor.common.public.config.app-review",
+   "method": "GET",
+   "path": "/land-query-processor/common/public/config/app-review",
+   "name": "앱 리뷰 설정 (read; from site JS)",
+   "group": "query-processor > common",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.common.public.config.tickets",
+   "method": "GET",
+   "path": "/land-query-processor/common/public/config/tickets",
+   "name": "집찾는AI 이용권 설정 (read; from site JS)",
+   "group": "query-processor > common",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.common.public.service-status",
+   "method": "GET",
+   "path": "/land-query-processor/common/public/service-status",
+   "name": "집찾는AI 서비스 상태 (read; from site JS)",
+   "group": "query-processor > common",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.aisearch.tickets.me",
+   "method": "GET",
+   "path": "/land-query-processor/v1/aisearch/tickets/me",
+   "name": "내 집찾는AI 이용권 (read; from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.overall.agent",
+   "method": "POST",
+   "path": "/land-query-processor/v1/overall/agent",
+   "name": "집찾는AI 질문 보내기 (write (send); from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.overall.agent_",
+   "method": "POST",
+   "path": "/land-query-processor/v1/overall/agent/",
+   "name": "집찾는AI 질문 (방 ID 뒤에) (write (send); from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.overall.agent.status_",
+   "method": "GET",
+   "path": "/land-query-processor/v1/overall/agent/status/",
+   "name": "집찾는AI 답 상태 (작업 ID 뒤에) (read; from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.overall.agent.tasks.me",
+   "method": "GET",
+   "path": "/land-query-processor/v1/overall/agent/tasks/me",
+   "name": "내 집찾는AI 작업 (read; from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.overall.recommended-question-bank",
+   "method": "GET",
+   "path": "/land-query-processor/v1/overall/recommended-question-bank",
+   "name": "집찾는AI 추천 질문 (read; from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.overall.rooms_",
+   "method": "GET",
+   "path": "/land-query-processor/v1/overall/rooms/",
+   "name": "집찾는AI 대화방 (방 ID 뒤에) (read; from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.overall.rooms.last",
+   "method": "GET",
+   "path": "/land-query-processor/v1/overall/rooms/last",
+   "name": "집찾는AI 마지막 대화방 (read; from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.recommendations_",
+   "method": "GET",
+   "path": "/land-query-processor/v1/recommendations/",
+   "name": "맞춤 추천매물 (read; from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v1.recommendations.click",
+   "method": "POST",
+   "path": "/land-query-processor/v1/recommendations/click",
+   "name": "추천매물 클릭 기록 (write (send); from site JS)",
+   "group": "query-processor > v1",
+   "fields": {
+    "propertyId": "",
+    "rank": "",
+    "displayPosition": "",
+    "requestId": "",
+    "candidateType": "",
+    "surface": ""
+   }
+  },
+  {
+   "id": "land-query-processor.v1.recommendations.feedback",
+   "method": "POST",
+   "path": "/land-query-processor/v1/recommendations/feedback",
+   "name": "추천매물 좋아요·싫어요 (write (send); from site JS)",
+   "group": "query-processor > v1",
+   "fields": {
+    "actionCode": "",
+    "APPLY": "",
+    "eventCode": "",
+    "F2": "",
+    "propertyId": "",
+    "rank": "",
+    "displayPosition": "",
+    "requestId": "",
+    "candidateType": "",
+    "surface": ""
+   }
+  },
+  {
+   "id": "land-query-processor.v1.recommendations.me",
+   "method": "GET",
+   "path": "/land-query-processor/v1/recommendations/me",
+   "name": "내 맞춤 추천매물 (read; from site JS)",
+   "group": "query-processor > v1",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v2.aicomplex.agent",
+   "method": "POST",
+   "path": "/land-query-processor/v2/aicomplex/agent",
+   "name": "AI 단지 분석 질문 (write (send), method guessed; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v2.aicomplex.agent.status_",
+   "method": "GET",
+   "path": "/land-query-processor/v2/aicomplex/agent/status/",
+   "name": "AI 단지 분석 답 상태 (작업 ID 뒤에, ?timeout=30) (read, method guessed; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v2.aicomplex.quick-questions",
+   "method": "GET",
+   "path": "/land-query-processor/v2/aicomplex/quick-questions",
+   "name": "AI 단지 분석 빠른 질문 (category) (read, method guessed; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v2.aicomplex.search",
+   "method": "POST",
+   "path": "/land-query-processor/v2/aicomplex/search",
+   "name": "AI 단지 검색 (keyword, page, page_size) (read; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {
+    "keyword": "",
+    "page": "",
+    "page_size": ""
+   }
+  },
+  {
+   "id": "land-query-processor.v2.aisearch.agent",
+   "method": "POST",
+   "path": "/land-query-processor/v2/aisearch/agent",
+   "name": "AI 매물 검색 질문 (write (send), method guessed; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v2.aisearch.agent.status_",
+   "method": "GET",
+   "path": "/land-query-processor/v2/aisearch/agent/status/",
+   "name": "AI 매물 검색 답 상태 (작업 ID 뒤에, ?timeout=5) (read, method guessed; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v2.aisearch.ner-search",
+   "method": "POST",
+   "path": "/land-query-processor/v2/aisearch/ner-search",
+   "name": "AI 매물 검색 (문장에서 조건 추출) (read, method guessed; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v2.aisearch.recommended-questions",
+   "method": "GET",
+   "path": "/land-query-processor/v2/aisearch/recommended-questions",
+   "name": "AI 매물 검색 추천 질문 (read, method guessed; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v2.aisearch.room_",
+   "method": "GET",
+   "path": "/land-query-processor/v2/aisearch/room/",
+   "name": "AI 매물 검색 대화방 (방 ID 뒤에) (read; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-query-processor.v2.aisearch.rooms",
+   "method": "GET",
+   "path": "/land-query-processor/v2/aisearch/rooms",
+   "name": "AI 매물 검색 대화방 목록 (type) (read; from site JS)",
+   "group": "query-processor > v2",
+   "fields": {
+    "type": ""
+   }
+  },
+  {
+   "id": "land-query-processor.v2.aisearch.score",
+   "method": "POST",
+   "path": "/land-query-processor/v2/aisearch/score",
+   "name": "AI 매물 검색 점수 보내기 (write (send); from site JS)",
+   "group": "query-processor > v2",
+   "fields": {}
+  },
+  {
+   "id": "land-property.property.getLocInfoCnt",
+   "method": "GET",
+   "path": "/land-property/property/getLocInfoCnt",
+   "name": "입지 정보 개수 (법정동코드) (read; seen in a signed-in tab)",
+   "group": "property > property",
+   "fields": {}
+  },
+  {
+   "id": "land-auth.auth.marketing.StpulReCnsnt",
+   "method": "GET",
+   "path": "/land-auth/auth/marketing/StpulReCnsnt",
+   "name": "마케팅 약관 재동의 여부 (read; seen in a signed-in tab)",
+   "group": "auth > auth",
+   "fields": {}
+  }
+ ]
 }

@@ -38,14 +38,14 @@ effects:
 
 tools:
   - name: ticker
-    description: "Current price, 24 h change and volume of one or more Upbit markets."
+    description: "Current price, 24 h change and volume of one or more markets."
     input:
       markets: { type: string, required: true, description: "Market codes joined with ',', e.g. KRW-BTC,KRW-ETH" }
     request:
       path: /v1/ticker
       params: { markets: "{{markets|upper}}" }
   - name: candles
-    description: "OHLCV candles of one Upbit market, newest first (at most 200 per call; pass to for earlier pages)."
+    description: "OHLCV candles of one market, newest first (at most 200 per call; pass to for earlier pages)."
     input:
       market: { type: string, required: true, description: "e.g. KRW-BTC" }
       interval: { type: string, default: days, enum: [days, weeks, months, minutes/1, minutes/3, minutes/5, minutes/10, minutes/15, minutes/30, minutes/60, minutes/240] }
@@ -55,7 +55,7 @@ tools:
       path: "/v1/candles/{{interval|path}}"
       params: { market: "{{market|upper}}", count: "{{count}}", to: "{{to}}" }
   - name: orderbook
-    description: "Order book (best bids and asks) of one or more Upbit markets."
+    description: "Order book (best bids and asks) of one or more markets."
     input:
       markets: { type: string, required: true, description: "Market codes joined with ',', e.g. KRW-BTC" }
     request:

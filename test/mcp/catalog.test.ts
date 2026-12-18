@@ -18,7 +18,7 @@ const tc = () => connect({ core: REAL, register: REGISTER });
 
 const REAL = { builtinDir: join(__dirname, "..", "..", "connectors"), builtinModules: BUILTIN_MODULES };
 const SIZES: Record<string, number> = { kiwoom: 337, kis: 271, dbsec: 113, nhplug: 53, binance: 726, bybit: 449, okx: 237, upbit: 63, bithumb: 42, hyperliquid: 35, defillama: 29,
-  coingecko: 107, twelvedata: 187, deribit: 187, dbnomics: 9, treasury: 186, fred: 31, alphavantage: 127, krx: 31, opendart: 85, massive: 140, finnhub: 117, cmc: 115, tiingo: 40, kbland: 91 };
+  coingecko: 107, twelvedata: 187, deribit: 187, dbnomics: 9, treasury: 186, fred: 31, alphavantage: 127, krx: 31, opendart: 85, massive: 140, finnhub: 117, cmc: 115, tiingo: 40, kbland: 568, naverland: 315, naverpresale: 30 };
 const catalogOf = (id: string): CatalogEntry[] => {
   const dir = join(REAL.builtinDir, id, "connector.yaml");
   const file = JSON.parse(readFileSync(catalogFileOf(existsSync(dir) ? dir : join(REAL.builtinDir, `${id}.yaml`)), "utf8")) as { as_of: string; source: string; apis: CatalogEntry[] };

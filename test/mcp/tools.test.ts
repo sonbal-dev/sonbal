@@ -50,6 +50,24 @@ describe("core tools (brief)", () => {
     expect(data(d).credentials[0].registered_profiles).toEqual(["default"]);
   });
 
+  it("describe names listed tools briefly, gives one in full with tool, and unlisted ones in full", async () => {
+    const d = data(await call("describe", { connector: "worldbank" }));   // keyless: in the tool list under exposure auto
+    expect(d.tools[0]).toMatchObject({ name: "worldbank_indicator", effect: "read" });
+    expect(d.tools[0].summary.length).toBeGreaterThan(0);
+    expect(d.tools[0].args).toContain("indicator");
+    expect(d.tools[0].input).toBeUndefined();
+    expect(d.tools_note).toContain('describe("worldbank", tool: "<name>")');
+    const one = data(await call("describe", { connector: "worldbank", tool: "worldbank_indicator" }));
+    expect(one.tools).toHaveLength(1);
+    expect(one.tools[0].input.indicator).toBeDefined();
+    expect(one.tools[0].description.length).toBeGreaterThan(one.tools[0].description.split(".")[0].length);
+    expect(one.tools_note).toBeUndefined();
+    expect(parse(await call("describe", { connector: "worldbank", tool: "nope" }))).toMatchObject({ ok: false, cause: "bad_request" });
+    const fred = data(await call("describe", { connector: "fred" }));   // no key: not in the list, so in full
+    expect(fred.tools[0].input).toBeDefined();
+    expect(fred.tools_note).toBeUndefined();
+  });
+
   it("secret_set never echoes and triggers list_changed", async () => {
     await s.client.listTools();
     const r = await call("secret_set", { connector: "echo", field: "token", value: TOKEN });
@@ -118,7 +136,7 @@ describe("core tools (brief)", () => {
 
   it("a health request with a json body is sent as a POST read, and describe shows the body", async () => {
     const r = JSON.parse(text(await call("status", { connector: "hyperliquid" })));
-    expect(r).toMatchObject({ ok: true, effect: "read" });
+    expect(r).toMatchObject({ ok: true }); expect(r.effect).toBeUndefined();   // reads are the default
     const sent = s.core.requests.at(-1)!;
     expect(sent.method).toBe("POST");
     expect(sent.url.pathname).toBe("/info");

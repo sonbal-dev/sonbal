@@ -41,7 +41,7 @@ export const hyperliquid: ConnectorModule = {
       },
     },
     info: {
-      description: "Hyperliquid info request (POST /info, a read). type examples: metaAndAssetCtxs (all perps as rows {name, maxLeverage, funding per hour, openInterest, markPx, oraclePx, ...}), allMids, fundingHistory (coin, startTime), l2Book (coin), candleSnapshot (req), predictedFundings, clearinghouseState (user). params adds other body keys.",
+      description: "An info request (POST /info, a read). type examples: metaAndAssetCtxs (all perps as rows {name, maxLeverage, funding per hour, openInterest, markPx, oraclePx, ...}), allMids, fundingHistory (coin, startTime), l2Book (coin), candleSnapshot (req), predictedFundings, clearinghouseState (user). params adds other body keys.",
       input: INPUT,
       async handler(args, ctx) {
         const v = validateInput(INPUT, args);

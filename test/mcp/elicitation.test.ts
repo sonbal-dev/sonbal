@@ -78,7 +78,8 @@ describe("in-chat approval through elicitation", () => {
     const t = await setup({ answer: () => ({ action: "accept", content: { decision: "approve" } }) });
     expect(typeof t.s.session.info.elicit).toBe("function");
     const env = await t.send();
-    expect(env).toMatchObject({ ok: true, effect: "trade", http_status: 200 });
+    expect(env).toMatchObject({ ok: true, effect: "trade" });
+    expect(env.http_status).toBeUndefined();   // 200 on success is left out of the rendered answer
     expect(t.asked).toHaveLength(1);
     expect(t.asked[0]!.params).toMatchObject({ message: MESSAGE, requestedSchema: SCHEMA });
     expect(t.s.core.requests).toHaveLength(1);
@@ -161,7 +162,7 @@ describe("in-chat approval through elicitation", () => {
     const env = await t.send();
     expect(t.asked).toHaveLength(1);
     expect(t.asked[0]!.params).toMatchObject({ message: MESSAGE, requestedSchema: SCHEMA });
-    expect(env).toMatchObject({ ok: true, effect: "trade", http_status: 200 });
+    expect(env).toMatchObject({ ok: true, effect: "trade" });
     expect(t.s.core.approvals.recent(1)[0]).toMatchObject({ status: "executed", decided: { by: "chat", decision: "approve" } });
     expect(pendingNotices(t.s)).toEqual([]);
     expect(t.opened).toEqual([]);

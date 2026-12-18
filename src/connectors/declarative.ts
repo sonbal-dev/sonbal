@@ -187,9 +187,12 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
         opts.body = new URLSearchParams(renderValues(t.request.form, vars)).toString();
         opts.headers = { ...(opts.headers ?? {}), "content-type": "application/x-www-form-urlencoded" };
       }
-      const env: Envelope = method === "GET" && opts.body === undefined
-        ? await ctx.get(def.id, path, opts)
-        : await ctx.send(def.id, path, method, opts);
+      // via: session: a read sent from the session site's tab (a POST too, when it classifies as a read).
+      const env: Envelope = t.via === "session"
+        ? await ctx.get(def.id, path, { ...opts, method, site: true })
+        : method === "GET" && opts.body === undefined
+          ? await ctx.get(def.id, path, opts)
+          : await ctx.send(def.id, path, method, opts);
       if (!env.ok || !t.result) return env;
       const out: Envelope = { ...env };
       let data = env.data;

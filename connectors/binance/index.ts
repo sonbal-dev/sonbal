@@ -192,8 +192,8 @@ type Market = "spot" | "um" | "cm";
 type Handler = (args: Record<string, unknown>, ctx: ConnectorContext) => Promise<Envelope>;
 type AsOf = Stamp | { note: string } | undefined;
 
-const MARKET_ALL = { type: "string", enum: ["spot", "um", "cm"], default: "um", description: "spot, um (USDS-M futures, default) or cm (COIN-M futures, e.g. BTCUSD_PERP)" } as const;
-const MARKET_FUT = { type: "string", enum: ["um", "cm"], default: "um", description: "um (USDS-M futures, default) or cm (COIN-M futures)" } as const;
+const MARKET_ALL = { type: "string", enum: ["spot", "um", "cm"], default: "um", description: "spot, um (USDS-M futures) or cm (COIN-M futures, e.g. BTCUSD_PERP)" } as const;
+const MARKET_FUT = { type: "string", enum: ["um", "cm"], default: "um", description: "um (USDS-M futures) or cm (COIN-M futures)" } as const;
 const SYMBOL = { type: "string", required: true, description: "e.g. BTCUSDT (cm: BTCUSD_PERP)" } as const;
 const SYMBOL_OPT = { type: "string", description: "e.g. BTCUSDT; all symbols when omitted" } as const;
 
@@ -250,7 +250,7 @@ const STATE_NOTE = { note: "current account setting at retrieved_at" };
 
 const tools: NonNullable<ConnectorModule["tools"]> = {
   ticker: tool(
-    { symbol: SYMBOL, market: MARKET_ALL }, "24-hour ticker of a symbol. market: spot, um (USDS-M futures, default) or cm (COIN-M futures).",
+    { symbol: SYMBOL, market: MARKET_ALL }, "24-hour ticker of a symbol.",
     async (a, ctx) => {
       const env = await ctx.get("binance", PATH.ticker![a.market as Market]!, { params: { symbol: upper(a.symbol) } });
       return annotate(env, ctx, {
@@ -375,8 +375,8 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
   order: tool(
     {
       symbol: SYMBOL,
-      side: { type: "string", required: true, enum: ["BUY", "SELL"], description: "BUY or SELL" },
-      type: { type: "string", required: true, enum: ["MARKET", "LIMIT"], description: "MARKET or LIMIT" },
+      side: { type: "string", required: true, enum: ["BUY", "SELL"] },
+      type: { type: "string", required: true, enum: ["MARKET", "LIMIT"] },
       quantity: { type: ["string", "number"], required: true, description: "order quantity in the base asset (cm, pm_cm: contracts), e.g. \"0.010\"; numbers are rounded to 15 significant digits; pass a string to send it exactly" },
       price: { type: ["string", "number"], description: "limit price in the quote asset; required for LIMIT, not allowed for MARKET; numbers are rounded to 15 significant digits; pass a string to send it exactly" },
       time_in_force: { type: "string", enum: ["GTC", "IOC", "FOK", "GTX"], description: "LIMIT only: GTC (default), IOC, FOK, or GTX (post only, futures)" },
@@ -385,10 +385,10 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
       client_order_id: { type: "string", description: "your own client order id (newClientOrderId; up to 36 characters, Portfolio Margin 32); default ap<approval id>" },
       test: { type: "boolean", description: "spot and um only: validate the order without placing it (/order/test)" },
     },
-    "Place a MARKET or LIMIT order on spot, USDS-M (um), COIN-M (cm) or Portfolio Margin (pm_um, pm_cm). On the live hosts it is a "
+    "Place a MARKET or LIMIT order. On the live hosts it is a "
       + "trade: it waits for the user's approval and is then sent once, never retried. account=testnet sends it to the Binance testnet "
-      + "with the testnet profile's own keys and no approval (Portfolio Margin has no testnet). test=true only validates it. "
-      + "newClientOrderId is ap<approval id> unless client_order_id is given; an unclear outcome is looked up with binance_order_status.",
+      + "with the testnet profile's own keys and no approval (Portfolio Margin has no testnet). "
+      + "An unclear outcome is looked up with binance_order_status.",
     placeOrder, "trade",
   ),
   cancel: tool(

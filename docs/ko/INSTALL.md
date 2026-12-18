@@ -22,6 +22,8 @@ AI가 설치 명령을 실행하기 전에 허용 여부를 물으면, 내용을
 claude.ai나 Claude 앱의 일반 채팅은 PC에서 명령을 실행할 수 없습니다. 이때는 `sonbal.mcpb` 파일을 받아 더블클릭하고
 설치를 누릅니다(Claude 앱에 Node가 들어 있습니다). 브라우저 확장과 다른 프로그램 등록은 나중에 1번 방법으로 합니다.
 
+설치한 뒤 AI 지침 파일에 몇 줄을 넣으면 AI가 Sonbal을 먼저, 끝까지 씁니다: [AGENT-INSTRUCTIONS.md](AGENT-INSTRUCTIONS.md).
+
 ## 3. 키 등록
 
 API 키는 대화에 붙여 넣지 않습니다. AI에게 "fred 키 등록 페이지 열어 줘"처럼 말하면 키 입력 페이지가 열리고,

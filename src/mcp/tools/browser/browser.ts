@@ -395,14 +395,14 @@ async function runCommands(core: Core, x: BrowserCallCtx, planned: Planned[], ms
 export function browserToolSpec(core: Core): ToolSpec {
   return {
     name: "browser",
-    description: "Run agent-browser commands on a tab of the browser session (the session's current tab, or `tab`). cmd: one command line, e.g. "
-      + '"snapshot -i", "click @e3", "fill @e5 \\"text\\"", "get text body"; cmds: a list of up to 50, run in order; the first failure '
-      + "fails the call, with ran, stopped_at and results (the commands after it are not run). The syntax is agent-browser's own (POSIX-shell quoting); every line is checked before "
-      + "anything runs. Sonbal runs some commands itself: screenshot (an image), download @ref (clicks, then answers the downloaded file), "
+    description: "Run agent-browser commands on a tab of the browser session (its current tab, or `tab`), e.g. "
+      + '"snapshot -i", "click @e3", "fill @e5 \\"text\\"", "get text body". A failure in cmds '
+      + "fails the call with ran, stopped_at and results. Syntax: agent-browser's own (POSIX-shell quoting); every line is checked before "
+      + "anything runs. Sonbal runs some itself: screenshot (an image), download @ref (clicks, then answers the downloaded file), "
       + "dialog accept [text] | dismiss (the tab's open dialog; alone it answers at once, even while another call holds the line), "
       + "open/goto <url> (waits out a bot check, never clicks it; a file address answers the file), eval <js> (the value, or the page's own "
-      + "error text), tab list | <n> | new [url] | close [n] (this session's tab numbers). close, connect, install, session, batch, state, auth, "
-      + "global flags and the commands that act outside the session (upgrade, chat, mcp, dashboard, stream, ...; help(\"browser\")) are refused. A stored secret goes in the text of fill, type, keyboard type/inserttext or press (nowhere else) as {{secret:<site>.<field>}} (a site sign-in, e.g. coupang.password), {{secret:site.<site>.<field>}} (the same by its full id) or {{secret:<connector>.<profile>.<key>}} (a connector's key, e.g. kis.default.app_key): the daemon types it into the focused field and the answer says only which names were entered and where. timeout_ms bounds each command. A long text output (a snapshot) is paged: the next part comes from "
+      + "error text), tab list | <n> | new [url] | close [n] (this session's tab numbers). Refused: close, connect, install, session, batch, state, auth, "
+      + "global flags and commands acting outside the session (upgrade, chat, mcp, dashboard, stream, ...; help(\"browser\")). A stored secret goes only in the text of fill, type, keyboard type/inserttext or press, as {{secret:<site>.<field>}} (a site sign-in, e.g. coupang.password), {{secret:site.<site>.<field>}} (same, by full id) or {{secret:<connector>.<profile>.<key>}} (a connector's key, e.g. kis.default.app_key): the daemon types it into the focused field; the answer names only which were entered and where. A long text output (a snapshot) is paged: the next part comes from "
       + "call_result with offset, never by sending again.",
     readOnly: false,
     view: true,

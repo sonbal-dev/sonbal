@@ -30,14 +30,14 @@ export function batchTool(toolset: Toolset): ToolSpec {
   return {
     name: "batch",
     description: `Run up to ${BATCH_MAX} reads at once, in parallel: batch({"calls": [{"tool": "get", "args": {...}}, {"tool": "fred_series", "args": {...}}]}). `
-      + "Each call is get or a read tool of a connector (any tool name works, also one not in your tool list); writes are refused per item. "
-      + "Answer: data is a list of {i, tool, ok, data, source, audit_id, cause, error, ...} with each answer's own notes (tried, coverage, as_of and the like; "
+      + "Each call is get or a connector's read tool (any tool name, also one not in your tool list); writes are refused per item. "
+      + "Answer: data is a list of {i, tool, ok, data, source, audit_id, cause, error, ...} with each answer's own notes (tried, coverage, as_of, etc.; "
       + "transport details such as endpoint and retrieved_at are left out); one failing item does not fail the others. "
-      + "fields and where inside a call's args narrow that item's own rows (its answer says narrowed); "
-      + "the list of results is paged by whole items (offset, max_chars, fmt, save go next to calls, not inside a call; fields and where next to calls act on the list of results); "
-      + "a read_url item is cut to a part of its text: its own max_chars and offset inside its args, or else an equal share of the batch's max_chars, with its own page.next_offset; "
-      + "each page runs the calls again, which is cheap for cached reads. all: true (and max_pages) go inside a call's args: that item fetches every page and carries pages. "
-      + "For large sets pass save (a file name ending in .csv, .json or .ndjson) next to calls: the list of results is written to the workspace and only a summary comes back.",
+      + "fields and where inside a call's args narrow that item's rows (its answer says narrowed); "
+      + "the results list is paged by whole items (offset, max_chars, fmt, save go next to calls, not inside a call; fields and where next to calls act on the results list); "
+      + "a read_url item is cut to a part of its text: its own max_chars and offset in its args, else an equal share of the batch's max_chars, with its own page.next_offset; "
+      + "each page reruns the calls (cheap for cached reads). all: true (and max_pages) go inside a call's args: that item fetches every page and carries pages. "
+      + "For large sets pass save (a .csv, .json or .ndjson file name) next to calls: the results list goes to the workspace and only a summary comes back.",
     input: {
       calls: {
         type: "array", required: true, items: { type: "object" },

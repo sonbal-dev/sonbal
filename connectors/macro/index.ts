@@ -156,7 +156,7 @@ export const macro: ConnectorModule = {
   },
   tools: {
     series: {
-      description: "A macro or statistical time series from FRED, ECOS (Bank of Korea), BLS or DBnomics as data: [{date, value}] (missing values are null) with series metadata and as_of.latest_observation. provider_chosen names the source; source, endpoint and audit_id are those of the data call. Values are as published.",
+      description: "One macro or statistical series (ECOS = Bank of Korea) as data: [{date, value}] (missing values are null) with series metadata and as_of.latest_observation. provider_chosen names the source; source, endpoint and audit_id are those of the data call. Values are as published.",
       input: INPUT,
       async handler(args, ctx) {
         const v = validateInput(INPUT, args);

@@ -59,14 +59,14 @@ const dotted = (key: string): string[] | undefined => {
 export function configTool(core: Core): ToolSpec {
   return {
     name: "config",
-    description: "Read or change settings of config.yaml. get returns the effective value of a dotted key (for example audit.retention_days) "
+    description: "Read or change config.yaml settings. get returns the effective value of a dotted key (e.g. audit.retention_days) "
       + "or, without key, the whole effective config. set writes one key into config.yaml (comments kept), checks the whole file first and "
-      + "takes effect at once; value is JSON of the right type (number, boolean, string, list). remove: true (instead of value) removes the key, so its default applies. "
+      + "takes effect at once; value is JSON of the right type (number, boolean, string, list). "
       + "server.*, audit.*, hub.* and trade approval settings are read-only here (get still reads them): server.* and audit.* are changed only in config.yaml on the hub, "
       + "hub.* only in config.yaml on the attached PC (hub.url with the attach and detach commands), "
       + "trade approval settings only on the admin page's Trade settings, web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml, browser.file_urls, browser.block_admin, browser.engines.agent_browser, browser.upload_dirs, browser.cert_pass, browser.run.permissions and browser.secrets.check_origin too. A key the owner locked on the admin page cannot be changed here; get lists them in locked.",
     input: {
-      action: { type: "string", enum: ["get", "set"], required: true, description: "get or set." },
+      action: { type: "string", enum: ["get", "set"], required: true },
       key: { type: "string", description: "Dotted key such as policy.writes or tools.exposure. Required for set." },
       value: { type: ["string", "number", "boolean", "object", "array"], description: "New value for set." },
       remove: { type: "boolean", description: "set: remove the key (its default applies) instead of giving a value. The tool layer drops null arguments, so null cannot mean remove." },

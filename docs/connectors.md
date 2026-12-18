@@ -47,7 +47,9 @@ Key: **yes** = needs the user's key (`secret_request(<id>)` or `secret import`),
 | gyeonggi | Gyeonggi Data Dream (경기데이터드림) | korea | yes | gyeonggi_data |
 | indexgo | Indicator Nuri (지표누리, e-나라지표, 국가데이터처) | korea | yes | indexgo_table, indexgo_meaning |
 | kakao | Kakao (Daum 검색·카카오맵 로컬·카카오 로그인 API) | search | yes (sign-in for account tools) | kakao_search, kakao_address, kakao_places, kakao_profile, kakao_calendars, kakao_calendar_events, kakao_calendar_add, kakao_memo_send |
-| kbland | KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial) | korea | no | kbland_files, kbland_search, kbland_complex, kbland_types, kbland_price, kbland_price_history, kbland_trades, kbland_volume, kbland_asking, kbland_dongs, kbland_public_price, kbland_redevelopment, kbland_schools, kbland_agents, kbland_regions, kbland_dong_complexes, kbland_map, kbland_region_price |
+| kbland | KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial) | korea | no (kbland_listings: the user's KB sign-in in Chrome) | kbland_files, kbland_search, kbland_complex, kbland_types, kbland_price, kbland_price_history, kbland_trades, kbland_volume, kbland_asking, kbland_listings (매물, sent from the signed-in kbland.kr tab), kbland_asking_chart (호가 차트), kbland_dongs, kbland_public_price, kbland_redevelopment, kbland_schools, kbland_agents, kbland_regions, kbland_dong_complexes, kbland_map, kbland_region_price |
+| naverland | 네이버페이 부동산 (단지·매물·실거래가·시세; unofficial, signed-in Chrome) | korea | no (every tool is sent from the user's fin.land.naver.com tab in Chrome) | naverland_search, naverland_complex, naverland_listing_stats, naverland_listings, naverland_article, naverland_trades, naverland_prices, naverland_price_now, naverland_area_listings, naverland_redevelopment, naverland_realtors; describe(naverland, search) lists 113 site addresses |
+| naverpresale | 네이버페이 부동산 분양 (pre.land.naver.com; unofficial) | korea | no (recent is sent from the user's pre.land.naver.com tab) | naverpresale_search, naverpresale_detail, naverpresale_schedule, naverpresale_types, naverpresale_nearby, naverpresale_schedule_list, naverpresale_map, naverpresale_recent; describe(naverpresale, search) lists 30 site addresses |
 | kosis | KOSIS (국가통계포털, 국가데이터처) | korea | yes | kosis_search, kosis_data |
 | law | 국가법령정보 공동활용 (법제처 Open API) | korea | yes | law_search, law_get |
 | naver | Naver Open API (네이버 데이터랩 검색어트렌드·로그인 API) | search | yes (sign-in for account tools) | naver_search_trend, naver_profile, naver_cafe_join, naver_cafe_post, naver_calendar_add |
@@ -121,6 +123,33 @@ oauth2:
 - Requests on `paths` carry `Authorization: Bearer <token>` (`header`, `prefix`) instead of `auth`. The token is renewed before it ends; a `401` (`expired_status`) renews it and sends the request once more (the provider did not act on it).
 - A refused renewal deletes the sign-in; calls then fail as `not_configured` with `oauth_connect` in `next_steps`. `oauth_disconnect` revokes (when `revoke` is declared) and deletes the tokens.
 - Declared tools can send form bodies (`request.form`, with `content-type` in `headers_allowed`); the template filter `urlencode` percent-encodes a value, and `json` escapes one for the inside of a JSON string (a form field holding JSON, as Kakao takes).
+
+## Signed-in site requests (session)
+
+Some sites answer only their signed-in users and offer no API key (KB부동산's 매물 list, for one). A connector can send such requests from a tab of the user's own Chrome on the site, where the user is already signed in:
+
+```yaml
+session:
+  site: https://kbland.kr              # the origin whose tab sends the requests
+  login_check: /my                     # optional: a page opened first (and again when logged_in fails)
+  logged_in: { text: "Log out" }       # optional: a text on that page, or { cookie: <name> }
+  login: { url: /menu, click: ["Sign in", "With Naver"] }   # optional: how Sonbal signs in when the tab is signed out
+  default: false                       # optional: true sends every get / send of this connector from the tab
+  headers:                             # filled inside the tab; the values never leave it
+    authorization: "bearer {{cookie:accessToken_}}"
+    webservice: "1"
+tools:
+  - name: listings
+    via: session                       # sent from the site's tab
+    request: { method: POST, path: /land-property/propList/main, json: { ... } }
+```
+
+- Header templates: `{{cookie:<name>}}` (document.cookie), `{{local:<key>[.path]}}` (localStorage), `{{session:<key>[.path]}}` (sessionStorage); a `.path` reads into a JSON value. They are filled inside the tab: the filled values never reach the daemon, the answer or the logs, and the audit record keeps the site and the header names only.
+- The request runs as `fetch(..., {credentials: "include"})` in a tab of the site, in a browser session of the connector's own (`conn-<id>`) in the user's Chrome, so the site's cookies and origin apply. The session closes after 10 minutes without a request. On a hub the request goes to the PC the session's browser calls go to (`browser.site_fetch`), unless that PC turned `hub.browser_control` off.
+- Not signed in (an empty template, `logged_in` not met, or a 401 when `login` is set): with `login`, Sonbal signs in once and sends the request again. It opens `login.url` (a path of the site or a full address) and presses each `click` text in turn (an exact, visible text); a pop-up the site opens is followed until it closes. A sign-in form on the way (the page itself when there is no `click`, or the pop-up) is filled with Chrome's saved password, else the vault (`browser_login`). A code, a CAPTCHA, a certificate or a passkey, or a tab still signed out afterwards, answers `needs_user` with the steps tried; the user finishes in Chrome and calls again. The audit note lists the steps. `config set browser.site_auto_login false` turns it off. Without `login` a signed-out tab answers `needs_user` at once.
+- `get` and `send` take `from: "session"` to send from the connector's tab (addresses that need the site's sign-in, such as a favourites list); `session.default: true` makes that the connector's default, and `from: "direct"` sends from Sonbal anyway. The read / write check and approvals are the same.
+- First version: reads only. A `via: session` tool must be a read (a POST needs an `effects` rule that calls it one), or the definition is refused; a request from code is checked in read mode.
+- The answer goes through the usual steps: `errors`, `result`, cache, audit, masking and paging. Code connectors use `ctx.siteFetch(request)` (like `ctx.fetch`) or `ctx.get(id, path, {site: true})` (through the definition's defaults) with the same session.
 
 ## Order tools and approval
 

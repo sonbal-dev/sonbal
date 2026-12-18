@@ -1,0 +1,338 @@
+{
+ "as_of": "2026-12-19",
+ "source": "pre.land.naver.com web app JS and requests (unofficial; no public API document)",
+ "apis": [
+  {
+   "id": "api.search.pre_sale",
+   "method": "POST",
+   "path": "/api/search/pre-sale",
+   "name": "분양 단지 검색",
+   "group": "search",
+   "fields": {
+    "keyword": "",
+    "page": "",
+    "limit": ""
+   }
+  },
+  {
+   "id": "api.complex.detail",
+   "method": "POST",
+   "path": "/api/complex/detail",
+   "name": "분양 상세",
+   "group": "complex",
+   "fields": {
+    "build_dtl_cd": "",
+    "supp_cd": ""
+   }
+  },
+  {
+   "id": "api.complex.schedule",
+   "method": "POST",
+   "path": "/api/complex/schedule",
+   "name": "청약 일정",
+   "group": "complex",
+   "fields": {
+    "build_dtl_cd": "",
+    "supp_cd": ""
+   }
+  },
+  {
+   "id": "api.complex.scale",
+   "method": "POST",
+   "path": "/api/complex/scale",
+   "name": "평형·공급·분양가",
+   "group": "complex",
+   "fields": {
+    "build_dtl_cd": "",
+    "supp_cd": ""
+   }
+  },
+  {
+   "id": "api.complex.image",
+   "method": "POST",
+   "path": "/api/complex/image",
+   "name": "분양 이미지(조감도·평면도)",
+   "group": "complex",
+   "fields": {
+    "build_dtl_cd": ""
+   }
+  },
+  {
+   "id": "api.complex.school",
+   "method": "POST",
+   "path": "/api/complex/school",
+   "name": "배정 초등학교",
+   "group": "complex",
+   "fields": {
+    "build_dtl_cd": ""
+   }
+  },
+  {
+   "id": "api.complex.short_form",
+   "method": "POST",
+   "path": "/api/complex/short-form",
+   "name": "분양 짧은 소개(슬로건·영상)",
+   "group": "complex",
+   "fields": {
+    "build_dtl_cd": ""
+   }
+  },
+  {
+   "id": "api.complex.nearby",
+   "method": "POST",
+   "path": "/api/complex/nearby",
+   "name": "주변 분양",
+   "group": "complex",
+   "fields": {
+    "build_dtl_cd": "",
+    "supp_cd": "",
+    "bubdong_code": "",
+    "bclass": ""
+   }
+  },
+  {
+   "id": "api.complex.region",
+   "method": "POST",
+   "path": "/api/complex/region",
+   "name": "지역 분양 목록 (sort LATEST 등)",
+   "group": "complex",
+   "fields": {
+    "bubdong_code": "",
+    "sort": ""
+   }
+  },
+  {
+   "id": "api.complex.view",
+   "method": "POST",
+   "path": "/api/complex/view",
+   "name": "분양 조회 기록 (write (send))",
+   "group": "complex",
+   "fields": {
+    "build_dtl_cd": "",
+    "supp_cd": "",
+    "userChannelType": ""
+   }
+  },
+  {
+   "id": "api.report.detail",
+   "method": "POST",
+   "path": "/api/report/detail",
+   "name": "분양 리포트 상세",
+   "group": "report",
+   "fields": {
+    "build_dtl_cd": "",
+    "supp_cd": ""
+   }
+  },
+  {
+   "id": "api.report.business",
+   "method": "POST",
+   "path": "/api/report/business",
+   "name": "분양 리포트 사업 정보",
+   "group": "report",
+   "fields": {
+    "report_cd": ""
+   }
+  },
+  {
+   "id": "api.report.image",
+   "method": "POST",
+   "path": "/api/report/image",
+   "name": "분양 리포트 이미지",
+   "group": "report",
+   "fields": {
+    "report_cd": ""
+   }
+  },
+  {
+   "id": "api.home.preSaleScheduleList",
+   "method": "POST",
+   "path": "/api/home/preSaleScheduleList",
+   "name": "분양 일정 목록 (전국·지역; sort LATEST, POPULARITY 등)",
+   "group": "home",
+   "fields": {
+    "bubdong_code": "",
+    "sort": "",
+    "page": "",
+    "limit": ""
+   }
+  },
+  {
+   "id": "api.home.favorite",
+   "method": "POST",
+   "path": "/api/home/favorite",
+   "name": "분양 묶음 정보 (codes: [{build_dtl_cd, supp_cd}])",
+   "group": "home",
+   "fields": {
+    "codes": ""
+   }
+  },
+  {
+   "id": "api.home.preSaleShortFormList",
+   "method": "POST",
+   "path": "/api/home/preSaleShortFormList",
+   "name": "분양 짧은 소개 목록",
+   "group": "home",
+   "fields": {}
+  },
+  {
+   "id": "api.map.complex",
+   "method": "POST",
+   "path": "/api/map/complex",
+   "name": "지도 범위 안 분양 (top=서쪽 경도, right=남쪽 위도, bottom=동쪽 경도, left=북쪽 위도)",
+   "group": "map",
+   "fields": {
+    "top": "",
+    "right": "",
+    "bottom": "",
+    "left": "",
+    "zoom": "",
+    "bclass": "",
+    "supp_proc_step": "",
+    "supp_sclass": "",
+    "schdl_cd": "",
+    "bankbook_info": "",
+    "brand_cd": "",
+    "min_price": "",
+    "max_price": "",
+    "min_scale": "",
+    "max_scale": "",
+    "min_house_count": "",
+    "max_house_count": "",
+    "mvi_ymd": "",
+    "bubdong_code": "",
+    "subs_type": ""
+   }
+  },
+  {
+   "id": "api.map.complex_benefit",
+   "method": "POST",
+   "path": "/api/map/complex-benefit",
+   "name": "지도 범위 안 혜택 분양",
+   "group": "map",
+   "fields": {
+    "top": "",
+    "right": "",
+    "bottom": "",
+    "left": "",
+    "zoom": ""
+   }
+  },
+  {
+   "id": "api.region.sido",
+   "method": "POST",
+   "path": "/api/region/sido",
+   "name": "시도 목록과 분양 수 (bubdong_code 00000)",
+   "group": "region",
+   "fields": {
+    "bubdong_code": ""
+   }
+  },
+  {
+   "id": "api.region.detail",
+   "method": "POST",
+   "path": "/api/region/detail",
+   "name": "법정동 정보와 경계",
+   "group": "region",
+   "fields": {
+    "bubdong_code": ""
+   }
+  },
+  {
+   "id": "api.region.gps",
+   "method": "POST",
+   "path": "/api/region/gps",
+   "name": "좌표로 법정동 찾기",
+   "group": "region",
+   "fields": {
+    "ypos": "",
+    "xpos": ""
+   }
+  },
+  {
+   "id": "api.region.view",
+   "method": "POST",
+   "path": "/api/region/view",
+   "name": "지역 조회 기록 (write (send))",
+   "group": "region",
+   "fields": {
+    "legalDivisionNumber": "",
+    "userChannelType": ""
+   }
+  },
+  {
+   "id": "api.region.userView",
+   "method": "POST",
+   "path": "/api/region/userView",
+   "name": "지역 사용자 조회 기록 (write (send))",
+   "group": "region",
+   "fields": {
+    "legalDivisionNumber": "",
+    "userChannelType": ""
+   }
+  },
+  {
+   "id": "api.news.market_report.last_updated_date",
+   "method": "POST",
+   "path": "/api/news/market-report/last-updated-date",
+   "name": "시장 리포트 갱신일",
+   "group": "news",
+   "fields": {}
+  },
+  {
+   "id": "api.community.visits.new_post_count",
+   "method": "POST",
+   "path": "/api/community/visits/new-post-count",
+   "name": "커뮤니티 새 글 수",
+   "group": "community",
+   "fields": {}
+  },
+  {
+   "id": "api.user.auth",
+   "method": "POST",
+   "path": "/api/user/auth",
+   "name": "로그인 상태 (signed-in tab)",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "api.user.recentView",
+   "method": "POST",
+   "path": "/api/user/recentView",
+   "name": "최근 본 분양·단지 (signed-in tab)",
+   "group": "user",
+   "fields": {
+    "page": "",
+    "limit": "",
+    "userChannelType": ""
+   }
+  },
+  {
+   "id": "api.user.auth.favorite",
+   "method": "POST",
+   "path": "/api/user/auth/favorite",
+   "name": "관심 분양 추가·삭제 (write (send))",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "api.user.auth.notification",
+   "method": "POST",
+   "path": "/api/user/auth/notification",
+   "name": "분양 알림 설정 (write (send))",
+   "group": "user",
+   "fields": {}
+  },
+  {
+   "id": "api.location.provision_history",
+   "method": "POST",
+   "path": "/api/location/provision-history",
+   "name": "위치 정보 제공 기록 (write (send))",
+   "group": "location",
+   "fields": {
+    "locationUsageType": "",
+    "locationUsageStatus": ""
+   }
+  }
+ ]
+}

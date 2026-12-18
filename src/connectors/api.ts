@@ -24,9 +24,14 @@ export interface ConnectorContext {
   secretValue(field: string): Promise<string | undefined>;                 // raw value; first use recorded and notified
   sign(o: { algorithm: "hmac-sha256" | "hmac-sha512"; key: string; payload: string; encoding: "hex" | "base64" }): string;
   fetch(req: RawRequest): Promise<Envelope>;                               // through the pipeline, skipping prepare; not rendered
+  // ctx.fetch sent from a tab of the user's own browser on the connector's session site (its `session` block): the
+  // site's cookies and the session's header templates apply, filled inside the tab. Reads only (anything classified
+  // otherwise is refused); not signed in is needs_user. Design 2026-12-18-browser-session-requests.
+  siteFetch(req: RawRequest): Promise<Envelope>;
   // A read. `method` (default GET) lets a POST that classifies as a read go through, as the MCP `get` tool allows;
-  // anything classified as non-read is still refused here (use send).
-  get(connector: string, path: string, opts?: Omit<CallerRequest, "connector" | "path" | "method"> & { method?: string }): Promise<Envelope>;
+  // anything classified as non-read is still refused here (use send). `site: true` (the connector's own API only) sends it
+  // from the session site's tab, after prepare, as ctx.siteFetch does.
+  get(connector: string, path: string, opts?: Omit<CallerRequest, "connector" | "path" | "method"> & { method?: string; site?: boolean }): Promise<Envelope>;
   send(connector: string, path: string, method: string, opts?: Omit<CallerRequest, "connector" | "path" | "method">): Promise<Envelope>;
   use(tool: string, args: Record<string, unknown>): Promise<Envelope>;
   usable(connector: string): boolean;                                      // active, and its required keys are registered

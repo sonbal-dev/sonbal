@@ -89,14 +89,14 @@ export function browserOpenTool(core: Core, o: { window?: DedicatedWindow; hub?:
   return {
     name: "browser_open",
     description: "Show a web address for the user to sign in or pass a bot check that does not clear by itself, in the browser "
-      + `read_url reads it with: the user's own browser (a new tab) when its ${BRAND.product} extension is paired (an extension that is away is `
-      + "waited for up to 35 s, as a read waits; ok: false with what to do when it does not connect), where the sign-in simply "
-      + "stays; else this computer's dedicated browser window (Chrome or Edge, the profile read_url renders with), where the user "
-      + "closes the tab or window when done and the sites signed in to are then recorded. It answers at once. Tell the user to "
+      + `read_url reads with: the user's own browser (a new tab) when its ${BRAND.product} extension is paired (an away extension is `
+      + "waited for up to 35 s, as a read waits; ok: false with what to do if it does not connect), where the sign-in simply "
+      + "stays; else this computer's dedicated browser window (Chrome or Edge, read_url's rendering profile), where the user "
+      + "closes the tab or window when done and the signed-in sites are then recorded. It answers at once. Tell the user to "
       + "choose \"keep me signed in\" (or similar); sign-ins that end when the browser closes are not kept. Then read again "
       + "(fresh: true right after a bot check). Never type passwords or solve checks for the user. From claude.ai or an attached "
-      + "session on a hub, the page opens on the user's attached PC instead (an attached session's own PC; otherwise the one used "
-      + "last): in its own browser through the extension, else its dedicated window. The answer's data says opened_on (the PC's "
+      + "session on a hub, the page opens on the user's attached PC instead (an attached session's own PC, else the one used "
+      + "last): in its own browser via the extension, else its dedicated window. data says opened_on (the PC's "
       + "name) and where (extension or dedicated); ask the user to sign in there, then read again. ok: false when no PC is online.",
     input: { url: { type: "string", required: true, description: "http(s) address to show, such as the site's sign-in page." } },
     readOnly: false,

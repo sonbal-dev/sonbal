@@ -20,7 +20,7 @@ async function kakao() {
   const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, respond: reply,
     secrets: { "kakao.default.rest_api_key": KEY, "kakao.default.client_secret": SECRET } });
   core.oauth.callback = () => CALLBACK;
-  const url = new URL(await core.oauth.start("kakao", "default", CALLBACK));
+  const url = new URL((await core.oauth.start("kakao", "default", CALLBACK))!);
   expect(url.origin + url.pathname).toBe("https://kauth.kakao.com/oauth/authorize");
   expect(url.searchParams.get("client_id")).toBe(KEY);
   expect(url.searchParams.get("scope")).toContain("talk_calendar");

@@ -1029,10 +1029,10 @@ export function createAdmin(
       try { id = decodeURIComponent(path.slice(CONNECT_PREFIX.length)); } catch { id = ""; }
       const profile = url.searchParams.get("profile") || DEFAULT_PROFILE;
       if (!PROFILE_PATTERN.test(profile)) return html(res, 400, (n) => messagePage(lang, text(lang).invalidProfile, n));
-      if (!core.registry.get(id)?.def.oauth2) return html(res, 404, (n) => messagePage(lang, text(lang).unknown, n));
+      if (!core.oauth.signsIn(id)) return html(res, 404, (n) => messagePage(lang, text(lang).unknown, n));
       if (entryBlocked(req)) return html(res, 403, (n) => messagePage(lang, text(lang).lanOnly, n));
       return core.oauth.start(id, profile, callbackUrl()).then(
-        (to) => redirect(res, to),
+        (to) => (to === undefined ? html(res, 200, (n) => messagePage(lang, text(lang).signInDone, n, `${id} (${profile})`)) : redirect(res, to)),
         (e: unknown) => html(res, 400, (n) => messagePage(lang, text(lang).signInFailed, n, core.redactor.redact(e instanceof Error ? e.message : String(e)))),
       );
     }
@@ -1077,7 +1077,7 @@ export function createAdmin(
       if (entryBlocked(req)) return html(res, 200, (n) => secretPage(lang, { connector: id, title: def.title, profile: shown, fields, blocked: text(lang).lanOnly }, n));
       const seal = o.server ? (viaPublic(req) ? "required" as const : "optional" as const) : undefined;
       const lanOnly = o.server !== undefined && core.config.get().server.secret_entry === "lan_only";
-      const oauthDecl = core.registry.get(id)?.def.oauth2;
+      const oauthDecl = core.oauth.signsIn(id);
       let signIn: { connected: boolean; href: string; callback: string; detail?: string } | undefined;
       if (oauthDecl) {
         const st = core.oauth.status(id, shown);

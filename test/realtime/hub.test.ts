@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
-import { RealtimeHub } from "../../src/realtime/hub.js";
+import { BUFFER_MAX, RealtimeHub } from "../../src/realtime/hub.js";
 import type { RealtimeAdapter, RtSocket } from "../../src/realtime/types.js";
 import { REPO_CONNECTORS, TEST_SESSION, testCore } from "../helpers/test-core.js";
 
@@ -40,6 +40,18 @@ async function setup(over: Partial<RealtimeAdapter> = {}) {
 afterEach(() => vi.useRealTimers());
 
 describe("realtime hub", () => {
+  it("keeps the last BUFFER_MAX events and says how many a reader missed", async () => {
+    const { hub, sockets, sub, deliver } = await setup();
+    const a = await sub(["KRW-BTC"]);
+    for (let i = 1; i <= BUFFER_MAX + 700; i++) deliver(sockets[0]!, "trade", "KRW-BTC", i);
+    const r = await hub.read(a.id, { cursor: 0, max: 3 });
+    expect((r.events as Array<Record<string, unknown>>).map((e) => e.price)).toEqual([701, 702, 703]);
+    expect(r.dropped).toBe(700);
+    const tail = await hub.read(a.id, { cursor: BUFFER_MAX + 698 });
+    expect((tail.events as Array<Record<string, unknown>>).map((e) => e.price)).toEqual([BUFFER_MAX + 699, BUFFER_MAX + 700]);
+    expect(tail.more).toBeUndefined();
+  });
+
   it("shares one connection, sends only new pairs, and reads events after the cursor", async () => {
     const { hub, sockets, sub, deliver } = await setup();
     const a = await sub(["KRW-BTC"]);

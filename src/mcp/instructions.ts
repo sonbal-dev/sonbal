@@ -8,10 +8,10 @@ Basic flow:
 1. find("<keywords>") to search connectors (APIs) and their tools.
 2. describe(connector) for its paths, examples, limits, tools and whether its keys are registered.
 3. get(connector, path, params) for reads, or a connector's own tool (named <connector>_<tool>). A tool missing from your list can still be run with use("<name>", {args}).
-   Several reads at once: batch({calls: [{tool, args}, ...]}), up to 20, run in parallel.
+   Several reads at once: batch({calls: [{tool, args}]}), up to 20 in parallel.
 
 Results:
-- Long answers come in parts: while page.next_offset is set, call again with offset=<next_offset>; do not conclude from the first part. fields, where, fmt, max_chars and save narrow, reshape or store an answer; all: true fetches every page of a paged API (pages.complete false: follow pages.hint). help("overview") has the details.
+- Long answers come in parts: while page.next_offset is set, call again with offset=<next_offset>; do not conclude from the first part. fields, where, fmt, max_chars and save narrow, reshape or store an answer; all: true fetches every page (pages.complete false: follow pages.hint); account picks a key profile (connector tools list these by name only; help("overview")).
 - Never repeat a write to see more of its answer; its full response is kept in the audit log (audit_query).
 - Every answer says its source, endpoint, retrieved_at and audit_id. In replies cite the endpoint URL (not a connector name or audit_id), give retrieved_at as the time read, and put data tables in the reply (a saved file is extra).
 
@@ -28,9 +28,9 @@ Adding APIs: connector_add(id, definition) from a small YAML definition.
 Web pages: read_url(url) reads a page or document (HTML, PDF, HWPX, DOCX, XLSX) into Markdown from the user's own network, in character parts (follow page.next_offset). images: "attach" or read_image(url) returns image blocks. Use read_url, not curl or another HTTP client, for pages, files and a site's JSON endpoints: it waits its turn per site, and it stops requesting a site that blocked this network. One page of a site at a time.
 
 Browser: browser, browser_run and browser_read drive the user's own Chrome (their sign-ins) for pages that need clicks or a login; help("browser").
-Realtime: realtime_subscribe and realtime_read stream live quotes and the account's fills over WebSockets; help("realtime").
+Realtime: realtime_subscribe/realtime_read stream live quotes and fills; help("realtime").
 
-Settings: config(get|set, key, value or remove) reads and changes config.yaml; its tool description says where other settings live.
+Settings: config(get|set|remove, key, value) for config.yaml (its description names the other settings).
 
 More: help() lists topics (procedure, overview, web, connector-format, failures, secrets, writes, approvals, accounts, hub, calls, browser, realtime, mcp; web-browsers and browser-commands for details).`;
 
@@ -79,12 +79,16 @@ export function instructionsFor(core: Pick<Core, "registry">, opts: { keysOnHub?
   const groups = [...byCat.values()].sort((a, b) => (a.cat === "other" ? 1 : b.cat === "other" ? -1 : a.cat < b.cat ? -1 : 1));
   for (const g of groups) { g.usable.sort(); g.needKeys.sort(); }
   const head = opts.keysOnHub ? HUB_HEAD : HEAD;
-  const room = MAX_CHARS - INSTRUCTIONS.length - head.length;
+  // Connectors the user switched off stay named, so the agent can say what exists instead of missing it.
+  const off = core.registry.disabledIds?.() ?? [];
+  const offLine = off.length ? `\nOff (connectors.disabled; the user can turn one on with config): ${off.join(", ")}` : "";
+  const room = MAX_CHARS - INSTRUCTIONS.length - head.length - offLine.length;
   let body = lines(groups, 0, 0);
   if (body.length > room) {
     body = lines(groups, 1, 0) + ALL;
     for (let k = Math.max(...groups.map((g) => g.usable.length)); body.length > room && k >= 0; k--) body = lines(groups, 2, k) + ALL;
   }
+  body += offLine;
   const at = INSTRUCTIONS.indexOf(DIRECTORY_AT);
   const out = `${INSTRUCTIONS.slice(0, at)}${head}${body}${INSTRUCTIONS.slice(at)}`;
   // Too many categories even for counts alone: keep the instructions whole and point to find.

@@ -43,7 +43,7 @@ const naver = async (o: TestCoreOptions = {}) => {
 type Core = Awaited<ReturnType<typeof naver>>;
 
 async function connect(core: Core): Promise<void> {
-  const url = new URL(await core.oauth.start("naver", "default", CALLBACK));
+  const url = new URL((await core.oauth.start("naver", "default", CALLBACK))!);
   expect(url.origin + url.pathname).toBe("https://nid.naver.com/oauth2.0/authorize");
   expect(url.searchParams.get("client_id")).toBe(ID);
   expect(url.searchParams.get("redirect_uri")).toBe(CALLBACK);
@@ -55,7 +55,7 @@ async function connect(core: Core): Promise<void> {
 describe("connector sign-in (oauth2)", () => {
   it("connects: the state is used once, the token request carries code, state and client keys, and the tokens are kept in the vault", async () => {
     const core = await naver();
-    const url = new URL(await core.oauth.start("naver", "default", CALLBACK));
+    const url = new URL((await core.oauth.start("naver", "default", CALLBACK))!);
     const state = url.searchParams.get("state")!;
     await core.oauth.finish(state, "the-code");
     const tok = core.requests.find((r) => r.url.host === "nid.naver.com")!;

@@ -41,12 +41,29 @@ export function oauthApplies(decl: OAuthDecl | undefined, path: string): boolean
   return decl.paths.some((p) => (p.endsWith("*") ? path.startsWith(p.slice(0, -1)) : path === p));
 }
 
+/** The MCP side of sign-ins (src/mcp-ext/oauth.ts), which this manager hands MCP servers to. */
+export interface McpSignIn {
+  uses(connector: string): boolean;
+  start(connector: string, profile: string): Promise<string | undefined>;
+  owns(state: string): boolean;
+  finish(state: string, code: string | undefined, error?: string): Promise<{ connector: string; profile: string; scopes?: string[] }>;
+  status(connector: string, profile: string): OAuthStatus;
+  disconnect(connector: string, profile: string): Promise<{ revoked: boolean; was_connected: boolean; note?: string }>;
+}
+
 export class OAuthManager {
   private readonly inflight = new Map<string, Promise<string>>();
+  /** Set by the core: MCP servers that sign in with OAuth. */
+  mcp?: McpSignIn;
   /** The callback address the admin page serves (set when it starts); shown so the user can register it with the provider. */
   callback?: () => string;
 
   constructor(private readonly d: OAuthDeps) {}
+
+  /** True when this connector has a sign-in: oauth2 declared, or an MCP server that uses OAuth. */
+  signsIn(connector: string): boolean {
+    return this.d.def(connector)?.oauth2 !== undefined || this.mcp?.uses(connector) === true;
+  }
 
   private decl(connector: string): OAuthDecl {
     const decl = this.d.def(connector)?.oauth2;
@@ -77,7 +94,8 @@ export class OAuthManager {
   }
 
   /** The provider's sign-in address for this connector and profile; the answer comes back to `redirect`. */
-  async start(connector: string, profile: string, redirect: string): Promise<string> {
+  async start(connector: string, profile: string, redirect: string): Promise<string | undefined> {
+    if (this.mcp?.uses(connector)) return this.mcp.start(connector, profile);
     const decl = this.decl(connector);
     const state = b64url(randomBytes(24));
     const pending: PendingState = { connector, profile, redirect };
@@ -95,6 +113,7 @@ export class OAuthManager {
 
   /** The provider sent the browser back: check the state (once), exchange the code, store the tokens. */
   async finish(state: string, code: string | undefined, error?: string): Promise<{ connector: string; profile: string; scopes?: string[] }> {
+    if (this.mcp?.owns(state)) return this.mcp.finish(state, code, error);
     const raw = state ? this.d.vault.kvGet(STATE_NS, state)?.value : undefined;
     if (raw === undefined) throw new SonbalError("bad_request", "This sign-in link is unknown, already used or older than 10 minutes. Start the connection again.");
     await this.d.vault.kvDelete(STATE_NS, state);
@@ -228,6 +247,7 @@ export class OAuthManager {
 
   /** Revokes at the provider when oauth2.revoke is declared (a failure there is reported, the tokens are dropped anyway). */
   async disconnect(connector: string, profile: string): Promise<{ revoked: boolean; was_connected: boolean; note?: string }> {
+    if (this.mcp?.uses(connector)) return this.mcp.disconnect(connector, profile);
     const decl = this.decl(connector);
     const key = keyOf(connector, profile);
     const access = this.d.vault.kvGet(ACCESS_NS, key)?.value;
@@ -251,6 +271,7 @@ export class OAuthManager {
   }
 
   status(connector: string, profile: string): OAuthStatus {
+    if (this.mcp?.uses(connector)) return this.mcp.status(connector, profile);
     const m = this.meta(connector, profile);
     const refresh = this.d.vault.list(connector).some((e) => e.profile === profile && e.field === REFRESH_FIELD);
     const access = this.d.vault.kvGet(ACCESS_NS, keyOf(connector, profile)) !== undefined;

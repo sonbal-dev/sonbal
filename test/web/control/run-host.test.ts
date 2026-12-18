@@ -432,7 +432,8 @@ describe("the browser_run host with a stand-in playwright through the gate", () 
     const runDir = host.runDir!;
     expect(isAlive(pid)).toBe(true);
     await ts.close();
-    expect(isAlive(pid)).toBe(false);
+    // Windows may still answer for the pid a moment after the exit was seen (the process object outlives it under load).
+    await waitFor(() => !isAlive(pid), 3_000);
     expect(existsSync(runDir)).toBe(false);
     expect(() => new RunHost(ts, { core: rig.core, childScript: script, playwrightDir: async () => fakeDir })).not.toThrow();
     expect(() => runHostOf(ts, rig.core, { childScript: script, playwrightDir: async () => fakeDir, tmpRoot: rig.tmpRoot })).toThrow(/has ended/);

@@ -1,7 +1,8 @@
 // One image from the web for an MCP image block (design 5.2): read_image, and read_url's images: attach. The address
 // gets the same checks as a page (http(s), the admin page, PC-side addresses for an attached session, every redirect);
 // the answer must be PNG, JPEG, WebP, AVIF or GIF by its own bytes, and at most 1.2 MB.
-import { fitImage, IMAGE_MAX_SIDE, type Fitted } from "./image-fit.js";
+import { fitImageInWorker } from "./convert/index.js";
+import { IMAGE_MAX_SIDE, type Fitted } from "./image-fit.js";
 import type { Core } from "../core/index.js";
 import { SonbalError, type SessionInfo } from "../core/types.js";
 import { fetchRaw, type RawResponse } from "./fetch.js";
@@ -73,7 +74,7 @@ export async function fetchImage(core: Core, url: string, session: SessionInfo, 
     });
   }
   let fitted: Fitted;
-  try { fitted = fitImage(raw.bytes, mime); } catch (e) {
+  try { fitted = await fitImageInWorker(raw.bytes, mime); } catch (e) {
     throw new SonbalError("bad_request", `${e instanceof Error ? e.message : String(e)}; nothing was attached`, {
       steps, next_steps: [`Open it in the browser (browser_open or browser_tabs new) and take browser_shot, which keeps the long side within ${IMAGE_MAX_SIDE} px.`],
     });

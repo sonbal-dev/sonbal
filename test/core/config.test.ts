@@ -18,10 +18,10 @@ describe("config", () => {
   it("returns defaults when the file is missing", () => {
     const c = new ConfigStore(join(tmpHome().home, "config.yaml")).get();
     expect(c.policy.writes).toBe("allow"); expect(c.tools.exposure).toBe("auto");
-    expect(c.audit).toEqual({ reads: "summary", writes: "full", retention_days: 365, fsync: "always" });
+    expect(c.audit).toEqual({ reads: "summary", writes: "full", retention_days: 365, fsync: "writes" });
     expect(c.daemon).toEqual({ idle_exit_minutes: 30, always_on: false }); expect(c.admin.port).toBe(7662);
     expect(c.timezone).toBe(systemTimeZone()); expect(c.connectors.disabled).toEqual([]);
-    expect(DEFAULT_CONFIG.files).toEqual({ save: "anywhere", dirs: [] });
+    expect(DEFAULT_CONFIG.files).toEqual({ save: "anywhere", dirs: [], workspace_keep_days: 30 });
   });
   it("audit.fsync is always or batch; never is rejected", () => {
     expect(new ConfigStore(file("audit:\n  fsync: batch\n")).get().audit.fsync).toBe("batch");

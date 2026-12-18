@@ -289,6 +289,8 @@ export function normalUserAgent(kind: BrowserKind, version: string, platform: No
  * everything through it (see below). `popups`: pop-ups are not blocked (browser control's launch-flag pop-ups; the
  * profile is Sonbal's own).
  */
+const DISK_CACHE_BYTES = 64 * 1024 * 1024;
+
 export function launchArgs(o: { headless: boolean; profile: string; proxy?: string; userAgent?: string; extraArgs?: readonly string[]; withoutHttpsFlags?: boolean; offscreen?: boolean; popups?: boolean }, env: NodeJS.ProcessEnv = process.env): string[] {
   // One --disable-features flag: Chrome reads only the last when several are given.
   const prefix = "--disable-features=";
@@ -298,6 +300,8 @@ export function launchArgs(o: { headless: boolean; profile: string; proxy?: stri
     `--user-data-dir=${o.profile}`,
     "--remote-debugging-pipe",
     "--no-first-run", "--no-default-browser-check", "--disable-blink-features=AutomationControlled",
+    // The dedicated profile only renders pages for reading: a small HTTP cache keeps it from growing to hundreds of MB.
+    ...(extra.some((a) => a.startsWith("--disk-cache-size=")) ? [] : [`--disk-cache-size=${DISK_CACHE_BYTES}`]),
     ...(features.length > 0 ? [`${prefix}${[...new Set(features)].join(",")}`] : []),
     ...RENDER_ALWAYS_FLAGS,
     ...(!o.headless && o.offscreen ? OFFSCREEN_FLAGS : []),

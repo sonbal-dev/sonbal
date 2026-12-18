@@ -61,7 +61,7 @@ to retry and which other source to try. `help()` lists the topics.
 - [docs/browser-control.md](docs/browser-control.md): the browser tools and their settings
 - [docs/remote.md](docs/remote.md): a home-server hub in Docker, using it from claude.ai and your phone, attaching
   PCs to it
-- [docs/mcp-servers.md](docs/mcp-servers.md): other MCP servers behind Sonbal
+- [docs/mcp-servers.md](docs/mcp-servers.md): other MCP servers behind Sonbal, including ones that need a sign-in
 - [docs/plugins.md](docs/plugins.md): code plugins
 - [skills/](skills/): research procedures for assistants (data collection, equity reports, Korean web research,
   account automation)
@@ -71,6 +71,9 @@ to retry and which other source to try. `help()` lists the topics.
 - Keys never leave your machine (or your hub); they are masked in answers and logs, and every call is recorded in the
   audit log. A key sent to a hub (from the admin page or an attached PC) is sealed end to end with hybrid ECDH P-256 +
   ML-KEM-768, so it stays protected even if one of the two is broken later ([docs/remote.md](docs/remote.md)).
+- A record of a write, trade or admin action is on disk before the call answers; a read's record within a second
+  (`audit.fsync: always` makes every record wait). Workspace files untouched for 30 days are removed
+  (`files.workspace_keep_days`, 0 keeps them).
 - Sonbal allows by default and lets you restrict: writes, extensions, private addresses, saving files and more can be
   set and locked on the admin page (`sonbal open`).
 - Trade approval guards against the assistant acting on its own. It does not guard against other programs running with

@@ -188,3 +188,32 @@ describe("Redactor hardening", () => {
     });
   });
 });
+
+describe("redactor quick check", () => {
+  it("keeps up with values added and dropped (the one-scan check is rebuilt)", () => {
+    const r = new Redactor();
+    expect(r.redact("nothing here")).toBe("nothing here");
+    r.register("alphaSecret123456");
+    expect(r.redact("x alphaSecret123456 y")).toBe("x *** y");
+    r.hold("betaSecret987654", "s1");
+    expect(r.redact("betaSecret987654")).toBe("***");
+    expect(r.count("alphaSecret123456 betaSecret987654")).toBe(2);
+    r.release("s1");
+    expect(r.redact("betaSecret987654")).toBe("betaSecret987654");
+    r.unregister("alphaSecret123456");
+    expect(r.redact("alphaSecret123456")).toBe("alphaSecret123456");
+  });
+});
+
+describe("redactWhole", () => {
+  it("gives redact()'s answer for a large text, also after a value is added or dropped", () => {
+    const r = new Redactor();
+    const big = "x".repeat(120_000) + " gammaSecret555555";
+    expect(r.redactWhole(big)).toBe(big);
+    r.register("gammaSecret555555");
+    expect(r.redactWhole(big)).toBe(r.redact(big));
+    expect(r.redactWhole(big).endsWith(" ***")).toBe(true);
+    r.unregister("gammaSecret555555");
+    expect(r.redactWhole(big)).toBe(big);
+  });
+});

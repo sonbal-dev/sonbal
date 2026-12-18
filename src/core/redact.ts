@@ -101,6 +101,9 @@ function formTexts(value: string): Set<string> {
   return new Set([value, ...derivedForms(value)].filter((t) => t));
 }
 
+const RECENT_MIN_CHARS = 100_000;
+const RECENT_MAX = 4;
+
 export class Redactor {
   /** Each masked value and the holders that hold it. "" is the vault and the gate secrets (register); others are sessions (hold). */
   private readonly held = new Map<string, Set<string>>();
@@ -108,6 +111,14 @@ export class Redactor {
   private forms: Form[] = [];
   /** How many held values produce each form text, so dropping one keeps forms the others still need. */
   private readonly refs = new Map<string, number>();
+  /**
+   * One pattern matching any form, built when first needed after a change. Most texts hold no secret: one scan of the
+   * text tells so, instead of one scan per form. When it finds one, the forms are still replaced one by one, longest
+   * first (a single alternation would let a shorter form that starts earlier leave part of a longer one unmasked).
+   */
+  private anyForm: RegExp | null | undefined;
+  /** Large texts redacted lately (a long document read page by page is redacted whole for each page); cleared on any change. */
+  private readonly recent = new Map<string, string>();
 
   register(value: string | undefined | null): void {
     if (value) this.hold(value, "");
@@ -151,7 +162,7 @@ export class Redactor {
       if (n > 0) this.refs.set(text, n);
       else { this.refs.delete(text); gone.add(text); }
     }
-    if (gone.size) this.forms = this.forms.filter((f) => !gone.has(f.text));
+    if (gone.size) { this.forms = this.forms.filter((f) => !gone.has(f.text)); this.anyForm = undefined; this.recent.clear(); }
     return true;
   }
 
@@ -165,9 +176,28 @@ export class Redactor {
       else hi = mid;
     }
     this.forms.splice(lo, 0, form);
+    this.anyForm = undefined;
+    this.recent.clear();
+  }
+
+  /** redact() for a large text that is likely to come again (the whole of a paged document): the last few are kept. */
+  redactWhole(text: string): string {
+    if (text.length < RECENT_MIN_CHARS) return this.redact(text);
+    const hit = this.recent.get(text);
+    if (hit !== undefined) return hit;
+    const out = this.redact(text);
+    if (this.recent.size >= RECENT_MAX) this.recent.delete(this.recent.keys().next().value!);
+    this.recent.set(text, out);
+    return out;
+  }
+
+  private mayHold(text: string): boolean {
+    if (this.anyForm === undefined) this.anyForm = this.forms.length ? new RegExp(this.forms.map((f) => f.pattern.source).join("|")) : null;
+    return this.anyForm !== null && this.anyForm.test(text);
   }
 
   redact(text: string): string {
+    if (!this.mayHold(text)) return text;
     let out = text;
     let masked = false;
     for (const form of this.forms) out = out.replace(form.pattern, () => { masked = true; return MASK; });
@@ -178,6 +208,7 @@ export class Redactor {
 
   /** How many times any registered value appears in `text`, in any of its encoded forms (longest form first, no double counting). */
   count(text: string): number {
+    if (!this.mayHold(text)) return 0;
     let out = text;
     let n = 0;
     for (const form of this.forms) out = out.replace(form.pattern, () => { n++; return MASK; });

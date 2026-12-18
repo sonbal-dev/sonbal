@@ -160,6 +160,8 @@ again with the same arguments and `offset=next_offset`; the parts join to the wh
   `doc-2.pdf`, ...). A saved original ends in one of the known
   extensions (`.pdf`, `.hwp`, `.hwpx`, `.docx`, `.xlsx`, `.html`, `.json`, `.txt`, images, `.bin`, ...). A received file
   name is cleaned of path characters and reserved names before it is used.
+- Files in the workspace that nobody touched for `files.workspace_keep_days` days (default 30) are removed, with folders
+  left empty; 0 keeps everything. Save what you want to keep elsewhere, by an absolute path.
 - A remote session (claude.ai through the hub) cannot save; a `save_original` there is refused before anything is read.
 - A session of an attached PC saves on that PC: the hub reads, then sends the file to the PC (the original as base64),
   which writes it under its own rules. Originals sent to a PC are limited to 20 MB; a larger one gives

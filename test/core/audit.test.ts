@@ -11,13 +11,18 @@ import { tmpHome } from "../helpers/tmp-home.js";
 
 const S = { client: "test", id: "s1", route: "local" as SessionInfo["route"] };
 
-function setup(o: { now?: number; tz?: string; retention?: number; fsync?: "always" | "batch" } = {}) {
+function setup(o: { now?: number; tz?: string; retention?: number; fsync?: "always" | "writes" | "batch" } = {}) {
   const p = tmpHome();
   const r = new Redactor();
   const clock = fakeClock(o.now);
   const config = { ...DEFAULT_CONFIG, timezone: o.tz ?? "UTC", audit: { ...DEFAULT_CONFIG.audit, retention_days: o.retention ?? 365, fsync: o.fsync ?? DEFAULT_CONFIG.audit.fsync } };
-  return { log: new AuditLog(p, () => config, r, clock), p, r, clock };
+  const log = new AuditLog(p, () => config, r, clock);
+  opened.push(log);
+  return { log, p, r, clock };
 }
+// Every log a test opened is closed after it: a read's pending fsync (1 s) must not land in the next test's sync count.
+const opened: AuditLog[] = [];
+afterEach(async () => { vi.useRealTimers(); for (const l of opened.splice(0)) await l.close().catch(() => {}); });
 
 describe("audit log", () => {
   it("writes one redacted line into the local-date file", async () => {
@@ -232,7 +237,7 @@ describe("audit log durability", () => {
   afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
   it("always: each write fsyncs before it resolves", async () => {
-    const { log } = setup({ now: DAY });
+    const { log } = setup({ now: DAY, fsync: "always" });
     const spy = await syncSpy();
     await log.write({ session: S, effect: "read" });
     expect(spy).toHaveBeenCalledTimes(1);
@@ -240,6 +245,21 @@ describe("audit log durability", () => {
     expect(spy).toHaveBeenCalledTimes(3);   // the blob, then its line
     await log.close();
     expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  it("writes (default): a change is synced before it resolves, a read within 1 s", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { log } = setup({ now: DAY });
+      const spy = await syncSpy();
+      await log.write({ session: S, effect: "read" });
+      expect(spy).toHaveBeenCalledTimes(0);
+      await log.write({ session: S, effect: "trade" });
+      expect(spy).toHaveBeenCalledTimes(1);   // a change: synced before it resolves
+      await vi.advanceTimersByTimeAsync(1100);
+      await log.close();   // waits for the timer's flush of the read's day file
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
   });
 
   it("batch: writes resolve without fsync; one fsync per day file within 1 s", async () => {

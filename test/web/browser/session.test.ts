@@ -180,7 +180,7 @@ describe("the hub's own browser", () => {
 
 describe("launch arguments", () => {
   const common = ["--user-data-dir=/p", "--remote-debugging-pipe", "--no-first-run",
-    "--no-default-browser-check", "--disable-blink-features=AutomationControlled", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,CalculateNativeWinOcclusion",
+    "--no-default-browser-check", "--disable-blink-features=AutomationControlled", "--disk-cache-size=67108864", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,CalculateNativeWinOcclusion",
     "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"];
 
   it("a visible window: not marked automated (navigator.webdriver off, for sign-ins), the user's own languages and user agent", () => {

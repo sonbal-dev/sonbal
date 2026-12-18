@@ -3,8 +3,9 @@
 // worker bundle is several MB and loading it for every page would cost more than most conversions, and
 // two let a short page through while a big document converts. A conversion that waits longer than
 // QUEUE_MS for a worker fails as busy (its bytes are let go). A worker is terminated and replaced on
-// timeout, crash or out-of-memory, and exits by itself after 60 s idle. Its old-space heap is capped so
+// timeout, crash or out-of-memory, and exits by itself after 5 minutes idle. Its old-space heap is capped so
 // a hostile document cannot eat the daemon's memory budget.
+import { fitImage, type Fitted } from "../image-fit.js";
 import { Worker } from "node:worker_threads";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -81,7 +82,7 @@ export const CONVERT_BUSY_ADVICE = "Try again in a minute: other documents were 
 
 const HTML_MS = 20_000;
 const DOCUMENT_MS = 60_000;
-const IDLE_MS = 60_000;
+const IDLE_MS = 300_000;
 const QUEUE_MS = 60_000;
 const MAX_WORKERS = 2;
 const MAX_HEAP_MB = 1024;
@@ -89,6 +90,8 @@ const MAX_HEAP_MB = 1024;
 type Reply = { ok: true; result: Converted } | { ok: false; error: { cause: Cause; message: string } };
 interface Job {
   format: WebFormat; bytes: Uint8Array; options: ConvertOptions; ms: number; queueMs: number;
+  /** An image to shrink (image-fit.ts) instead of a document to convert: its MIME type. The result is then a Fitted. */
+  fit?: string;
   resolve(c: Converted): void; reject(e: unknown): void;
   /** The queue deadline, while the job waits. */
   wait?: ReturnType<typeof setTimeout>;
@@ -176,7 +179,7 @@ class WorkerSlot {
       // The caller keeps its bytes; a copy of its own is transferred. Not bytes.slice(): on a Node Buffer that is a view
       // of the same memory, which for a small Buffer is Node's shared pool and cannot be transferred.
       const copy = new Uint8Array(job.bytes);
-      worker.postMessage({ format: job.format, bytes: copy, options: job.options }, [copy.buffer]);
+      worker.postMessage({ format: job.format, bytes: copy, options: job.options, ...(job.fit ? { fit: job.fit } : {}) }, [copy.buffer]);
     });
   }
 
@@ -207,6 +210,23 @@ function bundledWorker(): { file: string } | { source: true } {
   if (existsSync(file)) return { file };
   if (!warned) { warned = true; process.stderr.write(`sonbal: the converter worker file is missing (${file}); document conversion is disabled until it is reinstalled\n`); }
   throw new SonbalError("upstream_error", `the converter worker file is missing (${file}); reinstall`);
+}
+
+/**
+ * fitImage (image-fit.ts) in a converter worker: decoding and re-encoding a large photo takes the thread for a second or
+ * more (a 4000x3000 JPEG about 1.5 s), which would hold up every other call of the daemon. From source (tests) it runs in
+ * this thread.
+ */
+export async function fitImageInWorker(bytes: Uint8Array, mime: string, limits: ConvertLimits = {}): Promise<Fitted> {
+  let file = limits.workerFile;
+  if (!file && !limits.inThread) {
+    const found = bundledWorker();
+    if ("file" in found) file = found.file;
+  }
+  if (!file) return fitImage(bytes, mime);
+  let pool = pools.get(file);
+  if (!pool) pools.set(file, (pool = new WorkerPool(file)));
+  return await pool.run({ format: "image", bytes, options: {} as ConvertOptions, fit: mime, ms: limits.documentMs ?? DOCUMENT_MS, queueMs: limits.queueMs ?? QUEUE_MS }) as unknown as Fitted;
 }
 
 export async function convert(format: WebFormat, bytes: Uint8Array, o: ConvertOptions, limits: ConvertLimits = {}): Promise<Converted> {

@@ -8,7 +8,22 @@ import { isIPv4, isIPv6 } from "node:net";
 /** The shape of `dns.promises.lookup` used here; tests pass a fake. */
 export type LookupFn = (host: string, options: { all: true; verbatim: true }) => Promise<Array<{ address: string; family: number }>>;
 
-const defaultLookup: LookupFn = (host, options) => dns.lookup(host, options);
+/**
+ * Answers are kept 30 s: with private addresses refused, every request checks its host first, and the HTTP client looks
+ * the name up again anyway (see resolvesPrivate on what this check can and cannot stop). Failures are not kept.
+ */
+const LOOKUP_TTL_MS = 30_000;
+const LOOKUP_MAX = 256;
+const lookups = new Map<string, { at: number; addrs: Array<{ address: string; family: number }> }>();
+const defaultLookup: LookupFn = async (host, options) => {
+  const now = Date.now();
+  const hit = lookups.get(host);
+  if (hit && now - hit.at < LOOKUP_TTL_MS) return hit.addrs;
+  const addrs = await dns.lookup(host, options);
+  if (lookups.size >= LOOKUP_MAX) lookups.delete(lookups.keys().next().value!);
+  lookups.set(host, { at: now, addrs });
+  return addrs;
+};
 
 /** `[::1]` -> `::1`; other input unchanged. */
 export const unbracket = (host: string): string => (host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host);

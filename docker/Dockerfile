@@ -22,14 +22,17 @@ FROM node:26-slim
 # Links a package pushed to GitHub's container registry to this repository (its access follows the repository's).
 LABEL org.opencontainers.image.source="https://github.com/sonbal-dev/sonbal"
 ENV NODE_ENV=production \
-    SONBAL_HOME=/data
+    SONBAL_HOME=/data \
+    NODE_COMPILE_CACHE=/data/cache/v8
 WORKDIR /app
 # The bundles are self-contained: no node_modules is needed at run time.
 COPY --from=build /src/dist ./dist
 COPY package.json ./
 # The bundled renderer plugins, to install with: docker exec <container> node /app/dist/cli.mjs plugin add /app/plugins/<id>
 COPY plugins/cloudflare-browser-run ./plugins/cloudflare-browser-run
-RUN mkdir -p /data && chown node:node /data
+# Nothing runs npm, npx or corepack in the image: dropping them saves space and attack surface.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    && mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data
 EXPOSE 7662

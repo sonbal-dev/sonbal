@@ -33,7 +33,7 @@ ${P} lets you call web APIs with the user's own keys, logins and network. A loca
 | browser_open(url) | Show an address for the user to sign in or pass a bot check: in a new tab of their own browser when the ${P} extension is connected, else in this computer's dedicated browser window (the sites signed in to are recorded when it closes) |
 | config(action, key?, value? or remove?) | get: read settings (a dotted key or all). set: change one config.yaml key (remove: true deletes it); read-only here: server.* and audit.* only in config.yaml on the hub, hub.* only in config.yaml on the attached PC, trade approval settings only on the admin page's Trade settings, web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml, browser.file_urls, browser.block_admin, browser.engines.agent_browser, browser.upload_dirs, browser.cert_pass and browser.run.permissions too |
 | secret_request(connector, fields?, account?) | Open the key entry page for the user |
-| oauth_connect(connector, account?) / oauth_disconnect | Sign a connector that declares oauth2 in with the user's own account on the provider's page, or disconnect it |
+| oauth_connect(connector, account?) / oauth_disconnect | Sign a connector that declares oauth2 (or an http MCP server that asks for a sign-in) in with the user's own account on the provider's page, or disconnect it |
 | secret_set(connector, field, value, account?) | Store a key the user already pasted into the chat |
 | audit_query(id? / since?, until?, connector?, effect?, text?, limit?, report?) | Read the audit log; id returns one record with its full body; report: "issues" groups failures, slow (20 s+) and repeated calls and feedback (since defaults to 7 days) |
 | feedback(text, kind?, tool?, connector?, audit_id?) | Note a problem with Sonbal (bug, confusing, missing, slow, workaround, other) for its maintainers; it stays in the local audit log |
@@ -545,6 +545,7 @@ The tools of attached PCs' servers appear with the PC's name (find, describe). A
 
 ## Adding servers
 connector_add with a kind: mcp definition (help("connector-format")), or connector_import (on the PC) to copy servers from Claude Code, Claude Desktop and Codex: it shows a plan first; apply: true adds them and moves their keys to the vault.
+An http server that asks for a sign-in (OAuth) needs nothing in its definition: its call answers not_configured, and oauth_connect("<id>") opens the sign-in for the user; Sonbal registers with the server, keeps the tokens in the vault and renews them.
 `;
 
 const realtime = `Realtime: live quotes, trades, order books and the account's own orders and fills over a provider's WebSocket.

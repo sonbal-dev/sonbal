@@ -11,6 +11,14 @@ import { SonbalError } from "../core/types.js";
 import type { RealtimeAdapter, RtConnect, RtEvent, RtLink, RtPair, RtSocket } from "./types.js";
 
 export const BUFFER_MAX = 5_000;
+const TRIM_STEP = 500;
+
+/** The index of the first event with seq > after, from `lo` on (binary search: seq ascends). */
+function firstAfter(buf: ReadonlyArray<{ seq: number }>, after: number, lo: number): number {
+  let hi = buf.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (buf[mid]!.seq > after) hi = mid; else lo = mid + 1; }
+  return lo;
+}
 export const IDLE_DEFAULT_S = 1_800;
 export const IDLE_MAX_S = 28_800;
 export const WAIT_MAX_S = 25;
@@ -153,7 +161,8 @@ export class RealtimeHub {
     const after = o.cursor ?? sub.cursor;
     const max = Math.min(Math.max(o.max ?? 500, 1), BUFFER_MAX);
     const waitMs = Math.min(Math.max(o.waitS ?? 0, 0), WAIT_MAX_S) * 1000;
-    if (sub.state === "active" && waitMs > 0 && !sub.buffer.some((e) => e.seq > after)) {
+    const newest = (): number => sub.buffer[sub.buffer.length - 1]?.seq ?? 0;   // seq ascends
+    if (sub.state === "active" && waitMs > 0 && newest() <= after) {
       await new Promise<void>((resolve) => {
         const done = (): void => { clearTimeout(t); sub.waiters.delete(done); resolve(); };
         const t = setTimeout(done, waitMs);
@@ -161,13 +170,16 @@ export class RealtimeHub {
       });
     }
     this.touch(sub);
-    const events = sub.buffer.filter((e) => e.seq > after).slice(0, max);
-    const oldest = sub.buffer[0]?.seq ?? sub.nextSeq;
+    // The kept events are the last BUFFER_MAX (push trims in steps, so the array may hold a few more).
+    const kept = sub.buffer.length > BUFFER_MAX ? sub.buffer.length - BUFFER_MAX : 0;
+    const from = firstAfter(sub.buffer, after, kept);
+    const events = sub.buffer.slice(from, from + max);
+    const oldest = sub.buffer[kept]?.seq ?? sub.nextSeq;
     const missed = after + 1 < oldest ? oldest - after - 1 : 0;
     const cursor = events.length > 0 ? events[events.length - 1]!.seq : Math.max(after, oldest - 1);
     sub.cursor = Math.max(sub.cursor, cursor);
     sub.delivered += events.length;
-    const more = sub.buffer.some((e) => e.seq > cursor);
+    const more = newest() > cursor;
     return {
       subscription: sub.id, connector: sub.connector, channel: sub.channel, keys: sub.keys, state: sub.state,
       ...(sub.ended ? { ended: sub.ended } : {}), connection: sub.conn.state,
@@ -204,7 +216,7 @@ export class RealtimeHub {
   private listData(connector?: string): Array<Record<string, unknown>> {
     return [...this.subs.values()].filter((s) => connector === undefined || s.connector === connector).map((s) => ({
       subscription: s.id, connector: s.connector, profile: s.profile, channel: s.channel, keys: s.keys, state: s.state,
-      connection: s.conn.state, buffered: s.buffer.filter((e) => e.seq > s.cursor).length, idle_s: s.idleS,
+      connection: s.conn.state, buffered: s.buffer.length - firstAfter(s.buffer, s.cursor, Math.max(0, s.buffer.length - BUFFER_MAX)), idle_s: s.idleS,
     }));
   }
 
@@ -228,7 +240,8 @@ export class RealtimeHub {
 
   private push(sub: Sub, e: Omit<RtEvent, "seq">): void {
     sub.buffer.push({ ...e, seq: sub.nextSeq++ } as RtEvent);
-    if (sub.buffer.length > BUFFER_MAX) sub.buffer.splice(0, sub.buffer.length - BUFFER_MAX);
+    // Trimmed in steps of TRIM_STEP, not one event at a time: each trim moves the whole array.
+    if (sub.buffer.length >= BUFFER_MAX + TRIM_STEP) sub.buffer.splice(0, sub.buffer.length - BUFFER_MAX);
     for (const w of [...sub.waiters]) w();
   }
 

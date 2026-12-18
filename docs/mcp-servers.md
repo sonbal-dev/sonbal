@@ -51,8 +51,26 @@ idle_minutes: 0             # 0: keep it running (the state it holds survives)
 remote: true                # false: not offered to the hub
 ```
 
-An `http` server takes `url` and `headers` (Streamable HTTP with a fixed header such as a bearer token). Servers that
-need an OAuth sign-in are not supported yet. `{{secret.<field>}}` works in `env`, `args`, `headers` and `url`.
+An `http` server takes `url` and `headers` (Streamable HTTP with a fixed header such as a bearer token).
+`{{secret.<field>}}` works in `env`, `args`, `headers` and `url`.
+
+### Servers that need a sign-in (OAuth)
+
+Most public remote MCP servers ask for the user's sign-in (the MCP authorization spec: protected resource metadata,
+authorization server metadata, dynamic client registration, PKCE). Nothing needs to be declared: when such a server
+answers 401, a call fails with `not_configured` and `oauth_connect("<id>")`. That opens the server's sign-in through the
+admin page; Sonbal registers itself as a client, takes the code at `/connect/callback`, keeps the tokens in the vault
+and renews them. The agent never sees a code or a token. `oauth_disconnect("<id>")` drops the tokens.
+
+```yaml
+oauth:                                  # optional
+  scopes: [read, write]                 # instead of the scopes the server names
+  client_id: "{{secret.client_id}}"     # a server without dynamic registration: an app you registered
+  client_secret: "{{secret.client_secret}}"
+```
+
+`oauth: false` turns the sign-in off, and so does an `Authorization` entry in `headers`. On a hub the hub signs in and
+keeps the tokens (its public address is the callback); a PC on its own uses `http://127.0.0.1:<port>/connect/callback`.
 
 A stdio command that is not found answers `not_configured` with the command name; install it or give its full path.
 

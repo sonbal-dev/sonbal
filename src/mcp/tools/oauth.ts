@@ -15,7 +15,7 @@ export function oauthConnectTool(core: Core, links: AdminLinks): ToolSpec {
   return {
     name: "oauth_connect",
     description: "Sign a connector in with the user's own account on the provider's page (OAuth 2), for connectors that declare oauth2 "
-      + "(describe shows oauth). Opens the sign-in on the user's computer, or returns the address for you to give them. "
+      + "and for MCP servers that ask for a sign-in (describe shows oauth). Opens the sign-in on the user's computer, or returns the address for you to give them. "
       + "The tokens stay in the vault and are renewed by Sonbal; you never see them.",
     input: { connector: { type: "string", required: true, description: "Connector id." }, account: ACCOUNT_FIELD },
     readOnly: true,
@@ -24,7 +24,7 @@ export function oauthConnectTool(core: Core, links: AdminLinks): ToolSpec {
       const id = String(a.connector);
       const def = signInDef(core, id);
       if (!def) return unknownConnector(id);
-      if (!def.oauth2) return fail(`${id} does not declare oauth2; its keys are entered with secret_request("${id}").`, "bad_request");
+      if (!core.oauth.signsIn(id)) return fail(`${id} does not declare oauth2 (and is not an MCP server that signs in); its keys are entered with secret_request("${id}").`, "bad_request");
       const account = typeof a.account === "string" ? a.account : undefined;
       if (account !== undefined && !PROFILE_PATTERN.test(account)) return fail(`Invalid account name "${account}": use letters, digits, "_" and "-".`, "bad_request");
       if (!links.connectUrl) return fail("This daemon has no admin page to sign in on.", "bad_request");
@@ -57,7 +57,7 @@ export function oauthConnectTool(core: Core, links: AdminLinks): ToolSpec {
         next_steps: [
           opened ? "The provider's sign-in is open on the user's computer; ask them to allow it there, then retry the request."
             : "Give the user this address to open; after they allow the sign-in, retry the request.",
-          ...(callback !== undefined ? [`The provider's app must list ${callback} as its redirect (callback) URL; if the provider says the redirect URI does not match, the user registers it there.`] : []),
+          ...(callback !== undefined && def.kind !== "mcp" ? [`The provider's app must list ${callback} as its redirect (callback) URL; if the provider says the redirect URI does not match, the user registers it there.`] : []),
         ],
       };
     },
@@ -75,7 +75,7 @@ export function oauthDisconnectTool(core: Core): ToolSpec {
       const id = String(a.connector);
       const def = signInDef(core, id);
       if (!def) return unknownConnector(id);
-      if (!def.oauth2) return fail(`${id} does not declare oauth2, so it has no sign-in.`, "bad_request");
+      if (!core.oauth.signsIn(id)) return fail(`${id} does not declare oauth2, so it has no sign-in.`, "bad_request");
       const account = typeof a.account === "string" ? a.account : DEFAULT_PROFILE;
       if (!PROFILE_PATTERN.test(account)) return fail(`Invalid account name "${account}": use letters, digits, "_" and "-".`, "bad_request");
       const r = await core.oauth.disconnect(id, account);

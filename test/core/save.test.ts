@@ -68,12 +68,12 @@ describe("saveData", () => {
 
   it("files.save listed refuses an outside absolute path but allows listed folders", () => {
     const outside = tmpDir("save-out-");
-    const { paths, save } = setup({ files: { save: "listed", dirs: [] } });
+    const { paths, save } = setup({ files: { save: "listed", dirs: [], workspace_keep_days: 30 } });
     const e = failure(() => save(join(outside, "x.csv"), ROWS));
     expect(e.cause).toBe("blocked_by_policy");
     expect(e.message + JSON.stringify(e.extra)).toContain("files.save");
     expect(save(join(paths.workspace, "in.csv"), ROWS).saved).toBe(join(paths.workspace, "in.csv"));
-    const listed = setup({ files: { save: "listed", dirs: [outside] } });
+    const listed = setup({ files: { save: "listed", dirs: [outside], workspace_keep_days: 30 } });
     expect(listed.save(join(outside, "x.csv"), ROWS).saved).toBe(join(outside, "x.csv"));
     expect(setup().save(join(outside, "y.csv"), ROWS).saved).toBe(join(outside, "y.csv"));   // anywhere
   });
@@ -131,7 +131,7 @@ describe("saveData", () => {
   });
 
   it.runIf(process.platform === "win32")("windows names: a leading backslash is absolute, C:x.csv stays in the workspace", () => {
-    const listed = setup({ files: { save: "listed", dirs: [] } });
+    const listed = setup({ files: { save: "listed", dirs: [], workspace_keep_days: 30 } });
     expect(failure(() => listed.save("\\x.csv", ROWS)).cause).toBe("blocked_by_policy");   // root of the current drive
     const drive = listed.paths.workspace.slice(0, 2);
     expect(listed.save(`${drive}x.csv`, ROWS).saved).toBe(join(listed.paths.workspace, "x.csv"));
@@ -139,7 +139,7 @@ describe("saveData", () => {
 
   it("files.save listed follows links: a junction or symlink inside the workspace cannot lead outside", () => {
     const outside = tmpDir("save-link-");
-    const { paths, save } = setup({ files: { save: "listed", dirs: [] } });
+    const { paths, save } = setup({ files: { save: "listed", dirs: [], workspace_keep_days: 30 } });
     try { symlinkSync(outside, join(paths.workspace, "ln"), "junction"); } catch { return; }   // cannot make links here
     expect(failure(() => save("ln/x.csv", ROWS)).cause).toBe("blocked_by_policy");
     expect(failure(() => save(join(paths.workspace, "ln", "x.csv"), ROWS)).cause).toBe("blocked_by_policy");
@@ -206,7 +206,7 @@ describe("saveOriginal", () => {
   });
 
   it("takes only the extensions of the formats read_url knows, and follows files.save and the session's route", () => {
-    const o = opts({ files: { save: "listed", dirs: [] } });
+    const o = opts({ files: { save: "listed", dirs: [], workspace_keep_days: 30 } });
     expect(failure(() => saveOriginal({ ...o, bytes: BYTES, name: "run.exe" })).message).toMatch(/\.exe/);
     expect(failure(() => saveOriginal({ ...o, bytes: BYTES, name: "noext" })).cause).toBe("bad_request");
     expect(failure(() => saveOriginal({ ...o, bytes: BYTES, name: "../doc.pdf" })).cause).toBe("bad_request");

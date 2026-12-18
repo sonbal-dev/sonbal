@@ -68,6 +68,14 @@ connector_add({id: "<id>", from_openapi: "<address of the OpenAPI file>"})
 
 `from_openapi` takes any OpenAPI 3 or Swagger 2 description (JSON or YAML) by its address. It reads the file like `read_url` and writes `~/.sonbal/connectors/<id>.yaml` (host, how the key is sent: an apiKey in a header or the query, a bearer token, or a token the user pastes for OAuth 2) with `<id>.apis.json` beside it (every operation with its required fields, which `describe(<id>, search: ...)` and `find` search). Edit the YAML afterwards for anything the description does not say (limits, errors, paging); `connector_remove(<id>)` deletes both files.
 
+## Switching connectors off
+
+`connectors.disabled: [id, ...]` in `config.yaml` takes connectors out of use: their tools leave the tool list and calls
+to them answer `not_configured` with the setting to change. They stay named in the instructions an assistant gets
+("Off ..."), so it can tell you a connector exists rather than miss it. Each connector tool lists the shared options
+(`account`, `offset`, `fields`, `where`, `fmt`, `max_chars`, `save`, `all`, `max_pages`) by name only; the
+instructions and `help("overview")` explain them once.
+
 ## Profiles
 
 A connector can hold several sets of keys, called profiles, chosen with the `account` argument (`help("accounts")`). A connector may declare a profile with its own host in `profiles.<name>.host`, such as KIS `paper` (paper trading) and Binance `testnet`.

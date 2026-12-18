@@ -60,6 +60,16 @@ describe("mcp server (brief)", () => {
     expect(await names(await connect({ core: { user: { "echo.yaml": ECHO }, secrets: KEY, config: "tools:\n  exposure: core\n" } }))).not.toContain("echo_ping");
   });
 
+  it("lists a connector tool's shared options by name and type only (the instructions explain them once)", async () => {
+    const s = await connect({ core: { user: { "echo.yaml": ECHO }, config: "tools:\n  exposure: all\n" } });
+    const t = (await s.client.listTools()).tools.find((x) => x.name === "echo_ping")!;
+    const props = t.inputSchema.properties as Record<string, { type?: unknown; description?: string; enum?: unknown[] }>;
+    for (const k of ["account", "offset", "fields", "where", "fmt", "max_chars", "save"]) {
+      expect(props[k], k).toBeDefined(); expect(props[k]!.type, k).toBeDefined(); expect(props[k]!.description, k).toBeUndefined();
+    }
+    expect(props.fmt!.enum).toEqual(["auto", "json", "table"]);
+  });
+
   it("sends tools/list_changed once when the visible set changes", async () => {
     const s = await connect({ core: { user: { "echo.yaml": ECHO } } }); await s.client.listTools();
     await s.core.vault.set("echo", "default", "token", "fakeEchoToken123456", { source: "cli", secret: true }); s.toolset.emit("changed"); s.toolset.emit("changed");

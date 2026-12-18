@@ -61,6 +61,8 @@ function logFailure(env: NodeJS.ProcessEnv, o: SpawnOutcome): void {
 export async function spawnDaemon(
   daemonPath: string, env: NodeJS.ProcessEnv, mode: "auto" | "detached" | "cim" = "auto", run: typeof runPowerShell = runPowerShell,
 ): Promise<SpawnOutcome> {
+  // V8 keeps the compiled daemon (and its worker bundles) here, so a restart skips most of the parse and compile.
+  if (env.NODE_COMPILE_CACHE === undefined) env = { ...env, NODE_COMPILE_CACHE: join(homeDir(env), "cache", "v8") };
   if (mode === "auto") {
     if (process.platform !== "win32") return spawnDaemon(daemonPath, env, "detached", run);
     const cim = await spawnDaemon(daemonPath, env, "cim", run);   // a cim failure is logged there

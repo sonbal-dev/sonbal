@@ -150,6 +150,8 @@ export class AuditLog {
   /** Batch mode: day files appended to and not yet fsynced, and the timer that will do it. */
   private readonly dirty = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** The audit and blob folders exist (made once; retention never removes them). */
+  private dirsReady = false;
   /** Day files this process has appended to or repaired (their end is known to be a line end). */
   private readonly ended = new Set<string>();
 
@@ -229,10 +231,14 @@ export class AuditLog {
 
     const line = this.redactor.redact(JSON.stringify(record));
     const file = join(this.p.audit, `${localDate(now, this.config().timezone)}.jsonl`);
+    // writes (default): a record of a change (write, trade, admin) is on disk before the call answers; reads are synced
+    // at most once a second. always: every record; batch: none at once.
+    const mode = this.config().audit.fsync;
+    const syncNow = mode === "always" || (mode === "writes" && rec.effect !== "read");
     const job = this.tail.then(async () => {
-      await mkdir(this.p.auditBlobs, { recursive: true });
-      if (blob !== undefined) await put(join(this.p.auditBlobs, `${id}.json`), blob, "w", true);   // the blob is on disk before its line
-      if (this.config().audit.fsync === "batch") {
+      if (!this.dirsReady) { await mkdir(this.p.auditBlobs, { recursive: true }); this.dirsReady = true; }
+      if (blob !== undefined) await put(join(this.p.auditBlobs, `${id}.json`), blob, "w", syncNow);   // the blob is written before its line
+      if (!syncNow) {
         await this.append(file, `${line}\n`, false);
         this.dirty.add(file);
         this.armTimer();

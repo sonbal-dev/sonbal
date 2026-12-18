@@ -17,8 +17,10 @@ import { RepairLog, sweepStaleTemps } from "./durable.js";
 import { EffectIndex } from "./effects.js";
 import { HttpSender } from "./http.js";
 import { OAuthManager } from "../connectors/oauth.js";
+import { McpOAuth } from "../mcp-ext/oauth.js";
 import { KvStore } from "./kv.js";
 import { LimiterStore } from "./limiter.js";
+import { pruneWorkspace } from "./workspace-prune.js";
 import { Logger } from "./log.js";
 import { selectMasterKey, type MasterKeyProvider } from "./masterkey.js";
 import { LockStore } from "./locks.js";
@@ -129,6 +131,8 @@ export interface Core {
   plugins: Plugins;
   /** External MCP servers (kind: mcp, design 7): their processes and clients. */
   mcp: McpServers;
+  /** OAuth sign-in for http MCP servers (design 2026-12-18-mcp-oauth). */
+  mcpOAuth: McpOAuth;
   /** Their cached tool lists, and the owner's confirmations under policy.extensions: confirm. */
   mcpCatalog: McpCatalog;
   /** Signed-in sites: the registrable domains of the cookies a browser_open window created (design 6.3). */
@@ -243,6 +247,13 @@ export async function createCore(o: CoreOptions): Promise<Core> {
       (n) => { if (n > 0) log.info(`audit: removed ${n} day file(s) past retention`); },
       (e) => log.error(`audit prune failed: ${errorText(e)}`),
     );
+    const days = config.get().files.workspace_keep_days;
+    if (days > 0) {
+      pruneWorkspace(paths.workspace, clock.now() - days * 86_400_000).then(
+        (n) => { if (n > 0) log.info(`workspace: removed ${n} file(s) untouched for ${days} days`); },
+        (e) => log.error(`workspace prune failed: ${errorText(e)}`),
+      );
+    }
   };
   prune();
   const pruneTimer = setInterval(prune, PRUNE_EVERY_MS);
@@ -293,6 +304,7 @@ export async function createCore(o: CoreOptions): Promise<Core> {
     async close(): Promise<void> {
       clearInterval(pruneTimer);
       await audit.close().catch((e: unknown) => log.error(`flushing the audit log failed: ${errorText(e)}`));
+      core.limiters.flush();
       registry!.close();
       config.close();
       await core.extension.close().catch((e: unknown) => log.error(`closing the browser extension connections failed: ${errorText(e)}`));
@@ -301,7 +313,7 @@ export async function createCore(o: CoreOptions): Promise<Core> {
       await core.mcp.close().catch((e: unknown) => log.error(`stopping the external MCP servers failed: ${errorText(e)}`));
       await Promise.all(core.renderers.map((r) => r.close?.().catch((e: unknown) => log.error(`closing the ${r.id} renderer failed: ${errorText(e)}`))));
     },
-  } as Omit<Core, "pipeline" | "renderers" | "extension" | "launchUserBrowser" | "plugins" | "mcp" | "mcpCatalog" | "oauth"> as Core;
+  } as Omit<Core, "pipeline" | "renderers" | "extension" | "launchUserBrowser" | "plugins" | "mcp" | "mcpCatalog" | "oauth" | "mcpOAuth"> as Core;
   core.oauth = new OAuthManager({
     vault, http: core.http, clock, def: (id) => registry!.get(id)?.def, log: (m) => log.info(m),
     audit: (e) => {
@@ -321,6 +333,17 @@ export async function createCore(o: CoreOptions): Promise<Core> {
     : [new ExtensionRenderer(core, { launchIfNeeded: core.launchUserBrowser }), new LocalRenderer(core)];
   core.plugins = new Plugins(core, o.pluginHost ? { host: o.pluginHost } : {});
   core.mcp = new McpServers(core);
+  core.mcpOAuth = new McpOAuth({
+    vault, redactor, clock, def: (id) => registry!.get(id)?.def, callback: () => core.oauth.callback?.(),
+    signedIn: (id) => core.mcp.restart(id), log: (m) => log.info(m),
+    audit: (e) => {
+      void audit.write({
+        session: { client: "oauth", id: "oauth", route: "admin" }, tool: `oauth_${e.action}`, connector: e.connector, effect: "admin",
+        note: redactor.redact(`profile ${e.profile}${e.note ? `: ${e.note}` : ""}`), result: { ok: e.ok },
+      }).catch((err: unknown) => log.error(`audit write failed: ${errorText(err)}`));
+    },
+  });
+  core.oauth.mcp = core.mcpOAuth;
   core.mcpCatalog = new McpCatalog(core);
   coreRef = core;
   registry.exposureChanged();   // the MCP tools of the cached lists

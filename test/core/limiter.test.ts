@@ -105,6 +105,7 @@ describe("limiter", () => {
     expect(b).toBe(a); expect(b.windows[0]!.calls).toBe(3);
     await expect(b.acquire()).resolves.toBe(0);
     await expect(b.acquire()).rejects.toBeInstanceOf(RateLimited);
+    store.flush();   // a restart: what was pending is on disk (close does this)
     const restarted = new LimiterStore(home.limits, clock).for("demo", "default", "3/h");
     expect(restarted.usage()[0]!.used).toBe(3);
   });
@@ -153,12 +154,13 @@ describe("backoffSeconds", () => {
     writeFileSync(join(home.vault, "vault.json"), "keep");
     for (const profile of ["x/../../../vault/vault", "..\\..\\..\\vault\\vault", "a.b", "*:?"]) await store.for("c", profile, "5/h").acquire();
     await store.for("../../vault/vault", "default", "5/h").acquire();
+    store.flush();
     expect(readFileSync(join(home.vault, "vault.json"), "utf8")).toBe("keep");
     const names = readdirSync(home.limits);
     expect(names).toHaveLength(5);
     for (const n of names) expect(n).toMatch(/^[A-Za-z0-9_%.-]+\.json$/);
     // plain names keep their readable file names
-    await store.for("binance", "default", "5/h").acquire(); await store.for("kis", "paper", "5/h").acquire();
+    await store.for("binance", "default", "5/h").acquire(); await store.for("kis", "paper", "5/h").acquire(); store.flush();
     expect(readdirSync(home.limits)).toEqual(expect.arrayContaining(["binance.json", "kis.paper.json"]));
   });
 });
@@ -188,5 +190,26 @@ describe("standalone halving (design 6.5)", () => {
     expect(await call("echo", GET)).toMatchObject({ ok: true });
     expect(await call("echo", GET)).toMatchObject({ ok: false, cause: "rate_limited" });
     await core.close();
+  });
+});
+
+describe("limiter file writes from the store", () => {
+  it("a granted call is written within a second (once for a burst), an upstream block at once, and flush writes what is pending", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const clock = fakeClock(); const dir = tmpHome().limits;
+      const store = new LimiterStore(dir, clock);
+      const l = store.for("demo", "default", "5/h");
+      const file = join(dir, "demo.json");
+      await l.acquire(); await l.acquire();
+      expect(() => readFileSync(file, "utf8")).toThrow();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(JSON.parse(readFileSync(file, "utf8")).stamps).toHaveLength(2);
+      await l.acquire();
+      store.flush();
+      expect(JSON.parse(readFileSync(file, "utf8")).stamps).toHaveLength(3);
+      l.blockUntil(60, "429");
+      expect(JSON.parse(readFileSync(file, "utf8")).blocked_until).toBeGreaterThan(0);
+    } finally { vi.useRealTimers(); }
   });
 });

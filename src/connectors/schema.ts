@@ -64,6 +64,8 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
   transport?: "stdio" | "http"; command?: string; args?: string[]; cwd?: string; env?: Record<string, string>;
   url?: string; headers?: Record<string, string>; list?: string[]; exclude?: string[];
   timeout_s?: number; idle_minutes?: number; remote?: boolean;
+  /** http only: the OAuth sign-in (design 2026-12-18-mcp-oauth); false turns it off. */
+  oauth?: false | { scopes?: string[]; client_id?: string; client_secret?: string };
   members?: string[];                                                                             // kind: bundle
 }
 export interface FormatError { line?: number; message: string }
@@ -154,6 +156,7 @@ const SCHEMA = z.strictObject({
   env: strMap.optional(), cwd: str.optional(), url: str.optional(), headers: strMap.optional(),
   list: z.array(str).optional(), exclude: z.array(str).optional(), timeout_s: z.number().optional(), idle_minutes: z.number().optional(),
   remote: z.boolean().optional(), expose: z.unknown().optional(),
+  oauth: z.union([z.literal(false), z.strictObject({ scopes: z.array(str).optional(), client_id: str.optional(), client_secret: str.optional() })]).optional(),
   members: z.array(idString).optional(),
 });
 
@@ -191,6 +194,8 @@ function crossCheck(def: ConnectorDef, expectedId: string | undefined): Issue[] 
     issues.push({ path: ["id"], message: `id "${def.id}" is reserved (status("all") checks every connector, "site" holds site sign-ins); choose another id` });
   }
   if (def.kind === "http" && hostKeys.length === 0) issues.push({ path: ["hosts"], message: "an http connector needs at least one host" });
+  if (def.oauth !== undefined && def.kind === "mcp" && def.transport !== "http") issues.push({ path: ["oauth"], message: "oauth applies to kind: mcp with transport: http (http connectors use oauth2)" });
+  if (def.oauth !== undefined && def.oauth !== false && def.oauth.client_secret !== undefined && def.oauth.client_id === undefined) issues.push({ path: ["oauth", "client_secret"], message: "client_secret needs client_id" });
   if (def.oauth2 !== undefined) {
     if (def.kind === "mcp" || def.kind === "bundle") issues.push({ path: ["oauth2"], message: "oauth2 applies to http and plugin connectors" });
     def.oauth2.paths?.forEach((p, i) => {
@@ -272,7 +277,7 @@ function crossCheck(def: ConnectorDef, expectedId: string | undefined): Issue[] 
 }
 
 /** Keys only a kind: mcp definition has, and keys an mcp definition does not take (its tools come from the server). */
-const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "headers", "list", "exclude", "timeout_s", "idle_minutes", "remote"] as const;
+const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "headers", "list", "exclude", "timeout_s", "idle_minutes", "remote", "oauth"] as const;
 const NOT_FOR_MCP = ["routes", "profiles", "auth", "defaults", "headers_allowed", "cache", "errors", "health", "money", "redirects", "tools", "runtime", "entry", "uses"] as const;
 
 function mcpIssues(def: ConnectorDef & { expose?: unknown }, hostCount: number, issues: Array<{ path: PropertyKey[]; message: string }>): void {

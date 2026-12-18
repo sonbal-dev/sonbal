@@ -58,4 +58,11 @@ describe("server instructions: the connector directory", () => {
     expect(text).toContain("More: help() lists topics");
     await core.close();
   });
+
+  it("connectors switched off in the config stay named, so the agent can say they exist", async () => {
+    const core = await testCore({ ...REAL, config: "connectors:\n  disabled: [fred, worldbank]\n" });
+    const text = instructionsFor(core);
+    expect(text).toMatch(/\nOff \(connectors\.disabled[^\n]*: fred, worldbank/);
+    expect(text.length).toBeLessThanOrEqual(4096);
+  });
 });

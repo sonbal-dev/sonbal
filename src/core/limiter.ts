@@ -114,11 +114,18 @@ export class RateLimiter {
   private readonly clock: Clock;
   private readonly hold?: AsideHold;
   private lastBackup = -Infinity;
+  private readonly saveDelayMs: number;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(windows: Window[], private readonly name: string, opts: { file?: string; clock: Clock; onRepair?: RepairReporter }) {
+  /**
+   * saveDelayMs: a granted call's stamp is written at most this long after it (0: at once). A crash in between forgets
+   * those stamps, so the local budget counts a few calls fewer; an upstream block is always written at once.
+   */
+  constructor(windows: Window[], private readonly name: string, opts: { file?: string; clock: Clock; onRepair?: RepairReporter; saveDelayMs?: number }) {
     this.ws = [...windows].sort((a, b) => a.seconds - b.seconds);
     this.file = opts.file;
     this.clock = opts.clock;
+    this.saveDelayMs = opts.saveDelayMs ?? 0;
     if (opts.file) this.hold = new AsideHold(opts.file, () => opts.clock.now(), opts.onRepair);
     this.load();
   }
@@ -161,8 +168,23 @@ export class RateLimiter {
     }
   }
 
+  /** Writes a pending deferred save now (shutdown). */
+  flush(): void {
+    if (this.saveTimer === undefined) return;
+    clearTimeout(this.saveTimer); this.saveTimer = undefined;
+    this.save();
+  }
+
+  private saveSoon(): void {
+    if (this.saveDelayMs <= 0) { this.save(); return; }
+    if (this.saveTimer !== undefined) return;
+    this.saveTimer = setTimeout(() => { this.saveTimer = undefined; this.save(); }, this.saveDelayMs);
+    this.saveTimer.unref?.();
+  }
+
   private save(): void {
     if (!this.file) return;
+    if (this.saveTimer !== undefined) { clearTimeout(this.saveTimer); this.saveTimer = undefined; }
     // Only long-window history is worth persisting; short windows refill within a minute.
     const longest = this.ws.filter((w) => w.seconds > LONG_S).reduce((m, w) => Math.max(m, w.seconds), 0);
     const now = this.clock.now();
@@ -237,7 +259,7 @@ export class RateLimiter {
       }
       if (delayMs === 0) {
         this.stamps.push(now);
-        if (this.hasLong()) this.save();
+        if (this.hasLong()) this.saveSoon();
         return waited;
       }
       if (waited + delayMs > maxWaitMs) {
@@ -265,6 +287,9 @@ const BACKUP_EVERY_MS = 60_000;
 const TMP_NAME = /\.json(\.bak)?\.\d+\.[0-9a-f]+\.tmp$/;
 
 /** One limiter per connector and profile, persisted under `dir`. */
+/** A busy connector writes its limiter file at most once a second instead of on every call (each write is fsynced). */
+const SAVE_DELAY_MS = 1000;
+
 export class LimiterStore {
   private readonly limiters = new Map<string, { spec: string; limiter: RateLimiter }>();
 
@@ -300,6 +325,11 @@ export class LimiterStore {
     }
   }
 
+  /** Writes every limiter's pending stamps (shutdown). */
+  flush(): void {
+    for (const { limiter } of this.limiters.values()) limiter.flush();
+  }
+
   for(connector: string, profile: string, spec: string): RateLimiter {
     const key = profile === "default" ? fileNamePart(connector) : `${fileNamePart(connector)}.${fileNamePart(profile)}`;
     const windows = parseWindows(spec);
@@ -311,7 +341,7 @@ export class LimiterStore {
       }
       return have.limiter;
     }
-    const limiter = new RateLimiter(windows, connector, { file: join(this.dir, `${key}.json`), clock: this.clock, onRepair: this.onRepair });
+    const limiter = new RateLimiter(windows, connector, { file: join(this.dir, `${key}.json`), clock: this.clock, onRepair: this.onRepair, saveDelayMs: SAVE_DELAY_MS });
     this.limiters.set(key, { spec, limiter });
     return limiter;
   }

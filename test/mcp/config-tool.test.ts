@@ -308,7 +308,7 @@ describe("config tool", () => {
     expect(help).toContain("hub.* only in config.yaml on the attached PC");
     expect(help).toContain("trade approval settings only on the admin page's Trade settings");
     for (const t of [desc, help]) expect(t).toContain("web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml");
-    expect(INSTRUCTIONS).toContain("its tool description says where other settings live");
+    expect(INSTRUCTIONS).toContain("its description names the other settings");
     for (const t of [desc, help, INSTRUCTIONS]) {
       expect(t).not.toContain("admin page or in config.yaml");
       expect(t).not.toContain("stay on the admin page");

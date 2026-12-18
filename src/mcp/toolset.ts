@@ -154,6 +154,17 @@ const PAGES_KEYS = Object.keys(PAGES_INPUT);
 const ACCOUNT_INPUT: InputField = { type: "string", description: "Key profile; default when omitted." };
 // Kept in step with the connector format's reserved names, so a connector tool can never shadow them.
 const CONNECTOR_EXTRAS: Record<string, InputField> = { account: ACCOUNT_INPUT, ...VIEW_INPUT, ...PAGES_INPUT };
+/**
+ * A connector tool as listed: the shared extras (account, view and fetch-everything options) keep their names and types
+ * but not their descriptions, which the instructions and help("overview") give once instead of on each of ~160 tools.
+ */
+function listedInput(input: Record<string, InputField>): Record<string, InputField> {
+  const out: Record<string, InputField> = {};
+  for (const [k, f] of Object.entries(input)) {
+    if (Object.hasOwn(CONNECTOR_EXTRAS, k)) { const { description: _d, ...rest } = f; out[k] = rest; } else out[k] = f;
+  }
+  return out;
+}
 if (JSON.stringify(Object.keys(CONNECTOR_EXTRAS).sort()) !== JSON.stringify([...RESERVED_INPUT_NAMES].sort())) {
   throw new Error("RESERVED_INPUT_NAMES and the connector tool extras differ");
 }
@@ -428,7 +439,7 @@ export class Toolset extends EventEmitter {
       // An external MCP server's tools stay out of the list unless its definition lists them (find and use reach them all).
       const mcp = registry.get(e.id)?.module.tools?.[e.tool]?.mcp;
       if (mcp !== undefined && !mcp.listed && exposure !== "all") continue;
-      tools.push(t.schema !== undefined ? this.describeSchema(e.name, t.description, t.schema, t.input, t.readOnly) : this.describe(e.name, t.description, t.input, t.readOnly));
+      tools.push(t.schema !== undefined ? this.describeSchema(e.name, t.description, t.schema, listedInput(t.input), t.readOnly) : this.describe(e.name, t.description, listedInput(t.input), t.readOnly));
     }
     // A hub: the listed tools of attached PCs' MCP servers (one entry per name; a hub-local one of that name wins).
     const seen = new Set(tools.map((x) => x.name));
@@ -436,7 +447,7 @@ export class Toolset extends EventEmitter {
       if (seen.has(r.name) || (!r.listed && exposure !== "all")) continue;
       seen.add(r.name);
       const t = this.remoteTarget(r.name)!;
-      tools.push(this.describeSchema(r.name, t.description, t.schema!, t.input, t.readOnly));
+      tools.push(this.describeSchema(r.name, t.description, t.schema!, listedInput(t.input), t.readOnly));
     }
     return tools;
   }

@@ -18,7 +18,7 @@ export interface Config {
   timezone: string;
   policy: { writes: "allow" | "deny"; rules: PolicyRule[]; extensions: "allow" | "confirm"; secret_scope: "open" | "confirm";
             plugin_sandbox: "off" | "on"; secret_set_tool: "on" | "off"; key_expiry_warn_days?: number };
-  files: { save: "anywhere" | "listed"; dirs: string[] };
+  files: { save: "anywhere" | "listed"; dirs: string[]; /** Workspace files untouched this many days are removed (0: kept). */ workspace_keep_days: number };
   network: { private_addresses: "allow" | "deny" };
   /**
    * Web reading: the largest answer read, in bytes; the dedicated browser (its executable, "" to find Chrome or Edge,
@@ -81,7 +81,7 @@ export interface Config {
   };
   /** Tool calls: per-client time budgets in seconds (key: a client name prefix, or "default"). */
   calls: { budget: Record<string, { wait_s: number; answer_s: number }> };
-  audit: { reads: "summary" | "full"; writes: "summary" | "full"; retention_days: number; /** always: fsync every record; batch: at most once a second per day file. */ fsync: "always" | "batch" };
+  audit: { reads: "summary" | "full"; writes: "summary" | "full"; retention_days: number; /** writes (default): fsync records of changes at once, reads at most once a second; always: every record; batch: all at most once a second. */ fsync: "always" | "writes" | "batch" };
   tools: { exposure: "auto" | "all" | "core" };
   daemon: { idle_exit_minutes: number; always_on: boolean };
   /** block_requests: connectors and the web reader refuse this daemon's admin page (off: they may reach it). */
@@ -106,7 +106,7 @@ export interface ConfigError { line?: number; message: string; severity?: "warni
 export const DEFAULT_CONFIG: Config = {
   timezone: systemTimeZone(),
   policy: { writes: "allow", rules: [], extensions: "allow", secret_scope: "open", plugin_sandbox: "off", secret_set_tool: "on" },
-  files: { save: "anywhere", dirs: [] },
+  files: { save: "anywhere", dirs: [], workspace_keep_days: 30 },
   network: { private_addresses: "allow" },
   web: { max_bytes: 52_428_800, browser: { path: "", tabs: 4, downloads_dir: "", use: "auto", exclude: [], launch: true }, block_rest_minutes: 30, renderers: [] },
   browser: {
@@ -114,7 +114,7 @@ export const DEFAULT_CONFIG: Config = {
     popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", block_admin: false, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false },
   },
   calls: { budget: { "claude-code": { wait_s: 90, answer_s: 170 }, codex: { wait_s: 90, answer_s: 170 }, default: { wait_s: 20, answer_s: 50 } } },
-  audit: { reads: "summary", writes: "full", retention_days: 365, fsync: "always" },
+  audit: { reads: "summary", writes: "full", retention_days: 365, fsync: "writes" },
   tools: { exposure: "auto" },
   daemon: { idle_exit_minutes: 30, always_on: false },
   admin: { port: 7662, block_requests: false },
@@ -194,7 +194,7 @@ const makeSchema = (strict: boolean) => {
       secret_set_tool: z.enum(["on", "off"]).optional(),
       key_expiry_warn_days: z.number().int().min(0).max(365).optional(),
     }),
-    files: section({ save: z.enum(["anywhere", "listed"]).optional(), dirs: z.array(z.string()).optional() }),
+    files: section({ save: z.enum(["anywhere", "listed"]).optional(), dirs: z.array(z.string()).optional(), workspace_keep_days: z.number().int().min(0).optional() }),
     network: section({ private_addresses: z.enum(["allow", "deny"]).optional() }),
     web: section({
       max_bytes: z.number().int().min(1_048_576).optional(),
@@ -230,7 +230,7 @@ const makeSchema = (strict: boolean) => {
     }),
     audit: section({
       reads: z.enum(["summary", "full"]).optional(), writes: z.enum(["summary", "full"]).optional(),
-      retention_days: z.number().int().min(0).optional(), fsync: z.enum(["always", "batch"]).optional(),
+      retention_days: z.number().int().min(0).optional(), fsync: z.enum(["always", "writes", "batch"]).optional(),
     }),
     tools: section({ exposure: z.enum(["auto", "all", "core"]).optional() }),
     daemon: section({ idle_exit_minutes: z.number().positive().optional(), always_on: z.boolean().optional() }),

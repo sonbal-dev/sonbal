@@ -17,8 +17,12 @@ COPY scripts/engines-fetch.mjs ./scripts/
 COPY src/web/control/engines.json ./src/web/control/
 RUN node scripts/engines-fetch.mjs --out /opt/sonbal
 
-FROM ${BASE}
-USER root
+# The app (dist, plugins) comes from the base image; Chromium and its users go in first, so a new build changes only
+# the small app layers at the top and the large browser layers are reused by the registry and the NAS.
+FROM ${BASE} AS app
+
+FROM node:26-slim
+LABEL org.opencontainers.image.source="https://github.com/sonbal-dev/sonbal"
 # Chromium installs as /usr/bin/chromium, which the browser finder knows.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends chromium fonts-noto-cjk sudo \
@@ -27,15 +31,28 @@ RUN apt-get update \
 # cannot replace node's entries; node's own files stay in /data/state).
 RUN groupadd --system sonbal-browser \
     && useradd --system --gid sonbal-browser --create-home --shell /usr/sbin/nologin sonbal-browser \
-    && usermod -aG sonbal-browser node
+    && usermod -aG sonbal-browser node \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    && mkdir -p /data && chown node:node /data
 COPY --chmod=0755 docker/sonbal-chromium /usr/local/bin/sonbal-chromium
 COPY --chmod=0755 docker/sonbal-chromium-stop /usr/local/bin/sonbal-chromium-stop
 COPY --chmod=0440 docker/sudoers-sonbal-browser /etc/sudoers.d/sonbal-browser
 # Prefetched read-only: no download at run time, and the engines are not in the volume the browser's user shares.
 COPY --from=engines /opt/sonbal /opt/sonbal
-# A container has no user namespaces for Chrome's sandbox. The profile lives in /data/browser/profile (SONBAL_HOME).
-ENV SONBAL_BROWSER_NO_SANDBOX=1 \
+# The base image's settings (docker/Dockerfile), then the browser's. A container has no user namespaces for Chrome's
+# sandbox. The profile lives in /data/browser/profile (SONBAL_HOME).
+ENV NODE_ENV=production \
+    SONBAL_HOME=/data \
+    NODE_COMPILE_CACHE=/data/cache/v8 \
+    SONBAL_BROWSER_NO_SANDBOX=1 \
     SONBAL_BROWSER_RUN_AS=sonbal-browser \
     SONBAL_ENGINES_DIR=/opt/sonbal/engines \
     SONBAL_MODULES_DIR=/opt/sonbal/modules
+WORKDIR /app
+COPY --from=app /app /app
 USER node
+VOLUME /data
+EXPOSE 7662
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:7662/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["node", "dist/daemon.mjs", "--server", "--home", "/data"]

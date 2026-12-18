@@ -37,7 +37,7 @@ const converterInWorkerOnly = {
 };
 
 rmSync("dist", { recursive: true, force: true });
-const { metafile } = await build({
+const mainBuild = build({
   plugins: [converterInWorkerOnly],
   entryPoints: { daemon: "src/daemon/main.ts", shim: "src/shim/main.ts", cli: "src/cli/main.ts", "convert-worker": "src/web/convert/worker.ts", "plugin-host": "src/plugins/host.ts" },
   outdir: "dist",
@@ -55,7 +55,7 @@ const { metafile } = await build({
 // browser_run's Playwright child (design 7.2): the daemon forks it from next to itself (RUN_CHILD_FILE in
 // src/web/control/engines/run-protocol.ts). playwright-core stays out of it: the child loads it at run time from the
 // module folder its init message names (the pinned module in the Sonbal home).
-await build({
+const childBuild = build({
   entryPoints: { "browser-run-child": "src/web/control/engines/run-child.ts" },
   outdir: "dist",
   bundle: true,
@@ -66,6 +66,8 @@ await build({
   external: ["playwright-core"],
   logLevel: "warning",
 });
+// The two builds share nothing: run them together.
+const [{ metafile }] = await Promise.all([mainBuild, childBuild]);
 
 // Copy bundled connector definitions and the API lists beside them (<id>/apis.json, <id>.apis.json; the registry
 // reads them at run time, src/connectors/registry.ts catalogFileOf).

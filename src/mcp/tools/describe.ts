@@ -213,6 +213,14 @@ export function describeTool(core: Core): ToolSpec {
               how: `oauth_connect("${id}") opens the provider's sign-in for the user; requests on these paths then carry the user's token.`,
             },
           } : {}),
+          ...(!def.oauth2 && core.oauth.signsIn(id) ? {
+            oauth: {
+              ...(def.oauth !== false && def.oauth?.scopes?.length ? { scopes: def.oauth.scopes } : {}),
+              profiles: [{ profile: DEFAULT_PROFILE, ...core.oauth.status(id, DEFAULT_PROFILE) }],
+              ...(core.oauth.callback ? { callback_url: core.oauth.callback() } : {}),
+              how: `This MCP server asks for the user's sign-in (OAuth): oauth_connect("${id}") opens it; Sonbal registers itself with the server and renews the token.`,
+            },
+          } : {}),
           ...(c.module.realtime ? {
             realtime: {
               channels: c.module.realtime.channels.map((ch) => ({ name: ch.name, description: ch.description, ...(ch.keyless ? {} : { keys: ch.keys }), ...(ch.account ? { account: true } : {}) })),

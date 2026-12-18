@@ -239,7 +239,7 @@ export function render(given: Envelope, view: ViewOptions, redactor: Redactor, m
 
   // Text that may be cut is redacted in full first (a key cut in half no longer matches); offsets refer to the redacted text.
   if (typeof data === "string") {
-    const text = redactor.redact(data);
+    const text = redactor.redactWhole(data);
     return redactor.redact(chars ? renderChars(env, text, limit, offset) : renderText(env, text, limit, offset));
   }
 
@@ -248,7 +248,7 @@ export function render(given: Envelope, view: ViewOptions, redactor: Redactor, m
     const text = dumps(env);
     if (text.length <= limit) return redactor.redact(text);
     return redactor.redact(
-      renderText(env, redactor.redact(dumps(data)), limit, 0, "data had no list to page; shown as JSON text"),
+      renderText(env, redactor.redactWhole(dumps(data)), limit, 0, "data had no list to page; shown as JSON text"),
     );
   }
 
@@ -306,7 +306,7 @@ export function render(given: Envelope, view: ViewOptions, redactor: Redactor, m
     // a single item is bigger than the budget: show it as text so the caller still sees its shape
     const single = build(1, false);
     return redactor.redact(
-      renderText(single, redactor.redact(dumps(getAt(single.data, path))), limit, 0, `one item at ${pathStr(path)} exceeds max_chars; shown as partial JSON text`),
+      renderText(single, redactor.redactWhole(dumps(getAt(single.data, path))), limit, 0, `one item at ${pathStr(path)} exceeds max_chars; shown as partial JSON text`),
     );
   }
   const out = dumps(build(n, useTable));

@@ -5,6 +5,7 @@
 import { EventEmitter } from "node:events";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { type CallToolResult, ErrorCode, McpError, type Tool, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -14,6 +15,7 @@ import type { Core } from "../core/index.js";
 import { killPidTree } from "../core/kill-tree.js";
 import { SonbalError, type SessionInfo } from "../core/types.js";
 import { buildLaunch } from "./launch.js";
+import { McpOAuth, mcpUsesOAuth } from "./oauth.js";
 
 export type ServerStatus = "stopped" | "starting" | "running" | "backoff" | "waiting_confirm";
 export interface ServerState { status: ServerStatus; since: number; last_error?: string; retry_at?: number; pid?: number }
@@ -193,7 +195,10 @@ export class McpServers extends EventEmitter {
       t.stderr?.on("data", (chunk: Buffer) => this.addStderr(e, chunk.toString("utf8")));
       transport = t;
     } else {
-      transport = new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: launch.headers } });
+      // A server that wants a sign-in gets the vault-backed OAuth storage (only when the admin page can take the callback).
+      const redirect = mcpUsesOAuth(def) ? this.core.oauth.callback?.() : undefined;
+      const authProvider = redirect !== undefined ? this.core.mcpOAuth.provider(id, "default", redirect) : undefined;
+      transport = new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: launch.headers }, ...(authProvider ? { authProvider } : {}) });
     }
     const client = new Client({ name: BRAND.serverName, version: "1" }, { capabilities: {} });
     client.onclose = () => {
@@ -221,6 +226,10 @@ export class McpServers extends EventEmitter {
   }
 
   private startError(id: string, def: ConnectorDef, e: Entry, err: unknown): SonbalError {
+    if (err instanceof UnauthorizedError) {   // not a failure to start: the user signs in first
+      e.state = { status: "stopped", since: this.core.clock.now(), last_error: "waiting for the user's sign-in (oauth_connect)" };
+      return McpOAuth.needsSignIn(id);
+    }
     if (err instanceof SonbalError) { e.state = { status: "stopped", since: this.core.clock.now(), last_error: this.core.redactor.redact(err.message) }; return err; }
     const raw = err instanceof Error ? err.message : String(err);
     const code = (err as { code?: string }).code;
@@ -243,6 +252,7 @@ export class McpServers extends EventEmitter {
   }
 
   private callError(id: string, e: Entry, err: unknown, timeoutMs: number): unknown {
+    if (err instanceof UnauthorizedError) return McpOAuth.needsSignIn(id);
     if (err instanceof McpError) {
       if (err.code === ErrorCode.RequestTimeout) return new McpCallTimeout(id, timeoutMs);
       if (err.code === ErrorCode.ConnectionClosed) {

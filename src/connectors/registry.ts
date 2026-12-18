@@ -210,6 +210,12 @@ export class Registry extends EventEmitter {
     return [...all.values()].filter((c) => !off.has(c.def.id)).sort((a, b) => a.def.id.localeCompare(b.def.id));
   }
 
+  /** Connectors switched off in the config (connectors.disabled) that exist, so an agent can still be told about them. */
+  disabledIds(): string[] {
+    const known = new Set([...this.builtins.keys(), ...this.users.keys()]);
+    return this.o.config.get().connectors.disabled.filter((id) => known.has(id)).sort();
+  }
+
   allDefs(): Array<{ def: ConnectorDef; builtin: boolean }> {
     return [...this.builtins.values(), ...this.users.values()].map((c) => ({ def: c.def, builtin: c.builtin }));
   }

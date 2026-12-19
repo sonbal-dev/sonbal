@@ -371,6 +371,7 @@ The PC follows the hub's settings: config.yaml, the user connectors, trade setti
 ## For the user
 - On the PC: "${CLI} hub status" shows the link: attached or standalone, the last signal, the cause, and the sessions the PC still answers on its own. "${CLI} secret list --local" and "${CLI} secret delete <connector> [field] --local" show and delete the PC's own key copies. "${CLI} detach" leaves the hub.
 - On the hub: "${CLI} server nodes" lists attached PCs; --revoke <id> disconnects one. The admin page's Attached PCs page (/nodes) does the same and makes pairing codes.
+- Connected apps: "${CLI} server tokens" lists the apps connected to the hub (OAuth apps such as claude.ai, and personal tokens, with expiry and last use; never a token value). On the hub, --new <name> [--days N] issues a personal token for an app that cannot sign in with OAuth (it calls /mcp with "Authorization: Bearer <token>"; the token is shown once), --edit <id> [--name X] [--days N] renames one or sets a new expiry from today without changing the token, and --revoke <id> ends one. The admin page's Remote page does the same. On an attached PC the command lists the hub's connections only; issuing, editing and ending stay on the hub.
 `;
 
 const web = `# Reading web pages

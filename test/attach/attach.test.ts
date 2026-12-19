@@ -370,6 +370,23 @@ describe("the PC's CLI while attached", () => {
     expect((connectors.result as { connectors: Array<{ id: string }> }).connectors.map((c) => c.id)).not.toContain("mine");
   });
 
+  it("server tokens lists the hub's connected apps and personal tokens; issuing, editing and ending stay on the hub", async () => {
+    const s = await setup();
+    const local = run(s.pc, s.deps.fetch);
+    await attach(s.opts({ keys: "skip", connectors: "skip" }), s.deps);
+    const made = hub.oauth.issuePersonal("Pickle", 30);
+    const list = await local("server-tokens");
+    expect(list).toMatchObject({ ok: true, result: { hub: hub.base } });
+    expect((list.result as { grants: Array<Record<string, unknown>> }).grants).toEqual([expect.objectContaining({ id: made.grant.id, client: "Pickle (personal)", personal: true })]);
+    expect(JSON.stringify(list)).not.toContain(made.token);
+    for (const args of [{ new: "x" }, { edit: made.grant.id, name: "y" }, { revoke: made.grant.id }, { all: true }]) {
+      const r = await local("server-tokens", args);
+      expect(r.ok, JSON.stringify(args)).toBe(false);
+      expect(JSON.stringify(r), JSON.stringify(args)).toMatch(/admin page/);
+    }
+    expect(hub.oauth.grants()).toEqual([expect.objectContaining({ id: made.grant.id, client_name: "Pickle" })]);
+  });
+
   it("--local lists and deletes this PC's own key copies while attached; the hub's list names the copies kept here", async () => {
     const s = await setup();
     const local = run(s.pc, s.deps.fetch);

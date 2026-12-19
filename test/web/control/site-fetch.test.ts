@@ -12,7 +12,7 @@ import { ControlSessions } from "../../../src/web/control/sessions.js";
 import type { LoginOutcome } from "../../../src/web/control/login.js";
 import { SITE_CLIENT, siteSessionName, TabSiteSender } from "../../../src/web/control/site-fetch.js";
 import { ToolSessions } from "../../../src/web/control/tool-session.js";
-import { FakeBackend } from "../../helpers/fake-backend.js";
+import { FakeBackend, tabOf } from "../../helpers/fake-backend.js";
 import { TEST_SESSION, testCore } from "../../helpers/test-core.js";
 
 type Core = Awaited<ReturnType<typeof testCore>>;
@@ -144,6 +144,44 @@ describe("TabSiteSender", () => {
       expect(navigated.map((n) => n.url)).toEqual(["https://x.test/", "https://x.test/menu", "https://x.test/"]);
     });
 
+    it("the pop-up the last step opened is closed once the tab is signed in; one left open while signing in stays", async () => {
+      const popupAt = (opener: number, id: number, url: string): void => {
+        backend.tabList.push(tabOf(id, { url, openerTabId: opener }));
+        backend.emit({ kind: "tab", what: "created", tab: tabOf(id, { url, openerTabId: opener }), via: "tabs.onCreated", armed: { targetId: `T${id}`, armed: true } });
+      };
+      let delay = 0;
+      backend.answer("Runtime.evaluate", (tab, _s, p) => {
+        const e = (p as { expression: string }).expression;
+        if (e.includes("scrollIntoView")) {
+          const t = JSON.parse(/\)\((".*")\)$/.exec(e)![1]!) as string; clicked.push(t);
+          if (t === "With Naver") { popupAt(tab, 700, "https://x.test/socialLoginPop.html"); delay = 2; }
+          return answer(true);
+        }
+        if (e.includes("input[type=password]")) return answer(false);
+        if (e.includes('"checkOnly":true')) { if (delay > 0 && --delay === 0) signedIn = true; return answer(signedIn ? { ready: true } : { missing: ["cookie:accessToken_"] }); }
+        return tabAnswer();
+      });
+      const a = await sender().send(LOGIN_REQ);
+      expect(a).toMatchObject({ status: 200, signed_in: expect.arrayContaining(["followed the sign-in pop-up", "signed in", "closed the sign-in pop-up"]) });
+      expect(backend.calls).toContain("closeTab(700)");
+      expect(backend.tabList.some((t) => t.tabId === 700)).toBe(false);
+    });
+
+    it("a pop-up is left open when the sign-in does not finish (the user may need it)", async () => {
+      backend.answer("Runtime.evaluate", (tab, _s, p) => {
+        const e = (p as { expression: string }).expression;
+        if (e.includes("scrollIntoView")) {
+          const t = JSON.parse(/\)\((".*")\)$/.exec(e)![1]!) as string; clicked.push(t);
+          if (t === "With Naver") { backend.tabList.push(tabOf(701, { url: "https://x.test/pop", openerTabId: tab })); backend.emit({ kind: "tab", what: "created", tab: tabOf(701, { url: "https://x.test/pop", openerTabId: tab }), via: "tabs.onCreated", armed: { targetId: "T701", armed: true } }); }
+          return answer(true);
+        }
+        if (e.includes("input[type=password]")) return answer(false);
+        return answer({ missing: ["cookie:accessToken_"] });
+      });
+      expect(await failure(sender().send(LOGIN_REQ))).toMatchObject({ cause: "needs_user" });
+      expect(backend.calls).not.toContain("closeTab(701)");
+    });
+
     it("still signed out after the steps: needs_user saying what was tried; nothing is tried twice", async () => {
       backend.answer("Runtime.evaluate", (_tab, _s, p) => {
         const e = (p as { expression: string }).expression;
@@ -175,6 +213,20 @@ describe("TabSiteSender", () => {
       signedIn = false;
       const e = await failure(sender({ signIn: () => ({ state: "needs_user", asks: "captcha", method: "chrome", site: "x", origin: "x", hints: [] }) }).send({ ...form, connector: "naverland2" }));
       expect(e).toMatchObject({ cause: "needs_user", message: expect.stringContaining("captcha") });
+    });
+
+    it("login.signed_out: a 200 answer whose body has that text counts as signed out; other answers are left alone", async () => {
+      const body = (t: string): string => Buffer.from(t).toString("base64");
+      let calls = 0;
+      tabAnswer = () => answer({ status: 200, headers: {}, body: body(++calls === 1 ? '{"isSuccess":false,"detailCode":"1002","result":{"isLogin":false}}' : '{"isSuccess":true}'), url: REQ.url, ms: 1 });
+      const req: SiteRequest = { ...LOGIN_REQ, connector: "kso", login: { url: "/menu", click: ["Sign in", "With Naver"], signed_out: '"isLogin":false' } };
+      expect(await sender().send(req)).toMatchObject({ status: 200, signed_in: expect.any(Array) });
+      expect(calls).toBe(2);
+      calls = 1;   // every answer is the signed-in one now: no sign-in, one request
+      const plain = await sender().send({ ...req, connector: "kso2" });
+      expect(plain).toMatchObject({ status: 200 });
+      expect(plain).not.toHaveProperty("signed_in");
+      expect(calls).toBe(2);
     });
 
     it("a 401 answer counts as signed out when the request carries login steps", async () => {

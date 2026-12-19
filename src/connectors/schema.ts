@@ -131,7 +131,7 @@ const siteSession = z.strictObject({
   logged_in: z.strictObject({ text: str.min(1).optional(), cookie: str.min(1).optional() })
     .refine((o) => (o.text === undefined) !== (o.cookie === undefined), "logged_in takes exactly one of text or cookie").optional(),
   headers: strMap.optional(),
-  login: z.strictObject({ url: str.min(1), click: z.array(str.min(1)).min(1).optional() }).optional(),
+  login: z.strictObject({ url: str.min(1), click: z.array(str.min(1)).min(1).optional(), signed_out: str.min(1).optional() }).optional(),
   default: z.boolean().optional(),
 });
 

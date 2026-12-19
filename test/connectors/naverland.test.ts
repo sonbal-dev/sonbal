@@ -25,6 +25,11 @@ const tool = (c: Awaited<ReturnType<typeof core>>, name: string, args: Record<st
 const url = (r: SiteRequest) => new URL(r.url);
 
 describe("naverland", () => {
+  it("get and send go from the site's tab by default (fin.land answers 429 to anything but a browser page)", async () => {
+    const c = await core(() => { throw new Error("nothing is sent here"); });
+    expect(c.registry.get("naverland")!.def.session).toMatchObject({ site: "https://fin.land.naver.com", default: true });
+  });
+
   it("search is a GET from the site's tab and the answer is the result", async () => {
     const c = await core(() => ok({ hasNextPage: false, totalCount: 1, list: [{ complexNumber: 236, complexName: "은마", type: "A04" }] }));
     const env = await tool(c, "search", { keyword: "은마" });

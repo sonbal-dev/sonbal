@@ -349,6 +349,7 @@ describe("CLI over the link", () => {
       ["server-pair-code", {}], ["secret-set", { connector: "x", field: "k", value: "plain-value-123" }],
       ["connector-add", { path: "/etc/hosts" }], ["secret-import", { path: "/etc/hosts" }],
       ["server-nodes", { revoke: p.node_id }], ["server-tokens", { all: true }], ["server-tokens", { revoke: "g" }],
+      ["server-tokens", { new: "Pickle" }], ["server-tokens", { edit: "g", name: "x" }],
       ["server-setup-code", {}], ["server-set-password", { password: "a long new password" }],
     ];
     for (const [command, args] of tries) {

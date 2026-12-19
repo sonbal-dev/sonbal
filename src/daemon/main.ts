@@ -327,15 +327,16 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   // R3: no idle exit while the user's visible window is open (stopping would close it under them).
   DedicatedWindow.shared(core).holdWith((open) => lifecycle.hold(open));
 
-  const cli = cliCommands(core, admin.links, daemon, {
-    ...serverCommands(owner, {
+  const serverTable = serverCommands(owner, {
       ...(oauthStore ? { store: oauthStore } : {}), ...(oauthUnavailable ? { unavailable: oauthUnavailable } : {}),
       ...(hubBase !== undefined ? { publicBase: hubBase } : {}),
     }, {
       ...(nodeStore ? { store: nodeStore } : {}), ...(nodeUnavailable ? { unavailable: nodeUnavailable } : {}), jobs, transportKey,
-    }),
+    });
+  const cli = cliCommands(core, admin.links, daemon, {
+    ...serverTable,
     ...pcCommands({
-      hubMode,
+      hubMode, server: serverTable,
       // `attach` replaces the device token: the link to the earlier hub ends first (the CLI restarts the daemon after).
       beforeSwitch: () => { jobClient?.stop(); jobClient = undefined; fallback?.stop(); },
       status: () => hubStatus({ core, attached, jobs: () => jobClient, ...(fallback ? { fallback } : {}), relayed: () => relayed }),

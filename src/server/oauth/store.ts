@@ -41,7 +41,16 @@ const VALUE_BYTES = 32;
 const VALUE_RE = /^[A-Za-z0-9_-]{43}$/;
 
 export interface OAuthClient { client_id: string; client_name?: string; redirect_uris: string[]; kind: "dcr" | "cimd"; created: number; last_used?: number }
-export interface Grant { id: string; client_id: string; client_name?: string; scope: string; created: number; last_used: number }
+/**
+ * A connection. `personal` marks a personal token: one access token the owner issued by hand for an app that cannot
+ * sign in with OAuth (client_id "personal", no refresh token); `expires` is when it stops working.
+ */
+export interface Grant { id: string; client_id: string; client_name?: string; scope: string; created: number; last_used: number; personal?: true; expires?: number }
+/** The client_id every personal token carries. */
+export const PERSONAL_CLIENT = "personal";
+/** How long a personal token may be issued for, in days. */
+export const PERSONAL_DAYS = { min: 1, max: 3650, default: 365 } as const;
+const PERSONAL_NAME_MAX = 60;
 /** How a connected app is named in audit records, the admin page and `server tokens`: "<name> (<client_id>)". */
 export const clientLabel = (c: { client_id: string; client_name?: string }): string => `${c.client_name ?? "unnamed client"} (${c.client_id})`;
 export interface TokenPair { access_token: string; refresh_token: string; token_type: "Bearer"; expires_in: number; scope: string }
@@ -109,6 +118,8 @@ function asGrant(v: unknown): StoredGrant | undefined {
   if (!isNum(v.created) || !isNum(v.last_used) || !isHashed(v.access) || !isHashed(v.refresh)) return undefined;
   if (!Array.isArray(v.old_refresh) || !v.old_refresh.every(isHash)) return undefined;
   if (v.prev_refresh !== undefined && !(isObj(v.prev_refresh) && isHash(v.prev_refresh.hash) && isNum(v.prev_refresh.rotated_at))) return undefined;
+  if (v.personal !== undefined && v.personal !== true) return undefined;
+  if (v.expires !== undefined) return undefined;
   return v as unknown as StoredGrant;
 }
 
@@ -121,6 +132,7 @@ function publicGrant(g: StoredGrant): Grant {
     scope: g.scope,
     created: g.created,
     last_used: g.last_used,
+    ...(g.personal ? { personal: true as const, expires: g.access.expires } : {}),
   };
 }
 
@@ -325,6 +337,60 @@ export class OAuthStore {
     const client = this.clients.get(client_id);
     if (client) { client.last_used = now; this.saveClients(); }
     return { access_token, refresh_token, token_type: "Bearer", expires_in: this.ttl.access_s, scope: g.scope };
+  }
+
+  /**
+   * Issues a personal token named `name` (trimmed, 1-60 characters) for `days` whole days (1-3650): one access token
+   * and no refresh token, for an app that calls /mcp with a fixed bearer token. It is a grant like any other: listed,
+   * ended by revokeGrant, refused once it expires. Throws on a bad name or number of days; nothing is stored then.
+   */
+  issuePersonal(name: string, days: number): { token: string; grant: Grant } {
+    const label = typeof name === "string" ? name.trim() : "";
+    if (label.length === 0 || label.length > PERSONAL_NAME_MAX) throw new Error(`A personal token needs a name of 1-${PERSONAL_NAME_MAX} characters.`);
+    if (!Number.isInteger(days) || days < PERSONAL_DAYS.min || days > PERSONAL_DAYS.max) {
+      throw new Error(`A personal token lasts ${PERSONAL_DAYS.min}-${PERSONAL_DAYS.max} whole days.`);
+    }
+    const now = this.clock.now();
+    const expires = now + days * 86_400_000;
+    const token = newValue();
+    let id: string;
+    do id = randomBytes(12).toString("base64url"); while (this.grantMap.has(id));
+    // The refresh slot holds the hash of a value nobody is given, so the grant has the same shape as an OAuth one.
+    const g: StoredGrant = {
+      id, client_id: PERSONAL_CLIENT, client_name: label, scope: "sonbal", created: now, last_used: now, personal: true,
+      access: { hash: this.remember(token), expires },
+      refresh: { hash: this.hash(newValue()), expires },
+      old_refresh: [],
+    };
+    this.grantMap.set(id, g);
+    this.reindex();
+    this.saveGrants();
+    return { token, grant: publicGrant(g) };
+  }
+
+  /**
+   * Changes a personal token: `name` renames it, `days` sets a new expiry counted from now. The token value stays, so
+   * the app keeps working. Throws for an unknown id, an OAuth grant, nothing to change, or a bad name or days.
+   */
+  editPersonal(id: string, change: { name?: string; days?: number }): Grant {
+    const g = this.grantMap.get(id);
+    if (!g || !g.personal || this.grantExpired(g, this.clock.now())) throw new Error(`No personal token has the id ${JSON.stringify(String(id).slice(0, 100))}.`);
+    if (change.name === undefined && change.days === undefined) throw new Error("Give a new name or days; nothing was changed.");
+    const label = change.name === undefined ? undefined : String(change.name).trim();
+    if (label !== undefined && (label.length === 0 || label.length > PERSONAL_NAME_MAX)) throw new Error(`A personal token needs a name of 1-${PERSONAL_NAME_MAX} characters.`);
+    const d = change.days;
+    if (d !== undefined && (!Number.isInteger(d) || d < PERSONAL_DAYS.min || d > PERSONAL_DAYS.max)) {
+      throw new Error(`A personal token lasts ${PERSONAL_DAYS.min}-${PERSONAL_DAYS.max} whole days.`);
+    }
+    const next: StoredGrant = { ...g, ...(label === undefined ? {} : { client_name: label }) };
+    if (d !== undefined) {
+      const expires = this.clock.now() + d * 86_400_000;
+      next.access = { ...g.access, expires };
+      next.refresh = { ...g.refresh, expires };
+    }
+    this.grantMap.set(id, next);
+    try { this.saveGrants(); } catch (e) { this.grantMap.set(id, g); throw e; }
+    return publicGrant(next);
   }
 
   /**

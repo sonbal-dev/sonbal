@@ -89,12 +89,13 @@ function parseSiteFetch(raw: unknown): SiteFetchJob {
   if (logged !== undefined && !strings(logged)) throw no("logged_in must be { text } or { cookie }");
   if (typeof max !== "number" || !Number.isFinite(max) || max < 1) throw no("max_bytes must be a number");
   const loginOk = login === undefined || (isRecord(login) && typeof login.url === "string" && login.url !== ""
-    && (login.click === undefined || (Array.isArray(login.click) && login.click.every((c) => typeof c === "string" && c !== ""))));
-  if (!loginOk) throw no("login must be { url, click?: [text] }");
+    && (login.click === undefined || (Array.isArray(login.click) && login.click.every((c) => typeof c === "string" && c !== "")))
+    && (login.signed_out === undefined || (typeof login.signed_out === "string" && login.signed_out !== "")));
+  if (!loginOk) throw no("login must be { url, click?: [text], signed_out?: text }");
   return {
     connector: connector as string, site: site as string, url: url as string, method: method as string, templates, headers, max_bytes: max,
     ...(body !== undefined ? { body } : {}), ...(check !== undefined ? { login_check: check } : {}), ...(logged !== undefined ? { logged_in: logged } : {}),
-    ...(login !== undefined ? { login: login as { url: string; click?: string[] } } : {}),
+    ...(login !== undefined ? { login: login as { url: string; click?: string[]; signed_out?: string } } : {}),
   };
 }
 

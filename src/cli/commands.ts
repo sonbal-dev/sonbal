@@ -812,12 +812,34 @@ const COMMANDS: Record<string, Command> = {
   },
 
   "server tokens": {
-    usage: "server tokens [--revoke <grant> | --revoke-all]   (hub only: lists connected apps; --revoke ends one, --revoke-all every one)",
-    flags: { revoke: "value", "revoke-all": "bool" }, args: [0, 0],
+    usage: "server tokens [--new <name> [--days N] | --edit <grant> [--name X] [--days N] | --revoke <grant> | --revoke-all]   (lists connected apps, also from an attached PC; on the hub: --new issues a personal token for an app without OAuth, --edit renames one or sets a new expiry from today, --revoke ends one, --revoke-all every one)",
+    flags: { revoke: "value", "revoke-all": "bool", new: "value", days: "value", edit: "value", name: "value" }, args: [0, 0],
     async run(p, io) {
       const revoke = flag(p, "revoke");
       const all = p.flags.has("revoke-all");
-      if (revoke !== undefined && all) throw new Fail("Give either --revoke <grant> or --revoke-all, not both.", [`${cli} help`]);
+      const name = flag(p, "new");
+      const editId = flag(p, "edit");
+      if ([revoke !== undefined, all, name !== undefined, editId !== undefined].filter(Boolean).length > 1) throw new Fail("Give one of --new <name>, --edit <grant>, --revoke <grant> or --revoke-all.", [`${cli} help`]);
+      if (editId !== undefined) {
+        const newName = flag(p, "name");
+        const days = flag(p, "days");
+        const r = (await viaDaemon(io, "server-tokens", { edit: editId, ...(newName === undefined ? {} : { name: newName }), ...(days === undefined ? {} : { days: Number(days) }) })) as {
+          id: string; client: string; expires: string;
+        };
+        return { data: r, text: `Changed ${r.client} (connection ${r.id}); valid until ${when(r.expires)}. The token itself is unchanged.` };
+      }
+      if (name !== undefined) {
+        const days = flag(p, "days");
+        const r = (await viaDaemon(io, "server-tokens", { new: name, ...(days === undefined ? {} : { days: Number(days) }) })) as {
+          token: string; id: string; client: string; expires: string; mcp_url?: string;
+        };
+        return {
+          data: r,
+          text: [`Personal token for ${r.client} (connection ${r.id}), valid until ${when(r.expires)}:`, r.token,
+            "It is shown only now. The app sends it as `Authorization: Bearer <token>`" + (r.mcp_url ? ` to ${r.mcp_url}.` : " to <public_url>/mcp."),
+            `End it with \`${cli} server tokens --revoke ${r.id}\`.`].join("\n"),
+        };
+      }
       if (revoke !== undefined || all) {
         const r = (await viaDaemon(io, "server-tokens", all ? { all: true } : { revoke })) as { ended: Array<{ id: string; client: string }> };
         const lines = r.ended.length
@@ -826,9 +848,14 @@ const COMMANDS: Record<string, Command> = {
         return { data: r, text: lines.join("\n") };
       }
       const r = (await viaDaemon(io, "server-tokens")) as {
-        grants: Array<{ id: string; client: string; scope: string; created: string; last_used: string }>; mcp_url?: string;
+        grants: Array<{ id: string; client: string; scope: string; created: string; last_used: string; personal?: boolean; expires?: string }>;
+        mcp_url?: string; hub?: string;
       };
-      const rows = r.grants.map((g) => `${g.id}  ${g.client}  last used ${when(g.last_used)}  connected ${when(g.created)}`);
+      const rows = r.grants.map((g) => `${g.id}  ${g.client}${g.personal && g.expires ? `  personal token, expires ${when(g.expires)}` : ""}`
+        + `  last used ${when(g.last_used)}  connected ${when(g.created)}`);
+      if (r.hub !== undefined && rows.length) {
+        return { data: r, text: [...rows, `These are the hub's connections. Issue, edit or end them on ${r.hub}/remote.`].join("\n") };
+      }
       const empty = [`No connected apps.${r.mcp_url ? ` Add the connector in an app with the address ${r.mcp_url}` : " Set server.public_url first, then add the connector in an app with <public_url>/mcp."}`];
       return { data: r, text: (rows.length ? [...rows, `End one with \`${cli} server tokens --revoke <grant>\`.`] : empty).join("\n") };
     },

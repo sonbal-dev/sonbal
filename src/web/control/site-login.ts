@@ -119,7 +119,16 @@ export async function siteSignIn(ts: ToolSession, tab: number, site: string, log
   const filled = new Set<number>();
   for (;;) {
     const ready = await cx.ready?.();
-    if (ready === true) { steps.push("signed in"); return steps; }
+    if (ready === true) {
+      steps.push("signed in");
+      // The tab has its sign-in values, so the sign-in is over: the pop-up the step opened is closed rather than left
+      // in the user's Chrome (KB's stays open). It may have closed itself or moved off the session's list by now.
+      if (popup !== undefined) {
+        const closed = await ts.session.backend.closeTab(popup).then(() => true, () => false);
+        if (closed) steps.push("closed the sign-in pop-up");
+      }
+      return steps;
+    }
     if (ready === undefined && popup !== undefined && !popupsOf(ts, tab).includes(popup)) { steps.push("the pop-up closed"); return steps; }
     if (ready === undefined && popup === undefined) return steps;
     for (const at of [tab, ...(popup !== undefined && popupsOf(ts, tab).includes(popup) ? [popup] : [])]) {

@@ -386,4 +386,54 @@ describe("OAuthStore", () => {
     expect(s.grants()).toEqual([]);
     expect(warned).toEqual([]);
   });
+
+  it("a personal token: one long-lived access token named by the owner, listed, refused after its days, ended by revokeGrant", async () => {
+    const s = await open();
+    const { token, grant } = s.issuePersonal("  Pickle  ", 30);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(redactor.has(token)).toBe(true);
+    expect(grant).toMatchObject({ client_id: "personal", client_name: "Pickle", scope: "sonbal", personal: true, expires: clock.now() + 30 * DAY });
+    expect(s.access(token)).toMatchObject({ client_id: "personal", scope: "sonbal", grant: grant.id });
+    expect(s.grants()).toEqual([grant]);
+    expect(fileText("grants.json")).not.toContain(token);
+    expect(s.refresh(token, "personal")).toBe("invalid_grant");
+
+    const again = await open();
+    expect(again.access(token)).toMatchObject({ grant: grant.id });
+    expect(again.grants()[0]).toMatchObject({ personal: true, client_name: "Pickle" });
+
+    clock.advance(30 * DAY);
+    expect(again.access(token)).toBeUndefined();
+    expect(again.grants()).toEqual([]);
+
+    const t2 = again.issuePersonal("Muse", 365);
+    expect(again.revokeGrant(t2.grant.id)?.client_name).toBe("Muse");
+    expect(again.access(t2.token)).toBeUndefined();
+  });
+
+  it("editing a personal token renames it and/or sets a new expiry from now; the token value stays; OAuth grants are not editable", async () => {
+    const s = await open();
+    const { token, grant } = s.issuePersonal("Pickle", 30);
+    clock.advance(10 * DAY);
+    const g = s.editPersonal(grant.id, { name: " Pickle phone ", days: 90 });
+    expect(g).toMatchObject({ id: grant.id, client_name: "Pickle phone", personal: true, expires: clock.now() + 90 * DAY });
+    expect(s.access(token)).toMatchObject({ grant: grant.id });
+    expect((await open()).grants()[0]).toMatchObject({ client_name: "Pickle phone", expires: clock.now() + 90 * DAY });
+    expect(s.editPersonal(grant.id, { name: "P2" })).toMatchObject({ client_name: "P2", expires: clock.now() + 90 * DAY });
+    expect(() => s.editPersonal(grant.id, {})).toThrow(/name or days/);
+    expect(() => s.editPersonal(grant.id, { days: 0 })).toThrow(/days/);
+    expect(() => s.editPersonal("nope", { name: "x" })).toThrow(/No personal token/);
+    const { client_id } = await connected();
+    const s2 = await open();
+    const oauth = s2.grants().find((x) => x.client_id === client_id)!;
+    expect(() => s2.editPersonal(oauth.id, { name: "x" })).toThrow(/No personal token/);
+  });
+
+  it("a personal token needs a name of 1-60 characters and 1-3650 whole days", async () => {
+    const s = await open();
+    for (const [name, days] of [["", 30], ["   ", 30], ["x".repeat(61), 30], ["ok", 0], ["ok", 3651], ["ok", 1.5]] as const) {
+      expect(() => s.issuePersonal(name, days), `${name}/${days}`).toThrow(/name|days/);
+    }
+    expect(s.grants()).toEqual([]);
+  });
 });

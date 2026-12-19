@@ -280,10 +280,11 @@ describe("AgentBrowser", () => {
     // The tab is selected first, so the bound below is for the hanging command alone (a loaded machine starts node slowly).
     await run(ab, ["get", "title"], tab);
     const t0 = Date.now();
-    const e = await run(ab, ["wait", "--load", "networkidle"], tab, { timeoutMs: 1500 }).then(() => undefined, (x: unknown) => x as SonbalError);
-    expect(Date.now() - t0).toBeLessThan(5000);
+    // 4 s, not less: under a full parallel run the fake engine's node can take over 1.5 s to start and print "waiting".
+    const e = await run(ab, ["wait", "--load", "networkidle"], tab, { timeoutMs: 4000 }).then(() => undefined, (x: unknown) => x as SonbalError);
+    expect(Date.now() - t0).toBeLessThan(10_000);
     expect(e).toMatchObject({ cause: "engine_failed", extra: { retry: true } });
-    expect(e!.message).toMatch(/1500 ms/);
+    expect(e!.message).toMatch(/4000 ms/);
     expect(e!.extra.stderr_tail).toEqual(["waiting"]);
     const pid = calls().find((c) => c.verb === "wait")!.pid;
     await until(() => !alive(pid));

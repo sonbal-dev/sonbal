@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.4 (2026-12-19)
+
+- Site sessions: `login.signed_out` names a text that, in an answer's body, means the tab is signed out (for sites
+  that answer 200 instead of 401). naverland uses it, so its signed-in paths sign in by themselves; public data still
+  needs no sign-in.
+- nhplug: NH's 2026-12-20 change. Overseas fractional and whole-share balances merge, so quantities in the four
+  overseas inquiry APIs are decimals; the API list takes the new inputs (`sby_dit_cd`, `qty_amt_dit_cd`, `orr_amt`)
+  and NH's regenerated list (P&L now under `/common/inquiry/v1/`, the five old P&L paths gone). The list generator
+  applies the change until NH's own specs carry it.
+- naverland: `get` and `send` go from the signed-in tab by default; fin.land answers 429 to any other client.
+- Automatic site sign-in closes the sign-in pop-up it opened once the tab is signed in (KB's stayed open); one left
+  open when the sign-in does not finish stays, for the user.
+- Personal tokens for apps that cannot sign in with OAuth: issue one on the hub's Remote page or with
+  `server tokens --new <name> [--days N]`; the app calls `/mcp` with it as a bearer token. Listed and disconnected
+  like any connected app, audited as `oauth_token_issue`. **Edit** (or `--edit <grant> [--name] [--days]`) renames
+  one or sets a new expiry from today without changing the token (`oauth_token_edit`).
+- `server tokens` on a PC attached to a hub lists the hub's connections; issuing, editing and ending them stay on the
+  hub.
+- docs/remote.md: how to connect an app whose connector form asks for a client ID.
+
 ## 0.1.3 (2026-12-19)
 
 - **Sign-in for site tabs.** A connector's `session.login` says how to sign in: open a page and press texts (a

@@ -88,7 +88,7 @@ export async function nodeHub(o: { core?: TestCoreOptions } = {}): Promise<NodeH
   // The hub's own CLI table, as the daemon builds it (what /node/cli runs for an attached PC).
   const cli = cliCommands(core,
     { secretUrl: () => `${PUBLIC}/?t=keys`, open: async () => true, adminUrl: () => `${PUBLIC}/?t=admin`, approvalUrl: () => `${PUBLIC}/?t=approvals` },
-    undefined, { ...serverCommands(owner, {}, { store: nodes, jobs, transportKey }), ...pcCommands({ hubMode: true }) });
+    undefined, { ...serverCommands(owner, { store: oauth, publicBase: PUBLIC }, { store: nodes, jobs, transportKey }), ...pcCommands({ hubMode: true }) });
   const node = createNodeRoutes({
     core, jobs, store: nodes, transportKey, cli, publicBase: PUBLIC,
     mcp: (req, res, n) => serveNode(req, res, n),

@@ -76,6 +76,26 @@ for f in glob.glob(f"{S}/dl-nhmcp/nhplug-mcp/specs/*.openapi.json"):
             req = set(inp.get("required", []))
             fields = {k: short(v.get("description", "")) + ("*" if k in req else "") for k, v in inp.get("properties", {}).items()}
             rows.append({"id": op.get("operationId", ""), "method": meth.upper(), "path": p, "name": op.get("summary", ""), "group": (op.get("tags") or [""])[0], "fields": fields})
+# NH's notice of 2026-12-17 (nhplug.com, "잔고관련 API I/O 변경안내", balance_api_notice_1217.pdf): from 2026-12-20 the
+# overseas fractional and whole-share balances are one, quantities become decimals (double 21.6), and three requests
+# change. Applied here until nhplug-mcp's specs carry them; once they do, each step finds nothing to change.
+NH_1220 = {
+    "/gbstock/inquiry/v1/buyableAmount": {"add": {"orr_amt": "주문금액(금액주문)"}},
+    "/gbstock/inquiry/v1/unexecuted": {"rename": {"oss_sby_dit_cd": ("sby_dit_cd", "매매구분코드*")}},
+    "/gbstock/inquiry/v1/reservedInquiry": {"drop": ["oss_orr_knd_cd"], "add": {"qty_amt_dit_cd": "수량금액구분코드*(0 전체·1 수량주문·2 금액주문)"}},
+}
+NH_DECIMAL = ("/gbstock/inquiry/v1/buyableAmount", "/gbstock/inquiry/v1/unexecuted", "/gbstock/inquiry/v1/balance", "/gbstock/inquiry/v1/reservedInquiry")
+for r in rows:
+    ch = NH_1220.get(r["path"], {})
+    for old, (new, label) in ch.get("rename", {}).items():
+        if old in r["fields"]:
+            r["fields"] = {(new if k == old else k): (label if k == old else v) for k, v in r["fields"].items()}
+    for k in ch.get("drop", []):
+        r["fields"].pop(k, None)
+    for k, v in ch.get("add", {}).items():
+        r["fields"].setdefault(k, v)
+    if r["path"] in NH_DECIMAL and "소수점" not in r["name"]:
+        r["name"] += " (2026-12-20부터 소수점·온주 통합: 수량 소수 double)"
 save("nhplug.json", rows, version("dl-nhmcp/nhplug-mcp", "github.com/PLUG-OpenAPI/nhplug-mcp"))
 
 # KIS (koreainvestment/open-trading-api, examples_llm): identifiers only (ids, paths, names, parameter names)

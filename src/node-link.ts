@@ -167,7 +167,7 @@ export const SITE_FETCH = "browser.site_fetch";
 export interface SiteFetchJob {
   connector: string; site: string; login_check?: string; logged_in?: { text?: string; cookie?: string };
   templates: Record<string, string>; url: string; method: string; headers: Record<string, string>; body?: string; max_bytes: number;
-  login?: { url: string; click?: string[] };
+  login?: { url: string; click?: string[]; signed_out?: string };
 }
 
 /**

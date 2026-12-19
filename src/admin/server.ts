@@ -49,6 +49,7 @@ import { AttachError, keysOnHub, storeKeysOnHub } from "../attach/attach.js";
 import { fillAfterStore } from "../core/key-expiry-fill.js";
 import { validExtraRedirect } from "../server/oauth/clients.js";
 import { disconnect as endConnections } from "../server/oauth/disconnect.js";
+import { editPersonalToken, issuePersonalToken } from "../server/oauth/personal.js";
 import { NODE_PREFIX, type NodeRoutes } from "../server/node-routes.js";
 import type { JobHub } from "../server/jobs.js";
 import { PAIR_TTL_MS, type NodeStore } from "../server/nodes.js";
@@ -658,6 +659,7 @@ export function createAdmin(
       store: store ? { available: true } : { available: false, reason: storeDownReason(srv) },
       apps: (store?.grants() ?? []).map((g) => ({
         id: g.id, client: clientLabel(g), client_id: g.client_id, scope: g.scope, created: local(g.created), last_used: local(g.last_used),
+        ...(g.personal ? { personal: true as const, expires: local(g.expires!) } : {}),
       })),
       ...(restart.length ? { restart_to_apply: restart } : {}),
     };
@@ -680,6 +682,45 @@ export function createAdmin(
     });
     if (!r.ok) throw new HttpError(r.cause === "unknown_grant" ? 404 : 503, r.message);
     return r;
+  }
+
+  /**
+   * POST /api/remote/token {name, days?}: issues a personal token for an app that cannot sign in with OAuth. The
+   * answer carries the token once; nothing else ever shows it again. One oauth_token_issue audit record.
+   */
+  async function issueToken(srv: NonNullable<typeof o.server>, body: string, lang: Lang): Promise<{ ok: true; token: string; id: string; client: string; expires: string; mcp_url?: string }> {
+    const parsed = parseJson(body);
+    const keys = isPlain(parsed) ? Object.keys(parsed) : [];
+    if (!isPlain(parsed) || typeof parsed.name !== "string" || (parsed.days !== undefined && typeof parsed.days !== "number") || keys.some((k) => k !== "name" && k !== "days")) {
+      throw new HttpError(400, `The body must be {"name": "<app>", "days": <1-3650>} (days optional, default 365); nothing was issued.`);
+    }
+    const store = srv.oauth?.store;
+    if (!store) throw new HttpError(503, text(lang).storeDown.replace("{why}", storeDownReason(srv)));
+    const r = await issuePersonalToken(store, parsed.name, parsed.days as number | undefined, {
+      where: "on the admin page", session: ADMIN_SESSION, audit: core.audit, log: core.log,
+    });
+    if (!r.ok) throw new HttpError(r.cause === "bad_request" ? 400 : 503, r.message);
+    return {
+      ok: true, token: r.token, id: r.id, client: r.client, expires: local(r.expires),
+      ...(srv.publicBase === undefined ? {} : { mcp_url: `${srv.publicBase}${MCP_PATH}` }),
+    };
+  }
+
+  /** POST /api/remote/token/edit {grant, name?, days?}: renames a personal token or gives it a new expiry from now. */
+  async function editToken(srv: NonNullable<typeof o.server>, body: string, lang: Lang): Promise<{ ok: true; id: string; client: string; expires: string }> {
+    const p = parseJson(body);
+    const keys = isPlain(p) ? Object.keys(p) : [];
+    if (!isPlain(p) || typeof p.grant !== "string" || (p.name !== undefined && typeof p.name !== "string") || (p.days !== undefined && typeof p.days !== "number")
+      || keys.some((k) => k !== "grant" && k !== "name" && k !== "days")) {
+      throw new HttpError(400, `The body must be {"grant": "<id>", "name": "<app>", "days": <1-3650>} (name or days); nothing was changed.`);
+    }
+    const store = srv.oauth?.store;
+    if (!store) throw new HttpError(503, text(lang).storeDown.replace("{why}", storeDownReason(srv)));
+    const r = await editPersonalToken(store, p.grant, {
+      ...(p.name === undefined ? {} : { name: p.name as string }), ...(p.days === undefined ? {} : { days: p.days as number }),
+    }, { where: "on the admin page", session: ADMIN_SESSION, audit: core.audit, log: core.log });
+    if (!r.ok) throw new HttpError(r.cause === "bad_request" ? 400 : r.cause === "unknown_token" ? 404 : 503, r.message);
+    return { ok: true, id: r.id, client: r.client, expires: local(r.expires) };
   }
 
   // ---- server mode: attached PCs (design 6.5) ---------------------------------------------------------------------
@@ -1149,6 +1190,22 @@ export function createAdmin(
     }
 
     if (o.server && method === "GET" && path === "/api/remote") return safeJson(res, 200, remoteView(o.server));
+
+    if (o.server && method === "POST" && path === "/api/remote/token") {
+      const srv = o.server;
+      needFull();
+      needJson(req);
+      // Not through the redactor: the store registered the new token with it, and this answer is the one place the
+      // owner gets to see it. Every other field is the owner's own input or the hub's address.
+      return readBody(req).then((b) => issueToken(srv, b, lang)).then((r) => json(res, 200, r));
+    }
+
+    if (o.server && method === "POST" && path === "/api/remote/token/edit") {
+      const srv = o.server;
+      needFull();
+      needJson(req);
+      return readBody(req).then((b) => editToken(srv, b, lang)).then((r) => safeJson(res, 200, r));
+    }
 
     if (o.server && method === "POST" && path === "/api/remote/revoke") {
       const srv = o.server;

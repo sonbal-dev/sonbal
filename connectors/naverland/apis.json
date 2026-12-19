@@ -2295,33 +2295,43 @@
    "id": "realtor.advertisement",
    "method": "GET",
    "path": "/front-api/v1/realtor/advertisement",
-   "name": "중개사 광고 (read; from site JS)",
+   "name": "중개사 광고 (read; checked 2026-12-19)",
    "group": "realtor",
-   "fields": {}
+   "fields": {
+    "complexNumber": "단지번호*",
+    "advertisementRerankChannelType": "광고 순서 채널(예: property.complex.price)",
+    "tradeTypes[]": "거래유형(A1 매매 등)"
+   }
   },
   {
    "id": "realtor.advertisement.complex_pin.v2",
    "method": "GET",
    "path": "/front-api/v1/realtor/advertisement/complex-pin/v2",
-   "name": "중개사 광고 단지 핀 v2 (read; from site JS)",
+   "name": "중개사 광고 단지 핀 v2 (read; checked 2026-12-19)",
    "group": "realtor",
-   "fields": {}
+   "fields": {
+    "complexNumber": "단지번호*"
+   }
   },
   {
    "id": "realtor.advertisement.complex_top_banner",
    "method": "GET",
    "path": "/front-api/v1/realtor/advertisement/complex-top-banner",
-   "name": "중개사 광고 단지 상단 배너 (read; from site JS)",
+   "name": "중개사 광고 단지 상단 배너 (read; checked 2026-12-19)",
    "group": "realtor",
-   "fields": {}
+   "fields": {
+    "complexNumber": "단지번호*"
+   }
   },
   {
    "id": "realtor.advertisement.complex_tour",
    "method": "GET",
    "path": "/front-api/v1/realtor/advertisement/complex-tour",
-   "name": "중개사 광고 단지 투어 (read; from site JS)",
+   "name": "중개사 광고 단지 투어 (read; checked 2026-12-19)",
    "group": "realtor",
-   "fields": {}
+   "fields": {
+    "complexNumber": "단지번호*"
+   }
   },
   {
    "id": "realtor.articles",

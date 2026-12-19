@@ -243,6 +243,17 @@ describe("remote MCP endpoint: bearer tokens", () => {
     await client.close();
   });
 
+  it("a personal token opens a session like an OAuth token, labelled by its name; disconnecting it gets 401", async () => {
+    const h = await hub();
+    const { token, grant } = h.store.issuePersonal("Pickle", 30);
+    const { client, transport } = await sdkClient(h, token);
+    expect(await callText(client, "get", { connector: "echo2", path: "/hello" })).toMatchObject({ ok: true });
+    expect([...h.sessions][0]!.info.client).toBe("Pickle (personal)");
+    h.store.revokeGrant(grant.id);
+    expect((await ping(h, token, transport.sessionId!)).status).toBe(401);
+    await client.close();
+  });
+
   it("an unnamed client is labelled by its client_id", async () => {
     const h = await hub();
     const c = h.store.registerClient({ redirect_uris: [CALLBACK], kind: "dcr" });

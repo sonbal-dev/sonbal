@@ -205,6 +205,48 @@ describe("admin /remote page", () => {
     expect(records.every((r) => r.session.client === "admin" && r.result?.ok === true)).toBe(true);
   });
 
+  it("Issue a personal token: shown once, listed as a personal token, audited without the value, usable and disconnectable", async () => {
+    const h = await hub();
+    expect((await h.req("POST", "/api/remote/token", { json: { name: "Pickle", days: 30 } })).status).toBe(401);
+    const cookie = await h.cookie();
+    const r = await h.req("POST", "/api/remote/token", { headers: { cookie }, json: { name: "Pickle", days: 30 } });
+    expect(r.status).toBe(200);
+    const j = JSON.parse(r.body);
+    expect(j).toMatchObject({ ok: true, client: "Pickle (personal)", mcp_url: `${PUBLIC}/mcp`, expires: expect.any(String) });
+    expect(j.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(h.store.access(j.token)).toMatchObject({ client_id: "personal", grant: j.id });
+
+    const v = JSON.parse((await h.req("GET", "/api/remote", { headers: { cookie } })).body);
+    expect(v.apps).toEqual([expect.objectContaining({ id: j.id, client: "Pickle (personal)", personal: true, expires: j.expires })]);
+    expect(JSON.stringify(v)).not.toContain(j.token);
+    const page = (await h.req("GET", "/remote", { headers: { cookie } })).body;
+    expect(page).toContain('id="newtoken"');
+    expect(page).not.toContain(j.token);
+
+    const records = (await core.audit.query({ effect: "admin" })).filter((x) => x.tool === "oauth_token_issue");
+    expect(records.map((x) => x.note)).toEqual([`issued a personal token for Pickle (personal), valid 30 days, connection ${j.id}, on the admin page`]);
+    expect(JSON.stringify(await core.audit.query({}))).not.toContain(j.token);
+
+    const ed = await h.req("POST", "/api/remote/token/edit", { headers: { cookie }, json: { grant: j.id, name: "Pickle phone", days: 90 } });
+    expect(ed.status).toBe(200);
+    expect(JSON.parse(ed.body)).toMatchObject({ ok: true, id: j.id, client: "Pickle phone (personal)", expires: expect.any(String) });
+    expect(h.store.access(j.token)).toMatchObject({ grant: j.id });
+    expect((await core.audit.query({ effect: "admin" })).filter((x) => x.tool === "oauth_token_edit").map((x) => x.note))
+      .toEqual([`changed personal token ${j.id}: name Pickle phone, valid 90 days from now, on the admin page`]);
+    for (const json of [{ grant: j.id }, { grant: j.id, days: 0 }, { grant: "nope", name: "x" }, { name: "x" }]) {
+      expect((await h.req("POST", "/api/remote/token/edit", { headers: { cookie }, json })).status, JSON.stringify(json)).toBeGreaterThanOrEqual(400);
+    }
+    expect(page.includes('data-edit=') || (await h.req("GET", "/remote", { headers: { cookie } })).body.includes(`data-edit="${j.id}"`)).toBe(true);
+
+    expect((await h.req("POST", "/api/remote/revoke", { headers: { cookie }, json: { grant: j.id } })).status).toBe(200);
+    expect(h.store.access(j.token)).toBeUndefined();
+
+    for (const json of [{}, { name: "" }, { name: "x", days: 0 }, { name: "x", days: "30" }, { name: 5 }, { name: "x", days: 30, extra: 1 }]) {
+      expect((await h.req("POST", "/api/remote/token", { headers: { cookie }, json })).status, JSON.stringify(json)).toBe(400);
+    }
+    expect(h.store.grants()).toEqual([]);
+  });
+
   it("refuses a bad body, a foreign Origin and a non-JSON body; nothing is disconnected", async () => {
     const h = await hub();
     const a = connect(h.store, "Claude");
@@ -266,6 +308,24 @@ describe("server tokens (daemon side)", () => {
       ["cli", `disconnected Claude (${a.client_id}) from the CLI`],
       ["cli", `disconnected every connected app from the CLI (1 connection(s) ended: unnamed client (${b.client_id}))`],
     ]));
+  });
+
+  it("--new issues a personal token (default 365 days) and prints it once; the list marks it personal", async () => {
+    const owner = new OwnerAccount(core.paths, clock, core.log);
+    const store = await OAuthStore.open(core.paths, core.vault, core.redactor, clock, { access_s: 3600, refresh_days: 30 });
+    const cmd = serverCommands(owner, { store, publicBase: PUBLIC })["server-tokens"]!;
+    const made = (await cmd({ new: "Pickle" }, ctx())) as { token: string; id: string; client: string; expires: string; mcp_url: string };
+    expect(made).toMatchObject({ client: "Pickle (personal)", mcp_url: `${PUBLIC}/mcp` });
+    expect(Date.parse(made.expires) - clock.now()).toBe(365 * 86_400_000);
+    expect(store.access(made.token)).toMatchObject({ grant: made.id });
+    const listed = (await cmd({}, ctx())) as { grants: Array<Record<string, unknown>> };
+    expect(listed.grants).toEqual([expect.objectContaining({ id: made.id, personal: true, expires: made.expires })]);
+    await expect(Promise.resolve(cmd({ new: "x", days: 0 }, ctx()))).rejects.toBeInstanceOf(CliError);
+    await expect(Promise.resolve(cmd({ new: "x", revoke: made.id }, ctx()))).rejects.toBeInstanceOf(CliError);
+    expect(await cmd({ edit: made.id, name: "Pickle 2", days: 10 }, ctx())).toMatchObject({ id: made.id, client: "Pickle 2 (personal)" });
+    await expect(Promise.resolve(cmd({ edit: made.id }, ctx()))).rejects.toBeInstanceOf(CliError);
+    const notes = (await core.audit.query({ effect: "admin" })).filter((r) => r.tool === "oauth_token_issue").map((r) => r.note);
+    expect(notes).toEqual([`issued a personal token for Pickle (personal), valid 365 days, connection ${made.id}, from the CLI`]);
   });
 
   it("outside server mode, or with the token store unavailable, says why", async () => {

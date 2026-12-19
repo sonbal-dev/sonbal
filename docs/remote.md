@@ -289,6 +289,30 @@ docker compose exec sonbal node dist/cli.mjs server tokens --revoke-all         
 A disconnected app's next request is refused (401); it reconnects only by signing in and being approved again.
 Every approval and disconnection is in the audit log (`oauth_grant`, `oauth_revoke`).
 
+**Apps that cannot sign in with OAuth (personal tokens).** Some agents have no connector setting at all and can
+only send HTTP requests from a shell. For those, issue a personal token on the Remote page (**Issue a personal
+token**: an app name and 1-3650 days, default 365) or on the hub:
+
+```sh
+docker compose exec sonbal node dist/cli.mjs server tokens --new Pickle --days 365
+```
+
+The token is shown once. The app sends every MCP request to `<public_url>/mcp` with the header
+`Authorization: Bearer <token>`: first `initialize`, then its calls with the `Mcp-Session-Id` the hub returned.
+The token can use every tool, like a connected app, and the connection is listed as `<name> (personal)` with its
+expiry; **Disconnect** ends it at once. **Edit** (or `server tokens --edit <grant> [--name X] [--days N]` on the hub)
+renames it or gives it a new expiry counted from today, and the app keeps the same token. It has no refresh token:
+edit its days before it expires, or issue a new one. Issuing and editing are in the audit log as
+`oauth_token_issue` and `oauth_token_edit` (never the token itself). An attached PC can list the hub's connections
+with `sonbal server tokens`; issuing, editing and ending them stay on the hub. Requests from an app's servers still pass through your
+tunnel's bot rules (section 5).
+
+**An app whose connector form asks for a client ID.** Some apps do not register themselves (no dynamic client
+registration) and want a client ID typed in. Add the app's callback address to `server.oauth.extra_redirects`,
+restart the hub, register the app once from your PC with a `POST` to `<public_url>/oauth/register`
+(`{"client_name": "...", "redirect_uris": ["<callback>"], "token_endpoint_auth_method": "none"}`) and type the
+returned `client_id` into the app.
+
 ## 7. Troubleshooting
 
 **Admin page says the vault is locked, or `docker compose exec sonbal node dist/cli.mjs status` prints

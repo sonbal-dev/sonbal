@@ -28,6 +28,7 @@ import type { JobHub } from "../server/jobs.js";
 import { PAIR_TTL_MS, type NodeStore } from "../server/nodes.js";
 import { OwnerError, SETUP_CODE_TTL_MS, type OwnerAccount } from "../server/owner.js";
 import { disconnect } from "../server/oauth/disconnect.js";
+import { editPersonalToken, issuePersonalToken } from "../server/oauth/personal.js";
 import { clientLabel, type OAuthStore } from "../server/oauth/store.js";
 import { seal, SealError, sealContext, type TransportKey } from "../server/transport-key.js";
 import { credentialsOf, SITE_NS } from "../core/site.js";
@@ -789,15 +790,36 @@ export function serverCommands(
       if (!owner) throw notHub();
       const id = text(a, "revoke");
       const all = a.all === true;
-      if (id !== undefined && all) throw new CliError("Give either --revoke <grant> or --revoke-all, not both.");
+      const name = text(a, "new");
+      const editId = text(a, "edit");
+      if ([id !== undefined, all, name !== undefined, editId !== undefined].filter(Boolean).length > 1) throw new CliError("Give one of --new <name>, --edit <grant>, --revoke <grant> or --revoke-all.");
       const store = remote.store;
       if (!store) {
         throw new CliError(`Sign-in for apps is unavailable: ${remote.unavailable ?? "the token store did not open"}. It works again once the vault opens and the daemon restarts.`, [`${BRAND.cli} doctor`, `${BRAND.cli} logs`]);
       }
+      const iso = (ms: number): string => new Date(ms).toISOString();
+      if (editId !== undefined) {
+        const newName = text(a, "name");
+        const r = await editPersonalToken(store, editId, {
+          ...(newName === undefined ? {} : { name: newName }), ...(a.days === undefined ? {} : { days: Number(a.days) }),
+        }, { where: "from the CLI", session: { client: BRAND.cli, id: c.session.info.id, route: "cli" }, audit: c.core.audit, log: c.core.log });
+        if (!r.ok) throw new CliError(r.message, [`${BRAND.cli} server tokens`]);
+        return { id: r.id, client: r.client, expires: iso(r.expires) };
+      }
+      if (name !== undefined) {
+        const days = a.days === undefined ? undefined : Number(a.days);
+        const r = await issuePersonalToken(store, name, days, {
+          where: "from the CLI", session: { client: BRAND.cli, id: c.session.info.id, route: "cli" }, audit: c.core.audit, log: c.core.log,
+        });
+        if (!r.ok) throw new CliError(r.message, [`${BRAND.cli} server tokens --new <name> --days 365`]);
+        return { token: r.token, id: r.id, client: r.client, expires: iso(r.expires), ...(remote.publicBase === undefined ? {} : { mcp_url: `${remote.publicBase}/mcp` }) };
+      }
       if (id === undefined && !all) {
-        const iso = (ms: number): string => new Date(ms).toISOString();
         return {
-          grants: store.grants().map((g) => ({ id: g.id, client: clientLabel(g), scope: g.scope, created: iso(g.created), last_used: iso(g.last_used) })),
+          grants: store.grants().map((g) => ({
+            id: g.id, client: clientLabel(g), scope: g.scope, created: iso(g.created), last_used: iso(g.last_used),
+            ...(g.personal ? { personal: true, expires: iso(g.expires!) } : {}),
+          })),
           ...(remote.publicBase === undefined ? {} : { mcp_url: `${remote.publicBase}/mcp` }),
         };
       }
@@ -816,6 +838,8 @@ export interface PcCommandOptions {
   /** The logon autostart (default: the platform's runner, or the test-only fake that AUTOSTART_ENV selects). */
   autostart?: (core: Core) => AutostartRunner;
   fetch?: typeof fetch;
+  /** This daemon's server commands: what `server tokens` runs when the PC is not attached to a hub. */
+  server?: CliCommandTable;
   /** Ends this daemon's link to an earlier hub before attach stores a new device token (the daemon restarts after). */
   beforeSwitch?: () => void;
   /** The live link state for `hub-status` (the daemon passes it only while it runs attached; absent: not attached). */
@@ -1065,6 +1089,25 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
     "secret-expiry": routed("secret-expiry", (link, a) => hubCli(link, "secret-expiry", a)),
     "connector-list": plain("connector-list"),
     "connector-remove": plain("connector-remove"),
+    // On an attached PC: the hub's connected apps and personal tokens, listed only (changing them is the owner's, on
+    // the hub). Not attached, or on the hub itself, the server command answers as before.
+    ...(o.hubMode ? {} : {
+      async "server-tokens"(a: Record<string, unknown>, c: CliContext) {
+        const link = attachedLink(c.core, doFetch);
+        if (!link) {
+          const own = o.server?.["server-tokens"];
+          if (!own) throw new CliError(`This ${BRAND.product} is not running in server mode, so it has no owner password or connected apps.`);
+          return own(a, c);
+        }
+        if (a.new !== undefined || a.edit !== undefined || a.revoke !== undefined || a.all === true) {
+          throw new CliError(`Issuing, editing and ending connections is done on the hub's admin page (Remote) or with the hub's own CLI, not from an attached PC.`, [`${link.base}/remote`]);
+        }
+        try {
+          const r = await hubCli(link, "server-tokens", a);
+          return isPlain(r) ? { ...r, hub: link.base } : r;
+        } catch (e) { return hubError(e); }
+      },
+    }),
 
     "secret-set": routed("secret-set", async (link, a, c) => {
       const value = text(a, "value", true);

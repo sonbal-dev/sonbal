@@ -10,7 +10,11 @@ hosts:
   default: https://fin.land.naver.com
 session:
   site: https://fin.land.naver.com
-  login: { url: "https://nid.naver.com/nidlogin.login?url=https%3A%2F%2Ffin.land.naver.com%2F" }
+  # Signed-in paths (/auth/ in the path) answer 200 {"isSuccess":false,"detailCode":"1002","result":{"isLogin":false}} when
+  # signed out, not 401; public data needs no sign-in, so there is no logged_in check.
+  login: { url: "https://nid.naver.com/nidlogin.login?url=https%3A%2F%2Ffin.land.naver.com%2F", signed_out: '"isLogin":false' }
+  # fin.land answers 429 to every request that does not come from a browser page, so get/send use the tab by default.
+  default: true
 
 effects:
   - { match: { method: POST, path: "/front-api/v1/article/clusteredFavoriteArticles" }, effect: read }

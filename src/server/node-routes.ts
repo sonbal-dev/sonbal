@@ -71,7 +71,8 @@ export const NODE_CLI_ALLOWED: Readonly<Record<string, (args: Record<string, unk
   "plugin-add-bundled": () => true,
   "redaction-check": () => true,
   "server-nodes": (a) => a.revoke === undefined,
-  "server-tokens": (a) => a.revoke === undefined && a.all !== true,
+  // Listing only: issuing, editing and ending connections stay with the owner (admin page or the hub's own CLI).
+  "server-tokens": (a) => a.revoke === undefined && a.all !== true && a.new === undefined && a.edit === undefined,
   // The contents variants (plan ruling 3): key values sealed to this hub's transport key, files read on the PC.
   "secret-set-sealed": () => true,
   "secret-import-text": () => true,

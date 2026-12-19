@@ -24,8 +24,12 @@ export interface SiteSessionDecl {
   default?: boolean;
 }
 
-/** The sign-in steps: open `url` (a path of the site or a full address), press each `click` text in turn; no click: `url` is a sign-in form. */
-export interface SiteLoginDecl { url: string; click?: string[] }
+/**
+ * The sign-in steps: open `url` (a path of the site or a full address), press each `click` text in turn; no click: `url`
+ * is a sign-in form. `signed_out` is a text that, in an answer's body, means the tab is signed out (for a site that
+ * answers 200 with a "not signed in" body instead of 401).
+ */
+export interface SiteLoginDecl { url: string; click?: string[]; signed_out?: string }
 
 /** A template of a session header: where its value is read in the tab. */
 export const SITE_TEMPLATE = /\{\{\s*(cookie|local|session):([^{}\s]+)\s*\}\}/g;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.5 (2026-12-19)
+
 - Admin key list: a connector whose keys are all optional and none is stored shows "works without a key" instead of
   "key registered", and the list filters by state. The page entry box on a key page saves as soon as it changes. A key
   page lists the connector's profiles (accounts) with their account number's last four and a form to add one; a new

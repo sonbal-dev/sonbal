@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INSTRUCTIONS, instructionsFor } from "../../src/mcp/instructions.js";
+import { categoryInfo } from "../../src/connectors/categories.js";
 import { join } from "node:path";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import { testCore } from "../helpers/test-core.js";
@@ -8,55 +9,71 @@ const REAL = { builtinDir: join(__dirname, "..", "..", "connectors"), builtinMod
 
 const many = (n: number, keyed = false): Record<string, string> =>
   Object.fromEntries(Array.from({ length: n }, (_v, i) => [`zzconnector${i}.yaml`, `sonbal: 1\nid: zzconnector${i}\nkind: http\ntitle: Z ${i}\ncategory: extra\nhosts:\n  default: https://z${i}.example.test\n${keyed ? "credentials:\n  api_key: { label: API key, required: true }\nauth:\n  - { in: query, name: k, value: \"{{secret.api_key}}\" }\n" : ""}`]));
-const BUILTIN_CATEGORIES = ["crypto", "equity", "equity_kr", "korea", "macro"];
-const lineOf = (text: string, cat: string): string => text.split("\n").find((l) => l.startsWith(`${cat}:`)) ?? "";
+const BUILTIN_CATEGORIES = ["crypto", "equity", "equity_kr", "korea-portal", "korea-public", "korea-realestate", "korea-stats", "macro", "travel", "travel-info"];
+const lineOf = (text: string, cat: string): string => text.split("\n").find((l) => l.startsWith(`${cat} (`)) ?? "";
+const cats = (n: number): Record<string, string> =>
+  Object.fromEntries(Array.from({ length: n }, (_v, i) => [`zzcat${i}.yaml`, `sonbal: 1\nid: zzcat${i}\nkind: http\ntitle: A rather long connector title number ${i}\ncategory: own-category-${i}\nhosts:\n  default: https://c${i}.example.test\n`]));
 
 describe("server instructions: the connector directory", () => {
-  it("names every connector by category, marks those whose keys are missing, and tells how to learn more", async () => {
+  it("names every category with its count and what it covers, not the connectors, and the rule to call find(\"\")", async () => {
     const core = await testCore(REAL);
     const text = instructionsFor(core);
     expect(text.startsWith(INSTRUCTIONS.split("\n\nResults:")[0] ?? "")).toBe(true);
-    expect(text).toMatch(/Connectors here \(by category; \* = keys not registered yet/);
-    expect(text).toMatch(/\nmacro: [^\n]*\bfred\*/);           // fred needs a key the test home does not have
-    expect(text).toMatch(/\ncrypto: [^\n]*\bupbit\b(?!\*)/);   // public market data needs no key
-    for (const { def } of core.registry.list()) if (def.kind !== "bundle") expect(text, def.id).toContain(def.id);
+    expect(text).toContain('call find("") once');
+    expect(text).toContain("again when that list is out of context");
+    expect(text).toContain("find's description names every connector");
+    for (const cat of BUILTIN_CATEGORIES) expect(lineOf(text, cat), cat).toMatch(new RegExp(`^${cat} \\(\\d+[^)]*\\): \\w`));
+    expect(lineOf(text, "travel-info")).toContain("weather");
+    expect(lineOf(text, "macro")).toMatch(/need keys/);      // fred needs a key the test home does not have
+    const directory = text.slice(text.indexOf("Connectors by category"), text.indexOf("\n\nResults:"));
+    for (const id of ["fred", "upbit", "kbland", "trivago"]) expect(directory, id).not.toMatch(new RegExp(`\\b${id}\\b`));
     expect(text.length).toBeLessThanOrEqual(4096);
     await core.close();
   });
 
-  it("a PC answering on its own while its hub is out of reach marks no keys missing (they live on the hub) and says so", async () => {
+  it("a PC answering on its own while its hub is out of reach counts no keys missing (they live on the hub) and says so", async () => {
     const core = await testCore(REAL);
     const text = instructionsFor(core, { keysOnHub: true });
-    expect(text).not.toMatch(/\bfred\*/);                       // the PC's own vault is empty; the hub has the keys
-    expect(text).toMatch(/\nmacro: [^\n]*\bfred\b/);
+    expect(text).not.toMatch(/need keys/);
     expect(text).toContain("keys live on the hub");
     expect(text.length).toBeLessThanOrEqual(4096);
     await core.close();
   });
 
-  it("too many to name: those needing keys are counted, not named, and usable ones stay named", async () => {
-    const core = await testCore({ ...REAL, user: many(150, true) });
+  it("a user's own category is described by its connectors' titles, and loses that description first when out of room", async () => {
+    expect(categoryInfo("extra", ["Z 1", "Z 0"])).toBe("Z 0; Z 1");
+    expect(categoryInfo("extra", Array.from({ length: 40 }, (_v, i) => `Title ${i}`))).toMatch(/\.\.\.$/);
+    const core = await testCore({ ...REAL, user: many(3, true) });
     const text = instructionsFor(core);
+    expect(lineOf(text, "extra")).toMatch(/^extra \(3, 3 need keys\)/);
+    for (const cat of BUILTIN_CATEGORIES) expect(lineOf(text, cat), cat).toMatch(/\): \w/);
     expect(text.length).toBeLessThanOrEqual(4096);
-    expect(lineOf(text, "extra")).toBe("extra: +150 needing keys");
-    expect(lineOf(text, "crypto")).toContain("upbit");
-    for (const cat of BUILTIN_CATEGORIES) expect(lineOf(text, cat), cat).not.toBe("");
-    expect(text).toContain('All connectors: find("")');
     await core.close();
   });
 
-  it("still too many: every category keeps its line, with as many names as fit and a count of the rest", async () => {
+  it("many connectors do not grow the instructions: one line per category whatever the count", async () => {
     const core = await testCore({ ...REAL, user: many(400) });
     const text = instructionsFor(core);
-    expect(core.registry.list().length).toBeGreaterThan(400);
     expect(text.length).toBeLessThanOrEqual(4096);
-    for (const cat of [...BUILTIN_CATEGORIES, "extra"]) expect(lineOf(text, cat), cat).not.toBe("");
-    expect(lineOf(text, "extra")).toMatch(/\+\d+ more/);
-    expect(lineOf(text, "macro")).toMatch(/^macro: \w/);
-    expect(text).toContain('All connectors: find("")');
-    // the rest of the instructions is never cut
-    expect(text).toContain("More: help() lists topics");
+    expect(lineOf(text, "extra")).toMatch(/^extra \(400\)/);
+    for (const cat of BUILTIN_CATEGORIES) expect(lineOf(text, cat), cat).toMatch(/\): \w/);
+    expect(text).toContain("More: help() lists the topics");
     await core.close();
+  });
+
+  it("too many categories for their descriptions: they go one by one, categories and counts stay; past that only find(\"\")", async () => {
+    const some = await testCore({ ...REAL, user: cats(40) });
+    const a = instructionsFor(some);
+    expect(a.length).toBeLessThanOrEqual(4096);
+    for (const cat of BUILTIN_CATEGORIES) expect(lineOf(a, cat), cat).toMatch(/^\S+ \(\d+/);
+    for (let i = 0; i < 40; i++) expect(lineOf(a, `own-category-${i}`)).toBe(`own-category-${i} (1)`);   // a user's own go first
+    await some.close();
+    const lots = await testCore({ ...REAL, user: cats(400) });
+    const b = instructionsFor(lots);
+    expect(b.length).toBeLessThanOrEqual(4096);
+    expect(b).toContain('All connectors: find("")');
+    expect(b).toContain("More: help() lists the topics");
+    await lots.close();
   });
 
   it("connectors switched off in the config stay named, so the agent can say they exist", async () => {

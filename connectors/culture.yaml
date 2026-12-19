@@ -2,7 +2,7 @@ sonbal: 1
 id: culture
 kind: http
 title: "문화공공데이터광장 (한국문화정보원 Open API)"
-category: korea
+category: korea-public
 docs: https://www.culture.go.kr/data/openapi/openapiList.do
 notes: "Culture, tourism, performance, exhibition, library and heritage datasets of 문화체육관광부 and its agencies. Each dataset has an API ID shown on its page on culture.go.kr/data (e.g. API_CNV_061 문체부 추천 여행지): GET /openapi/<API ID>/request?numOfRows&pageNo plus the dataset's own conditions (keyword, ...; send a condition empty rather than leaving it out, as the provider asks). Ask for JSON with the Accept: application/json header (culture_data does). Message codes: 0000 ok, F2013 the service address failed, 9999 maintenance. Every dataset needs its own 활용신청 on culture.go.kr; the service key (서비스키) comes by e-mail. If a dataset has a different key from the others, keep it as another account profile."
 hosts:

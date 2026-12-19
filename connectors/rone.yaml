@@ -2,7 +2,7 @@ sonbal: 1
 id: rone
 kind: http
 title: "R-ONE (한국부동산원 부동산통계정보)"
-category: korea
+category: korea-realestate
 docs: https://www.reb.or.kr/r-one/portal/openapi/openApiIntroPage.do
 notes: "Official Korean housing and land statistics (주간·월간 아파트 매매·전세가격지수, 지가지수, 거래량, 임대동향...). Find a table with rone_tables (SttsApiTbl.do: STATBL_ID, STATBL_NM, DTACYCLE_CD cycle YY/HY/QY/MM/WK, DATA_START_YY, DATA_END_YY), its items and classes with rone_items (SttsApiTblItm.do), then values with rone_data (SttsApiTblData.do: STATBL_ID, DTACYCLE_CD, WRTTIME_IDTFR_ID period like 2026 / 202610 / 202650 for week 50, optional CLS_ID region class and ITM_ID item; rows CLS_NM, CLS_FULLNM, ITM_NM, DTA_VAL, UI_NM unit, WRTTIME_DESC). The answer is {<service>: [{head: [{list_total_count}, {RESULT}]}, {row: [...]}]}; raise pIndex while more rows remain (pSize at most 1000). Without a key the site answers a limited sample; register the free key (인증키) for full use. Type=json is added to every call."
 

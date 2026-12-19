@@ -2,7 +2,7 @@ sonbal: 1
 id: skopenapi
 kind: http
 title: "SK open API (TMAP, TMAP 대중교통)"
-category: korea
+category: korea-portal
 docs: https://openapi.sk.com/products/detail?svcSeq=4
 notes: "TMAP: GET /tmap/pois?version=1&searchKeyword=... (place search), /tmap/geo/fullAddrGeo?version=1&fullAddr=... (address to coordinates), /tmap/geo/reversegeocoding?version=1&lat&lon, /tmap/geo/coordconvert, /tmap/traffic, plus route APIs (POST /tmap/routes?version=1 and others). TMAP 대중교통: POST /transit/routes with JSON {startX, startY, endX, endY (WGS84 lon/lat as strings), count 1-10, lang 0 Korean / 1 English, format json, searchDttm yyyymmddhhmi; an empty searchDttm is refused with status 32} (transit_routes), and POST /transit/routes/sub for the summary only. TMAP TMS and 지오비전 퍼즐 (ending) are not used here. Every product must be added to the app in the SK open API dashboard; free quotas differ by product and calls beyond them may be billed (see each product's API 사용 요금). Errors come back as {error: {id, category, code, message}}."
 

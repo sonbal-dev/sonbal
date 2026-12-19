@@ -2,9 +2,9 @@ sonbal: 1
 id: datagokr
 kind: http
 title: "Public Data Portal (공공데이터포털, data.go.kr)"
-category: korea
+category: korea-public
 docs: https://www.data.go.kr/
-notes: "GET /<org id>/<service>/<operation>?..., e.g. /1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2?resultType=json&likeSrtnCd=005930&numOfRows=10 (금융위원회_주식시세정보). The FSC (금융위원회) KRX datasets that replace the KRX OPEN API have tools (stock_price, index_price, listed_items, product_price, bond_price, derivative_price, commodity_price); the ESG ones are plain paths: /1160100/GetESGIdxInfoService_V2/getESGIdxInfo_V2 (ESG indices), /1160100/GetESGPdInfoService_V2/getESGPrdInfo_V2 (ESG products), /1160100/GetCMSctBondInfoService_V2/getSocialBondStatus_V2 (social bonds, trDt). Common filters: basDt, beginBasDt, endBasDt, likeSrtnCd, isinCd, itmsNm, likeItmsNm. Since 2026-12-17 the FSC datasets are KOGL type 1 (source credit; commercial use allowed), per the KRX migration guide. Each service must be approved for the key on data.go.kr first. serviceKey is added from the Decoding key and percent-encoded exactly once (do not pass it yourself). Many services answer XML unless resultType=json (or _type=json) is given. Error code 30 = key not registered for the service, 22 = daily limit exceeded, 31 = key validity expired (renew the usage period on data.go.kr); XML OpenAPI_ServiceResponse error answers are reported as errors. all: true pages the FSC services (/1160100/...) by pageNo (100 rows per page unless numOfRows is given) until totalCount; other services answer in one page, and an XML answer comes back as its first page."
+notes: "GET /<org id>/<service>/<operation>?..., e.g. /1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2?resultType=json&likeSrtnCd=005930&numOfRows=10 (금융위원회_주식시세정보). The FSC (금융위원회) KRX datasets that replace the KRX OPEN API have tools (stock_price, index_price, listed_items, product_price, bond_price, derivative_price, commodity_price); the ESG ones are plain paths: /1160100/GetESGIdxInfoService_V2/getESGIdxInfo_V2 (ESG indices), /1160100/GetESGPdInfoService_V2/getESGPrdInfo_V2 (ESG products), /1160100/GetCMSctBondInfoService_V2/getSocialBondStatus_V2 (social bonds, trDt). Travel (checked 2026-12-19): /B551011/KorService2/searchKeyword2 and the other KorService2 operations (관광공사 국문 관광정보; MobileOS=ETC, MobileApp=Sonbal, _type=json; success code 0000); /1262000/TravelAlarmService2/getTravelAlarmList2 (여행경보) and /1262000/EntranceVisaService2/getEntranceVisaList2 (입국허가요건) (returnType=JSON, cond[country_iso_alp2::EQ]=JP); /B090041/openapi/service/SpcdeInfoService/getRestDeInfo (공휴일; solYear, solMonth, _type=json). Other travel datasets, each with its paths on data.go.kr/data/<id>/openapi.do: 15101753 관광공사 영문, 15101933 고캠핑, 15101914 관광사진, 15135102 반려동물 동반여행, 15101897 무장애 여행, 15128555 관광지 집중률 예측, 15128560 연관 관광지, 15101974 두루누비, 15101972 지역별 방문자수, 15076239 외교부 안전공지, 15076244 특별여행주의보 (service discontinued), 15075354 재외공관, 15084084 기상청 단기예보, 15059468 중기예보. Common filters: basDt, beginBasDt, endBasDt, likeSrtnCd, isinCd, itmsNm, likeItmsNm. Since 2026-12-17 the FSC datasets are KOGL type 1 (source credit; commercial use allowed), per the KRX migration guide. Each service must be approved for the key on data.go.kr first. serviceKey is added from the Decoding key and percent-encoded exactly once (do not pass it yourself). Many services answer XML unless resultType=json (or _type=json) is given. Error code 30 = key not registered for the service, 22 = daily limit exceeded, 31 = key validity expired (renew the usage period on data.go.kr); XML OpenAPI_ServiceResponse error answers are reported as errors. all: true pages the FSC services (/1160100/...) by pageNo (100 rows per page unless numOfRows is given) until totalCount; other services answer in one page, and an XML answer comes back as its first page."
 
 hosts:
   default: https://apis.data.go.kr
@@ -27,7 +27,7 @@ limits:
 errors:
   - { when: { contains: "<returnReasonCode>" }, message: "data.go.kr error (XML OpenAPI_ServiceResponse; returnReasonCode and returnAuthMsg are in data)" }
   - { when: { exists: OpenAPI_ServiceResponse.cmmMsgHeader }, message: "data.go.kr {{OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode}}: {{OpenAPI_ServiceResponse.cmmMsgHeader.returnAuthMsg}} ({{OpenAPI_ServiceResponse.cmmMsgHeader.errMsg}})" }
-  - { when: { exists: response.header.resultCode, not_in: { response.header.resultCode: ["00", "0", "000"] } }, message: "data.go.kr {{response.header.resultCode}}: {{response.header.resultMsg}}" }
+  - { when: { exists: response.header.resultCode, not_in: { response.header.resultCode: ["00", "0", "000", "0000"] } }, message: "data.go.kr {{response.header.resultCode}}: {{response.header.resultMsg}}" }
 # Gateway services page with pageNo and numOfRows; the JSON answer has response.body.{numOfRows, pageNo, totalCount, items.item}.
 # data.go.kr/data/15094808/openapi.do request table and Swagger model getStockPriceInfo_V2_response (checked 2026-11-18).
 # paths: the FSC (금융위원회, org 1160100) services, which share this layout; other services answer in one page.
@@ -143,3 +143,60 @@ tools:
     request:
       path: "/1160100/GetGeneralProductInfoService_V2/get{{kind}}PriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", isinCd: "{{isin}}", itmsNm: "{{name}}", likeItmsNm: "{{like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+  - name: apt_trades
+    description: "Official apartment sale prices from 국토교통부 아파트 매매 실거래가 (RTMS), one district and month: aptNm, umdNm (동), jibun, excluUseAr m², floor, dealAmount (만원, with commas), dealYear/dealMonth/dealDay, buildYear, dealingGbn, cdealType (cancelled when set). Rows in response.body.items.item; totalCount in response.body. region is the 5-digit 시군구 code (법정동코드 first five digits), e.g. 11680 강남구, 11650 서초구, 11710 송파구; kbland_regions or the 법정동코드 list gives others."
+    input:
+      region: { type: string, required: true, description: "LAWD_CD: 5-digit 시군구 code, e.g. 11680" }
+      month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611" }
+      rows: { type: integer, default: 1000, description: "numOfRows" }
+      page: { type: integer, default: 1, description: "pageNo" }
+    request:
+      path: "/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade"
+      params: { _type: json, LAWD_CD: "{{region}}", DEAL_YMD: "{{month}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+  - name: apt_rents
+    description: "Official apartment jeonse and monthly rent contracts from 국토교통부 아파트 전월세 실거래가 (RTMS), one district and month: aptNm, umdNm, excluUseAr m², floor, deposit (만원), monthlyRent (만원; 0 = jeonse), contractTerm, contractType (신규/갱신), preDeposit, preMonthlyRent, deal date. Rows in response.body.items.item. region is the 5-digit 시군구 code, as in apt_trades."
+    input:
+      region: { type: string, required: true, description: "LAWD_CD: 5-digit 시군구 code, e.g. 11680" }
+      month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611" }
+      rows: { type: integer, default: 1000, description: "numOfRows" }
+      page: { type: integer, default: 1, description: "pageNo" }
+    request:
+      path: "/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent"
+      params: { _type: json, LAWD_CD: "{{region}}", DEAL_YMD: "{{month}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+  - name: travel_alert
+    description: "Travel advisory levels from 외교부 여행경보 (Korean Ministry of Foreign Affairs): country_nm, country_iso_alp2, alarm_lvl (1 여행유의, 2 여행자제, 3 출국권고, 4 여행금지), region_ty (전체/일부), remark (which areas), written_dt. A country can have several rows (one per level and region). Rows in response.body.items.item. Special advisories (특별여행주의보) are not here: their data.go.kr service is discontinued (checked 2026-12-19); read https://www.0404.go.kr/travelAlert/apntStatus/specialTravelCutn with read_url."
+    input:
+      country: { type: string, description: "ISO 3166-1 alpha-2 code, e.g. JP; empty for every country" }
+      rows: { type: integer, default: 300, description: "numOfRows" }
+      page: { type: integer, default: 1, description: "pageNo" }
+    request:
+      path: "/1262000/TravelAlarmService2/getTravelAlarmList2"
+      params: { returnType: JSON, "cond[country_iso_alp2::EQ]": "{{country}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+  - name: entry_visa
+    description: "Entry requirements for Korean passport holders from 외교부 입국허가요건: country, visa-free stay and its conditions for ordinary, official and diplomatic passports, notes. Rows in response.body.items.item."
+    input:
+      country: { type: string, description: "ISO 3166-1 alpha-2 code, e.g. JP; empty for every country" }
+      rows: { type: integer, default: 300, description: "numOfRows" }
+      page: { type: integer, default: 1, description: "pageNo" }
+    request:
+      path: "/1262000/EntranceVisaService2/getEntranceVisaList2"
+      params: { returnType: JSON, "cond[country_iso_alp2::EQ]": "{{country}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+  - name: holidays
+    description: "Korean public holidays from 한국천문연구원 특일정보 (the official list, with substitute holidays): locdate YYYYMMDD, dateName, isHoliday. Rows in response.body.items.item (an object when one row). Other operations of the service (/B090041/openapi/service/SpcdeInfoService/getHoliDeInfo national days, get24DivisionsInfo solar terms, getSundryDayInfo) work with get."
+    input:
+      year: { type: string, required: true, description: "solYear, YYYY" }
+      month: { type: string, description: "solMonth, MM; empty for the whole year" }
+      rows: { type: integer, default: 100, description: "numOfRows" }
+    request:
+      path: "/B090041/openapi/service/SpcdeInfoService/getRestDeInfo"
+      params: { _type: json, solYear: "{{year}}", solMonth: "{{month}}", numOfRows: "{{rows}}" }
+  - name: tour_search
+    description: "Korean tourist attractions, restaurants, lodging, festivals and courses by keyword from 한국관광공사 국문 관광정보 (TourAPI KorService2): title, addr1, mapx/mapy (longitude/latitude), contentid, contenttypeid (12 sights, 14 culture, 15 festivals, 25 courses, 28 leisure, 32 lodging, 38 shopping, 39 food), firstimage, tel. Rows in response.body.items.item. Details, images and area-based lists are other KorService2 operations (detailCommon2, areaBasedList2, searchFestival2, searchStay2) with get and the same MobileOS/MobileApp/_type params."
+    input:
+      keyword: { type: string, required: true, description: "Search words, e.g. 경복궁" }
+      type: { type: string, description: "contentTypeId, e.g. 12 sights, 32 lodging, 39 food" }
+      rows: { type: integer, default: 20, description: "numOfRows" }
+      page: { type: integer, default: 1, description: "pageNo" }
+    request:
+      path: "/B551011/KorService2/searchKeyword2"
+      params: { MobileOS: ETC, MobileApp: Sonbal, _type: json, keyword: "{{keyword}}", contentTypeId: "{{type}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }

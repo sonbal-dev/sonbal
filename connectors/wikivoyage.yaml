@@ -1,0 +1,45 @@
+sonbal: 1
+id: wikivoyage
+kind: http
+title: Wikivoyage (travel guides, English edition)
+category: travel-info
+docs: https://en.wikivoyage.org/w/api.php
+notes: "No key. MediaWiki API at /w/api.php: action=query&list=search&srsearch=... (find a guide), action=query&prop=extracts&explaintext=1&titles=... (a guide's text: understand, get in, get around, see, do, eat, sleep, stay safe), action=parse&page=...&prop=sections. format=json and formatversion=2 are added. Text is CC BY-SA 4.0: credit Wikivoyage with the article's address."
+
+hosts:
+  default: https://en.wikivoyage.org
+
+defaults:
+  params: { format: json, formatversion: "2" }
+headers_allowed: []
+cache: { ttl: 3600 }
+limits:
+  enforce: "3/s"
+  documented: "No hard limit for reads; Wikimedia asks for serial requests and a descriptive User-Agent (meta.wikimedia.org/wiki/User-Agent_policy, checked 2026-12-19)."
+errors:
+  - { when: { exists: error.info }, message: "Wikivoyage {{error.code}}: {{error.info}}" }
+health: { path: /w/api.php, params: { action: query, meta: siteinfo } }
+
+tools:
+  - name: search
+    description: "Find Wikivoyage guides by words (city, region, country, park, itinerary). Returns titles to pass to guide."
+    input:
+      query: { type: string, required: true, description: "English words work best, e.g. Kyoto, Da Nang, Hokkaido" }
+      limit: { type: integer, default: 5 }
+    request:
+      path: /w/api.php
+      params: { action: query, list: search, srsearch: "{{query}}", srlimit: "{{limit}}" }
+    result:
+      rows: query.search
+      fields: [title, snippet, wordcount, timestamp]
+
+  - name: guide
+    description: "A Wikivoyage guide's full text as plain text (sections such as Understand, Get in, Get around, See, Do, Eat, Sleep, Stay safe). Long: follow page.next_offset."
+    input:
+      title: { type: string, required: true, description: "Exact title from search, e.g. Kyoto" }
+    request:
+      path: /w/api.php
+      params: { action: query, prop: extracts, explaintext: "1", titles: "{{title}}", redirects: "1" }
+    result:
+      rows: query.pages
+      fields: [title, extract]

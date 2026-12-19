@@ -8,8 +8,8 @@ import { INSTRUCTIONS } from "../../src/mcp/instructions.js";
 describe('help("hub")', () => {
   const text = HELP_TOPICS.hub!;
 
-  it("is listed in the instructions' topic list", () => {
-    expect(INSTRUCTIONS).toContain("accounts, hub, calls, browser, realtime, mcp; web-browsers and browser-commands for details).");
+  it("is named in the instructions' topic hint (help() lists every topic)", () => {
+    expect(INSTRUCTIONS).toContain("help() lists the topics (procedure, connector-format, approvals, hub, mcp, ...).");
   });
 
   it("quotes the standalone notice and names every machine-local config section", () => {

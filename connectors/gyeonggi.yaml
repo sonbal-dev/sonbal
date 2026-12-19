@@ -2,7 +2,7 @@ sonbal: 1
 id: gyeonggi
 kind: http
 title: "Gyeonggi Data Dream (경기데이터드림)"
-category: korea
+category: korea-public
 docs: https://data.gg.go.kr/portal/openapi/introPage.do
 notes: "GET /<service>?pIndex=<page>&pSize=<rows, at most 1000>&<filters>, e.g. /RegionMnyFacltStus?SIGUN_NM=수원시 (지역화폐 가맹점). Service names and their filter parameters (SIGUN_NM, SIGUN_CD, ...) are on each dataset's Open API tab on data.gg.go.kr. The answer is {<service>: [{head: [{list_total_count}, {RESULT: {CODE, MESSAGE}}, {api_version}]}, {row: [...]}]}; raise pIndex while pIndex*pSize < list_total_count. A top-level RESULT (INFO-200 no data, ERROR-290 bad key, ERROR-300 missing argument, ...) is reported as an error. Type=json is added to every call. Without a key the site answers only a few sample rows, so register the key."
 

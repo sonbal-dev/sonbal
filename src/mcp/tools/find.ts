@@ -1,5 +1,7 @@
 // find: word search over connector and tool names, titles, categories, notes and tool descriptions.
 import { searchCatalog } from "../../connectors/catalog.js";
+import { categoryInfo } from "../../connectors/categories.js";
+import { connectorIds, UPFRONT_DESCRIPTION_MAX } from "../instructions.js";
 import { loadMap, registrableDomain, searchMap, suggestedId } from "../../connectors/map.js";
 import type { Core } from "../../core/index.js";
 import type { ToolSpec } from "../toolset.js";
@@ -44,24 +46,37 @@ const API_RESULTS = 8;
 /** APIs of the map (no connector yet) shown after everything else. */
 const MAP_RESULTS = 5;
 
+const FIND_DESCRIPTION = "Search the available connectors and their tools by keywords (name, title, category, notes, tool descriptions), "
+  + "and the functions of the providers' own API lists (a broker's TR codes and paths; Korean or English words). "
+  + "Returns the best matches first with whether each is usable (keys registered). Follow with describe(connector). "
+  + "An empty query lists every connector by category, with its tools; category limits the answer to one category.";
+
 export function findTool(core: Core): ToolSpec {
   return {
     name: "find",
-    description: "Search the available connectors and their tools by keywords (name, title, category, notes, tool descriptions), "
-      + "and the functions of the providers' own API lists (a broker's TR codes and paths; Korean or English words). "
-      + "Returns the best matches first with whether each is usable (keys registered). Follow with describe(connector).",
+    description: FIND_DESCRIPTION,
     input: {
-      query: { type: "string", required: true, description: "Keywords, e.g. \"fred series\" or \"binance funding\". An empty query lists connectors." },
+      query: { type: "string", required: true, description: "Keywords, e.g. \"fred series\" or \"binance funding\". An empty query lists every connector." },
+      category: { type: "string", description: "Only this category, e.g. \"travel\" or \"korea-realestate\" (the server instructions list them). With an empty query: every connector of it." },
       kind: { type: "string", enum: ["connector", "tool", "api", "map"], description: "Only connectors, only tools, only functions from the connectors' API lists, or only public APIs with no connector yet (the API map). All by default." },
     },
     readOnly: true,
-    auditArgs: ["query", "kind"],
+    alwaysLoad: true,
+    describeMore: (c) => {
+      const head = "\nConnectors by category (* = keys not registered; describe(id) for paths and tools):";
+      const ids = connectorIds(c, UPFRONT_DESCRIPTION_MAX - FIND_DESCRIPTION.length - head.length - 1);
+      return ids ? `${head}${ids}` : "";
+    },
+    auditArgs: ["query", "kind", "category"],
     async handler(a, t) {
       const query = words(String(a.query));
       const kind = a.kind as "connector" | "tool" | "api" | "map" | undefined;
+      const only = typeof a.category === "string" && a.category !== "" ? a.category : undefined;
+      if (query.length === 0 && kind !== "tool" && kind !== "api" && kind !== "map") return listAll(core, only);
       const found: Entry[] = [];
       const exposed = core.registry.exposedTools();
       for (const c of core.registry.list()) {
+        if (only !== undefined && c.def.category !== only) continue;
         const id = c.def.id;
         const mine = exposed.filter((e) => e.id === id);
         const describe = (tool: string): string => c.module.tools?.[tool]?.description ?? "";
@@ -96,7 +111,7 @@ export function findTool(core: Core): ToolSpec {
         }
       }
       // A hub: tools of attached PCs' MCP servers, one entry per PC.
-      if (kind !== "connector" && kind !== "api" && kind !== "map" && query.length > 0) {
+      if (kind !== "connector" && kind !== "api" && kind !== "map" && query.length > 0 && only === undefined) {
         for (const rt of core.hubMcp?.tools(t.session.info) ?? []) {
           const r = score(query, [
             { label: "name", weight: 8, text: words(rt.name) }, { label: "description", weight: 3, text: words(rt.description) },
@@ -117,7 +132,7 @@ export function findTool(core: Core): ToolSpec {
       if (kind !== "connector" && kind !== "tool" && kind !== "map" && query.length > 0) {
         const raw = String(a.query);
         for (const c of core.registry.list()) {
-          if (!c.module.catalog?.length) continue;
+          if (!c.module.catalog?.length || (only !== undefined && c.def.category !== only)) continue;
           const usable = core.registry.usable(c.def.id);
           for (const h of searchCatalog(c.module.catalog, raw).slice(0, API_RESULTS)) {
             apis.push({
@@ -132,7 +147,7 @@ export function findTool(core: Core): ToolSpec {
       }
       // Public APIs with no connector yet (the API map): last, and only those whose provider has no connector.
       const mapped: Array<Record<string, unknown>> = [];
-      if ((kind === undefined || kind === "map") && query.length > 0) {
+      if ((kind === undefined || kind === "map") && query.length > 0 && only === undefined) {
         const have = new Set<string>();
         for (const c of core.registry.list()) for (const h of Object.values(c.def.hosts ?? {})) { try { have.add(registrableDomain(new URL(h).hostname)); } catch { /* not an address */ } }
         const hits = searchMap(String(a.query), have, loadMap());
@@ -151,3 +166,39 @@ export function findTool(core: Core): ToolSpec {
     },
   };
 }
+
+/**
+ * find(""): every connector, by category, with its tools and whether its keys are registered, and what each category
+ * covers. No cap: the server instructions only name categories and point here, so this is the agent's full list
+ * (a long answer comes in parts like any other).
+ */
+function listAll(core: Core, only: string | undefined): { ok: true; data: unknown } {
+  const exposed = core.registry.exposedTools();
+  const rows: Array<Record<string, unknown>> = [];
+  const titles = new Map<string, string[]>();
+  for (const c of core.registry.list()) {
+    const cat = c.def.category ?? "other";
+    if (only !== undefined && cat !== only) continue;
+    titles.set(cat, [...(titles.get(cat) ?? []), c.def.title]);
+    rows.push({
+      category: cat, id: c.def.id, title: c.def.title, usable: core.registry.usable(c.def.id),
+      ...(c.def.kind === "bundle" ? { kind: "bundle", members: c.def.members ?? [] } : {}),
+      tools: exposed.filter((e) => e.id === c.def.id).map((e) => e.name),
+    });
+  }
+  rows.sort((x, y) => String(x.category).localeCompare(String(y.category)) || String(x.id).localeCompare(String(y.id)));
+  const categories = Object.fromEntries([...titles].sort(([a], [b]) => a.localeCompare(b)).map(([cat, t]) => [cat, categoryInfo(cat, t)]));
+  const need = rows.filter((r) => r.usable === false).length;
+  return {
+    ok: true,
+    data: {
+      connectors: rows.length, categories, list: rows,
+      notes: [
+        ...(rows.length === 0 && only !== undefined ? [`No connector has category "${only}"; find("") lists the categories.`] : []),
+        ...(need ? [`${need} need keys (usable: false): secret_request(connector) opens the key entry page.`] : []),
+        "describe(connector) shows paths, examples and each tool's input; find(\"<words>\") searches tools and the providers' API lists.",
+      ],
+    },
+  };
+}
+

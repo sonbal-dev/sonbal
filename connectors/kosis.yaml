@@ -2,7 +2,7 @@ sonbal: 1
 id: kosis
 kind: http
 title: "KOSIS (국가통계포털, 국가데이터처)"
-category: korea
+category: korea-stats
 docs: https://kosis.kr/openapi/devGuide/devGuide_0201List.do
 notes: "Find a table with kosis_search (statisticsSearch.do, searchNm=...): it gives ORG_ID and TBL_ID. Then kosis_data (Param/statisticsParameterData.do) needs orgId, tblId, itmId (item, ALL for every item), objL1..objL8 (classification codes, ALL for all; objL1 required), prdSe (Y year, H half, Q quarter, M month, D day, IR irregular) and startPrdDe/endPrdDe (e.g. 202401) or newEstPrdCnt (latest N periods). The KOSIS table screen (LINK_URL) shows which classifications a table has. Rows: TBL_NM, C1..C8 and C1_NM.., ITM_ID, ITM_NM, UNIT_NM, PRD_SE, PRD_DE, DT (value), LST_CHN_DE. Lists: statisticsList.do?vwCd=MT_ZTITLE&parentListId=... format=json and jsonVD=Y are added to every call. Error answers {err, errMsg} (e.g. 30 no data, 31 too many cells: narrow the request) are reported as errors."
 

@@ -1,0 +1,13 @@
+sonbal: 1
+id: letsfg
+kind: mcp
+title: LetsFG (flights and hotels, search and booking)
+category: travel
+docs: https://letsfg.co
+transport: http
+url: https://letsfg.co/mcp
+list: ["*"]
+notes: "LetsFG's MCP server, signed in with the user's LetsFG account (oauth_connect): flight and hotel search across airlines and hotel sites, destination ideas, and booking on the user's behalf. Booking and payment tools spend the user's money: run them only when the user asks for that booking, after showing the price."
+limits:
+  enforce: "5/s"
+  documented: "No published limit for the MCP server (checked 2026-12-19); Sonbal spaces calls to 5 a second."

@@ -158,12 +158,36 @@ describe("page entry for connector keys", () => {
     expect((await post({ connector: "echo", values: {}, page_entry: true })).status).toBe(200);
   });
 
-  it("a save that does not change the box records no page entry line, and the page sends page_entry only on a change", async () => {
+  it("a save of keys records no page entry line; the box saves by itself on a change, with no key values", async () => {
     const r = await post({ connector: "echo", values: { token: "fakeEchoToken123456" } });
     expect(JSON.parse(r.body).stored).toEqual(["echo.default.token"]);
     const page = (await get("/secrets/echo")).body;
     expect(page).toContain('data-initial="false"');
-    expect(page).toMatch(/pe\.checked\s*!==\s*\(pe\.dataset\.initial === "true"\)/);
+    expect(page).toMatch(/peBox\.addEventListener\("change"/);
+    expect(page).toContain('id="pe_out"');
+    // What the box sends: page_entry with empty values.
+    const on = await post({ connector: "echo", values: {}, page_entry: true });
+    expect(on.status).toBe(200);
+    expect(core.vault.kvGet("_page_entry", "echo")?.value).toBe("on");
+    const same = await post({ connector: "echo", values: {}, page_entry: true });
+    expect(same.status).toBe(200);
+    const off = await post({ connector: "echo", values: {}, page_entry: false });
+    expect(off.status).toBe(200);
+    expect(core.vault.kvGet("_page_entry", "echo")).toBeUndefined();
+  });
+
+  it("the key page lists the connector's profiles with their account number's last four, and a form to add one", async () => {
+    await post({ connector: "echo", values: { token: "fakeEchoToken123456" } });
+    await post({ connector: "echo", profile: "second", values: { token: "fakeEchoToken654321" } });
+    const page = (await get("/secrets/echo")).body;
+    expect(page).toContain('href="/secrets/echo?profile=second"');
+    expect(page).toMatch(/<form method="get" action="\/secrets\/echo">/);
+  });
+
+  it("the key list tells a connector usable without its optional key from one whose key is registered, and can filter", async () => {
+    const page = (await get("/")).body;
+    expect(page).toContain('name="kf"');
+    expect(page).toMatch(/<tr data-state="(registered|optional|missing|none)">/);
   });
 
   it("no tool writes _page_entry: the namespace is internal to the kv store", async () => {

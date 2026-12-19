@@ -257,7 +257,7 @@ describe("core tools (use)", () => {
 });
 
 describe("core tools (details)", () => {
-  it("find: kind filter, tools, usable flag and the 20 item cap", async () => {
+  it("find: kind filter, tools, usable flag; an empty query lists every connector", async () => {
     const tools = data(await call("find", { query: "ping", kind: "tool" }));
     expect(tools.length).toBeGreaterThan(0);
     expect(tools.every((x: { type: string }) => x.type === "tool")).toBe(true);
@@ -266,8 +266,28 @@ describe("core tools (details)", () => {
     expect(conn[0]).toMatchObject({ type: "connector", id: "echo", usable: false });
     expect(conn[0].tools).toContain("echo_ping");
     expect(typeof conn[0].why).toBe("string");
-    expect(data(await call("find", { query: "" })).length).toBeLessThanOrEqual(20);
+    const all = data(await call("find", { query: "" }));
+    expect(all.connectors).toBe(all.list.length);
+    expect(all.list.map((x: { id: string }) => x.id)).toContain("echo");
+    expect(all.list.find((x: { id: string }) => x.id === "echo").tools).toContain("echo_ping");
     expect(data(await call("find", { query: "zzzznothing" }))).toEqual([]);
+  });
+
+  it("find: an empty query lists every connector by category with what each category covers; category narrows it", async () => {
+    const all = data(await call("find", { query: "" }));
+    expect(all.list.length).toBeGreaterThan(20);
+    expect(all.categories["travel-info"]).toContain("weather");
+    expect(all.list.map((x: { category: string }) => x.category)).toEqual([...all.list.map((x: { category: string }) => x.category)].sort());
+    const one = data(await call("find", { query: "", category: "travel-info" }));
+    expect(one.list.map((x: { id: string }) => x.id)).toEqual(["nagerdate", "openmeteo", "restcountries", "wikivoyage"]);
+    expect(Object.keys(one.categories)).toEqual(["travel-info"]);
+    expect(one.list.find((x: { id: string }) => x.id === "openmeteo").tools).toContain("openmeteo_forecast");
+    const words = data(await call("find", { query: "holidays", category: "travel-info" }));
+    expect(words.length).toBeGreaterThan(0);
+    expect(words.every((x: { category?: string }) => x.category === "travel-info")).toBe(true);
+    const none = data(await call("find", { query: "", category: "no-such-category" }));
+    expect(none.list).toEqual([]);
+    expect(none.notes.join(" ")).toContain('No connector has category "no-such-category"');
   });
 
   it("describe: shape, tools with effect, examples; unknown connector fails", async () => {

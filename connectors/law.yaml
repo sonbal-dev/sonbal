@@ -2,7 +2,7 @@ sonbal: 1
 id: law
 kind: http
 title: "국가법령정보 공동활용 (법제처 Open API)"
-category: korea
+category: korea-public
 docs: https://open.law.go.kr/LSO/openApi/guideList.do
 notes: "Korean statutes, administrative rules, local ordinances, court precedents, Constitutional Court decisions, legal interpretations, treaties and legal terms. law_search (GET /DRF/lawSearch.do) lists by target: law 현행법령, eflaw 시행일 법령, admrul 행정규칙, ordin 자치법규, prec 판례, detc 헌재결정례, expc 법령해석례, decc 행정심판례, trty 조약, lstrm 법령용어, elaw 영문법령 (and committee targets on the guide); query searches names (search=2 searches the body). law_get (GET /DRF/lawService.do) returns one item by ID (or MST for laws). The key is the OC value chosen at sign-up, and every call must come from the server IP or domain registered for it on open.law.go.kr (마이페이지 > API 신청 정보): otherwise the answer is {result: 사용자 정보 검증에 실패하였습니다}. Cite 법제처 국가법령정보센터 as the source; legal effect is the official gazette's."
 hosts:

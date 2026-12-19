@@ -1127,7 +1127,15 @@ export function createAdmin(
           ...(st.connected && st.connected_at ? { detail: `${st.connected_at.slice(0, 10)}${st.scopes?.length ? ` · ${st.scopes.join(" ")}` : ""}` } : {}),
         };
       }
-      return html(res, 200, (n) => secretPage(lang, { connector: id, title: def.title, profile: shown, fields, ...(seal ? { seal } : {}), lanOnly, ...(pageEntry !== undefined ? { pageEntry } : {}), ...(signIn ? { signIn } : {}) }, n));
+      // The connector's profiles, each with its non-secret fields (an account number, masked but for its last four).
+      const profiles = id === SITE_NS ? undefined : [...new Set([DEFAULT_PROFILE, ...have.map((e) => e.profile)])].sort((x, y) => (x === DEFAULT_PROFILE ? -1 : y === DEFAULT_PROFILE ? 1 : x.localeCompare(y)))
+        .map((name) => {
+          const shownFields = Object.entries(def.credentials).filter(([f, c]) => c.secret === false && f !== "key_expires")
+            .map(([f]) => have.find((e) => e.profile === name && e.field === f)).filter((e): e is NonNullable<typeof e> => e !== undefined)
+            .map((e) => { const v = core.vault.resolveField(id, name, e.field)?.value ?? ""; return `${e.field} ${v.length > 4 ? `…${v.slice(-4)}` : v}`; });
+          return { name, ...(shownFields.length ? { detail: shownFields.join(", ") } : {}) };
+        });
+      return html(res, 200, (n) => secretPage(lang, { connector: id, title: def.title, profile: shown, fields, ...(seal ? { seal } : {}), lanOnly, ...(pageEntry !== undefined ? { pageEntry } : {}), ...(signIn ? { signIn } : {}), ...(profiles ? { profiles } : {}) }, n));
     }
 
     if (method === "GET" && path === "/approvals") return safeHtml(res, 200, (n) => approvalsPage(lang, queue(), n, full, o.server !== undefined));

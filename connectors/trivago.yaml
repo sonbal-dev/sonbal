@@ -1,0 +1,13 @@
+sonbal: 1
+id: trivago
+kind: mcp
+title: trivago (hotel metasearch, price comparison)
+category: travel
+docs: https://www.trivago.com
+transport: http
+url: https://mcp.trivago.com/mcp
+list: ["*"]
+notes: "trivago's own MCP server, no key: hotel search around coordinates (radius search, preferred) or by name, with prices from many booking sites, and monthly price trends of a destination. Pass country: KR, currency: KRW, language: KO_KR for Korean users. Prices change; booking happens on the provider's site."
+limits:
+  enforce: "5/s"
+  documented: "No published limit for the MCP server (checked 2026-12-19); Sonbal spaces calls to 5 a second."

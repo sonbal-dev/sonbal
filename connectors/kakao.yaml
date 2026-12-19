@@ -2,7 +2,7 @@ sonbal: 1
 id: kakao
 kind: http
 title: "Kakao (Daum 검색·카카오맵 로컬·카카오 로그인 API)"
-category: search
+category: korea-portal
 docs: https://developers.kakao.com/docs/ko/daum-search/dev-guide
 notes: "Daum search: GET /v2/search/web|blog|cafe|vclip|image?query=...&sort=accuracy|recency&page&size, and /v3/search/book (target=title|isbn|publisher|person). Kakao Map local: /v2/local/search/address.json?query=<address> (address to coordinates), /v2/local/search/keyword.json?query=...&x&y&radius (places), /v2/local/geo/coord2address.json?x=<lon>&y=<lat>, /v2/local/search/category.json?category_group_code=... Answers are {meta: {total_count, pageable_count, is_end}, documents: [...]}; raise page while meta.is_end is false. Use the app's REST API key; for local APIs turn on 카카오맵 in the app settings. Sign-in APIs (the user's own Kakao account, after oauth_connect(kakao); host kapi.kakao.com): GET /v2/user/me (profile), GET /v2/api/calendar/calendars, GET /v2/api/calendar/events?calendar_id=primary&from&to (UTC RFC3339), POST /v2/api/calendar/create/event (form calendar_id, event JSON), POST /v1/api/calendar/create/task, GET /v1/api/calendar/tasks?from=<yyyyMMdd>&to=<yyyyMMdd> (both required), POST /v2/api/talk/memo/default/send (form template_object JSON, a message to the user's own KakaoTalk), GET /v1/api/talk/friends (needs Kakao review; before review it answers 403 unless the friends are members of the app team). The app needs 카카오 로그인 on, the consent items (talk_message, talk_calendar, talk_calendar_task, ...) set, the REST API key's 리다이렉트 URI set to describe(kakao).oauth.callback_url, and its client secret (카카오 로그인) entered here. Calendar times are 5-minute steps in UTC; an access token lasts about 6 hours."
 

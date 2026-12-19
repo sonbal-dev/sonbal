@@ -373,8 +373,8 @@ describe("help and instructions", () => {
   it("the instructions say to use read_url rather than curl, and to read one page of a site at a time (ruling R4)", async () => {
     const { HELP_TOPICS } = await import("../../src/mcp/help.js");
     const { INSTRUCTIONS } = await import("../../src/mcp/instructions.js");
-    expect(INSTRUCTIONS).toContain("Use read_url, not curl or another HTTP client, for pages, files and a site's JSON endpoints");
-    expect(INSTRUCTIONS).toContain("it waits its turn per site, and it stops requesting a site that blocked this network");
+    expect(INSTRUCTIONS).toContain("not curl or another HTTP client, for pages, files and JSON endpoints");
+    expect(INSTRUCTIONS).toContain("it paces each site and stops hitting one that blocked this network");
     expect(INSTRUCTIONS).toContain("One page of a site at a time.");
     expect(HELP_TOPICS.web).toContain("one request at a time per site");
     expect(HELP_TOPICS.web).toContain("blocked this network");

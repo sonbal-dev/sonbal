@@ -2,7 +2,7 @@ sonbal: 1
 id: naverland
 kind: http
 title: "네이버페이 부동산 (단지·매물·실거래가·시세; unofficial, signed-in Chrome)"
-category: korea
+category: korea-realestate
 docs: https://fin.land.naver.com/
 notes: "Unofficial: Naver has no public API for real estate; these are the addresses the fin.land.naver.com pages themselves read (/front-api/v1/...), which may change without notice. Every tool is sent from a fin.land.naver.com tab of the user's own Chrome (their Naver sign-in and cookies; signed out, Sonbal signs in on nid.naver.com with Chrome's saved password and sends again), one request at a time; a 429, a bot check or a block stops and is reported, never retried. Start with naverland_search (complexNumber, type), then naverland_complex (평형 numbers: pyeong), naverland_listing_stats, naverland_listings (매물, cursor paging), naverland_article (one 매물 in full), naverland_trades (실거래가), naverland_prices (시세 추이 from 한국부동산원 kab, KB kbstar, 부동산뱅크 neonet), naverland_price_now, naverland_area_listings (매물 in a map box, any 매물 종류), naverland_redevelopment, naverland_realtors. Prices are in 원 (KB is 만원). Codes: tradeType A1 매매, B1 전세, B2 월세, B3 단기임대; realEstateType A01 아파트, A02 오피스텔, A04 재건축, B01 분양권, C01 원룸, C02 빌라, C03 단독·다가구, D01~D03 상가·사무실, E01~E03 토지·공장, F01 재개발. describe(naverland, search) lists every other address seen in the site (apis.json); call them with get(\"naverland\", \"/front-api/v1/...\")."
 

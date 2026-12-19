@@ -2,7 +2,7 @@ sonbal: 1
 id: indexgo
 kind: http
 title: "Indicator Nuri (지표누리, e-나라지표, 국가데이터처)"
-category: korea
+category: korea-stats
 docs: https://www.index.go.kr/unity/openApi/openApiMenual.do
 notes: "GET /unity/openApi/stblUserShow.do?statsCode=<table code>&ixCode=<indicator code>&period=2012:2017 returns one indicator table as SDMX XML (the user key idntfcId is added). /unity/openApi/meanAnaly.do?ixCode=... returns the indicator's meaning and analysis. Indicator and table codes are on each indicator page of index.go.kr (e-나라지표, 사회지표 and others). The key needs approval on index.go.kr; it is valid 12 months, renewed once for a year (a test-purpose key: 1 month). Terms: cite 지표누리 and 국가데이터처 as the source."
 

@@ -1,0 +1,13 @@
+sonbal: 1
+id: tineo
+kind: mcp
+title: Tineo (trip itineraries, Airbnb, hotel and flight prices)
+category: travel
+docs: https://tineo.ai
+transport: http
+url: https://api.tineo.ai/mcp/claude
+list: ["*"]
+notes: "Tineo's MCP server, signed in with the user's Tineo account (oauth_connect): the user's trips and itineraries (flights, hotels, activities, checklists, expenses, sharing), importing bookings, flight status, hotel and Google Flights price search, Airbnb search, attractions, tours, weather and packing lists."
+limits:
+  enforce: "5/s"
+  documented: "No published limit for the MCP server (checked 2026-12-19); Sonbal spaces calls to 5 a second."

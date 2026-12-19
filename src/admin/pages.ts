@@ -11,7 +11,11 @@ export const langOf = (acceptLanguage: string | undefined): Lang => (/^\s*ko/i.t
 const T = {
   en: {
     keyExpires: "keys expire {date} ({n} days left)", keyExpired: "keys expired {date}",
-    keys: "Keys", notices: "Notices", none: "Nothing yet.", available: "Ready", needsKey: "Needs a key", registered: "Key registered",
+    keys: "Keys", notices: "Notices", none: "Nothing yet.", available: "No key needed", needsKey: "Needs a key", registered: "Key registered",
+    optionalNoKey: "Works without a key (optional key not entered)", filterAll: "All", filterRegistered: "Key registered", filterOptional: "Works without a key",
+    filterMissing: "Key missing", filterLabel: "Show", pageEntrySaved: "Saved: on", pageEntryOffSaved: "Saved: off", pageEntryAuto: "Saved as soon as you change it.",
+    profilesTitle: "Profiles (accounts)", profilesHint: "Another account: type a new profile name and save only what differs (an account number, say). Fields left empty use the default profile's values when both use the same server.",
+    profilesOpen: "Open", profilesAdd: "Add a profile", profilesNone: "Only the default profile so far.",
     noKey: "No key", enter: "Enter keys", notRegistered: "Not registered", regd: "Registered", profile: "Profile (account)",
     profileHint: "Letters, digits, \"_\" and \"-\". Use the default for your main account.", save: "Save", saving: "Saving...",
     saved: "Saved. You can close this page and tell your assistant to retry.", failed: "Could not save", back: "Back to the list",
@@ -140,7 +144,11 @@ const T = {
   },
   ko: {
     keyExpires: "키 만료 {date} ({n}일 남음)", keyExpired: "키 만료됨 {date}",
-    keys: "키", notices: "알림", none: "아직 없습니다.", available: "사용 가능", needsKey: "키 필요", registered: "키 등록됨",
+    keys: "키", notices: "알림", none: "아직 없습니다.", available: "키 필요 없음", needsKey: "키 필요", registered: "키 등록됨",
+    optionalNoKey: "키 없이 사용 중 (선택 키 미입력)", filterAll: "전체", filterRegistered: "키 등록됨", filterOptional: "키 없이 사용", filterMissing: "키 없음·부족",
+    filterLabel: "보기", pageEntrySaved: "저장됨: 켜짐", pageEntryOffSaved: "저장됨: 꺼짐", pageEntryAuto: "바꾸면 바로 저장됩니다.",
+    profilesTitle: "프로필(계정·계좌)", profilesHint: "다른 계좌·계정은 새 프로필 이름을 적고 다른 값(예: 계좌번호)만 저장하면 됩니다. 비워 둔 칸은 같은 서버를 쓰는 한 default 프로필의 값을 씁니다.",
+    profilesOpen: "열기", profilesAdd: "프로필 추가", profilesNone: "아직 default 프로필만 있습니다.",
     noKey: "키 없음", enter: "키 입력", notRegistered: "등록 안 됨", regd: "등록됨", profile: "프로필(계정)",
     profileHint: "영문, 숫자, \"_\", \"-\"만 쓸 수 있습니다. 주 계정은 default로 둡니다.", save: "저장", saving: "저장하는 중...",
     saved: "저장했습니다. 이 창을 닫고 어시스턴트에게 다시 시도하라고 말하세요.", failed: "저장하지 못했습니다", back: "목록으로",
@@ -385,6 +393,19 @@ for (const b of document.querySelectorAll("button[data-plugin], button[data-mcp]
 `;
 
 /** `sites`: the stored site sign-ins (names and the fields they hold, never values). */
+/** The key list's filter: all, keys registered, working without a key, key missing (FILTER_SCRIPT applies it). */
+function filterBar(t: (typeof T)[Lang]): string {
+  const opts: Array<[string, string]> = [["all", t.filterAll], ["registered", t.filterRegistered], ["optional", t.filterOptional], ["missing", t.filterMissing], ["none", t.available]];
+  return `<p class="opt" role="radiogroup" aria-label="${esc(t.filterLabel)}">${esc(t.filterLabel)}: `
+    + opts.map(([v, l], i) => `<label><input type="radio" name="kf" value="${v}"${i === 0 ? " checked" : ""}> ${esc(l)}</label>`).join(" ") + `</p>`;
+}
+const FILTER_SCRIPT = `
+for (const r of document.querySelectorAll('input[name="kf"]')) r.addEventListener("change", () => {
+  const v = document.querySelector('input[name="kf"]:checked').value;
+  for (const tr of document.querySelectorAll("#keys tr")) tr.hidden = v !== "all" && tr.dataset.state !== v;
+});
+`;
+
 export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], nonce: string, pending = 0, warning?: string, hub = false, sites: SiteRow[] = [], plugins: PluginRow[] = [], grants: Array<{ key: string; text: string }> = []): string {
   const t = T[lang];
   // Keys about to expire or expired come first, so they are seen.
@@ -395,15 +416,18 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
       const line = e.state === "expired" ? t.keyExpired.replace("{date}", e.date) : t.keyExpires.replace("{date}", e.date).replace("{n}", String(e.days_left));
       return `<br><span class="bad">${esc(who + line)}</span>`;
     }).join("");
-    const state = !r.needsKeys ? `<span class="mut">${esc(t.available)}</span>`
-      : r.usable ? `<span class="ok">${esc(t.registered)}</span>`
+    // A connector whose keys are all optional is usable with none stored: that is not "registered".
+    const kind = !r.needsKeys ? "none" : r.usable && r.hasKeys ? "registered" : r.usable ? "optional" : "missing";
+    const state = kind === "none" ? `<span class="mut">${esc(t.available)}</span>`
+      : kind === "registered" ? `<span class="ok">${esc(t.registered)}</span>`
+      : kind === "optional" ? `<span class="mut">${esc(t.optionalNoKey)}</span>`
       : r.hasKeys ? `<span class="bad">${esc(t.needsKey)}</span>` : `<span class="mut">${esc(t.noKey)}</span>`;
     const action = r.needsKeys ? `<a href="/secrets/${encodeURIComponent(r.id)}">${esc(t.enter)}</a>` : "";
     const m = r.mcp;
     const mcp = m === undefined ? ""
       : `<br><span class="mut">${esc(t.mcpServer)}: ${esc(m.state)}, ${m.tools} ${esc(t.mcpTools)}</span>${m.error ? ` <span class="bad">${esc(m.error)}</span>` : ""}`
         + (m.waits ? ` <span class="mut">${esc(t.mcpWaits)}</span> <button type="button" data-mcp="${esc(r.id)}">${esc(t.mcpConfirm)}</button>` : "");
-    return `<tr><td><strong>${esc(r.id)}</strong> <span class="mut">${esc(r.title)}</span>${mcp}</td><td>${state}${exp}</td><td>${action}</td></tr>`;
+    return `<tr data-state="${kind}"><td><strong>${esc(r.id)}</strong> <span class="mut">${esc(r.title)}</span>${mcp}</td><td>${state}${exp}</td><td>${action}</td></tr>`;
   }).join("");
   const ns = notices.length === 0 ? `<p class="mut">${esc(t.none)}</p>`
     : `<table>${notices.map((n) => `<tr><td class="mut">${esc(n.ts)}</td><td>${esc(n.message)}</td></tr>`).join("")}</table>`;
@@ -422,7 +446,7 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
     + `<td><button type="button" data-grant="${esc(g.key)}" data-allow="1">${esc(t.grantAllow)}</button> <button type="button" data-grant="${esc(g.key)}" data-allow="0">${esc(t.grantDeny)}</button></td></tr>`).join("")}</table>`;
   const waiting = plugins.some((x) => x.waits) || rows.some((r) => r.mcp?.waits === true) || grants.length > 0;
   const out = waiting ? `<p id="pl-out" role="status" data-failed="${esc(t.pluginFailed)}"></p>` : "";
-  return layout(lang, t.keys, `<h1>${esc(BRAND.product)}</h1>${warn}${nav(lang, "/", pending, hub)}<h2>${esc(t.keys)}</h2><table>${trs}</table>${grantSection}${pluginSection}${out}${siteSection}<h2>${esc(t.notices)}</h2>${ns}`, nonce, withSignOut(waiting ? PLUGINS_SCRIPT : "", hub));
+  return layout(lang, t.keys, `<h1>${esc(BRAND.product)}</h1>${warn}${nav(lang, "/", pending, hub)}<h2>${esc(t.keys)}</h2>${filterBar(t)}<table id="keys">${trs}</table>${grantSection}${pluginSection}${out}${siteSection}<h2>${esc(t.notices)}</h2>${ns}`, nonce, withSignOut(FILTER_SCRIPT + (waiting ? PLUGINS_SCRIPT : ""), hub));
 }
 
 /** `prefill`: the starting text of a non-secret field. `multiline`: a text area (one value per line). */
@@ -474,6 +498,21 @@ async function sealAll(connector, values) {
     return sealed;
   } catch (err) { fail(form.dataset.sealfailed + " (" + err + ")."); return undefined; }
 }
+// The page entry box saves by itself: a change is sent at once, with no key values.
+const peBox = document.getElementById("page_entry"), peOut = document.getElementById("pe_out");
+if (peBox) peBox.addEventListener("change", async () => {
+  const want = peBox.checked;
+  const body = { connector: form.dataset.connector, profile: document.getElementById("profile").value, page_entry: want };
+  if (sealMode && canSeal) body.sealed = {}; else body.values = {};
+  peBox.disabled = true; peOut.className = "mut"; peOut.textContent = form.dataset.saving;
+  try {
+    const r = await fetch("/api/secrets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { peBox.dataset.initial = String(want); peOut.className = "ok"; peOut.textContent = want ? peBox.dataset.on : peBox.dataset.off; }
+    else { peBox.checked = !want; peOut.className = "bad"; peOut.textContent = form.dataset.failed + ": " + String(j.error || ("HTTP " + r.status)); }
+  } catch (err) { peBox.checked = !want; peOut.className = "bad"; peOut.textContent = form.dataset.failed + ": " + form.dataset.unreachable + " (" + err + ")"; }
+  peBox.disabled = false;
+});
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (refusal) { fail(refusal); return; }
@@ -481,7 +520,6 @@ form.addEventListener("submit", async (e) => {
   for (const i of form.querySelectorAll("[data-field]")) if (i.value !== "") values[i.dataset.field] = i.value;
   const body = { connector: form.dataset.connector, profile: document.getElementById("profile").value };
   const pe = document.getElementById("page_entry");
-  if (pe && pe.checked !== (pe.dataset.initial === "true")) body.page_entry = pe.checked;
   btn.disabled = true; out.className = "mut"; out.textContent = form.dataset.saving;
   if (sealMode && canSeal) {
     const sealed = await sealAll(body.connector, values);
@@ -492,7 +530,6 @@ form.addEventListener("submit", async (e) => {
     const r = await fetch("/api/secrets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (r.ok) {
-      if (pe) pe.dataset.initial = String(pe.checked);
       for (const i of form.querySelectorAll("[data-field]")) { i.value = ""; count(i); }
       for (const b of form.querySelectorAll("button[data-eye]")) if (b.getAttribute("aria-pressed") === "true") b.click();
       out.className = "ok"; out.textContent = form.dataset.saved;
@@ -515,6 +552,8 @@ export function secretPage(
   lang: Lang,
   o: {
     connector: string; title: string; profile: string; fields: FieldRow[]; seal?: "required" | "optional"; blocked?: string; lanOnly?: boolean; /** Show the "allow page entry" box, set as given (connector keys; not site sign-ins). */ pageEntry?: boolean;
+    /** The connector's profiles with what tells them apart (a non-secret field such as an account number). */
+    profiles?: Array<{ name: string; detail?: string }>;
     /** oauth2 connectors: the sign-in state, the link that starts it, and the callback address to register. */
     signIn?: { connected: boolean; href: string; callback: string; detail?: string };
   },
@@ -538,12 +577,20 @@ export function secretPage(
     + `<div class="mut" data-count="f_${esc(f.name)}" aria-live="polite"></div>`
     + (f.help ? `<div class="mut">${esc(f.help)}</div>` : "")).join("");
   const pageEntry = o.pageEntry === undefined ? ""
-    : `<label class="opt"><input id="page_entry" type="checkbox" data-initial="${o.pageEntry ? "true" : "false"}"${o.pageEntry ? " checked" : ""}><span>${esc(t.pageEntry)} <span class="mut">${esc(t.pageEntryHint)}</span></span></label>`;
+    : `<label class="opt"><input id="page_entry" type="checkbox" data-initial="${o.pageEntry ? "true" : "false"}" data-on="${esc(t.pageEntrySaved)}" data-off="${esc(t.pageEntryOffSaved)}"${o.pageEntry ? " checked" : ""}><span>${esc(t.pageEntry)} <span class="mut">${esc(t.pageEntryHint)} ${esc(t.pageEntryAuto)}</span></span></label><p id="pe_out" class="mut" role="status"></p>`;
   const signIn = o.signIn === undefined ? ""
     : `<section><h2>${esc(t.signIn)}</h2><p><span class="${o.signIn.connected ? "ok" : "mut"}">${esc(o.signIn.connected ? t.signInConnected : t.signInNone)}</span>`
       + (o.signIn.detail ? ` <span class="mut">${esc(o.signIn.detail)}</span>` : "")
       + ` <a href="${esc(o.signIn.href)}">${esc(o.signIn.connected ? t.signInAgain : t.signInStart)}</a></p>`
       + `<p class="mut">${esc(t.signInCallback)} <code>${esc(o.signIn.callback)}</code></p></section>`;
+  const base = `/secrets/${encodeURIComponent(o.connector)}`;
+  const profiles = o.profiles === undefined || o.fields.length === 0 ? ""
+    : `<section><h2>${esc(t.profilesTitle)}</h2>`
+      + (`<ul>${o.profiles.map((p) => `<li>${p.name === o.profile ? `<strong>${esc(p.name)}</strong>` : `<a href="${base}?profile=${encodeURIComponent(p.name)}">${esc(p.name)}</a>`}`
+          + `${p.detail ? ` <span class="mut">${esc(p.detail)}</span>` : ""}</li>`).join("")}</ul>`
+        + (o.profiles.length <= 1 ? `<p class="mut">${esc(t.profilesNone)}</p>` : ""))
+      + `<form method="get" action="${base}"><label for="np">${esc(t.profilesAdd)}</label><input id="np" name="profile" pattern="[A-Za-z0-9_\\-]+" required autocomplete="off"> `
+      + `<button type="submit">${esc(t.profilesOpen)}</button></form><p class="mut">${esc(t.profilesHint)}</p></section>`;
   const body = `<h1>${esc(o.title)} <span class="mut">${esc(o.connector)}</span></h1>` + signIn
     + (o.fields.length === 0 ? `<p>${esc(t.noCreds)}</p>` : `<form id="f" data-connector="${esc(o.connector)}" data-saving="${esc(t.saving)}" `
       + `data-saved="${esc(t.saved)}" data-failed="${esc(t.failed)}" data-retry="${esc(t.retry)}" data-unreachable="${esc(t.unreachable)}" `
@@ -553,7 +600,7 @@ export function secretPage(
       + `<label for="profile">${esc(t.profile)}</label><input id="profile" value="${esc(o.profile)}" pattern="[A-Za-z0-9_\\-]+" required autocomplete="off">`
       + `<div class="mut">${esc(t.profileHint)}</div>${inputs}${pageEntry}<p class="mut">${esc(t.leaveBlank)} ${esc(t.trimmed)} ${esc(t.never)}</p>`
       + `<button type="submit">${esc(t.save)}</button><p id="out" role="status"></p></form>`)
-    + `<p><a href="/">${esc(t.back)}</a></p>`;
+    + profiles + `<p><a href="/">${esc(t.back)}</a></p>`;
   return layout(lang, o.title, body, nonce, o.fields.length === 0 ? "" : o.seal ? `${sealScript()}\n${SCRIPT}` : SCRIPT);
 }
 

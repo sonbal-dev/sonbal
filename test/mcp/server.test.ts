@@ -49,7 +49,17 @@ describe("mcp server (brief)", () => {
     for (const name of ["get"]) {
       expect(tools.find((t) => t.name === name)!._meta, name).toEqual({ "anthropic/maxResultSizeChars": 150_000 });
     }
-    expect(tools.find((t) => t.name === "find")!._meta).toBeUndefined();
+    expect(tools.find((t) => t.name === "find")!._meta).toEqual({ "anthropic/alwaysLoad": true });   // takes no max_chars
+  });
+
+  it("find loads upfront in Claude Code, and its description names every connector id by category within 4,096 characters", async () => {
+    const { client, core } = await connect({ register: fakeCoreTools, core: { user: { "echo.yaml": ECHO } } });
+    const find = (await client.listTools()).tools.find((t) => t.name === "find")!;
+    expect(find._meta?.["anthropic/alwaysLoad"]).toBe(true);
+    expect(find.description).toContain("Connectors by category");
+    for (const { def } of core.registry.list()) if (def.kind !== "bundle") expect(find.description, def.id).toMatch(new RegExp(`\\b${def.id}\\*?\\b`));
+    expect(find.description).toMatch(/\becho\*/);   // its key is not registered
+    expect(find.description!.length).toBeLessThanOrEqual(4096);
   });
 
   it("exposes connector tools by usability", async () => {

@@ -100,6 +100,10 @@ export interface ToolSpec {
    * use() run the tool either way (the browser tools hide while this computer has no browser).
    */
   listed?: (core: Core, session: Session) => boolean;
+  /** Text added to the description each time the list is built (find: the connector ids, which change with connector_add). */
+  describeMore?: (core: Core) => string;
+  /** Claude Code loads the tool and its description upfront instead of behind its tool search (_meta "anthropic/alwaysLoad"). */
+  alwaysLoad?: boolean;
   handler(args: Record<string, unknown>, t: ToolCtx): Promise<Envelope>;
 }
 
@@ -137,6 +141,8 @@ const VIEW_KEYS = Object.keys(VIEW_INPUT);
  * that never reached the conversation. The answer is max_chars of data plus its envelope (source, steps, notes).
  */
 export const RESULT_SIZE_META = "anthropic/maxResultSizeChars";
+/** Claude Code: a tool with this _meta loads upfront, description included, instead of behind its tool search. */
+export const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
 const ENVELOPE_ROOM = 10_000;
 function sizeMeta(input: Record<string, InputField>): { _meta?: Record<string, unknown> } {
   return "max_chars" in input ? { _meta: { [RESULT_SIZE_META]: HARD_MAX_CHARS + ENVELOPE_ROOM } } : {};
@@ -428,7 +434,10 @@ export class Toolset extends EventEmitter {
   list(session: Session): Tool[] {
     const exposure = this.core.config.get().tools.exposure;
     const tools: Tool[] = [...this.specs.values()].filter((s) => exposure === "all" || s.listed === undefined || s.listed(this.core, session))
-      .map((s) => this.describe(s.name, s.description, s.input, s.readOnly));
+      .map((s) => {
+        const tool = this.describe(s.name, s.describeMore ? `${s.description}${s.describeMore(this.core)}` : s.description, s.input, s.readOnly);
+        return s.alwaysLoad ? { ...tool, _meta: { ...(tool._meta ?? {}), [ALWAYS_LOAD_META]: true } } : tool;
+      });
     const { registry } = this.core;
     if (exposure === "core") return tools;
     for (const e of registry.exposedTools()) {

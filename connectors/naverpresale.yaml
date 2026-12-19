@@ -2,7 +2,7 @@ sonbal: 1
 id: naverpresale
 kind: http
 title: "네이버페이 부동산 분양 (pre.land.naver.com)"
-category: korea
+category: korea-realestate
 docs: https://pre.land.naver.com/
 notes: "Pre-sale (분양) complexes of Naver Pay real estate, the site behind fin.land.naver.com's 분양 screens. Every address is a POST with a JSON body and answers {isSuccess, result}; reads need no sign-in, except recent (your recently viewed pre-sales, sent from your signed-in pre.land.naver.com tab). A pre-sale is two numbers: build_dtl_cd (preSaleComplexNumber) and supp_cd (announcementPreSaleSequence), both in search and schedule answers; naverland_search kind presales gives them too. Prices are in 원. Map boxes use the site's own order: top = west longitude, right = south latitude, bottom = east longitude, left = north latitude. sort is one of LATEST, PRESALE_STEP, NAME_ASC, HOUSE_DESC, PRICE_ASC, PRICE_DESC (POPULARITY for schedule). Unofficial; no public API document. describe(naverpresale, search) lists every address in the site's JS."
 hosts:

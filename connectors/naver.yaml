@@ -2,7 +2,7 @@ sonbal: 1
 id: naver
 kind: http
 title: "Naver Open API (네이버 데이터랩 검색어트렌드·로그인 API)"
-category: search
+category: korea-portal
 docs: https://developers.naver.com/docs/serviceapi/datalab/search/search.md
 notes: "Search trend: POST /v1/datalab/search with a JSON body {startDate, endDate (yyyy-mm-dd, from 2016-01-01), timeUnit date|week|month, keywordGroups [{groupName, keywords [..20]} ..5], device pc|mo, gender m|f, ages ['1'..'11']}; values are relative (100 = the peak in the answer). Sign-in APIs (the user's own Naver account, after oauth_connect(naver)): GET /v1/nid/me (profile), POST /v1/cafe/{clubid}/members (join), POST /v1/cafe/{clubid}/menu/{menuid}/articles (post), POST /calendar/createSchedule.json (add an event); the tools profile, cafe_join, cafe_post and calendar_add build their form bodies. The app needs 데이터랩 (검색어트렌드), 네이버 로그인, 카페 and 캘린더 added and the callback URL that describe(naver).oauth.callback_url shows; before Naver's review only the app's own admins and members can sign in. Naver search (/v1/search/*) and DataLab shopping insight (/v1/datalab/shopping/*) are not offered: Naver no longer adds them to new apps (\"신규로 등록할 수 없는 API\", 2026-12-15; such calls answer 401 errorCode 024), and its API terms (effective 2026-09-07) forbid putting search results into AI. For web search use kakao_search; for news read the publishers' pages with read_url."
 

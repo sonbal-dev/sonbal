@@ -1,0 +1,36 @@
+sonbal: 1
+id: nagerdate
+kind: http
+title: Nager.Date (public holidays and long weekends, 100+ countries)
+category: travel-info
+docs: https://date.nager.at/Api
+notes: "No key. GET /api/v3/PublicHolidays/{year}/{countryCode} (holidays: date, localName, name, global, counties for regional ones, types), /api/v3/LongWeekend/{year}/{countryCode} (long weekends and whether a bridge day is needed), /api/v3/NextPublicHolidays/{countryCode}, /api/v3/AvailableCountries, /api/v3/CountryInfo/{countryCode}. Country codes are ISO 3166-1 alpha-2. An unknown country answers 404."
+
+hosts:
+  default: https://date.nager.at
+
+headers_allowed: []
+cache: { ttl: 86400 }
+limits:
+  enforce: "5/s"
+  documented: "No limit documented (date.nager.at/Api, checked 2026-12-19)."
+health: { path: /api/v3/NextPublicHolidays/KR }
+
+tools:
+  - name: holidays
+    description: "Public holidays of a country in a year (date, local name, English name, whether nationwide, regions for regional ones). Use for a trip's destination to see closures and crowds."
+    input:
+      country: { type: string, required: true, description: "ISO alpha-2 code, e.g. JP, VN, US" }
+      year: { type: integer, required: true }
+    request:
+      path: "/api/v3/PublicHolidays/{{year}}/{{country|path}}"
+    result:
+      fields: [date, localName, name, global, counties, types]
+
+  - name: long_weekends
+    description: "Long weekends of a country in a year: start and end date, day count, and whether a bridge day off is needed."
+    input:
+      country: { type: string, required: true, description: "ISO alpha-2 code" }
+      year: { type: integer, required: true }
+    request:
+      path: "/api/v3/LongWeekend/{{year}}/{{country|path}}"

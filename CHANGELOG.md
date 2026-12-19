@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- Admin key list: a connector whose keys are all optional and none is stored shows "works without a key" instead of
+  "key registered", and the list filters by state. The page entry box on a key page saves as soon as it changes. A key
+  page lists the connector's profiles (accounts) with their account number's last four and a form to add one; a new
+  profile on the same server uses the default profile's keys, so another account needs only its number.
+- `find` loads upfront in Claude Code (`anthropic/alwaysLoad`) and its description names every connector id by
+  category, so the agent sees them with no call and apart from the instructions' 4,096 characters. Category lines point
+  to other categories that hold the same topic (official apartment trades and Korea travel data are in korea-public).
+- datagokr tools for data that had no tool, so a client's own tool search finds them: `apt_trades` and `apt_rents`
+  (국토교통부 실거래가), `travel_alert` and `entry_visa` (외교부), `holidays` (특일정보), `tour_search` (관광공사).
+- Connector directory: the server instructions name each category with what it covers and how many connectors need
+  keys, instead of listing connectors (the list no longer runs out of room as connectors are added), and tell the agent
+  to call `find("")` once before a data task. `find("")` now lists every connector by category with its tools (it
+  stopped at 20), and `find` takes `category` to list or search one category. Finer categories: korea-realestate,
+  korea-stats, korea-public, korea-portal (kakao, naver, skopenapi), travel and travel-info; opendart moved to equity_kr.
+- Travel connectors (new category `travel`): the providers' own MCP servers for trivago (hotel metasearch) and
+  Kiwi.com (flights), and, with the user's sign-in, SlickTrip, LetsFG, Tineo and Otto; HTTP connectors for Open-Meteo
+  (forecast, past weather, place search), Nager.Date (holidays, long weekends), Wikivoyage (guides) and REST Countries v5
+  (free account key).
+- datagokr: the Korea Tourism Organization's success code 0000 is no longer reported as an error; the notes name the
+  travel datasets (tourism, MOFA travel alerts and entry requirements, holidays, KMA forecasts).
+- The server instructions' last line names a few help topics instead of all of them (help() lists every topic), so the
+  connector directory keeps every name within 4096 characters.
+
 ## 0.1.4 (2026-12-19)
 
 - Site sessions: `login.signed_out` names a text that, in an answer's body, means the tab is signed out (for sites

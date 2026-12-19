@@ -1,0 +1,37 @@
+sonbal: 1
+id: restcountries
+kind: http
+title: "REST Countries (country facts: currency, languages, time zones, calling code)"
+category: travel-info
+docs: https://restcountries.com/docs/countries
+notes: "Free account key (restcountries.com/sign-up, no card), sent as a bearer token. GET /countries/v5 (all countries; limit, response_fields), /countries/v5/codes.alpha_2/{CC} (one country by ISO alpha-2; also codes.alpha_3). response_fields= keeps only the named dotted fields, e.g. names.common,codes.alpha_2,flag.emoji. Answers {success, data, errors}; v1-v4 were shut down in 2026 (restcountries.com/docs/countries/legacy-api-deprecation)."
+
+hosts:
+  default: https://api.restcountries.com
+
+credentials:
+  api_key:
+    label: API key
+    required: true
+    help: https://restcountries.com/sign-up
+    env: [RESTCOUNTRIES_API_KEY]
+
+auth:
+  - { in: header, name: Authorization, value: "Bearer {{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 86400 }
+limits:
+  enforce: "5/s"
+  documented: "Free tier with an account key; limits are shown in the account (restcountries.com, checked 2026-12-19)."
+errors:
+  - { when: { eq: { success: false } }, message: "REST Countries: {{errors.0.message}}" }
+health: { path: /countries/v5/codes.alpha_2/KR, params: { response_fields: "names.common,codes.alpha_2" } }
+
+tools:
+  - name: country
+    description: "Facts about one country: names (Korean included), capital, region, currencies, languages, time zones, calling code, driving side, population, borders, flag."
+    input:
+      code: { type: string, required: true, description: "ISO 3166 alpha-2 code, e.g. JP, VN" }
+    request:
+      path: "/countries/v5/codes.alpha_2/{{code|path}}"

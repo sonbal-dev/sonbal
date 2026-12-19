@@ -4,6 +4,8 @@ Built-in connectors ship in `connectors/` and load at start. A user connector wi
 
 Key: **yes** = needs the user's key (`secret_request(<id>)` or `secret import`), **optional** = works without one, **no** = public API.
 
+Travel MCP servers (trivago, kiwi, slicktrip, letsfg, tineo, otto) are the providers' own MCP servers attached with `kind: mcp`. Booking.com, Expedia, eDreams, Wyndham and Tripadvisor also publish MCP servers, but they refused requests from a home network on 2026-12-19 (403, Access Denied, AWS WAF Bot Control): use them as claude.ai connectors.
+
 | id | Source | Category | Key | Tools |
 |---|---|---|---|---|
 | bea | U.S. Bureau of Economic Analysis | macro | yes | bea_nipa, bea_parameter_values |
@@ -29,8 +31,8 @@ Key: **yes** = needs the user's key (`secret_request(<id>)` or `secret import`),
 | kiwoom | Kiwoom Securities REST API | equity_kr | yes | kiwoom_quote, kiwoom_balance, kiwoom_order_status, kiwoom_order, kiwoom_cancel (effect by api-id; paper on the mock host) |
 | nhplug | NH Investment & Securities PLUG (Namuh, N2) | equity_kr | yes | nhplug_quote, nhplug_balance, nhplug_accounts, nhplug_order (act_no from the profile; paper on the mock host) |
 | krx | KRX Data Marketplace OPEN API | equity_kr | yes | krx_stock_daily, krx_index_daily |
-| datagokr | Public Data Portal (data.go.kr) | korea | yes | datagokr_stock_price |
-| opendart | OpenDART (FSS electronic disclosure) | korea | yes | opendart_filings, opendart_company, opendart_key_accounts |
+| datagokr | Public Data Portal (data.go.kr) | korea-public | yes | datagokr_stock_price, datagokr_apt_trades, datagokr_apt_rents, datagokr_travel_alert, datagokr_entry_visa, datagokr_holidays, datagokr_tour_search |
+| opendart | OpenDART (FSS electronic disclosure) | equity_kr | yes | opendart_filings, opendart_company, opendart_key_accounts |
 | binance | Binance | crypto | optional (public market data without) | binance_ticker, binance_depth, binance_funding_history, binance_premium_index, binance_open_interest, binance_index_constituents, binance_account_commission, binance_leverage_bracket, binance_pm_account, binance_order_status, binance_order, binance_cancel |
 | bithumb | Bithumb (public API; private API 2.0 with keys) | crypto | optional | bithumb_ticker, bithumb_candles; with keys bithumb_balance, bithumb_order_status, bithumb_order, bithumb_cancel (orders and cancels are trades; withdrawals refused) |
 | bybit | Bybit (v5 API) | crypto | optional (account tools) | bybit_tickers, bybit_funding_history, bybit_balance, bybit_positions, bybit_open_orders |
@@ -41,24 +43,34 @@ Key: **yes** = needs the user's key (`secret_request(<id>)` or `secret import`),
 | hyperliquid | Hyperliquid (info API) | crypto | no (a wallet address for the account tool) | hyperliquid_info (metaAndAssetCtxs is merged into one row per perp), hyperliquid_account |
 | okx | OKX (v5 API) | crypto | optional (account tools) | okx_funding_rate, okx_ticker, okx_balance, okx_positions, okx_open_orders |
 | upbit | Upbit (quotation API; exchange API with keys) | crypto | optional | upbit_ticker, upbit_candles, upbit_orderbook; with keys upbit_balance, upbit_order_status, upbit_order, upbit_cancel (orders and cancels are trades; withdrawals refused) |
-| culture | 문화공공데이터광장 (한국문화정보원 Open API) | korea | yes | culture_data |
-| eshare | 공유누리 (행정안전부 공공개방자원 Open API) | korea | yes | eshare_resources |
+| culture | 문화공공데이터광장 (한국문화정보원 Open API) | korea-public | yes | culture_data |
+| eshare | 공유누리 (행정안전부 공공개방자원 Open API) | korea-public | yes | eshare_resources |
 | gateio | Gate (v4 API) | crypto | optional (account tools) | gateio_ticker, gateio_funding_rate, gateio_balance, gateio_spot_accounts, gateio_positions, gateio_open_orders |
-| gyeonggi | Gyeonggi Data Dream (경기데이터드림) | korea | yes | gyeonggi_data |
-| indexgo | Indicator Nuri (지표누리, e-나라지표, 국가데이터처) | korea | yes | indexgo_table, indexgo_meaning |
-| kakao | Kakao (Daum 검색·카카오맵 로컬·카카오 로그인 API) | search | yes (sign-in for account tools) | kakao_search, kakao_address, kakao_places, kakao_profile, kakao_calendars, kakao_calendar_events, kakao_calendar_add, kakao_memo_send |
-| kbland | KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial) | korea | no (kbland_listings and the signed-in pages are sent from the user's kbland.kr tab; when it is signed out, Sonbal presses KB's Naver sign-in once and goes on) | kbland_files, kbland_search, kbland_complex, kbland_types, kbland_price, kbland_price_history, kbland_trades, kbland_volume, kbland_asking, kbland_listings (매물, sent from the signed-in kbland.kr tab), kbland_asking_chart (호가 차트), kbland_dongs, kbland_public_price, kbland_redevelopment, kbland_schools, kbland_agents, kbland_regions, kbland_dong_complexes, kbland_map, kbland_region_price |
-| naverland | 네이버페이 부동산 (단지·매물·실거래가·시세; unofficial, signed-in Chrome) | korea | no (every tool, and get/send by default, is sent from the user's fin.land.naver.com tab; a signed-in path answering `"isLogin":false` makes Sonbal fill the Naver sign-in form once; public data needs no sign-in) | naverland_search, naverland_complex, naverland_listing_stats, naverland_listings, naverland_article, naverland_trades, naverland_prices, naverland_price_now, naverland_area_listings, naverland_redevelopment, naverland_realtors; describe(naverland, search) lists 315 site addresses |
-| naverpresale | 네이버페이 부동산 분양 (pre.land.naver.com; unofficial) | korea | no (recent is sent from the user's pre.land.naver.com tab) | naverpresale_search, naverpresale_detail, naverpresale_schedule, naverpresale_types, naverpresale_nearby, naverpresale_schedule_list, naverpresale_map, naverpresale_recent; describe(naverpresale, search) lists 30 site addresses |
-| kosis | KOSIS (국가통계포털, 국가데이터처) | korea | yes | kosis_search, kosis_data |
-| law | 국가법령정보 공동활용 (법제처 Open API) | korea | yes | law_search, law_get |
-| naver | Naver Open API (네이버 데이터랩 검색어트렌드·로그인 API) | search | yes (sign-in for account tools) | naver_search_trend, naver_profile, naver_cafe_join, naver_cafe_post, naver_calendar_add |
-| rone | R-ONE (한국부동산원 부동산통계정보) | korea | yes | rone_tables, rone_items, rone_data |
+| gyeonggi | Gyeonggi Data Dream (경기데이터드림) | korea-public | yes | gyeonggi_data |
+| indexgo | Indicator Nuri (지표누리, e-나라지표, 국가데이터처) | korea-stats | yes | indexgo_table, indexgo_meaning |
+| kakao | Kakao (Daum 검색·카카오맵 로컬·카카오 로그인 API) | korea-portal | yes (sign-in for account tools) | kakao_search, kakao_address, kakao_places, kakao_profile, kakao_calendars, kakao_calendar_events, kakao_calendar_add, kakao_memo_send |
+| kbland | KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial) | korea-realestate | no (kbland_listings and the signed-in pages are sent from the user's kbland.kr tab; when it is signed out, Sonbal presses KB's Naver sign-in once and goes on) | kbland_files, kbland_search, kbland_complex, kbland_types, kbland_price, kbland_price_history, kbland_trades, kbland_volume, kbland_asking, kbland_listings (매물, sent from the signed-in kbland.kr tab), kbland_asking_chart (호가 차트), kbland_dongs, kbland_public_price, kbland_redevelopment, kbland_schools, kbland_agents, kbland_regions, kbland_dong_complexes, kbland_map, kbland_region_price |
+| naverland | 네이버페이 부동산 (단지·매물·실거래가·시세; unofficial, signed-in Chrome) | korea-realestate | no (every tool, and get/send by default, is sent from the user's fin.land.naver.com tab; a signed-in path answering `"isLogin":false` makes Sonbal fill the Naver sign-in form once; public data needs no sign-in) | naverland_search, naverland_complex, naverland_listing_stats, naverland_listings, naverland_article, naverland_trades, naverland_prices, naverland_price_now, naverland_area_listings, naverland_redevelopment, naverland_realtors; describe(naverland, search) lists 315 site addresses |
+| naverpresale | 네이버페이 부동산 분양 (pre.land.naver.com; unofficial) | korea-realestate | no (recent is sent from the user's pre.land.naver.com tab) | naverpresale_search, naverpresale_detail, naverpresale_schedule, naverpresale_types, naverpresale_nearby, naverpresale_schedule_list, naverpresale_map, naverpresale_recent; describe(naverpresale, search) lists 30 site addresses |
+| kosis | KOSIS (국가통계포털, 국가데이터처) | korea-stats | yes | kosis_search, kosis_data |
+| law | 국가법령정보 공동활용 (법제처 Open API) | korea-public | yes | law_search, law_get |
+| naver | Naver Open API (네이버 데이터랩 검색어트렌드·로그인 API) | korea-portal | yes (sign-in for account tools) | naver_search_trend, naver_profile, naver_cafe_join, naver_cafe_post, naver_calendar_add |
+| rone | R-ONE (한국부동산원 부동산통계정보) | korea-realestate | yes | rone_tables, rone_items, rone_data |
 | seibro | SEIBro 오픈플랫폼 (한국예탁결제원 증권정보) | equity_kr | yes | seibro_call |
-| seoul | Seoul Open Data Plaza (서울 열린데이터광장) | korea | yes | seoul_data, seoul_subway_arrival, seoul_subway_position |
-| skopenapi | SK open API (TMAP, TMAP 대중교통) | korea | yes | skopenapi_places, skopenapi_coord_convert, skopenapi_transit_routes |
+| seoul | Seoul Open Data Plaza (서울 열린데이터광장) | korea-public | yes | seoul_data, seoul_subway_arrival, seoul_subway_position |
+| skopenapi | SK open API (TMAP, TMAP 대중교통) | korea-portal | yes | skopenapi_places, skopenapi_coord_convert, skopenapi_transit_routes |
+| openmeteo | Open-Meteo (weather forecast, history, place search; worldwide) | travel-info | no | openmeteo_place, openmeteo_forecast (16 days), openmeteo_climate (past years) |
+| nagerdate | Nager.Date (public holidays, long weekends; 100+ countries) | travel-info | no | nagerdate_holidays, nagerdate_long_weekends |
+| restcountries | REST Countries v5 (currency, languages, time zones, calling code) | travel-info | yes (free account key) | restcountries_country |
+| wikivoyage | Wikivoyage, English edition (travel guides) | travel-info | no | wikivoyage_search, wikivoyage_guide |
+| trivago | trivago MCP server (hotel metasearch, price trends) | travel | no | MCP tools: accommodation radius search, search, destination price trends |
+| kiwi | Kiwi.com MCP server (flight search) | travel | no | MCP tool: search-flight |
+| slicktrip | SlickTrip MCP server (flights, hotels, price alerts) | travel | sign-in (`oauth_connect`) | MCP tools: search_flights, search_hotels, price_calendar, track_flight, ... |
+| letsfg | LetsFG MCP server (flights and hotels, booking) | travel | sign-in (`oauth_connect`) | MCP tools: flight and hotel search, booking (spends money: only on the user's request) |
+| tineo | Tineo MCP server (itineraries, Airbnb, hotel and flight prices) | travel | sign-in (`oauth_connect`) | MCP tools: trips, segments, search_hotels, search_flight_prices, Airbnb search, ... |
+| otto | Otto Travel MCP server (business travel) | travel | sign-in (`oauth_connect`) | MCP tools: flight and hotel search, booking (spends money: only on the user's request) |
 
-Connectors of the same category are each other's `alternatives` when a call fails. Exchange connectors (binance, kis, upbit, bithumb, bybit, okx, deribit, hyperliquid) are money connectors: a request that changes state there counts as a trade.
+Categories: crypto, equity, equity_kr, macro, korea-realestate, korea-stats, korea-public, korea-portal (maps and Kakao/Naver accounts), travel (flights and hotels) and travel-info (weather, holidays, guides, country facts). The server instructions name each category with a line on what it covers, not every connector, since Claude Code cuts instructions at 4,096 characters; `find` loads upfront in Claude Code (`_meta` "anthropic/alwaysLoad") and its description names every connector id by category; the instructions tell the agent to call `find("")` once, which lists every connector with its tools and key status, and `find({query: "", category})` lists one category. A connector with a category of its own is described there by its title. Connectors of the same category are each other's `alternatives` when a call fails. Exchange connectors (binance, kis, upbit, bithumb, bybit, okx, deribit, hyperliquid) are money connectors: a request that changes state there counts as a trade.
 
 ## APIs with no connector yet (the API map)
 

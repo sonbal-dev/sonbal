@@ -2,7 +2,7 @@ sonbal: 1
 id: opendart
 kind: http
 title: "OpenDART (금융감독원 전자공시)"
-category: korea
+category: equity_kr
 docs: https://opendart.fss.or.kr/guide/main.do
 notes: "Paths start with /api: /api/list.json?corp_code=00126380&bgn_de=20260101 (filings), /api/company.json?corp_code=00126380 (company), /api/fnlttSinglAcnt.json?corp_code=00126380&bsns_year=2025&reprt_code=11011 (key accounts; reprt_code 11013 Q1, 11012 half, 11014 Q3, 11011 annual), /api/fnlttSinglAcntAll.json (all accounts, fs_div CFS/OFS). corp_code is DART's 8-digit company code, not the stock code (the full list is the ZIP /api/corpCode.xml, which is not useful through MCP). status other than 000 is reported as an error (013 = no data, 020 = request limit exceeded). all: true pages /api/list.json (page_no, 100 per page, ends at total_count); the other paths answer in one page (pages_note says so)."
 

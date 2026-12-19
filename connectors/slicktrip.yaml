@@ -1,0 +1,13 @@
+sonbal: 1
+id: slicktrip
+kind: mcp
+title: SlickTrip (flights, hotels, price alerts)
+category: travel
+docs: https://slicktrip.com
+transport: http
+url: https://mcp.slicktrip.com/mcp
+list: ["*"]
+notes: "SlickTrip's MCP server, signed in with the user's SlickTrip account (oauth_connect): flight search with flexible dates and multi-city, return-flight pairing, price calendar, hotel search, seat availability, and price-drop alerts (track_flight, track_hotel, bucket lists). Prices are USD unless currency is given (USD, CAD, EUR, GBP, ILS, INR, JPY)."
+limits:
+  enforce: "5/s"
+  documented: "No published limit for the MCP server (checked 2026-12-19); Sonbal spaces calls to 5 a second."

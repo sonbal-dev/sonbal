@@ -2,7 +2,7 @@ sonbal: 1
 id: seoul
 kind: http
 title: "Seoul Open Data Plaza (서울 열린데이터광장)"
-category: korea
+category: korea-public
 docs: https://data.seoul.go.kr/together/guide/useGuide.do
 notes: "The key is a path segment: GET /{key}/json/<service>/<start row>/<end row>/<extra arguments in order>, e.g. /{key}/json/CardSubwayStatsNew/1/100/20251101. Service names are case-sensitive and are on each dataset's Open API tab on data.seoul.go.kr (e.g. tbLnOpendataRtmsV real estate deals, CardSubwayStatsNew subway riders per station, citydata real-time city data). At most 1,000 rows per call: page with start/end. The answer is {<service>: {list_total_count, RESULT, row: [...]}}; a top-level RESULT (e.g. INFO-200 no data, ERROR-500) is reported as an error. The API is served over plain http on port 8088 (the key travels unencrypted, as the provider requires). Real-time subway (a separate key, 실시간 지하철 인증키): seoul_subway_arrival (arrivals at a station) and seoul_subway_position (trains on a line), or GET /api/subway/{subway_key}/json/<realtimeStationArrival|realtimePosition>/<start from 0>/<end>/<station or line name>; realtimeStationArrival/ALL gives every station. Correct arrival times by now minus recptnDt (when the data was made); stations outside Seoul are not served."
 

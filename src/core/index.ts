@@ -316,6 +316,7 @@ export async function createCore(o: CoreOptions): Promise<Core> {
       await core.extension.close().catch((e: unknown) => log.error(`closing the browser extension connections failed: ${errorText(e)}`));
       // The renderers' own parts (the egress filter); the browser itself is closed by the daemon's shutdown.
       core.plugins.close();
+      core.mcpCatalog?.stop();
       await core.mcp.close().catch((e: unknown) => log.error(`stopping the external MCP servers failed: ${errorText(e)}`));
       await Promise.all(core.renderers.map((r) => r.close?.().catch((e: unknown) => log.error(`closing the ${r.id} renderer failed: ${errorText(e)}`))));
     },

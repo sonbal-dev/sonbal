@@ -14,10 +14,19 @@ import type { Core } from "../core/index.js";
 import type { SessionInfo } from "../core/types.js";
 
 export interface CatalogTool { name: string; description: string; inputSchema: object; annotations?: ToolAnnotations }
-export interface CatalogEntry { id: string; fingerprint: string; fetched_at: number; tools: CatalogTool[]; error?: string }
+export interface CatalogEntry { id: string; fingerprint: string; fetched_at: number; tools: CatalogTool[]; error?: string; /** Failed fetches in a row. */ failures?: number }
 
 export const WAITING_CONFIRM = "waiting for confirmation on the admin page (policy.extensions is confirm): it is not started until then";
 const SESSION: SessionInfo = { id: "mcp-catalog", client: BRAND.cli, route: "cli", capabilities: {} };
+/**
+ * A list that failed for any other reason (the server was unreachable, say at a hub's start) is fetched again this
+ * long after its last try. Without it a failed list stayed empty until the definition changed: the server's tools
+ * were never listed, so no call started it again. The wait doubles with each failure in a row, up to 16 times (80
+ * minutes), so a server that refuses (a 403 from its firewall) is not asked every five minutes all day.
+ */
+export const RETRY_FAILED_MS = 5 * 60_000;
+const RETRY_MAX_DOUBLINGS = 4;
+export const retryWaitMs = (failures: number): number => RETRY_FAILED_MS * 2 ** Math.min(Math.max(failures - 1, 0), RETRY_MAX_DOUBLINGS);
 
 /** sha256 of the definition with its keys sorted: the placeholders, never key values. */
 export function fingerprintOf(def: ConnectorDef): string {
@@ -54,7 +63,22 @@ export class McpCatalog extends EventEmitter {
     core.config.on("change", retry);
     this.on("changed", () => core.registry.exposureChanged());
     this.sync();
+    this.timer = setInterval(() => this.retryFailed(), RETRY_FAILED_MS);
+    this.timer.unref?.();
   }
+
+  private readonly timer: ReturnType<typeof setInterval>;
+
+  /** Fetches again every failed list (not one waiting for confirmation) whose last try is RETRY_FAILED_MS old. */
+  retryFailed(): void {
+    const now = this.core.clock.now();
+    for (const e of Object.values(this.entries)) {
+      if (e.error === undefined || e.error === WAITING_CONFIRM || this.inflight.has(e.id) || now - e.fetched_at < retryWaitMs(e.failures ?? 1)) continue;
+      void this.refresh(e.id).catch(() => undefined);
+    }
+  }
+
+  stop(): void { clearInterval(this.timer); }
 
   get(id: string): CatalogEntry | undefined { return this.entries[id]; }
   all(): CatalogEntry[] { return Object.values(this.entries); }
@@ -95,7 +119,9 @@ export class McpCatalog extends EventEmitter {
           tools: tools.map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.inputSchema, ...(t.annotations ? { annotations: t.annotations } : {}) })),
         };
       } catch (e) {
-        entry = { id, fingerprint, fetched_at: this.core.clock.now(), tools: [], error: this.core.redactor.redact(e instanceof Error ? e.message : String(e)) };
+        const before = this.entries[id];
+        const failures = before?.error !== undefined && before.fingerprint === fingerprint ? (before.failures ?? 1) + 1 : 1;
+        entry = { id, fingerprint, fetched_at: this.core.clock.now(), tools: [], error: this.core.redactor.redact(e instanceof Error ? e.message : String(e)), failures };
       }
     }
     if (this.def(id) === undefined) return entry;   // removed while fetching

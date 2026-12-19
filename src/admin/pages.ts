@@ -12,7 +12,7 @@ const T = {
   en: {
     keyExpires: "keys expire {date} ({n} days left)", keyExpired: "keys expired {date}",
     keys: "Keys", notices: "Notices", none: "Nothing yet.", available: "No key needed", needsKey: "Needs a key", registered: "Key registered",
-    optionalNoKey: "Works without a key (optional key not entered)", filterAll: "All", filterRegistered: "Key registered", filterOptional: "Works without a key",
+    optionalNoKey: "No key (optional)", filterAll: "All", filterRegistered: "Key registered", filterOptional: "Works without a key",
     filterMissing: "Key missing", filterLabel: "Show", pageEntrySaved: "Saved: on", pageEntryOffSaved: "Saved: off", pageEntryAuto: "Saved as soon as you change it.",
     profilesTitle: "Profiles (accounts)", profilesHint: "Another account: type a new profile name and save only what differs (an account number, say). Fields left empty use the default profile's values when both use the same server.",
     profilesOpen: "Open", profilesAdd: "Add a profile", profilesNone: "Only the default profile so far.",
@@ -145,7 +145,7 @@ const T = {
   ko: {
     keyExpires: "키 만료 {date} ({n}일 남음)", keyExpired: "키 만료됨 {date}",
     keys: "키", notices: "알림", none: "아직 없습니다.", available: "키 필요 없음", needsKey: "키 필요", registered: "키 등록됨",
-    optionalNoKey: "키 없이 사용 중 (선택 키 미입력)", filterAll: "전체", filterRegistered: "키 등록됨", filterOptional: "키 없이 사용", filterMissing: "키 없음·부족",
+    optionalNoKey: "키 없이 사용 (선택 키)", filterAll: "전체", filterRegistered: "키 등록됨", filterOptional: "키 없이 사용", filterMissing: "키 없음·부족",
     filterLabel: "보기", pageEntrySaved: "저장됨: 켜짐", pageEntryOffSaved: "저장됨: 꺼짐", pageEntryAuto: "바꾸면 바로 저장됩니다.",
     profilesTitle: "프로필(계정·계좌)", profilesHint: "다른 계좌·계정은 새 프로필 이름을 적고 다른 값(예: 계좌번호)만 저장하면 됩니다. 비워 둔 칸은 같은 서버를 쓰는 한 default 프로필의 값을 씁니다.",
     profilesOpen: "열기", profilesAdd: "프로필 추가", profilesNone: "아직 default 프로필만 있습니다.",
@@ -283,30 +283,58 @@ const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"
 export const esc = (v: unknown): string => String(v).replace(/[&<>"']/g, (c) => ESC[c]!);
 
 const STYLE = `
-:root{color-scheme:light dark;--bg:#fff;--fg:#1c1c1e;--mut:#6b6b70;--line:#d9d9de;--acc:#2455d6;--ok:#17803d;--bad:#b42318}
-@media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#ececef;--mut:#9a9aa2;--line:#35353a;--acc:#7da2ff;--ok:#4ade80;--bad:#f87171}}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
-main{max-width:42rem;margin:0 auto;padding:1.5rem 1rem}
-h1{font-size:1.4rem;margin:0 0 1rem}h2{font-size:1.05rem;margin:1.5rem 0 .5rem}
-a{color:var(--acc)}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.45rem .4rem;border-bottom:1px solid var(--line)}
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--fg:#1c1c1e;--mut:#6b6b73;--line:#e2e3e8;--acc:#2455d6;--acc-bg:#e8eefc;--ok:#17803d;--ok-bg:#e3f4e8;--bad:#b42318;--bad-bg:#fbe7e5;--warn:#9a6700;--warn-bg:#fff4d6;--chip:#eef0f3}
+@media(prefers-color-scheme:dark){:root{--bg:#121214;--card:#1b1b1e;--fg:#ececef;--mut:#9a9aa3;--line:#2e2e33;--acc:#8aaaff;--acc-bg:#1f2a44;--ok:#4ade80;--ok-bg:#16301f;--bad:#f87171;--bad-bg:#3a1c1c;--warn:#f5c451;--warn-bg:#352a10;--chip:#26262b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+main{max-width:60rem;margin:0 auto;padding:1.25rem 1rem 3rem}
+h1{font-size:1.35rem;margin:0 0 .9rem;font-weight:700;letter-spacing:-.01em}
+h2{font-size:1.05rem;margin:1.8rem 0 .6rem;font-weight:700}
+h1 .mut{font-size:.95rem;font-weight:500;margin-left:.3rem}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+p{margin:.5rem 0}
 .mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}
-label{display:block;margin:.9rem 0 .2rem;font-weight:600}
-input,textarea{box-sizing:border-box;width:100%;padding:.5rem;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px}
-button{margin-top:1rem;padding:.55rem 1.2rem;font:inherit;color:#fff;background:var(--acc);border:0;border-radius:6px;cursor:pointer}
-button:disabled{opacity:.6}.sec{display:flex;gap:.4rem;align-items:stretch}.sec input{flex:1;min-width:0}
-.eye{margin:0;padding:.4rem .8rem;color:var(--acc);background:transparent;border:1px solid var(--line);white-space:nowrap}code{background:var(--line);padding:.1rem .3rem;border-radius:4px}
-nav{display:flex;gap:1rem;flex-wrap:wrap;margin:0 0 1rem;padding-bottom:.6rem;border-bottom:1px solid var(--line)}nav a[aria-current]{font-weight:700;text-decoration:none;color:var(--fg)}
-nav button.out{margin:0 0 0 auto;padding:0;font:inherit;color:var(--acc);background:none;border:0;text-decoration:underline;cursor:pointer}
-.card{border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:.7rem 0}.card:target{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+code{background:var(--chip);padding:.1rem .35rem;border-radius:5px;font-size:.9em;overflow-wrap:anywhere}
+nav{display:flex;gap:.25rem;flex-wrap:wrap;align-items:center;margin:0 0 1.2rem;padding:.35rem;background:var(--card);border:1px solid var(--line);border-radius:12px}
+nav a{padding:.4rem .75rem;border-radius:8px;color:var(--mut);font-weight:500;white-space:nowrap}nav a:hover{background:var(--chip);text-decoration:none;color:var(--fg)}
+nav a[aria-current]{background:var(--acc-bg);color:var(--acc);font-weight:700}
+nav button.out{margin:0 0 0 auto;padding:.4rem .75rem;font:inherit;color:var(--mut);background:none;border:0;border-radius:8px;cursor:pointer}nav button.out:hover{background:var(--chip);color:var(--fg)}
+table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+td,th{text-align:left;padding:.65rem .8rem;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:0}
+td{overflow-wrap:anywhere}td strong{font-weight:650}
+#keys td:nth-child(2),#keys td:nth-child(3){white-space:nowrap;width:1%}#keys td:nth-child(3){text-align:right}
+.badge{display:inline-block;padding:.12rem .55rem;border-radius:999px;font-size:.82rem;font-weight:600;white-space:nowrap;background:var(--chip);color:var(--mut)}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}.badge.bad{background:var(--bad-bg);color:var(--bad)}.badge.half{background:var(--warn-bg);color:var(--warn)}
+a.act{display:inline-block;padding:.3rem .7rem;border:1px solid var(--line);border-radius:8px;font-size:.88rem;font-weight:600;white-space:nowrap}a.act:hover{background:var(--acc-bg);text-decoration:none}
+.seg{display:flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0 .8rem}
+.seg label{display:inline-flex;align-items:center;gap:.35rem;margin:0;padding:.32rem .75rem;border:1px solid var(--line);border-radius:999px;background:var(--card);font-weight:500;font-size:.9rem;cursor:pointer}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}.seg label:has(input:checked){background:var(--acc-bg);border-color:var(--acc);color:var(--acc);font-weight:700}
+.seg label:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}.seg .n{color:var(--mut);font-weight:500;font-size:.82rem}
+form,section,.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem;margin:.8rem 0}
+section h2{margin-top:0}form form,section form{border:0;padding:0;margin:.6rem 0 0;background:none}
+label{display:block;margin:.95rem 0 .3rem;font-weight:600;font-size:.93rem}form>label:first-child{margin-top:0}
+input,textarea,select{width:100%;padding:.55rem .7rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--acc);outline-offset:0;border-color:transparent}
+input[type=checkbox],input[type=radio]{width:auto;accent-color:var(--acc)}
+button{margin-top:1rem;padding:.55rem 1.2rem;font:inherit;font-weight:600;color:#fff;background:var(--acc);border:0;border-radius:8px;cursor:pointer}
+button:hover{filter:brightness(1.08)}button:disabled{opacity:.6;cursor:default}
+.sec{display:flex;gap:.4rem;align-items:stretch}.sec input{flex:1;min-width:0}
+.eye{margin:0;padding:.4rem .8rem;color:var(--acc);background:transparent;border:1px solid var(--line);white-space:nowrap}
+.card:target{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .card p{margin:.25rem 0}.sum{font-weight:600;overflow-wrap:anywhere}.row{display:flex;gap:.6rem;flex-wrap:wrap}.row button{margin-top:.6rem}
 button.sec{color:var(--fg);background:transparent;border:1px solid var(--line)}button.no{background:var(--bad)}
-.warn{border-left:4px solid var(--bad);padding:.4rem .8rem}td{overflow-wrap:anywhere}
-fieldset{border:1px solid var(--line);border-radius:8px;margin:0;padding:.4rem 1rem .8rem}legend{font-weight:600;padding:0 .3rem}
-label.opt{display:flex;gap:.6rem;align-items:flex-start;font-weight:400}label.opt input{width:auto;margin-top:.35rem}
-table.locks input{width:auto}table.lim td{border:0;padding:.2rem .4rem .2rem 0}table.lim button{margin-top:0;padding:.4rem .8rem}
+.warn{border-left:4px solid var(--bad);background:var(--bad-bg);padding:.6rem .9rem;border-radius:8px}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:.6rem 0;padding:.5rem 1rem .9rem}legend{font-weight:650;padding:0 .3rem}
+label.opt{display:flex;gap:.6rem;align-items:flex-start;font-weight:400;font-size:.95rem}label.opt input{width:auto;margin-top:.3rem;flex:none}
+table.locks input{width:auto}table.lim{border:0;background:none}table.lim td{border:0;padding:.2rem .4rem .2rem 0}table.lim button{margin-top:0;padding:.4rem .8rem}
 .det{margin:.3rem 0;padding-left:1.2rem;font-size:.92rem}.det li{overflow-wrap:anywhere}
 .dup{display:inline-block;margin:.2rem 0;padding:.1rem .5rem;border:1px solid var(--bad);border-radius:4px;color:var(--bad);font-weight:600}
-pre{overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}table.apps td:last-child{width:1%;white-space:nowrap;vertical-align:top}table.apps button{margin-top:0}.st{min-height:1.5em}.fresh{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);box-shadow:0 2px 10px rgba(0,0,0,.3)}
+pre{overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--chip);padding:.6rem .8rem;border-radius:8px}
+table.apps td:last-child{width:1%;white-space:nowrap;vertical-align:top}table.apps button{margin-top:0}.st{min-height:1.5em}
+.fresh{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);box-shadow:0 2px 10px rgba(0,0,0,.3)}
+ul{padding-left:1.2rem}li{margin:.2rem 0}
+@media(max-width:560px){main{padding:1rem .7rem 2rem}nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}td,th{padding:.55rem .6rem}#keys tr{display:grid;grid-template-columns:1fr auto;gap:.2rem .6rem;padding:.6rem;border-bottom:1px solid var(--line)}
+#keys tr:last-child{border-bottom:0}#keys td{display:block;border:0;padding:0;width:auto}#keys td:first-child{grid-column:1/-1}#keys td:nth-child(3){text-align:right}}
 `;
 
 export function layout(lang: Lang, title: string, body: string, nonce: string, script = ""): string {
@@ -394,10 +422,11 @@ for (const b of document.querySelectorAll("button[data-plugin], button[data-mcp]
 
 /** `sites`: the stored site sign-ins (names and the fields they hold, never values). */
 /** The key list's filter: all, keys registered, working without a key, key missing (FILTER_SCRIPT applies it). */
-function filterBar(t: (typeof T)[Lang]): string {
+function filterBar(t: (typeof T)[Lang], counts: Record<string, number>): string {
   const opts: Array<[string, string]> = [["all", t.filterAll], ["registered", t.filterRegistered], ["optional", t.filterOptional], ["missing", t.filterMissing], ["none", t.available]];
-  return `<p class="opt" role="radiogroup" aria-label="${esc(t.filterLabel)}">${esc(t.filterLabel)}: `
-    + opts.map(([v, l], i) => `<label><input type="radio" name="kf" value="${v}"${i === 0 ? " checked" : ""}> ${esc(l)}</label>`).join(" ") + `</p>`;
+  return `<div class="seg" role="radiogroup" aria-label="${esc(t.filterLabel)}">`
+    + opts.filter(([v]) => v === "all" || (counts[v] ?? 0) > 0)
+      .map(([v, l], i) => `<label><input type="radio" name="kf" value="${v}"${i === 0 ? " checked" : ""}><span>${esc(l)}</span> <span class="n">${counts[v] ?? 0}</span></label>`).join("") + `</div>`;
 }
 const FILTER_SCRIPT = `
 for (const r of document.querySelectorAll('input[name="kf"]')) r.addEventListener("change", () => {
@@ -410,6 +439,9 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
   const t = T[lang];
   // Keys about to expire or expired come first, so they are seen.
   const urgent = (r: ConnectorRow): number => (r.expiry ?? []).some((e) => e.state === "expired") ? 0 : (r.expiry ?? []).some((e) => e.state === "soon") ? 1 : 2;
+  const kindOf = (r: ConnectorRow): string => !r.needsKeys ? "none" : r.usable && r.hasKeys ? "registered" : r.usable ? "optional" : "missing";
+  const counts: Record<string, number> = { all: rows.length };
+  for (const r of rows) counts[kindOf(r)] = (counts[kindOf(r)] ?? 0) + 1;
   const trs = [...rows].sort((a, b) => urgent(a) - urgent(b)).map((r) => {
     const exp = (r.expiry ?? []).filter((e) => e.state !== "ok").map((e) => {
       const who = e.profile === "default" ? "" : `${e.profile}: `;
@@ -417,12 +449,12 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
       return `<br><span class="bad">${esc(who + line)}</span>`;
     }).join("");
     // A connector whose keys are all optional is usable with none stored: that is not "registered".
-    const kind = !r.needsKeys ? "none" : r.usable && r.hasKeys ? "registered" : r.usable ? "optional" : "missing";
-    const state = kind === "none" ? `<span class="mut">${esc(t.available)}</span>`
-      : kind === "registered" ? `<span class="ok">${esc(t.registered)}</span>`
-      : kind === "optional" ? `<span class="mut">${esc(t.optionalNoKey)}</span>`
-      : r.hasKeys ? `<span class="bad">${esc(t.needsKey)}</span>` : `<span class="mut">${esc(t.noKey)}</span>`;
-    const action = r.needsKeys ? `<a href="/secrets/${encodeURIComponent(r.id)}">${esc(t.enter)}</a>` : "";
+    const kind = kindOf(r);
+    const state = kind === "none" ? `<span class="badge">${esc(t.available)}</span>`
+      : kind === "registered" ? `<span class="badge ok">${esc(t.registered)}</span>`
+      : kind === "optional" ? `<span class="badge half">${esc(t.optionalNoKey)}</span>`
+      : r.hasKeys ? `<span class="badge bad">${esc(t.needsKey)}</span>` : `<span class="badge bad">${esc(t.noKey)}</span>`;
+    const action = r.needsKeys ? `<a class="act" href="/secrets/${encodeURIComponent(r.id)}">${esc(t.enter)}</a>` : "";
     const m = r.mcp;
     const mcp = m === undefined ? ""
       : `<br><span class="mut">${esc(t.mcpServer)}: ${esc(m.state)}, ${m.tools} ${esc(t.mcpTools)}</span>${m.error ? ` <span class="bad">${esc(m.error)}</span>` : ""}`
@@ -446,7 +478,7 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
     + `<td><button type="button" data-grant="${esc(g.key)}" data-allow="1">${esc(t.grantAllow)}</button> <button type="button" data-grant="${esc(g.key)}" data-allow="0">${esc(t.grantDeny)}</button></td></tr>`).join("")}</table>`;
   const waiting = plugins.some((x) => x.waits) || rows.some((r) => r.mcp?.waits === true) || grants.length > 0;
   const out = waiting ? `<p id="pl-out" role="status" data-failed="${esc(t.pluginFailed)}"></p>` : "";
-  return layout(lang, t.keys, `<h1>${esc(BRAND.product)}</h1>${warn}${nav(lang, "/", pending, hub)}<h2>${esc(t.keys)}</h2>${filterBar(t)}<table id="keys">${trs}</table>${grantSection}${pluginSection}${out}${siteSection}<h2>${esc(t.notices)}</h2>${ns}`, nonce, withSignOut(FILTER_SCRIPT + (waiting ? PLUGINS_SCRIPT : ""), hub));
+  return layout(lang, t.keys, `<h1>${esc(BRAND.product)}</h1>${warn}${nav(lang, "/", pending, hub)}<h2>${esc(t.keys)}</h2>${filterBar(t, counts)}<table id="keys">${trs}</table>${grantSection}${pluginSection}${out}${siteSection}<h2>${esc(t.notices)}</h2>${ns}`, nonce, withSignOut(FILTER_SCRIPT + (waiting ? PLUGINS_SCRIPT : ""), hub));
 }
 
 /** `prefill`: the starting text of a non-secret field. `multiline`: a text area (one value per line). */

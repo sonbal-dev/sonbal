@@ -231,8 +231,11 @@ export class McpServers extends EventEmitter {
       return McpOAuth.needsSignIn(id);
     }
     if (err instanceof SonbalError) { e.state = { status: "stopped", since: this.core.clock.now(), last_error: this.core.redactor.redact(err.message) }; return err; }
-    const raw = err instanceof Error ? err.message : String(err);
-    const code = (err as { code?: string }).code;
+    const status = (err as { code?: unknown }).code;
+    // A remote server's refusal (the SDK's StreamableHTTPError carries the HTTP status as code): say the status, since
+    // its body is often empty (a firewall's 403, a 429).
+    const raw = `${typeof status === "number" ? `HTTP ${status}: ` : ""}${err instanceof Error ? err.message : String(err)}`;
+    const code = typeof status === "string" ? status : undefined;
     if (code === "ENOENT" || /ENOENT/.test(raw)) {
       e.state = { status: "stopped", since: this.core.clock.now(), last_error: `command not found: ${def.command}` };
       return new SonbalError("not_configured", `${id}: the command "${def.command}" was not found on this computer`, {

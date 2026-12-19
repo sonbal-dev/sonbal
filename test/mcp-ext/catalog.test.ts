@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Core } from "../../src/core/index.js";
-import { McpCatalog } from "../../src/mcp-ext/catalog.js";
+import { McpCatalog, retryWaitMs } from "../../src/mcp-ext/catalog.js";
 import { testCore } from "../helpers/test-core.js";
 import { tmpHome } from "../helpers/tmp-home.js";
 import { waitFor } from "../helpers/wait.js";
@@ -60,6 +60,28 @@ describe("McpCatalog", () => {
     expect(c.mcpCatalog.get("bad")).toMatchObject({ tools: [], error: expect.stringMatching(/boom/) });
     expect(c.registry.get("bad")).toBeDefined();
   }, 40_000);
+
+  it("a failed list is fetched again once it is five minutes old (not before), under an unchanged definition", async () => {
+    const c = await core();
+    const clock = c.clock as unknown as { advance(ms: number): void };
+    expect(c.registry.add("flaky", fixtureDef("flaky", "env:\n  FIXTURE_MODE: fail_start\n"))).toMatchObject({ ok: true });
+    await waitFor(() => c.mcpCatalog.get("flaky")?.error !== undefined, 20_000);
+    const failedAt = c.mcpCatalog.get("flaky")!.fetched_at;
+    c.mcpCatalog.retryFailed();   // too soon: nothing happens
+    expect(c.mcpCatalog.get("flaky")!.fetched_at).toBe(failedAt);
+    clock.advance(5 * 60_000);
+    c.mcpCatalog.retryFailed();
+    await waitFor(() => c.mcpCatalog.get("flaky")!.fetched_at > failedAt, 20_000);
+    expect(c.mcpCatalog.get("flaky")).toMatchObject({ tools: [], error: expect.stringMatching(/boom/), failures: 2 });   // still failing: stored again
+    // The second failure in a row waits ten minutes, not five.
+    const second = c.mcpCatalog.get("flaky")!.fetched_at;
+    clock.advance(5 * 60_000);
+    c.mcpCatalog.retryFailed();
+    expect(c.mcpCatalog.get("flaky")!.fetched_at).toBe(second);
+    expect(retryWaitMs(1)).toBe(300_000);
+    expect(retryWaitMs(2)).toBe(600_000);
+    expect(retryWaitMs(9)).toBe(80 * 60_000);
+  }, 60_000);
 
   it("follows the server's list_changed and tells the registry", async () => {
     const c = await core();

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.6 (2026-12-19)
+
+- Admin pages restyled: tab-style navigation, card sections, a pill filter with counts on the key list, state badges, and a phone layout.
+- An external MCP server whose tool list failed (kiwi on the hub, unreachable at the hub's start) is asked again every
+  five minutes; before, its empty list stayed until the definition changed, so its tools were never listed or started.
+  A start error now names the HTTP status of a refusal with an empty body. Retries wait 5, 10, 20, 40, then 80 minutes.
+
 ## 0.1.5 (2026-12-19)
 
 - Admin key list: a connector whose keys are all optional and none is stored shows "works without a key" instead of

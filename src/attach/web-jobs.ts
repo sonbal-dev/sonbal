@@ -12,7 +12,7 @@ import { fetchRaw, WEB_TIMEOUT_MS } from "../web/fetch.js";
 import { SAME_SITE_BUSY } from "../web/extension/wire.js";
 import { extensionReserve, parseAddress, refuseAdminPage, SITE_REFUSED, warningPassFor } from "../web/read.js";
 import type { CertKind, PageDialog, Renderer, RenderRequest, RenderResult, StageTiming, WarningPassed } from "../web/render-types.js";
-import { ownBrowserRoute, type BrowserOpenHub } from "../mcp/tools/browser-open.js";
+import { localFileTarget, openLocalFile, ownBrowserRoute, shownAddress, type BrowserOpenHub, type LocalOpenDeps } from "../mcp/tools/browser-open.js";
 import type { JobHandler } from "./handlers.js";
 
 const MB = 1024 * 1024;
@@ -74,6 +74,9 @@ export interface WebJobDeps {
   hub?: BrowserOpenHub;
   /** The dedicated window (a stub in tests); the core's by default. */
   window?: Pick<DedicatedWindow, "open">;
+  /** How `browser.open` of a local file starts the user's browser, and finds it (stubs in tests). */
+  launchFile?: LocalOpenDeps["launchFile"];
+  findBrowser?: LocalOpenDeps["findBrowser"];
   /** What `browser.open` may take in all (tests shorten it); it must end before the hub's own deadline for the job. */
   openBudgetMs?: number;
 }
@@ -196,7 +199,18 @@ export function createWebJobHandlers(core: Core, deps: WebJobDeps = {}): { "brow
 
     async "browser.open"(raw) {
       const a = argsOf(raw, "browser.open");
-      const u = addressOf(core, a.url, "browser.open");
+      // A file on this PC (design 2026-12-20-show-pdf): checked and opened here, where the file is.
+      const file = typeof a.url === "string" ? localFileTarget(a.url) : undefined;
+      if (file) {
+        openLocalFile(core, file, {
+          ...(deps.hub ? { hub: deps.hub } : {}),
+          ...(deps.launchFile ? { launchFile: deps.launchFile } : {}),
+          ...(deps.findBrowser ? { findBrowser: deps.findBrowser } : {}),
+        });
+        return { opened: "file" };
+      }
+      const u = shownAddress(a.url);
+      refuseAdminPage(core, u.href, []);
       const budget = deps.openBudgetMs ?? BROWSER_OPEN_BUDGET_MS;
       const started = Date.now();
       const signal = AbortSignal.timeout(budget);

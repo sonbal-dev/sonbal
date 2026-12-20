@@ -162,6 +162,17 @@ describe("browser_open on a hub, from an attached or remote session", () => {
     expect(send).toHaveBeenCalledWith("n1", "browser.open", { url: "https://example.com/sign-in" }, 15_000);
   });
 
+  it("a file of the user's computer, address or path, goes to the PC as given; the PC opens it and says so", async () => {
+    const jobs = quick();
+    const pc = fakePc(jobs, "n1", (j) => (j.kind === "browser.open" ? { ok: true, data: { opened: "file" } } : { ok: true }), { capabilities: BROWSER_PC });
+    const { r } = await hubCall("remote", jobs, { url: "C:\\회계\\보고서.pdf" });
+    expect(r).toMatchObject({ ok: true, data: { opened_on: "pc-n1", where: "file", opened: "C:\\회계\\보고서.pdf" } });
+    expect(r.next_steps).toBeUndefined();
+    const { r: r2 } = await hubCall("remote", jobs, { url: "file:///C:/a/b.pdf#page=5" });
+    expect(r2).toMatchObject({ ok: true, data: { where: "file", opened: "file:///C:/a/b.pdf#page=5" } });
+    expect(pc.jobs.map((j) => j.args)).toEqual([{ url: "C:\\회계\\보고서.pdf" }, { url: "file:///C:/a/b.pdf#page=5" }]);
+  });
+
   it("a remote session opens the page on the PC used most recently", async () => {
     const jobs = quick();
     const a = fakePc(jobs, "n1", opened, { capabilities: BROWSER_PC });
@@ -215,7 +226,8 @@ describe("browser_open on a hub, from an attached or remote session", () => {
     });
     cleanups.push(() => c.core.close());
     expect(parse(await c.call("browser_open", { url: "http://127.0.0.1:7662/approvals" }))).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "admin_page" });
-    expect(parse(await c.call("browser_open", { url: "file:///etc/passwd" }))).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(parse(await c.call("browser_open", { url: "ftp://example.com/a" }))).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(parse(await c.call("browser_open", { url: "file://server/share/a.pdf" }))).toMatchObject({ ok: false, cause: "bad_request" });
     expect(pc.jobs).toEqual([]);
   });
 });
@@ -257,13 +269,13 @@ describe("browser_open in the user's own browser (extension connected)", () => {
     const tool = browserOpenTool(c, { window: new DedicatedWindow(c, { session: f.session }), hub: h.hub });
     const r = await tool.handler({ url: "https://nid.naver.com/nidlogin.login#x" }, ctx());
     expect(r).toEqual({
-      ok: true, data: { opened: "https://nid.naver.com/nidlogin.login", window: "your browser", browser: "Chrome 157" },
+      ok: true, data: { opened: "https://nid.naver.com/nidlogin.login#x", window: "your browser", browser: "Chrome 157" },
       note: OWN_BROWSER_NOTE("your Chrome"),
       next_steps: ["When the user says they are done, read the page again with read_url (fresh: true)."],
     });
     expect(OWN_BROWSER_NOTE("your Chrome")).toBe("opened in a new tab of your Chrome; sign in or pass the check there. The sign-in stays in that browser, "
       + "which read_url reads with, so read the page again afterwards");
-    expect(h.requests).toEqual([{ conn: h.conn, op: "open", payload: { url: "https://nid.naver.com/nidlogin.login" }, timeoutMs: expect.any(Number) }]);
+    expect(h.requests).toEqual([{ conn: h.conn, op: "open", payload: { url: "https://nid.naver.com/nidlogin.login#x" }, timeoutMs: expect.any(Number) }]);
     expect(f.session.gets).toEqual([]);
     expect(tool.description).toContain("the user's own browser");
   });

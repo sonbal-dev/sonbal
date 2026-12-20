@@ -201,6 +201,11 @@ describe("core tools (registration and schemas)", () => {
     expect(asText.ok, JSON.stringify(asText)).toBe(true);
     expect(asText.page?.missing_fields).toEqual(["nope"]);
     expect(parse(await s.call("describe", { connector: "echo", fields: "id, title" })).ok).toBe(true);
+    // A where condition given as an object is refused with the grammar, before the tool runs (it would match nothing).
+    const badWhere = parse(await s.call("describe", { connector: "echo", where: '{"id":{"contains":"ec"}}' }));
+    expect(badWhere).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(badWhere.error).toContain('"~');
+    expect(parse(await s.call("get", { connector: "echo", path: "/x", where: { id: { contains: "e" } } }))).toMatchObject({ ok: false, cause: "bad_request" });
     // A tool that changes something takes the options that shape its answer, never offset (it would run again) or save.
     expect(parse(await s.call("secret_set", { connector: "echo", field: "token", value: "x", offset: 5 }))).toMatchObject({ ok: false, cause: "bad_request" });
     expect(parse(await s.call("secret_set", { connector: "echo", field: "token", value: "x", save: "x.json" }))).toMatchObject({ ok: false, cause: "bad_request" });

@@ -10,7 +10,7 @@ import { toJsonSchema, validateInput } from "../connectors/input.js";
 import { RESERVED_INPUT_NAMES, type InputField } from "../connectors/schema.js";
 import { standaloneNotice } from "../attach/fallback.js";
 import { auditSession } from "../core/audit.js";
-import { documentPart, getAt, HARD_MAX_CHARS, render, rowsForSave } from "../core/envelope.js";
+import { documentPart, getAt, HARD_MAX_CHARS, render, rowsForSave, whereProblem } from "../core/envelope.js";
 import { checkSave, checkSaveData, checkSaveFormat, saveAnswer, type SaveResult, type TextSaveResult } from "../core/save.js";
 import { callOption, saveOnSessionPc } from "./tools/common.js";
 import type { CallHandle } from "../core/calls.js";
@@ -874,7 +874,10 @@ export class Toolset extends EventEmitter {
           view = { ...(pick(loose, VIEW_KEYS) as ViewOptions), ...(pick(extras, VIEW_KEYS) as ViewOptions) };
           const pages = pagesOf(extras);
           // A save that cannot work is refused before anything is sent: a write must never run and then look failed.
-          const refused = pages.refused ?? (view.save !== undefined ? this.refuseSave(view.save, t) : undefined);
+          const whereBad = whereProblem(view.where);
+          const refused = pages.refused
+            ?? (whereBad !== undefined ? fail(`${whereBad}; nothing was done.`, "bad_request", { next_steps: [`Call ${name} again with the where condition written that way.`] }) : undefined)
+            ?? (view.save !== undefined ? this.refuseSave(view.save, t) : undefined);
           // all and max_pages belong to this call only: a tool it runs (use, batch items) gets its own.
           const { pages: _outer, ...own } = t;
           const runner = target;

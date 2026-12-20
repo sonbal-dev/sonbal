@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.9 (2026-12-20)
+
+- browser_open shows a document to the user: a PDF, or a file on their computer (a file:/// address or a full path,
+  #page=5 kept), opened by starting their own browser with it (a new tab of the running one) that nothing drives. The
+  browser tools' file rule applies (not the Sonbal home; none under browser.file_urls deny), a missing file says so,
+  and from a hub the PC the file is on opens it. `sonbal browser open <file>` does the same.
+- A PDF stopped in a driven tab now says so: shown: false, a note that the tab did not show it, and the step to show it
+  with browser_open. Web addresses opened with browser_open keep their fragment.
+- A where condition given as an object ({"url": {"contains": "pdf"}}) is refused with the grammar ("~pdf") instead
+  of matching no row in silence, for a call's own where and a batch item's.
+- missing_fields is judged by the rows before where: a field the rows have is no longer called missing when the
+  filter leaves no row.
+
 ## 0.1.8 (2026-12-20)
 
 - fields takes dotted paths into nested records ("result.phases"), kept as the key; a field no row has is named in

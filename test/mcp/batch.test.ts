@@ -109,6 +109,13 @@ describe("batch", () => {
     expect(r.data[0].data).toEqual({ result: { list: [{ sym: "BTC", px: 1 }, { sym: "XRP", px: 3 }] } });
     expect(r.data[0].narrowed).toMatchObject({ list_path: "data['result']['list']", fields: ["sym", "px"], total_before_filter: 3, returned: 2 });
     expect(r.data[1].data).toEqual({ result: { list: rows } });
+    // A where condition given as an object fails that item with the grammar; the other items go on.
+    const bad = parse(await o.call("batch", { calls: [
+      { tool: "get", args: { connector: "echo2", path: "/a", where: { sym: { contains: "bt" } } } },
+      { tool: "get", args: { connector: "echo2", path: "/b" } },
+    ] }));
+    expect(bad.data[0]).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining('"~') });
+    expect(bad.data[1].ok).toBe(true);
   });
 
   it("batch saves an item to its own file when save is inside its args, and returns only that item's summary", async () => {

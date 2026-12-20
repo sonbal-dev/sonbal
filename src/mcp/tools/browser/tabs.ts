@@ -51,11 +51,22 @@ const tabLine = (x: BrowserCallCtx, tab: number): { url?: string; title?: string
   return t === undefined ? {} : { url: t.url, title: t.title };
 };
 
+/** What the answer of a stopped PDF says: the tab is where it was. */
+export const PDF_NOT_SHOWN = "the tab did not show the PDF: PDFs are stopped so the tab stays drivable, and the tab is where it was";
+/** How to show a stopped PDF to the user. */
+export const PDF_SHOW_STEP = "To show it to the user, call browser_open with the address (a tab of their browser that is not driven).";
+
 /** The answer of an address that was opened (new, and Task 17's goto): what the page, the PDF, the file or the bot check was. */
 export function navigationResult(tab: number, o: NavigateOutcome): BrowserResult {
   switch (o.kind) {
     case "page": return { data: { tab, url: o.url, title: o.title, status: o.status, ...(o.challenge === "waited" ? { challenge: "waited" } : {}) } };
-    case "pdf": return { data: { tab, url: o.url, pdf: true }, hints: [o.advice] };
+    // The PDF was stopped at the response, so the tab stays drivable (RB19): it never showed it (design 2026-12-20-show-pdf).
+    case "pdf": return {
+      data: { tab, url: o.url, pdf: true, shown: false },
+      note: PDF_NOT_SHOWN,
+      hints: [o.advice],
+      next_steps: [PDF_SHOW_STEP],
+    };
     case "file": return { data: { tab, download: o.download }, note: o.note };
     case "needs_user":
       return {

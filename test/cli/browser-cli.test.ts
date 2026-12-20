@@ -142,8 +142,12 @@ describe("sonbal browser", () => {
   it("open refuses what a read refuses, with the reason, and opens nothing", async () => {
     const core = await daemon();
     const t = io(core);
-    expect(await runCli(["browser", "open", "file:///etc/passwd"], t.io)).toBe(1);
+    expect(await runCli(["browser", "open", "ftp://example.com/a"], t.io)).toBe(1);
     expect(t.err()).toContain("only http and https addresses");
+    // A file of this computer opens (design 2026-12-20-show-pdf), but not one that is not there.
+    const t2 = io(core);
+    expect(await runCli(["browser", "open", join(tmpDir("no-file-"), "none.pdf")], t2.io)).toBe(1);
+    expect(t2.err()).toContain("there is no file at");
     expect(await runCli(["browser", "open"], io(core).io)).toBe(2);
   });
 });

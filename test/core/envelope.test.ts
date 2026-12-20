@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, render } from "../../src/core/envelope.js";
+import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, render, whereProblem } from "../../src/core/envelope.js";
 import { Redactor } from "../../src/core/redact.js";
 
 const r = () => new Redactor();
@@ -235,6 +235,24 @@ describe("render: dotted fields and fields no row has", () => {
     const one = parse(render({ ok: true, data: { id: "x", state: { up: true } } }, { fields: ["id", "state.up", "nope"], fmt: "json" }, r()));
     expect(one.data).toEqual({ id: "x", "state.up": true });
     expect(one.page.missing_fields).toEqual(["nope"]);
+  });
+});
+
+describe("where: a filter that matches nothing, and conditions it does not know", () => {
+  const rows = [{ tab: 1, url: "https://a.example/x" }, { tab: 2, url: "file:///C:/r.pdf" }];
+  it("fields the rows have are not called missing when where leaves no row", () => {
+    const out = parse(render({ ok: true, data: rows }, { fields: ["url"], where: { url: "~nothing" }, fmt: "json" }, r()));
+    expect(out.data).toEqual([]);
+    expect(out.page.missing_fields).toBeUndefined();
+    const n = narrow({ ok: true, data: rows }, ["url", "nope"], { url: "~nothing" });
+    expect(n.narrowed).toMatchObject({ returned: 0, missing_fields: ["nope"] });
+  });
+  it("whereProblem names a condition given as an object, and passes values, lists and ~substrings", () => {
+    expect(whereProblem({ url: "~pdf", tab: [1, 2], ok: true, none: null })).toBeUndefined();
+    expect(whereProblem(undefined)).toBeUndefined();
+    expect(whereProblem({ url: { contains: "pdf" } })).toContain('"~pdf"');
+    expect(whereProblem({ tab: [{ gt: 1 }] })).toContain("tab");
+    expect(whereProblem(["url"] as never)).toContain("object");
   });
 });
 

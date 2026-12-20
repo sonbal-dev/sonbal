@@ -3,7 +3,7 @@
 import type { Envelope } from "../../core/types.js";
 import { stepCall, withMain, type ToolSpec, type Toolset } from "../toolset.js";
 import { fail, isPlain } from "./common.js";
-import { DEFAULT_MAX_CHARS, narrow } from "../../core/envelope.js";
+import { DEFAULT_MAX_CHARS, narrow, whereProblem } from "../../core/envelope.js";
 
 const VIEW_KEYS = ["offset", "fields", "where", "fmt", "max_chars", "save"];
 /** View options an item may carry: they narrow that item's own rows (its answer is not paged on its own). */
@@ -75,6 +75,8 @@ export function batchTool(toolset: Toolset): ToolSpec {
             next_steps: [`Put ${given.join(", ")} next to "calls" in the batch arguments (they page the list of results), not inside a call.`],
           }));
         }
+        const whereBad = whereProblem(args?.where);
+        if (whereBad !== undefined) return stepItem(i, tool, fail(`Call ${i}: ${whereBad}.`, "bad_request"));
         // The caller's session is passed on, so a remote session stays remote; mode get keeps the item a read. An item
         // that answers now (needs_decision) answers the batch, naming the item; the other items go on. Items run in
         // parallel, so their progress steps interleave and running_step shows the last-started item's extras.

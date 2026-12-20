@@ -138,6 +138,25 @@ function cell(v: unknown): string {
   return (typeof v === "object" ? dumps(v) : String(v)).trim().toLowerCase();
 }
 
+/**
+ * What is wrong with a where filter, or undefined when it reads: an object of fields, each a value (text, number, true
+ * or false, null), a list of values or "~substring". A condition given as an object ({"contains": ...}) would match
+ * no row in silence, so it is named with the grammar.
+ */
+export function whereProblem(where: unknown): string | undefined {
+  if (where === undefined || where === null) return undefined;
+  if (!isObj(where)) return 'where must be an object: {"field": value | [values] | "~substring"}';
+  const scalar = (v: unknown): boolean => v === null || ["string", "number", "boolean"].includes(typeof v);
+  for (const [key, v] of Object.entries(where)) {
+    const ok = Array.isArray(v) ? v.every(scalar) : scalar(v);
+    if (!ok) {
+      return `where.${key} is ${Array.isArray(v) ? "a list with an object in it" : "an object"}; a condition is a value, a list of values `
+        + `or "~substring" (for text that contains pdf: {"${key}": "~pdf"})`;
+    }
+  }
+  return undefined;
+}
+
 /** where grammar: {field: value | [values] | "~substring"}; case-insensitive, any listed option may match. */
 function match(row: unknown, where: Record<string, unknown>): boolean {
   if (!isObj(row)) return false;
@@ -237,7 +256,8 @@ export function narrow(env: Envelope, fields: string[] | undefined, where: Recor
     info.total_before_filter = coll.length;
   }
   if (f) {
-    const missing = missingFields(rows, f);
+    // Judged by the rows before where: a field the rows have is not missing because the filter left none.
+    const missing = missingFields(coll, f);
     rows = rows.map((row) => (isObj(row) ? project(row, f) : row));
     info.fields = f;
     if (missing.length > 0) info.missing_fields = missing;
@@ -314,6 +334,7 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
   const coll = getAt(data, path);
   const isDict = isObj(coll);
   let items: unknown[] = isDict ? Object.entries(coll) : [...(coll as unknown[])];
+  const unfiltered = items;
   const info: Obj = { list_path: pathStr(path) };
   if (where && !isDict) {
     const before = items.length;
@@ -322,7 +343,7 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
     info.total_before_filter = before;
   }
   if (fields && !isDict) {
-    const missing = missingFields(items, fields);
+    const missing = missingFields(unfiltered, fields);
     items = items.map((row) => (isObj(row) ? project(row, fields) : row));
     info.fields = fields;
     if (missing.length > 0) info.missing_fields = missing;

@@ -862,9 +862,10 @@ const COMMANDS: Record<string, Command> = {
   },
 
   "browser open": {
-    usage: "browser open <url>   (shows the address to sign in or pass a bot check: in your own browser when its extension is connected, else in the dedicated window)", args: [1, 1],
+    usage: "browser open <url|file>   (shows the address to sign in or pass a bot check: in your own browser when its extension is connected, else in the dedicated window; a file of this computer, such as a PDF, opens in a new tab of your browser)", args: [1, 1],
     async run(p, io) {
       const r = (await viaDaemon(io, "browser-open", { url: p.args[0] }, BROWSER_OPEN_TIMEOUT_MS)) as { opened: string; window?: string; browser?: string; downloads: string };
+      if ((r as { file?: string }).file !== undefined) return { data: r, text: `Opened ${(r as { file?: string }).file} in a new tab of ${r.browser ?? "your browser"}.` };
       if (r.window === "your browser") {
         return { data: r, text: `Opened ${r.opened} in a new tab of your ${r.browser ?? "browser"}.\nSign in or pass the check there; the sign-in stays in that browser, which reads use.` };
       }

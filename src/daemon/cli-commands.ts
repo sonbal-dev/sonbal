@@ -43,8 +43,8 @@ import {
 } from "../web/extension/install.js";
 import { AUTO_ACCEPT_MS } from "../web/extension/pairings.js";
 import { BROWSER_NAMES } from "../web/extension/wire.js";
-import { openInOwnBrowser, ownBrowserRoute } from "../mcp/tools/browser-open.js";
-import { parseAddress, refuseAdminPage } from "../web/read.js";
+import { localFileTarget, openInOwnBrowser, openLocalFile, ownBrowserRoute, shownAddress } from "../mcp/tools/browser-open.js";
+import { refuseAdminPage } from "../web/read.js";
 import { BlockRests } from "../web/block-rest.js";
 import { cdpStatus } from "../web/control/diagnose.js";
 import { stamp } from "../core/time.js";
@@ -452,7 +452,14 @@ function table(): CliCommandTable {
       const url = text(a, "url", true);
       const { core } = c;
       try {
-        const u = parseAddress(url);
+        // A file of this computer, such as a PDF (design 2026-12-20-show-pdf).
+        const file = localFileTarget(url);
+        if (file) {
+          const env = openLocalFile(core, file);
+          await audit(c, "cli_browser_open", undefined, `opened a local file in ${String((env.data as { browser?: unknown }).browser)}`);
+          return env.data as Record<string, unknown>;
+        }
+        const u = shownAddress(url);
         refuseAdminPage(core, u.href, []);
         const route = await ownBrowserRoute(core, core.extension, u);
         if (route.to === "fail") throw new CliError(route.error, route.next_steps);

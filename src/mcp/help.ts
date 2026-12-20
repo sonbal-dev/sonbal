@@ -498,6 +498,7 @@ ask also works inside sequence: the answer names the step and carries the call_i
 ## Pop-ups, downloads, uploads
 - Pop-ups: Chrome blocks one a page opens without a user gesture. With browser.popups: work_sites (default) every registrable domain a session navigated to may open them; all allows every site; chrome_default leaves the browser's own setting. A pop-up joins the session as a tab (browser_tabs list).
 - Downloads: browser download @ref clicks, then answers the downloaded file; a navigation that turns out to be a file does the same; browser_run fetchFile(url) saves what the tab's page could fetch, with the site's cookies. Files go to the file folder, numbered on a clash, never replacing one.
+- PDFs: a driven tab never shows one (the PDF is stopped so the tab stays drivable; the answer says shown: false). To read it: read_url, or fetchFile in browser_run. To show it to the user: browser_open(url), also for a file on their computer (a file:/// address or a full path; #page=5 is kept), in a new tab of their own browser that nothing drives.
 - Uploads: upload <selector> <path>... takes any path on the PC except the ${P} home (its workspace is allowed; a relative path is the workspace's). browser.upload_dirs (set by the user) narrows the allowed folders; a path outside them is refused with the reason.
 
 ## A covered window

@@ -1,7 +1,11 @@
 // The jobs a hub hands an attached PC for the web (W4): browser.read renders with this PC's renderers, browser.open shows
 // an address in the user's browser or the dedicated window, web.fetch fetches on this PC. Fake renderers stand in for the
 // browsers; the fake site is on loopback.
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createWebJobHandlers, type BrowserReadAnswer, type WebFetchAnswer } from "../../src/attach/web-jobs.js";
@@ -286,6 +290,23 @@ describe("browser.open", () => {
     const s2 = stubs(false);
     expect(await createWebJobHandlers(core, { hub: s2.hub, window: s2.window })["browser.open"]({ url: "https://site.example/login" })).toEqual({ opened: "dedicated" });
     expect(s2.opened).toEqual(["https://site.example/login"]);
+    await core.close();
+  });
+
+  it("opens a file of this PC in the user's browser (checked here, where the file is), fragment kept", async () => {
+    const core = await testCore({ renderers: [] });
+    const dir = mkdtempSync(join(tmpdir(), "pc-file-"));
+    const p = join(dir, "보고서.pdf");
+    writeFileSync(p, "%PDF-1.4\n");
+    const s = stubs(true);
+    const launched: string[][] = [];
+    const h = createWebJobHandlers(core, { hub: s.hub, window: s.window, launchFile: (_f, a) => { launched.push(a); }, findBrowser: () => ({ path: "chrome", kind: "chrome" }) });
+    const href = `${pathToFileURL(p).href}#page=2`;
+    expect(await h["browser.open"]({ url: href })).toEqual({ opened: "file" });
+    expect(await h["browser.open"]({ url: p })).toEqual({ opened: "file" });
+    expect(launched).toEqual([[href], [pathToFileURL(p).href]]);
+    expect((await failure(h["browser.open"]({ url: join(dir, "none.pdf") }))).cause).toBe("bad_request");
+    expect(s.requested).toEqual([]);
     await core.close();
   });
 

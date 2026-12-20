@@ -27,7 +27,14 @@ effects:
 headers_allowed: [content-type]
 cache: { ttl: 300 }
 limits:
-  documented: "Free quota per product per day; beyond it a product may be billed. openapi.sk.com product pages, API 사용 요금 (checked 2026-12-14)."
+  enforce: "5/s"
+  # Free-plan daily quotas per product group (openapi.sk.com API 사용 요금), kept a little under.
+  groups:
+    - { name: poi, match: { path: "/tmap/pois*" }, enforce: "19000/d" }
+    - { name: geocoding, match: { path: "/tmap/geo/*" }, enforce: "19000/d" }
+    - { name: transit_summary, match: { path: "/transit/routes/sub*" }, enforce: "10/d" }
+    - { name: transit, match: { path: "/transit/routes*" }, enforce: "10/d" }
+  documented: "Free plan, per day (openapi.sk.com API 사용 요금, checked 2026-12-21): TMAP POI search 20,000, geocoding and coordinate conversion 20,000; TMAP 대중교통 route 10 and route summary 10. Over the quota a call is blocked (no charge on the free plan). No per-second limit published; Sonbal spaces calls at 5/s."
 errors:
   - { when: { exists: error.code }, message: "SK open API {{error.code}}: {{error.message}}" }
 health: { path: /tmap/geo/coordconvert, params: { version: "1", lat: "37.570028", lon: "126.986072", fromCoord: WGS84GEO, toCoord: EPSG3857 } }

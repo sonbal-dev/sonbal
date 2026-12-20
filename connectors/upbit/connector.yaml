@@ -28,8 +28,23 @@ money: true
 headers_allowed: []
 cache: { ttl: 2 }
 limits:
-  enforce: "8/s"
-  documented: "Quotation: 10/s per group (market, candle, trade, ticker, orderbook) per IP; Remaining-Req header; 429 then 418 (growing ban). docs.upbit.com rate-limits (checked 2026-11-17)"
+  # Upbit counts per group (docs.upbit.com/kr/reference/rate-limits): quotation groups per IP, exchange groups per
+  # pocket (API key). The first group a request matches applies; there is no limit over all of them.
+  groups:
+    - { name: market, match: { path: "/v1/market/*" }, enforce: "10/s" }
+    - { name: candle, match: { path: "/v1/candles/*" }, enforce: "10/s" }
+    - { name: trade, match: { path: "/v1/trades/*" }, enforce: "10/s" }
+    - { name: ticker, match: { path: "/v1/ticker*" }, enforce: "10/s" }
+    - { name: orderbook, match: { path: "/v1/orderbook*" }, enforce: "10/s" }
+    - { name: order-test, match: { method: POST, path: /v1/orders/test }, enforce: "8/s" }
+    - { name: order, match: { method: POST, path: /v1/orders }, enforce: "12/s" }
+    - { name: order, match: { method: POST, path: /v1/orders/cancel_and_new }, enforce: "12/s" }
+    - { name: order-cancel-all, match: { method: DELETE, path: /v1/orders/open }, enforce: "1/2s" }
+    - { name: lending-test, match: { method: POST, path: /v1/lendings/test }, enforce: "10/s" }
+    - { name: lending, match: { method: POST, path: "/v1/lendings*" }, enforce: "10/s" }
+    - { name: lending, match: { method: GET, path: /v1/lending }, enforce: "10/s" }
+    - { name: default, match: {}, enforce: "30/s" }
+  documented: "Quotation: 10/s per group (market, candle, trade, ticker, orderbook) per IP. Exchange per pocket: default 30/s, order 12/s, order-test 8/s, batch cancel 1 per 2 s, lending 10/s (lending lookup counts in lending). 429 then 418 (growing ban); a request with an Origin header 1 per 10 s; Remaining-Req header. docs.upbit.com/kr/reference/rate-limits (checked 2026-12-21)"
 health: { path: /v1/ticker, params: { markets: KRW-BTC } }
 effects:
   # Upbit's order and lending tests check a request and create nothing (docs.upbit.com order-test, lending-test).

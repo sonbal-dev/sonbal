@@ -10,8 +10,11 @@
 #   dl-kis/open-trading-api  github.com/koreainvestment/open-trading-api (no license file; only identifiers are
 #                         taken: TR ids, paths, function names, parameter names and their short labels)
 # Each file is {as_of, source, apis} (see scripts/exchange-catalogs.py); the connector's docs stand for the list's docs.
-import datetime, json, re, subprocess, sys, glob, os
+import datetime, json, re, subprocess, sys, glob, os, importlib.util
 S, OUT = sys.argv[1], sys.argv[2]
+# Loaded by path: python -I leaves this folder off sys.path.
+_spec = importlib.util.spec_from_file_location("catalog_limits", os.path.join(os.path.dirname(os.path.abspath(__file__)), "catalog_limits.py"))
+catalog_limits = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(catalog_limits)
 os.makedirs(OUT, exist_ok=True)
 TODAY = datetime.date.today().isoformat()
 def version(folder, label):
@@ -63,6 +66,14 @@ for f in glob.glob(f"{S}/dbsec-src/dbsec_sdk/apis/*/endpoints.py"):
                 mm = re.match(r"\s*(\w+):\s*(.*)", line)
                 if mm and mm.group(1) not in ("cont_yn", "cont_key"): args[mm.group(1)] = short(mm.group(2))
         rows.append({"id": head.group(2), "method": ep.group(1), "path": ep.group(2), "name": head.group(1).strip(), "group": group, "fields": args})
+# Per-API limits: docs/api_support_matrix.md's TPS column, the SDK's single source (docs/errors_and_rate_limits.md).
+matrix = f"{S}/dbsec-src/docs/api_support_matrix.md"
+if not os.path.exists(matrix):
+    raise SystemExit("dbsec: docs/api_support_matrix.md is missing (did the source move it?)")
+tps = catalog_limits.dbsec_tps(open(matrix, encoding="utf-8").read())
+for r in rows:
+    if r["id"] in tps: r["limit"] = tps[r["id"]]
+print("dbsec limits", sum(1 for r in rows if "limit" in r), "of", len(rows))
 save("dbsec.json", rows, version("dbsec-src", "github.com/DBsecurities/dbsec-open-api"))
 
 # NH (MIT): nhplug-mcp/specs/*.openapi.json

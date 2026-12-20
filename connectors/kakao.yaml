@@ -45,7 +45,22 @@ effects:
 headers_allowed: [content-type]
 cache: { ttl: 300 }
 limits:
-  documented: "Daily quotas per app are shown under the app's 쿼터 page in Kakao Developers (not checked here)."
+  enforce: "10/s"
+  # Daily quotas per API (Kakao Developers 쿼터), kept a little under: one group per API.
+  groups:
+    - { name: address, match: { path: "/v2/local/search/address*" }, enforce: "95000/d" }
+    - { name: keyword, match: { path: "/v2/local/search/keyword*" }, enforce: "95000/d" }
+    - { name: category, match: { path: "/v2/local/search/category*" }, enforce: "95000/d" }
+    - { name: coord2address, match: { path: "/v2/local/geo/coord2address*" }, enforce: "95000/d" }
+    - { name: coord2region, match: { path: "/v2/local/geo/coord2regioncode*" }, enforce: "95000/d" }
+    - { name: transcoord, match: { path: "/v2/local/geo/transcoord*" }, enforce: "95000/d" }
+    - { name: search, match: { path: "/v2/search/*" }, enforce: "28000/d" }
+    - { name: calendar, match: { path: "/v2/api/calendar/*" }, enforce: "28000/d" }
+    - { name: calendar, match: { path: "/v1/api/calendar/*" }, enforce: "28000/d" }
+    # A sender may send at most 100 KakaoTalk messages a day (memo to oneself and to friends together).
+    - { name: message, match: { path: "/v2/api/talk/memo/*" }, enforce: "95/d" }
+    - { name: message, match: { path: "/v1/api/talk/friends/message/*" }, enforce: "95/d" }
+  documented: "Daily per app (Kakao Developers 쿼터, checked 2026-12-21): local REST APIs (address, coordinates, keyword and category search) 100,000 each; talk calendar 30,000; KakaoTalk message 30,000, at most 100 per sender and 100 per recipient a day; Daum search 30,000 each; 3,000,000 a month across APIs. Map quotas are free only on the first app that enabled Kakao Map. No per-second limit published; Sonbal spaces calls at 10/s."
 errors:
   - { when: { exists: errorType }, message: "Kakao {{errorType}}: {{message}}" }
 health: { path: /v2/search/web, params: { query: "코스피", size: "1" } }

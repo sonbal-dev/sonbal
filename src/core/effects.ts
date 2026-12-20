@@ -99,6 +99,11 @@ function ruleMatches(r: EffectRule, e: Entry, origin: string, q: Query, path: st
   return true;
 }
 
+/** Whether a request of `def` fits a match (the effects grammar): rate-limit groups use it (design 2026-12-21). */
+export function requestMatches(match: EffectRule["match"], def: ConnectorDef, q: Query): boolean {
+  return ruleMatches({ match, effect: "read" }, entryOf(def), q.origin, q, q.path);
+}
+
 const entryOf = (def: ConnectorDef): Entry => ({ id: def.id, money: def.money === true, hosts: def.hosts, rules: def.effects ?? [] });
 
 /**

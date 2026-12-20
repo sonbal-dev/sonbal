@@ -8,7 +8,7 @@
 #    generator failed is kept as it is.
 # <work>/summary.md says what changed (added, removed, moved functions) and what failed. The exit code is 1 when
 # anything failed, after the good lists are written. .github/workflows/catalogs.yml runs this weekly and opens a PR.
-import json, os, subprocess, sys
+import importlib.util, json, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.abspath(sys.argv[1])
@@ -19,6 +19,10 @@ os.makedirs(OUT, exist_ok=True)
 MIN_SHARE = 0.5
 failures, changes = [], []
 
+
+# Loaded by path: python -I leaves this folder off sys.path.
+_spec = importlib.util.spec_from_file_location("catalog_limits", os.path.join(os.path.dirname(os.path.abspath(__file__)), "catalog_limits.py"))
+catalog_limits = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(catalog_limits)
 
 def run(script, *args):
     r = subprocess.run([sys.executable, "-I", "-X", "utf8", os.path.join(ROOT, "scripts", script), *args],
@@ -71,14 +75,17 @@ if os.path.isdir(SRC):
         added = sorted(new_by_key.keys() - old_by_key.keys())
         removed = sorted(old_by_key.keys() - new_by_key.keys())
         other = sum(1 for k, e in new_by_key.items() if k in old_by_key and e != old_by_key[k])
+        limits = catalog_limits.limit_changes(old, new)
         with open(new_path, encoding="utf-8") as src, open(old_path, "w", encoding="utf-8", newline="\n") as dst:
             dst.write(src.read())
         line = f"- **{cid}**: {len(old)} → {len(new)} functions ({new_header.get('source', '')})"
         for label, keys in (("added", added), ("removed (or moved: see added)", removed)):
             if keys:
                 line += f"\n  - {label} ({len(keys)}): " + ", ".join(f"`{m} {p}` ({i})" for i, m, p in keys[:30]) + (" …" if len(keys) > 30 else "")
+        if limits:
+            line += f"\n  - rate limits changed ({len(limits)}): " + ", ".join(limits[:30]) + (" …" if len(limits) > 30 else "")
         if other > 0:
-            line += f"\n  - names, fields or doc links changed: {other}"
+            line += f"\n  - names, fields, doc links or limits changed: {other}"
         if not (added or removed or other):
             line += "\n  - header only (date and source)"
         changes.append(line)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.11 (2026-12-21)
+
+- A call that must fit several limits (connector, group, API) checks them all before taking a slot in any: a refusal by one no longer uses up a slot of another (a daily budget lost nothing).
+- Short rate-limit windows (10 s or less) are paced evenly: calls leave at least window / calls apart instead of a whole window at once. Longer windows only count.
+- `limits.groups`: a provider's limit per group of functions (match as in effects; entries with one name share one limit), on top of `limits.enforce`. API-list entries may carry their own `limit`; a call fits the connector's, its group's and its API's limit, and `rate_limited` names the one it hit. `describe` shows the groups and their usage.
+- Limits from official sources: Upbit per group (quotation 10/s each, order 12/s, order-test 8/s, batch cancel 1 per 2 s, lending 10/s, the rest 30/s) instead of 8/s over all; DB securities 20/s plus each API's TPS (111 of 113 functions, read from its `api_support_matrix.md` and refreshed weekly with the list); KIS 18/s; data.go.kr 9,500 a day per service; Kakao and SK TMAP daily quotas per API.
+- The weekly API-list refresh names the functions whose limit changed.
+- A connector's 429 without a wait header no longer makes its host rest for 30 minutes after the second one: the connector backs off (Retry-After or a reset header, else 60 s) and sends again. read_url and read_image keep the rule for sites.
+- Every built-in connector now paces itself: culture, gyeonggi, indexgo, kakao, kosis, law, rone, seibro, seoul and skopenapi had no enforced rate; their published quotas (Kakao and SK TMAP daily quotas per API) are recorded, and a test keeps every new connector from shipping without one.
+
 ## 0.1.10 (2026-12-20)
 
 - Personal tokens take an allowed scope (design 2026-12-20-token-scope): tool names, and for get the connector and

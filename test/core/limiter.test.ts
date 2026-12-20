@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StateRepair } from "../../src/core/durable.js";
 import { stuck } from "../helpers/stuck-state.js";
-import { LimiterStore, RateLimited, RateLimiter, backoffSeconds, halve, parseWindows } from "../../src/core/limiter.js";
+import { LimiterChain, LimiterStore, RateLimited, RateLimiter, backoffSeconds, halve, parseWindows } from "../../src/core/limiter.js";
 import { fakeClock } from "../helpers/clock.js";
 import type { CallOptions } from "../../src/core/pipeline.js";
 import { ECHO, ECHO2, GET, testCore } from "../helpers/test-core.js";
@@ -20,6 +20,47 @@ describe("limiter", () => {
     expect(ws[1]!.label).toBe("50/hour"); expect(ws[3]!.label).toBe("5/10s");
     expect(() => parseWindows("10/x")).toThrow(/Invalid rate limit/);
   });
+  it("a short window paces calls evenly; a long one only counts", async () => {
+    const clock = fakeClock();
+    const lim = new RateLimiter(parseWindows("8/s, 1000/d"), "demo", { clock });
+    const at: number[] = [];
+    for (let i = 0; i < 9; i++) { await lim.acquire(); at.push(clock.now()); }
+    for (let i = 1; i < at.length; i++) expect(at[i]! - at[i - 1]!).toBeGreaterThanOrEqual(125);
+    const day = new RateLimiter(parseWindows("1000/d"), "day", { clock });
+    const t0 = clock.now();
+    for (let i = 0; i < 5; i++) await day.acquire();
+    expect(clock.now()).toBe(t0);   // a day's budget is not spread over the day
+  });
+  it("a chain takes no slot anywhere when one of its limits refuses (no slot of a daily budget is wasted)", async () => {
+    const clock = fakeClock();
+    const main = new RateLimiter(parseWindows("100/d"), "main", { clock });
+    const group = new RateLimiter(parseWindows("1/d"), "group", { clock });
+    const chain = new LimiterChain([main, group]);
+    await chain.acquire();
+    await expect(chain.acquire()).rejects.toBeInstanceOf(RateLimited);
+    await expect(chain.acquire()).rejects.toBeInstanceOf(RateLimited);
+    expect(main.usage()[0]!.used).toBe(1);   // only the call that went out
+    expect(group.usage()[0]!.used).toBe(1);
+  });
+  it("a chain waits for the slowest of its limits, then takes a slot in each", async () => {
+    const clock = fakeClock();
+    const a = new RateLimiter(parseWindows("10/s"), "a", { clock });
+    const b = new RateLimiter(parseWindows("1/s"), "b", { clock });
+    const chain = new LimiterChain([a, b]);
+    const at: number[] = [];
+    for (let i = 0; i < 3; i++) { await chain.acquire(); at.push(clock.now()); }
+    expect([at[1]! - at[0]!, at[2]! - at[1]!]).toEqual([1000, 1000]);
+    expect([a.usage()[0]!.used, b.usage()[0]!.used]).toEqual([1, 1]);
+  });
+  it("a fractional window spaces calls evenly (Upbit: 8/s, 1/0.12s)", async () => {
+    const clock = fakeClock();
+    const lim = new RateLimiter(parseWindows("8/s, 1/0.12s"), "upbit", { clock });
+    const at: number[] = [];
+    for (let i = 0; i < 9; i++) { await lim.acquire(); at.push(clock.now()); }   // the fake clock moves while it waits
+    // Never two calls within 0.12 s, so a burst of 8 is no longer instant and no second holds more than 8.
+    for (let i = 1; i < at.length; i++) expect(at[i]! - at[i - 1]!).toBeGreaterThanOrEqual(120);
+    for (let i = 8; i < at.length; i++) expect(at[i]! - at[i - 8]!).toBeGreaterThanOrEqual(1000);
+  });
   it("long window fails fast and persists", async () => {
     const clock = fakeClock(); const file = join(tmpHome().limits, "demo.json");
     const lim = new RateLimiter(parseWindows("100/s, 3/h"), "demo", { file, clock });
@@ -27,7 +68,7 @@ describe("limiter", () => {
     const err = await lim.acquire().catch((e) => e);
     expect(err).toBeInstanceOf(RateLimited);
     expect(err.message).toContain("3/hour"); expect(err.retryInS).toBeGreaterThan(3000);
-    expect(clock.slept).toEqual([]);
+    expect(clock.slept).toEqual([10, 10]);   // only 100/s's even pacing; the used-up hour fails without waiting
     const again = new RateLimiter(parseWindows("100/s, 3/h"), "demo", { file, clock });
     await expect(again.acquire()).rejects.toBeInstanceOf(RateLimited);
     expect(again.usage()[1]!.used).toBe(3);

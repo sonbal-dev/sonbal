@@ -51,7 +51,7 @@ effects:
 cache: { ttl: 2 }
 limits:
   enforce: "5/s"
-  documented: "Per app key, by API group (1700-1702 when exceeded); the official SDK paces about 5 calls per second. Token: expires_dt in the answer (about 24 h). openapi.kiwoom.com, Kiwoom-Securities/Kiwoom-REST-API (checked 2026-12-12)"
+  documented: "Per app key there are limits per API, per API group and overall (errors 1700, 1702, 1701 name the limit only when it is exceeded); the numbers are not published (the official spec kiwoom_api_spec.json and SDK carry none, checked 2026-12-21). The official SDK paces about 5 calls per second; Sonbal does the same, evenly. Token: expires_dt in the answer (about 24 h). openapi.kiwoom.com, Kiwoom-Securities/Kiwoom-REST-API"
 health:
   path: /api/dostk/stkinfo
   params: { stk_cd: "005930" }

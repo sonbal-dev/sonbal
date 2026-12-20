@@ -88,7 +88,11 @@ describe("built-in catalog: loading", () => {
       for (const t of x.def.tools ?? []) expect(exposed, `${x.def.id}_${t.name}`).toContain(`${x.def.id}_${t.name}`);
       expect(x.def.docs, `${x.def.id} docs`).toBeTruthy();
       expect(x.def.category, `${x.def.id} category`).toBeTruthy();
-      if (x.def.kind !== "bundle") expect(x.def.limits?.documented, `${x.def.id} limits.documented`).toBeTruthy();   // a bundle sends nothing itself
+      if (x.def.kind !== "bundle") {   // a bundle sends nothing itself
+        expect(x.def.limits?.documented, `${x.def.id} limits.documented`).toBeTruthy();
+        // Every connector that sends paces itself: the provider's limit, or a gentle default where none is published.
+        expect(x.def.limits?.enforce ?? Object.values(x.def.limits?.hosts ?? {})[0] ?? x.def.limits?.groups?.[0]?.enforce, `${x.def.id} limits.enforce`).toBeTruthy();
+      }
     }
   });
 

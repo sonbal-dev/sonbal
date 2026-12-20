@@ -1,6 +1,7 @@
 // Rests after a site blocked this network (ruling R3). A block answer (the wording networkBlockQuote finds), a static
 // "Access Denied" page that the direct read and a browser both got, or a 429 without any wait header twice within 10
-// minutes (the second to a request sent after the first arrived) makes the whole network rest on that host: read_url and
+// minutes (the second to a request sent after the first arrived; read_url only: a connector's 429 is its provider's
+// rate limit and only backs the connector off) makes the whole network rest on that host: read_url and
 // read_image of it (by any via), and get, send and connector calls whose request goes there, fail at once before any
 // request, until the rest ends by itself (the site's Retry-After when it gave one, from 60 s to 24 h, else
 // web.block_rest_minutes, 30 by default). A request that only knocks again grows the block, the user's own browser's

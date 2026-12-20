@@ -26,6 +26,7 @@ auth:
 headers_allowed: []
 cache: { ttl: 600 }
 limits:
+  enforce: "5/s"
   documented: "No public call limit; non-commercial use by default and API call logs kept 6 months, per the 지표누리 Open API terms (checked 2026-12-14)."
 health: { path: /unity/openApi/stblUserShow.do, params: { statsCode: "124801", ixCode: "1248", period: "2017:2017" } }
 

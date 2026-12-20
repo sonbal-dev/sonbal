@@ -84,6 +84,8 @@ export interface CatalogEntry {
   fields: Record<string, string>;
   /** The provider's documentation page for this function, when the source names one. */
   doc?: string;
+  /** This function's own rate limit (e.g. "2/s"), from the provider's machine-readable list (design 2026-12-21). */
+  limit?: string;
 }
 
 /** Where a catalog came from: the date it was generated, its sources with their versions, the provider's docs. */

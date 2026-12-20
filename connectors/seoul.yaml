@@ -31,6 +31,7 @@ auth:
 headers_allowed: []
 cache: { ttl: 300 }
 limits:
+  enforce: "10/s"
   documented: "At most 1,000 rows per call; the real-time subway key 1,000 calls/day. data.seoul.go.kr Open API 소개 (checked 2026-12-14)"
 errors:
   - { when: { exists: RESULT.CODE }, message: "Seoul {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }

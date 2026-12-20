@@ -38,8 +38,8 @@ effects:
 
 cache: { ttl: 2 }
 limits:
-  enforce: "18/s"
-  documented: "Per app key: 20 calls per second overall and 2 to 10 per API (IGW00201 when exceeded). Token valid 24 h; issuing again within 24 h returns the same token. openapi.dbsec.co.kr, DBsecurities/dbsec-open-api (checked 2026-12-12)"
+  enforce: "20/s"
+  documented: "Per app key: 20 calls per second overall, and each API its own (1 to 10 per second, the TPS column of docs/api_support_matrix.md, the SDK's single source); IGW00201 when exceeded. Sonbal keeps both: the API list (apis.json) carries each API's limit, refreshed weekly with the list. Token valid 24 h; issuing again within 24 h returns the same token; 1 issuance a minute. openapi.dbsec.co.kr, DBsecurities/dbsec-open-api docs/errors_and_rate_limits.md (checked 2026-12-21)"
 health:
   path: /api/v1/quote/kr-stock/inquiry/price
   params: { InputCondMrktDivCode: J, InputIscd1: "005930" }

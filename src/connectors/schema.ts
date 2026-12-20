@@ -22,6 +22,9 @@ export interface InputField {
   type: InputType | readonly InputType[]; required?: boolean; description?: string; enum?: readonly unknown[]; default?: unknown;
   items?: InputItems;      // element type of an array argument (any element when omitted)
 }
+/** A rate limit of one group of a provider's functions (design 2026-12-21): the first group whose match fits a request applies. */
+export interface LimitGroup { name: string; match: EffectRule["match"]; enforce: string }
+
 export interface EffectRule {
   match: { host?: string; method?: string; path?: string; header?: Record<string, string>; param?: Record<string, string>; tool?: string };
   effect: Effect;
@@ -61,7 +64,7 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
     paths?: string[]; header?: string; prefix?: string; expired_status?: number[];
   };
   defaults?: { params?: Record<string, string>; headers?: Record<string, string> }; headers_allowed?: string[];
-  cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string> }; errors?: Array<{ when: Cond; message: string }>;
+  cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string>; groups?: LimitGroup[] }; errors?: Array<{ when: Cond; message: string }>;
   health?: { path: string; params?: Record<string, string>; headers?: Record<string, string>; method?: string; account?: string; json?: unknown };
   effects?: EffectRule[]; money?: boolean; redirects?: "none" | "same_host"; tools?: ToolDecl[]; paginate?: PaginateDecl;
   /** Requests sent from a tab of the user's own browser on this site (design 2026-12-18-browser-session-requests). */
@@ -118,11 +121,13 @@ const paginate = z.strictObject({
   defaults: strMap.optional(), paths: z.array(str.min(1)).min(1).optional(),
 });
 
-const effectRule = z.strictObject({
-  match: z.strictObject({
-    host: str.optional(), method: str.optional(), path: str.optional(), header: strMap.optional(), param: strMap.optional(), tool: str.optional(),
-  }),
-  effect,
+const requestMatch = z.strictObject({
+  host: str.optional(), method: str.optional(), path: str.optional(), header: strMap.optional(), param: strMap.optional(), tool: str.optional(),
+});
+const effectRule = z.strictObject({ match: requestMatch, effect });
+const limitGroup = z.strictObject({
+  name: z.string().regex(/^[A-Za-z0-9_-]+$/, "a group name uses only letters, digits, \"_\" and \"-\""),
+  match: requestMatch, enforce: str,
 });
 
 const siteSession = z.strictObject({
@@ -164,7 +169,7 @@ const SCHEMA = z.strictObject({
   defaults: z.strictObject({ params: strMap.optional(), headers: strMap.optional() }).optional(),
   headers_allowed: z.array(str).optional(),
   cache: z.strictObject({ ttl: z.number().nonnegative() }).optional(),
-  limits: z.strictObject({ enforce: str.optional(), documented: str.optional(), hosts: strMap.optional() }).optional(),
+  limits: z.strictObject({ enforce: str.optional(), documented: str.optional(), hosts: strMap.optional(), groups: z.array(limitGroup).optional() }).optional(),
   errors: z.array(z.strictObject({ when: cond, message: str })).optional(),
   health: z.strictObject({ path: str, params: strMap.optional(), headers: strMap.optional(), method: str.optional(), account: str.optional(), json: z.unknown().optional() }).optional(),
   effects: z.array(effectRule).optional(), money: z.boolean().optional(), redirects: z.enum(["none", "same_host"]).optional(),
@@ -274,6 +279,17 @@ function crossCheck(def: ConnectorDef, expectedId: string | undefined): Issue[] 
     }
     windows(["limits", "hosts", host], spec);
   }
+  // Several entries may share a name (one group of several paths, as Upbit's order group); they share one limit.
+  const groupLimits = new Map<string, string>();
+  def.limits?.groups?.forEach((g, i) => {
+    const had = groupLimits.get(g.name);
+    if (had !== undefined && had !== g.enforce) {
+      issues.push({ path: ["limits", "groups", i, "enforce"], message: `group "${g.name}" has two limits ("${had}" and "${g.enforce}"); entries of one group share one limit` });
+    }
+    groupLimits.set(g.name, g.enforce);
+    needHost(["limits", "groups", i, "match", "host"], g.match.host);
+    windows(["limits", "groups", i, "enforce"], g.enforce);
+  });
   def.tools?.forEach((t, i) => {
     if (t.request.form !== undefined && t.request.json !== undefined) issues.push({ path: ["tools", i, "request"], message: "a request has either json or form, not both" });
     if (t.request.form !== undefined && !(def.headers_allowed ?? []).some((h) => h.toLowerCase() === "content-type")) {

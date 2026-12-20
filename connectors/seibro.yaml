@@ -18,6 +18,7 @@ auth:
 headers_allowed: []
 cache: { ttl: 600 }
 limits:
+  enforce: "5/s"
   documented: "Per API a day: 기업정보 50,000, 주식·채권·파생결합 10,000, 외화증권 20,000 (신청내역 2026-12-16); no fee until KSD announces one (이용절차, checked 2026-12-16)."
 errors:
   - { when: { contains: "<error>" }, message: "SEIBro error (see <header><error> in data: code and content)" }

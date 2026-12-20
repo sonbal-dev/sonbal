@@ -1030,7 +1030,7 @@ describe("kis orders", () => {
       expect(to(core, ORDER_CASH)).toHaveLength(0);
     });
 
-    it("paper profiles are paced at 1 call per 0.5 s (the official minimum interval); real profiles at 15/s", async () => {
+    it("paper profiles are paced at 1 call per 0.5 s (the official minimum interval); real profiles at 18/s", async () => {
       const clock = fakeClock();
       const core = await kis({ clock, secrets: { ...FAKE_KIS, ...FAKE_PAPER_FO } });
       // token issuance (ctx.fetch) and two quotes on paper_fo: three slots of the same limiter
@@ -1039,7 +1039,7 @@ describe("kis orders", () => {
       expect(clock.slept).toEqual([500, 500]);
       clock.slept.length = 0;
       for (let i = 0; i < 3; i++) await core.pipeline.call({ ...quote, params: { ...quote.params, r: String(i) } }, GET);
-      expect(clock.slept).toEqual([]);
+      expect(clock.slept).toEqual([56, 56, 56]);   // the real profile's token and quotes, 1/18 s apart (even pacing), not 0.5 s
     });
   });
 

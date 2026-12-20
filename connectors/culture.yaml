@@ -20,7 +20,8 @@ defaults:
 headers_allowed: [accept]
 cache: { ttl: 600 }
 limits:
-  documented: "Per-dataset limits are on each dataset page (checked 2026-12-16)."
+  enforce: "5/s"
+  documented: "Per-dataset limits are on each dataset page; no per-second limit published. Sonbal spaces calls at 5/s. (checked 2026-12-21)"
 errors:
   - { when: { all: [{ exists: response.header.resultCode }, { ne: { response.header.resultCode: "0000" } }] }, message: "culture.go.kr {{response.header.resultCode}}: {{response.header.resultMsg}}" }
 health: { path: /openapi/API_CNV_061/request, params: { numOfRows: "1", pageNo: "1", keyword: "" } }

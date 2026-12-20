@@ -352,7 +352,7 @@ export class TradeFlow {
     if (!d.allowed) throw this.host.blocked(d);
 
     // The limiter slot first: a wait for it must not age the timestamp refresh is about to sign.
-    const limiter = this.host.limiter(c, ctx.profile, f.o.session.standalone !== undefined);
+    const limiter = this.host.limiter(c, ctx.profile, f.o.session.standalone !== undefined, approved);
     await this.host.take(limiter, id, "trade");
     let p = approved;
     if (c.module.refresh) {

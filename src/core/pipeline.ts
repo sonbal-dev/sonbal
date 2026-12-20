@@ -19,19 +19,19 @@ import type { ConnectorDef } from "../connectors/schema.js";
 import { getPath } from "../connectors/template.js";
 import { adminPageRefusal, requestBlockedOrigins } from "./admin-origin.js";
 import { auditSession, type AuditApproval, type AuditRecord } from "./audit.js";
-import { originOf, resolveHost, stricter } from "./effects.js";
+import { originOf, requestMatches, resolveHost, stricter } from "./effects.js";
 import { unbracket } from "./netaddr.js";
 import type { SendResult } from "./http.js";
 import type { Core } from "./index.js";
 import { phases, timed } from "./phases.js";
-import { backoffSeconds, effectiveSpec, limitSpec, RateLimited, type RateLimiter } from "./limiter.js";
+import { backoffSeconds, effectiveSpec, limitSpec, LimiterChain, parseWindows, RateLimited, type Limiter, type RateLimiter } from "./limiter.js";
 import { fetchAll, MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, type PagesInfo } from "./pages.js";
 import { checkPolicy, type PolicyDecision } from "./policy.js";
 import type { SecretUse } from "./secrets.js";
 import { headerNames, sendResultOf, type SiteRequest } from "./site-request.js";
 import { stamp } from "./time.js";
 import { TradeFlow } from "./trade-flow.js";
-import { blockFailure, BlockRests, retryAfterOf, SELF_NETWORK, siteWaitGiven, type Rest, type Started } from "../web/block-rest.js";
+import { blockFailure, BlockRests, retryAfterOf, SELF_NETWORK, type Rest, type Started } from "../web/block-rest.js";
 import { htmlPageSummary, networkBlockQuote } from "../web/direct-failure.js";
 import { DETAIL_MASK, maskAccountText } from "./trade-describe.js";
 import type { TradeSettings } from "./trade-settings.js";
@@ -145,7 +145,6 @@ export interface Flow {
   trade?: { approval: TradeSettings["approval"]; expiry_s: number };   // the trade settings read in step 1
   approval?: AuditApproval;            // the approval this call made or ran, for the audit record
   saving?: Promise<void>;              // a block rest's store write, finished before the call answers
-  sentMark?: number;                   // BlockRests' send mark of the last request sent (a burst's 429s are told apart)
   note?: string;                       // the audit record's note (a site tab's request: its site and header names)
 }
 
@@ -633,18 +632,46 @@ export class Pipeline {
    * of each window (design 6.5).
    */
   /** @internal used by TradeFlow */
-  limiter(c: LoadedConnector, profile: string, standalone: boolean): RateLimiter {
+  /**
+   * The limits a request must fit: the connector's (or its profile host's), then the first limits.groups entry that
+   * matches it, then its API's own limit from the API list (design 2026-12-21). Without `p` (or with neither), the first.
+   */
+  limiter(c: LoadedConnector, profile: string, standalone: boolean, p?: PreparedRequest, callerHeaders?: Record<string, string>): Limiter {
     const id = c.def.id;
     const hostKey = profileHost(c.def, profile);
     const spec = effectiveSpec(limitSpec(this.core.config.get().limits, id, c.def.limits, hostKey), c.def, standalone);
     const { name } = limiterName(c.def, profile, (field) => this.core.vault.resolveField(id, profile, field)?.id);
     try {
-      return this.core.limiters.for(id, name, spec);
+      const main = this.core.limiters.for(id, name, spec);
+      if (p === undefined) return main;
+      const parts: RateLimiter[] = [main];
+      const q = { origin: p.origin, method: p.method, path: p.path, headers: { ...(callerHeaders ?? {}), ...p.headers }, params: p.query };
+      const group = c.def.limits?.groups?.find((g) => requestMatches(g.match, c.def, q));
+      if (group) {
+        parts.push(this.core.limiters.for(id, name, effectiveSpec(group.enforce, c.def, standalone), { key: `g:${group.name}`, label: `${id} ${group.name} group` }));
+      }
+      const api = this.apiLimit(c, p);
+      if (api) {
+        parts.push(this.core.limiters.for(id, name, effectiveSpec(api.limit, c.def, standalone), { key: `api:${api.id}`, label: `${id} API ${api.id}` }));
+      }
+      return parts.length === 1 ? main : new LimiterChain(parts);
     } catch (e) {
       throw new SonbalError("bad_request", `Invalid rate limit for ${id}: ${errorText(e)}`, {
         next_steps: [`Fix limits.${id} in the config file (or limits.enforce or limits.hosts in the connector), e.g. 10/s, 50/h, 1000/d.`],
       });
     }
+  }
+
+  /** The API-list entry with its own limit that a request is, when exactly one entry has its method and path. */
+  private apiLimit(c: LoadedConnector, p: PreparedRequest): { id: string; limit: string } | undefined {
+    const catalog = c.module.catalog;
+    if (!catalog?.some((e) => e.limit !== undefined)) return undefined;
+    const entry = catalogEntryFor(catalog, p.method, p.path);
+    if (entry?.limit === undefined || entry.method.toUpperCase() !== p.method.toUpperCase()) return undefined;
+    // Several functions on one method and path (told apart by a header, as Kiwoom's api-id): which one is unknown.
+    if (catalog.filter((e) => e.method.toUpperCase() === entry.method.toUpperCase() && e.path === entry.path).length > 1) return undefined;
+    parseWindows(entry.limit);
+    return { id: entry.id, limit: entry.limit };
   }
 
   /** @internal used by TradeFlow */
@@ -686,7 +713,7 @@ export class Pipeline {
     }
 
     // 4. limiter (a connector without limits still honours upstream back-off blocks); a rebuilt resend takes its own slot
-    const limiter = this.limiter(c, ctx.profile, f.o.session.standalone !== undefined);
+    const limiter = this.limiter(c, ctx.profile, f.o.session.standalone !== undefined, prepared, callerHeaders);
     let sent!: SendResult;
     let data: unknown;
     const sendOnce = async (): Promise<void> => {
@@ -830,7 +857,7 @@ export class Pipeline {
 
   /** `approvalId`: the approval of a trade being sent, for the lookup steps of an unclear outcome. */
   /** @internal used by TradeFlow */
-  respond(c: LoadedConnector, f: Flow, prepared: PreparedRequest, sent: SendResult, data: unknown, limiter: RateLimiter, approvalId?: string): Envelope {
+  respond(c: LoadedConnector, f: Flow, prepared: PreparedRequest, sent: SendResult, data: unknown, limiter: Limiter, approvalId?: string): Envelope {
     const id = c.def.id;
     const { clock, log } = this.core;
     // 7. parse result, soft errors
@@ -902,14 +929,15 @@ export class Pipeline {
       }
     }
 
-    // 8. a block of this network (any status): the host rests; else the upstream back-off. A 429 without Retry-After
-    // twice within 10 minutes is a block too.
+    // 8. a block of this network (any status): the host rests; else the upstream back-off. A 429 is the provider's
+    // per-key or per-second limit: the connector backs off (Retry-After or a reset header, else a minute) and is never
+    // made to rest for web.block_rest_minutes, which is for sites that read 429s as a block (read_url keeps that rule).
     const host = unbracket(new URL(prepared.origin).hostname);
     const quote = this.blockQuote(sent, f.url);
     const rests = BlockRests.of(this.core);
     const started = quote !== undefined
       ? rests.start(SELF_NETWORK, host, `it answered ${sent.status}: ${quote}`, retryAfterOf(sent.headers, clock.now()))
-      : sent.status === 429 && !siteWaitGiven(sent.headers) ? rests.tooManyRequests(SELF_NETWORK, host, f.sentMark ?? rests.sendMark()) : undefined;
+      : undefined;
     if (started) {
       // The connector's own back-off stands as for any 418 or 429; the rest holds the host itself.
       if (sent.status === 418 || sent.status === 429) limiter.blockUntil(backoffSeconds(sent.status, sent.headers, data, clock.now()), `HTTP ${sent.status} from ${id}`);
@@ -996,7 +1024,7 @@ export class Pipeline {
 
   /** Takes a limiter slot; when none is left the call ends as rate_limited (`after` says what happened before). */
   /** @internal used by TradeFlow */
-  async take(limiter: RateLimiter, id: string, effect: Effect | undefined, after?: string): Promise<void> {
+  async take(limiter: Limiter, id: string, effect: Effect | undefined, after?: string): Promise<void> {
     try {
       await timed("wait_limit", () => limiter.acquire());
     } catch (e) {
@@ -1010,7 +1038,7 @@ export class Pipeline {
 
   /** @internal used by TradeFlow */
   async sendWithRetries(
-    c: LoadedConnector, f: Flow, p: PreparedRequest, { url, init }: Injected, limiter: RateLimiter,
+    c: LoadedConnector, f: Flow, p: PreparedRequest, { url, init }: Injected, limiter: Limiter,
   ): Promise<SendResult> {
     const id = c.def.id;
     const retries = f.effect === "read" ? READ_RETRIES : 0;
@@ -1031,7 +1059,6 @@ export class Pipeline {
       let res: SendResult;
       try {
         // A trade never follows a redirect: it would re-send the approved order to a path nobody approved.
-        f.sentMark = BlockRests.of(this.core).sendMark();
         res = await http.send(url, init, f.effect === "trade" ? "none" : c.def.redirects ?? "none", follow, f.o.signal);
       } catch (e) {
         if (f.o.signal?.aborted || attempt >= retries || !(e instanceof SonbalError && e.cause === "unreachable")) throw e;
@@ -1076,7 +1103,6 @@ export class Pipeline {
       ...(init.body !== undefined ? { body: init.body } : {}),
       ...(f.o.signal !== undefined ? { signal: f.o.signal } : {}),
     };
-    f.sentMark = BlockRests.of(this.core).sendMark();
     try {
       const answer = await sender.send(req);
       if (answer.signed_in !== undefined) f.note += `; signed in first (${answer.signed_in.join("; ")})`;

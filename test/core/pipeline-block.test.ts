@@ -95,13 +95,15 @@ describe("get after a site blocked this network", () => {
     await c.close();
   });
 
-  it("two 429s from one parallel burst start no rest; a 429 to a request sent after the first one arrived does", async () => {
+  it("a connector's 429s without a wait header never rest the host: the connector backs off a minute, then sends again", async () => {
     const { core: c, clock } = await core((host) => (host === "echo.test" ? { status: 429, text: "Too many requests" } : undefined));
-    const burst = await Promise.all([1, 2].map((n) => c.pipeline.call({ connector: "echo", method: "GET", path: `/v1/burst${n}` }, GET)));
-    for (const env of burst) expect(env.error).not.toMatch(/blocked this network/);
-    expect(c.requests).toHaveLength(2);
-    clock.advance(61_000);   // the connector's own back-off ends
-    expectBlock(await c.pipeline.call({ connector: "echo", method: "GET", path: "/v1/later" }, GET));
+    for (let i = 0; i < 4; i++) {
+      const env = await c.pipeline.call({ connector: "echo", method: "GET", path: `/v1/r${i}` }, GET);
+      expect(env).toMatchObject({ ok: false, cause: "rate_limited", retry_in_s: 60 });
+      expect(env.error).not.toMatch(/blocked this network/);
+      clock.advance(61_000);   // the connector's own back-off ends
+    }
+    expect(c.requests).toHaveLength(4);   // every call after the back-off reached the provider again
     await c.close();
   });
 

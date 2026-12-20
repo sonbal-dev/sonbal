@@ -1,4 +1,5 @@
 // Connector registry: reads built-in and user folders, applies overrides, hot-reloads and supports add/remove.
+import { parseWindows } from "../core/limiter.js";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -66,6 +67,10 @@ function readCatalog(file: string, id: string, errs: LoadError[]): { catalog: Ca
     if (!Array.isArray(rows)) throw new Error("it is neither a JSON list nor an object with an apis list");
     const bad = rows.findIndex((r) => typeof r !== "object" || r === null || typeof (r as CatalogEntry).id !== "string" || typeof (r as CatalogEntry).path !== "string");
     if (bad >= 0) throw new Error(`entry ${bad} has no string id and path`);
+    rows.forEach((r: CatalogEntry, i) => {
+      if (r.limit === undefined) return;
+      try { parseWindows(String(r.limit)); } catch { throw new Error(`entry ${i} (${r.id}) has limit "${String(r.limit)}", which is not a rate limit such as 2/s`); }
+    });
     const info: CatalogInfo = {};
     for (const k of ["as_of", "source", "docs"] as const) if (typeof head?.[k] === "string") info[k] = head[k] as string;
     return { catalog: rows as CatalogEntry[], ...(Object.keys(info).length ? { info } : {}) };

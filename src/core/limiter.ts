@@ -4,6 +4,8 @@ import { AsideHold, readDurable, writeDurable, type RepairReporter } from "./dur
 import type { Clock } from "./types.js";
 
 /** Windows longer than this are budget windows: never waited on, persisted. */
+/** Windows this long or shorter are paced evenly (see acquire). */
+export const EVEN_S = 10;
 const LONG_S = 60;
 const UNITS: Record<string, number> = {
   s: 1, sec: 1, m: 60, min: 60, h: 3600, hour: 3600, d: 86400, day: 86400, mo: 2_592_000, month: 2_592_000,
@@ -134,6 +136,12 @@ export class RateLimiter {
     return this.ws;
   }
 
+  /** The name a refusal starts with ("upbit", "upbit candle group"). */
+  get label(): string { return this.name; }
+
+  /** The time on this limiter's clock. */
+  clockNow(): number { return this.clock.now(); }
+
   /** Swap in new windows; the call history is kept. */
   setWindows(windows: Window[]): void {
     this.ws = [...windows].sort((a, b) => a.seconds - b.seconds);
@@ -237,39 +245,91 @@ export class RateLimiter {
     this.save();
   }
 
+  /**
+   * How long (ms) before a slot is free in every window: 0 when one is free now. Fails at once (RateLimited) on an
+   * upstream block or a used-up window longer than 60 s. Takes nothing.
+   */
+  need(now = this.clock.now()): number {
+    if (this.blockedUntil > now) {
+      const left = (this.blockedUntil - now) / 1000;
+      throw new RateLimited(`${this.name}: upstream asked to back off (${this.blockReason}); retry in ${fmt(left)}`, left);
+    }
+    this.prune(now);
+    let delayMs = 0;
+    // A short window is spread evenly: calls leave at least its length / calls apart, so a whole window never goes
+    // out in one burst (8 calls in 70 ms plus the next made 9 in Upbit's second, 2026-12-20). Longer windows only count.
+    const last = this.stamps[this.stamps.length - 1];
+    if (last !== undefined) {
+      for (const w of this.ws) {
+        if (w.seconds > EVEN_S) continue;
+        const gapMs = (w.seconds * 1000) / w.calls;
+        if (now - last < gapMs) delayMs = Math.max(delayMs, gapMs - (now - last));
+      }
+    }
+    for (const w of this.ws) {
+      const used = this.inWindow(w, now);
+      if (used.length < w.calls) continue;
+      const leftMs = w.seconds * 1000 - (now - used[used.length - w.calls]!);
+      if (w.seconds > LONG_S) {
+        throw new RateLimited(`${this.name}: local budget ${w.label} used up (${this.summary()}); next slot in ${fmt(leftMs / 1000)}`, leftMs / 1000);
+      }
+      delayMs = Math.max(delayMs, leftMs);
+    }
+    return delayMs;
+  }
+
+  /** Takes a slot now (after need() said 0). */
+  grant(now = this.clock.now()): void {
+    this.stamps.push(now);
+    if (this.hasLong()) this.saveSoon();
+  }
+
+  /** Waits on the clock this limiter runs on. */
+  sleep(ms: number): Promise<void> { return this.clock.sleep(ms); }
+
   /** Take a slot in every window. Waits (up to maxWaitMs) on windows of 60 s or less; fails at once on longer windows or an upstream block. */
   async acquire(maxWaitMs = 30_000): Promise<number> {
-    let waited = 0;
-    for (;;) {
-      const now = this.clock.now();
-      if (this.blockedUntil > now) {
-        const left = (this.blockedUntil - now) / 1000;
-        throw new RateLimited(`${this.name}: upstream asked to back off (${this.blockReason}); retry in ${fmt(left)}`, left);
-      }
-      this.prune(now);
-      let delayMs = 0;
-      for (const w of this.ws) {
-        const used = this.inWindow(w, now);
-        if (used.length < w.calls) continue;
-        const leftMs = w.seconds * 1000 - (now - used[used.length - w.calls]!);
-        if (w.seconds > LONG_S) {
-          throw new RateLimited(`${this.name}: local budget ${w.label} used up (${this.summary()}); next slot in ${fmt(leftMs / 1000)}`, leftMs / 1000);
-        }
-        delayMs = Math.max(delayMs, leftMs);
-      }
-      if (delayMs === 0) {
-        this.stamps.push(now);
-        if (this.hasLong()) this.saveSoon();
-        return waited;
-      }
-      if (waited + delayMs > maxWaitMs) {
-        throw new RateLimited(`${this.name}: local rate limit needs ${fmt(delayMs / 1000)} more`, delayMs / 1000);
-      }
-      const wait = Math.max(10, Math.ceil(delayMs));
-      await this.clock.sleep(wait);
-      waited += wait;
-    }
+    return acquireAll([this], maxWaitMs);
   }
+}
+
+/**
+ * Takes a slot in every limiter at once: waits until each has one free (the longest wait), then takes them all. When
+ * one refuses (an upstream block, a used-up long window, a wait beyond maxWaitMs) none is taken.
+ */
+async function acquireAll(parts: RateLimiter[], maxWaitMs: number): Promise<number> {
+  let waited = 0;
+  const first = parts[0]!;
+  for (;;) {
+    const now = first.clockNow();
+    const delayMs = Math.max(...parts.map((p) => p.need(now)));
+    if (delayMs === 0) {
+      for (const p of parts) p.grant(now);
+      return waited;
+    }
+    if (waited + delayMs > maxWaitMs) {
+      throw new RateLimited(`${parts.map((p) => p.label).join(", ")}: local rate limit needs ${fmt(delayMs / 1000)} more`, delayMs / 1000);
+    }
+    const wait = Math.max(10, Math.ceil(delayMs));
+    await first.sleep(wait);
+    waited += wait;
+  }
+}
+
+/** What the pipeline needs of a limiter: one RateLimiter, or a chain of them (design 2026-12-21). */
+export type Limiter = Pick<RateLimiter, "acquire" | "blockUntil" | "usage" | "summary" | "windows">;
+
+/**
+ * A call that must fit several limits: the connector's, its group's, its API's. A slot is taken in each, in order;
+ * a back-off (429) holds the most specific one, so one group's 429 does not stop the others.
+ */
+export class LimiterChain implements Limiter {
+  constructor(private readonly parts: RateLimiter[]) {}
+  get windows(): Window[] { return this.parts.flatMap((p) => p.windows); }
+  acquire(maxWaitMs = 30_000): Promise<number> { return acquireAll(this.parts, maxWaitMs); }
+  blockUntil(seconds: number, reason: string): void { this.parts[this.parts.length - 1]!.blockUntil(seconds, reason); }
+  usage(): UsageItem[] { return this.parts.flatMap((p) => p.usage()); }
+  summary(): string { return this.parts.map((p) => p.summary()).filter((x) => x !== "").join("; "); }
 }
 
 /**
@@ -330,8 +390,9 @@ export class LimiterStore {
     for (const { limiter } of this.limiters.values()) limiter.flush();
   }
 
-  for(connector: string, profile: string, spec: string): RateLimiter {
-    const key = profile === "default" ? fileNamePart(connector) : `${fileNamePart(connector)}.${fileNamePart(profile)}`;
+  for(connector: string, profile: string, spec: string, part?: { key: string; label: string }): RateLimiter {
+    const base = profile === "default" ? fileNamePart(connector) : `${fileNamePart(connector)}.${fileNamePart(profile)}`;
+    const key = part ? `${base}.${fileNamePart(part.key)}` : base;
     const windows = parseWindows(spec);
     const have = this.limiters.get(key);
     if (have) {
@@ -341,7 +402,7 @@ export class LimiterStore {
       }
       return have.limiter;
     }
-    const limiter = new RateLimiter(windows, connector, { file: join(this.dir, `${key}.json`), clock: this.clock, onRepair: this.onRepair, saveDelayMs: SAVE_DELAY_MS });
+    const limiter = new RateLimiter(windows, part?.label ?? connector, { file: join(this.dir, `${key}.json`), clock: this.clock, onRepair: this.onRepair, saveDelayMs: SAVE_DELAY_MS });
     this.limiters.set(key, { spec, limiter });
     return limiter;
   }

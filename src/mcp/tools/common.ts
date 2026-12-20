@@ -112,6 +112,12 @@ export function usageOf(core: Core, id: string, standalone = false): Record<stri
       // shared_with: the profile whose key this one uses (its limiter too, unless this profile is on another host)
       out[p] = name === p ? items : items.map((u) => ({ ...u, shared_with: name.split("@")[0]! }));
     } catch { out[p] = []; }
+    // Each rate-limit group of the key, as "<profile> <group>" (design 2026-12-21).
+    for (const g of (def.limits?.groups ?? []).filter((x, i, all) => all.findIndex((y) => y.name === x.name) === i)) {
+      try {
+        out[`${p} ${g.name}`] = core.limiters.for(id, name, effectiveSpec(g.enforce, def, standalone), { key: `g:${g.name}`, label: `${id} ${g.name} group` }).usage();
+      } catch { out[`${p} ${g.name}`] = []; }
+    }
   }
   return out;
 }

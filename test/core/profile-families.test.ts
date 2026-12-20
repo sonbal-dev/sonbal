@@ -150,7 +150,7 @@ describe("limits.hosts", () => {
     expect(clock.slept).toEqual([500, 500]);
     clock.slept.length = 0;
     for (let i = 0; i < 3; i++) await core.pipeline.call({ connector: "fam", method: "GET", path: `/r${i}` }, GET);
-    expect(clock.slept).toEqual([]);
+    expect(clock.slept).toEqual([10, 10]);   // enforce 100/s, evenly paced: not the paper host's 1/0.5s
     const described = await describeTool(core).handler({ connector: "fam" }, { session: { info: TEST_SESSION } } as never);
     type Described = { data: { profiles: unknown[]; limits: { enforce: string; hosts: Record<string, string>; usage: Record<string, Array<{ limit?: string }>> } } };
     const data = (described as unknown as Described).data;
@@ -167,7 +167,7 @@ describe("limits.hosts", () => {
       secrets: { "fam.paper_fo.api_key": "fakePaperFoKey123456" },
     });
     for (let i = 0; i < 3; i++) await core.pipeline.call({ connector: "fam", method: "GET", path: `/q${i}`, account: "paper_fo" }, GET);
-    expect(clock.slept).toEqual([]);
+    expect(clock.slept).toEqual([10, 10]);   // the override's 100/s, evenly paced: not 1/0.5s
   });
 });
 
@@ -188,16 +188,17 @@ describe("limiters per key", () => {
     for (const [path, account] of [["/a", undefined], ["/b", undefined], ["/c", "live"], ["/d", undefined], ["/e", undefined]] as const) {
       expect(await core.pipeline.call({ connector: "fam", method: "GET", path, ...(account ? { account } : {}) }, GET)).toMatchObject({ ok: true });
     }
-    // default: 10/s, four calls; live: 1/s, its first call. Nobody waited.
-    expect(clock.slept).toEqual([]);
+    // default: 10/s, four calls 0.1 s apart (even pacing); live: 1/s, its first call did not wait.
+    expect(clock.slept).toEqual([100, 100, 100]);
+    clock.slept.length = 0;
     await core.pipeline.call({ connector: "fam", method: "GET", path: "/f", account: "live" }, GET);
-    expect(clock.slept).toEqual([1000]);
+    expect(clock.slept).toEqual([800]);   // live's own 1/s, counted from its call at /c 0.2 s earlier
     // describe shows each limiter with its own windows (reading usage does not switch them either)
     const described = await describeTool(core).handler({ connector: "fam" }, { session: { info: TEST_SESSION } } as never);
     const usage = (described as unknown as { data: { limits: { usage: Record<string, Array<{ limit?: string; shared_with?: string }>> } } }).data.limits.usage;
     expect([usage.default![0]!.limit, usage.live![0]!.limit, usage.live![0]!.shared_with]).toEqual(["10/1s", "1/1s", "default"]);
     await core.pipeline.call({ connector: "fam", method: "GET", path: "/g" }, GET);
-    expect(clock.slept).toEqual([1000]);
+    expect(clock.slept).toEqual([800]);   // /g on default did not wait: the windows never switched
   });
 
   it("a profile borrowing the default key shares the default's limiter; one with its own key has its own; usage shows it", async () => {

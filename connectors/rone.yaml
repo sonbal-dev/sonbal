@@ -24,7 +24,8 @@ defaults:
 headers_allowed: []
 cache: { ttl: 600 }
 limits:
-  documented: "At most 1,000 rows per call (pSize). R-ONE Open API (checked 2026-12-16)"
+  enforce: "5/s"
+  documented: "No call limit published on the Open API pages; at most 1,000 rows per call (pSize). Sonbal spaces calls at 5/s. R-ONE Open API (checked 2026-12-21)"
 errors:
   - { when: { exists: RESULT.CODE }, message: "R-ONE {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
 health: { path: /r-one/openapi/SttsApiTbl.do, params: { pIndex: "1", pSize: "1" } }

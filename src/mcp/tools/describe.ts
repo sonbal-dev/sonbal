@@ -246,7 +246,10 @@ export function describeTool(core: Core): ToolSpec {
             },
           } : {}),
           limits: {
-            enforce: def.limits?.enforce, ...(def.limits?.hosts ? { hosts: def.limits.hosts } : {}), documented: def.limits?.documented,
+            enforce: def.limits?.enforce, ...(def.limits?.hosts ? { hosts: def.limits.hosts } : {}),
+            ...(def.limits?.groups?.length ? { groups: def.limits.groups } : {}),
+            ...(c.module.catalog?.some((e) => e.limit !== undefined) ? { per_api: "Functions of the API list with their own limit show it as limit in describe(connector, search)." } : {}),
+            documented: def.limits?.documented,
             usage: usageOf(core, id, t.session.info.standalone !== undefined),
           },
           ...(c.module.catalog?.length ? {

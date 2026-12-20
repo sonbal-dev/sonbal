@@ -20,6 +20,7 @@ defaults:
 headers_allowed: []
 cache: { ttl: 3600 }
 limits:
+  enforce: "5/s"
   documented: "No published per-day limit; heavy bursts may be restricted (open.law.go.kr sign-up terms, checked 2026-12-16). display at most 100."
 errors:
   - { when: { exists: result }, message: "law.go.kr: {{result}} {{msg|default:}}" }

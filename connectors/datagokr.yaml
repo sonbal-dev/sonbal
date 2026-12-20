@@ -22,8 +22,25 @@ auth:
 headers_allowed: []
 cache: { ttl: 300 }
 limits:
-  enforce: "9500/d"
-  documented: "Development account: 10,000 calls/day per approved service (operation account 100,000); recovers gradually the next day. Counted connector-wide here (conservative). fsc.go.kr/in060501 (checked 2026-11-17)"
+  # Each approved service has its own daily quota: one group per service this connector knows; any other service
+  # shares "other". No per-second limit is published; calls are spaced at 10/s.
+  enforce: "10/s"
+  groups:
+    - { name: stock, match: { path: "/1160100/GetStockSecuritiesInfoService_V2/*" }, enforce: "9500/d" }
+    - { name: index, match: { path: "/1160100/GetMarketIndexInfoService_V2/*" }, enforce: "9500/d" }
+    - { name: listed, match: { path: "/1160100/GetKrxListedInfoService_V2/*" }, enforce: "9500/d" }
+    - { name: product, match: { path: "/1160100/GetSecuritiesProductInfoService_V2/*" }, enforce: "9500/d" }
+    - { name: bond, match: { path: "/1160100/GetBondSecuritiesInfoService_V2/*" }, enforce: "9500/d" }
+    - { name: derivative, match: { path: "/1160100/GetDerivativeProductInfoService_V2/*" }, enforce: "9500/d" }
+    - { name: general, match: { path: "/1160100/GetGeneralProductInfoService_V2/*" }, enforce: "9500/d" }
+    - { name: apt_trade, match: { path: "/1613000/RTMSDataSvcAptTrade/*" }, enforce: "9500/d" }
+    - { name: apt_rent, match: { path: "/1613000/RTMSDataSvcAptRent/*" }, enforce: "9500/d" }
+    - { name: travel_alarm, match: { path: "/1262000/TravelAlarmService2/*" }, enforce: "9500/d" }
+    - { name: visa, match: { path: "/1262000/EntranceVisaService2/*" }, enforce: "9500/d" }
+    - { name: holidays, match: { path: "/B090041/openapi/service/SpcdeInfoService/*" }, enforce: "9500/d" }
+    - { name: tour, match: { path: "/B551011/KorService2/*" }, enforce: "9500/d" }
+    - { name: other, match: {}, enforce: "9500/d" }
+  documented: "Development account: 10,000 calls/day per approved service (operation account 100,000); recovers gradually the next day. Sonbal keeps 9,500 a day per service (limits.groups) and spaces calls at 10/s. data.go.kr 개발계정 (checked 2026-12-21)"
 errors:
   - { when: { contains: "<returnReasonCode>" }, message: "data.go.kr error (XML OpenAPI_ServiceResponse; returnReasonCode and returnAuthMsg are in data)" }
   - { when: { exists: OpenAPI_ServiceResponse.cmmMsgHeader }, message: "data.go.kr {{OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode}}: {{OpenAPI_ServiceResponse.cmmMsgHeader.returnAuthMsg}} ({{OpenAPI_ServiceResponse.cmmMsgHeader.errMsg}})" }

@@ -24,7 +24,8 @@ defaults:
 headers_allowed: []
 cache: { ttl: 300 }
 limits:
-  documented: "At most 1,000 rows per call (pSize). data.gg.go.kr Open API (checked 2026-12-15)"
+  enforce: "5/s"
+  documented: "No call limit published on the Open API pages; at most 1,000 rows per call (pSize). Sonbal spaces calls at 5/s. data.gg.go.kr Open API (checked 2026-12-21)"
 errors:
   - { when: { exists: RESULT.CODE }, message: "Gyeonggi {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
 health: { path: /RegionMnyFacltStus, params: { pIndex: "1", pSize: "1" } }

@@ -24,6 +24,7 @@ defaults:
 headers_allowed: []
 cache: { ttl: 600 }
 limits:
+  enforce: "5/s"
   documented: "No public call limit found; one data request returns at most 40,000 cells (error 31 when larger). kosis.kr/openapi devGuide (checked 2026-12-14)"
 errors:
   - { when: { exists: err }, message: "KOSIS {{err}}: {{errMsg}}" }

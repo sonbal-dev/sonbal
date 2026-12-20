@@ -62,6 +62,21 @@ describe("forwardBrowserCall", () => {
     expect(s.steps).toContain("running on pc-a");
   });
 
+  it("sends a call again while the PC's browser is still starting, at most twice, and never after another answer", async () => {
+    const starting = { ok: false, cause: "not_executed", error: "the browser on this PC was still starting after 10 s, so the call did not start; nothing was done." };
+    let n = 0;
+    const s = await setup([node("a")], () => (++n < 3 ? starting : { ok: true, data: "ok" }));
+    const env = await forwardBrowserCall(s.core, s.t, "browser_tabs", { action: "list", session: "w1" }, ref("a"));
+    expect(env).toMatchObject({ ok: true, data: "ok" });
+    expect(s.sent).toHaveLength(3);
+    const s2 = await setup([node("a")], starting);
+    expect(await forwardBrowserCall(s2.core, s2.t, "browser_tabs", { action: "list", session: "w1" }, ref("a"))).toMatchObject({ ok: false, cause: "not_executed" });
+    expect(s2.sent).toHaveLength(3);
+    const s3 = await setup([node("a")], { ok: false, cause: "not_executed", error: "browser session w1 was busy for 10 s; nothing was done." });
+    await forwardBrowserCall(s3.core, s3.t, "browser_tabs", { action: "list", session: "w1" }, ref("a"));
+    expect(s3.sent).toHaveLength(1);
+  });
+
   it("merges events, steps_started, images and the browser label", async () => {
     const ok = { ok: true, data: { tabs: [] }, browser: "Chrome 157 (your browser)", browser_events: [{ type: "x" }], images: [{ mime: "image/png", base64: "aGk=" }], audit_id: "pc-audit-1", hints: ["h"] };
     const s = await setup([node("a")], ok);

@@ -254,6 +254,24 @@ describe("attach", () => {
     expect(hubValue("fred.default.api_key")).toBe("fakeAgainFredKey1357");
   });
 
+  it("while attached, issues and issues-resolve run on the hub (which holds this PC's records too)", async () => {
+    const s = await setup();
+    await attach(s.opts({ keys: "skip", connectors: "skip" }), s.deps);
+    const failedId = await hub.core.audit.write({ session: { client: "claude.ai", id: "r1", route: "remote" }, tool: "get", connector: "kosis", effect: "read", result: { ok: false, cause: "plugin_error", error: "boom" } });
+    const cli = cliCommands(s.pc, links, undefined, pcCommands({ hubMode: false, fetch: s.deps.fetch }));
+    const session = new Session({ id: "cli", client: "sonbal", route: "cli", capabilities: {} });
+    const call = (command: string, args: Record<string, unknown>) => cli({ sonbal: "cli", id: "1", command, args } as never, session);
+    const rep = await call("issues", { since: "2000-01-01T00:00:00.000Z" }) as { ok: boolean; result: { source: string; failures: Array<{ example_id: string; category: string }> } };
+    expect(rep.ok).toBe(true);
+    expect(rep.result.source).toBe(`hub ${hub.base}`);
+    expect(rep.result.failures).toEqual([expect.objectContaining({ example_id: failedId, category: "sonbal" })]);
+    expect(await call("issues-resolve", { id: failedId, status: "fixed", note: "PR #1" })).toMatchObject({ ok: true, result: { resolved: failedId, hub: hub.base } });
+    const after = await call("issues", { since: "2000-01-01T00:00:00.000Z" }) as { result: { failures: unknown[]; resolved: Array<{ resolved: { status: string; note: string } }> } };
+    expect(after.result.failures).toEqual([]);
+    expect(after.result.resolved).toEqual([expect.objectContaining({ resolved: expect.objectContaining({ status: "fixed", note: "PR #1" }) })]);
+    expect(await call("issues-resolve", { id: "a_nope", status: "fixed" })).toMatchObject({ ok: false });
+  });
+
   it("while attached, secret-set for a site sign-in stores on this PC and is never sent to the hub", async () => {
     const s = await setup();
     await attach(s.opts({ keys: "skip", connectors: "skip" }), s.deps);

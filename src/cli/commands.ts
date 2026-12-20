@@ -10,7 +10,7 @@ import type { DetachReport } from "../attach/detach.js";
 import type { HubStatus } from "../attach/status.js";
 import { PASSPHRASE_MIN } from "../core/vault-backup.js";
 import { BRAND } from "../brand.js";
-import { issueReport, issueText } from "../core/issues.js";
+import { issueText, type IssueReport } from "../core/issues.js";
 import { AuditLog, type AuditRecord } from "../core/audit.js";
 import { DEFAULT_CONFIG } from "../core/config.js";
 import { FILE_ACCESS_FACTS } from "../web/extension/wire.js";
@@ -1198,16 +1198,24 @@ const COMMANDS: Record<string, Command> = {
   },
 
   issues: {
-    usage: "issues [--since <time|1h|7d>] [--connector <id>]",
-    flags: { since: "value", connector: "value" }, args: [0, 0],
+    usage: "issues [--since <time|1h|7d>] [--connector <id>] [--local]   (failures by who has to act, slow calls, open feedback; on an attached PC from the hub, which also holds this PC's records)",
+    flags: { since: "value", connector: "value", local: "bool" }, args: [0, 0],
     async run(p, io) {
       const since = sinceOf(flag(p, "since") ?? "7d")!;
-      const until = new Date().toISOString();
-      // This computer's own records: an attached PC's calls are kept on its hub (audit_query report: "issues" there).
-      const log = new AuditLog(io.paths, () => DEFAULT_CONFIG, new Redactor(), systemClock);
-      const rows = await log.query({ since, until, limit: Number.MAX_SAFE_INTEGER, ...(flag(p, "connector") ? { connector: flag(p, "connector")! } : {}) });
-      const report = issueReport(rows, since, until);
+      const connector = flag(p, "connector");
+      const report = (await viaDaemon(io, "issues", { since, ...(connector ? { connector } : {}), ...(p.flags.has("local") ? { local: true } : {}) })) as IssueReport;
       return { data: report, text: issueText(report) };
+    },
+  },
+
+  "issues resolve": {
+    usage: "issues resolve <id> [--status fixed|wontfix|duplicate] [--note <text>]   (marks a feedback record, or the failure group of an example record, as handled; failures after that show again)",
+    flags: { status: "value", note: "value", local: "bool" }, args: [1, 1],
+    async run(p, io) {
+      const status = flag(p, "status") ?? "fixed";
+      const note = flag(p, "note");
+      const r = (await viaDaemon(io, "issues-resolve", { id: p.args[0], status, ...(note ? { note } : {}), ...(p.flags.has("local") ? { local: true } : {}) })) as { resolved: string; status: string; what: string };
+      return { data: r, text: `${r.resolved} (${r.what}) marked ${r.status}.` };
     },
   },
 };

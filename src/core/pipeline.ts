@@ -6,6 +6,7 @@
 // A trade (design 6.7) takes another way after prepare: describe -> hash -> approval -> decision. Only an approving
 // decision sends it, once, as prepared (refreshed only in its volatile params): no cache, no retry, no resend.
 import { keyExpiry, type KeyExpiry } from "./key-expiry.js";
+import { parseJsonExact } from "./json-exact.js";
 import { createHash } from "node:crypto";
 import { BRAND } from "../brand.js";
 import type { ConnectorContext, PrepareResult, RawRequest, SoftError, UpstreamResponse } from "../connectors/api.js";
@@ -177,7 +178,7 @@ function bodyEncoder(headers: Record<string, string>, body: string): (v: string)
 
 function parseMaybeJson(text: string | undefined): unknown {
   if (text === undefined) return undefined;
-  try { return JSON.parse(text); } catch { return text; }
+  try { return parseJsonExact(text); } catch { return text; }
 }
 
 /** Error bodies up to 2,000 characters. Redaction runs before the cut: a key cut in half would no longer match. */
@@ -1094,7 +1095,7 @@ export class Pipeline {
     }
     const text = sent.body.text;
     if (!text.trim()) return text;
-    try { return JSON.parse(text); } catch { return text; }
+    try { return parseJsonExact(text); } catch { return text; }
   }
 
   /** Values the connector marks (e.g. an issued access token) are redacted from here on. */

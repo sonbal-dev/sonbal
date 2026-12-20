@@ -32,6 +32,7 @@ API 키는 대화에 붙여 넣지 않습니다. AI에게 "fred 키 등록 페�
 ## 4. 확인, 업데이트, 제거
 
 - 확인: `sonbal status`, 문제가 있으면 `sonbal doctor`(항목마다 고치는 법이 나옵니다).
+- 쓰면서 생긴 문제: `sonbal issues`는 지난 7일의 실패를 누가 고쳐야 하는지(Sonbal, 사용법, 설정, 제공처)로 나누고, 느린 호출과 AI가 남긴 피드백을 보여 줍니다. 처리한 것은 `sonbal issues resolve <id> --status fixed --note "..."`로 표시하면 접힙니다.
 - 업데이트: 설치 명령을 다시 실행합니다.
 - 제거: `sonbal uninstall`. 키·설정·감사 기록(`~/.sonbal`)은 남습니다. 모두 지우려면 `sonbal uninstall --purge --yes`(되돌릴 수 없음).
 

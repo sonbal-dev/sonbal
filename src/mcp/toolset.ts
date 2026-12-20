@@ -135,6 +135,8 @@ const VIEW_INPUT: Record<string, InputField> = {
   save: { type: "string", description: "Write the whole answer to this workspace file (.csv .json .ndjson .md .txt); a summary comes back." },
 };
 const VIEW_KEYS = Object.keys(VIEW_INPUT);
+/** On an argument error: the agent may have been misled by a description, which only it can tell (once per problem). */
+const FEEDBACK_HINT = "If a tool description or help text led you to these arguments, report it once with feedback(text, kind: \"confusing\").";
 /**
  * A tool that takes max_chars says how large its answers may be (Claude Code: _meta "anthropic/maxResultSizeChars").
  * Without it Claude Code writes any answer over 50,000 characters to a file, so a max_chars the agent asked for above
@@ -618,6 +620,15 @@ export class Toolset extends EventEmitter {
     return r.result as SaveResult | TextSaveResult;
   }
 
+  /** One batch item's answer written to its own file: the answer with its data replaced by the file summary (or save_error). */
+  async saveItem(env: Envelope, name: string, t: ToolCtx): Promise<Envelope> {
+    if (!env.ok) return env;
+    const refused = this.refuseSave(name, t);
+    if (refused !== undefined) return refused;
+    const main = (env as { [MAIN_OF]?: ReadonlyArray<string | number> })[MAIN_OF];
+    return this.save(env, { save: name } as ViewOptions, main, t);
+  }
+
   /** The unrendered envelope (view options are accepted and dropped). Used by ctx.use. */
   async run(name: string, args: Record<string, unknown>, t: ToolCtx): Promise<Envelope> {
     return (await this.exec(name, args, t)).env;
@@ -811,15 +822,35 @@ export class Toolset extends EventEmitter {
         });
       } else {
         audited = scrub(name, pick(args, target.auditArgs));
+        // Paging options on a tool that does not list them (find, describe, help, use) are not an error: a read-only
+        // tool takes them as its view, and use hands them to the tool it runs (inside args, whose own win). They stay
+        // out of these tools' schemas to keep the tool list short.
+        let loose: Record<string, unknown> = {};
+        const tg = target;
+        if (tg.schema === undefined && tg.connector === undefined && isPlain(args)) {
+          const given = args;
+          const keys = VIEW_KEYS.filter((k) => given[k] !== undefined && !Object.hasOwn(tg.input, k));
+          if (keys.length > 0 && (tg.readOnly || name === "use")) {
+            loose = Object.fromEntries(keys.map((k) => [k, given[k]]));
+            const rest = Object.fromEntries(Object.entries(given).filter(([k]) => !keys.includes(k)));
+            if (name === "use") {
+              args = { ...rest, args: { ...loose, ...(isPlain(rest.args) ? rest.args : {}) } };
+              loose = {};
+            } else args = rest;
+          }
+        }
         const v = target.schema !== undefined ? this.checkMcpArgs(target, args) : validateInput(target.input, args);
         if (!v.ok) {
           env = fail(`Invalid arguments for ${name}: ${v.errors.join("; ")}.`, "bad_request", {
-            next_steps: target.connector !== undefined ? [`describe("${target.connector}") lists its tools and their inputs.`] : [`help() explains the core tools.`],
+            next_steps: [
+              target.connector !== undefined ? `describe("${target.connector}") lists its tools and their inputs.` : `help() explains the core tools.`,
+              FEEDBACK_HINT,
+            ],
           });
         } else {
           const rest: Record<string, unknown> = {}, extras: Record<string, unknown> = {};
           for (const [k, val] of Object.entries(v.value)) (target.extras.includes(k) ? extras : rest)[k] = val;
-          view = pick(extras, VIEW_KEYS) as ViewOptions;
+          view = { ...(pick(loose, VIEW_KEYS) as ViewOptions), ...(pick(extras, VIEW_KEYS) as ViewOptions) };
           const pages = pagesOf(extras);
           // A save that cannot work is refused before anything is sent: a write must never run and then look failed.
           const refused = pages.refused ?? (view.save !== undefined ? this.refuseSave(view.save, t) : undefined);

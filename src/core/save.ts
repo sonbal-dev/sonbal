@@ -23,6 +23,31 @@ export interface SaveOptions {
 }
 
 const HEAD_ROWS = 5;
+/**
+ * The most characters the head may take. A row can be a whole answer (Yahoo's chart.result is one row holding every
+ * timestamp and quote), so the head keeps each row's plain fields and stops at this size.
+ */
+const HEAD_MAX_CHARS = 1500;
+
+/** The first rows for the summary, each cut to its plain (non-object) fields, within HEAD_MAX_CHARS. */
+export function boundedHead(rows: unknown[]): unknown[] {
+  const out: unknown[] = [];
+  let used = 2;
+  for (const r of rows.slice(0, HEAD_ROWS)) {
+    let row: unknown = r;
+    if (isObj(r)) {
+      const plain = Object.entries(r).filter(([, v]) => v === null || typeof v !== "object");
+      const nested = Object.keys(r).length - plain.length;
+      row = { ...Object.fromEntries(plain), ...(nested > 0 ? { _nested_fields: nested } : {}) };
+    } else if (r !== null && typeof r === "object") {
+      row = { _items: Array.isArray(r) ? r.length : 0 };
+    }
+    const size = (JSON.stringify(row) ?? "null").length + 1;
+    if (used + size > HEAD_MAX_CHARS) break;
+    out.push(row); used += size;
+  }
+  return out;
+}
 const FORMATS = [".csv", ".json", ".ndjson", ".md", ".txt"];
 /** The formats that hold text as it is: .md a text answer only (read_url's), .txt any value (a text as it is, else its JSON). */
 const TEXT_FORMATS = [".md", ".txt"];
@@ -281,5 +306,5 @@ export function saveData(o: SaveOptions): SaveResult {
     text = ext === ".csv" ? toCsv(rows, columnsOf(rows)) : rows.map((r) => JSON.stringify(r) ?? "null").join("\n") + (rows.length ? "\n" : "");
   }
   const saved = writeNew(target, o.redactor.redact(text));
-  return { saved, rows: rows?.length ?? 0, columns: rows ? columnsOf(rows) : [], head: rows ? rows.slice(0, HEAD_ROWS) : [] };
+  return { saved, rows: rows?.length ?? 0, columns: rows ? columnsOf(rows) : [], head: rows ? boundedHead(rows) : [] };
 }

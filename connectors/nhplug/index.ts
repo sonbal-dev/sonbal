@@ -65,6 +65,12 @@ async function issue(ctx: ConnectorContext, auth: string): Promise<{ token: stri
   return { token, lifetimeS: Number.isFinite(given) && given > 0 ? given : DEFAULT_LIFETIME_S };
 }
 
+// NH checks JSON types: a double field sent as text fails with IGW40011 ("<field> 길이나 data type을 확인하세요"). get params
+// travel as text, so numbers given as numbers stay numbers, and these decimal inputs are sent as numbers when they are
+// numeric text on /gbstock/ paths (the overseas doubles). Codes (iem_cd 005930, fc_sec_trd_nat_cd 200) stay text.
+const DECIMAL_INPUTS = new Set(["fc_orr_uit_pr", "orr_amt", "fc_stop_orr_bse_pr"]);
+const NUMERIC_TEXT = /^-?\d+(?:\.\d+)?$/;
+
 const own = (path: string): boolean => /^\/[^/]+\/(inquiry|order)\//.test(canonicalPath(path));
 
 async function prepare(req: CallerRequest, ctx: ConnectorContext): Promise<PrepareResult> {
@@ -77,6 +83,8 @@ async function prepare(req: CallerRequest, ctx: ConnectorContext): Promise<Prepa
     headers.cts = String(v);
   }
   let input: Record<string, unknown> = Object.fromEntries(split.params);
+  for (const [k, v] of Object.entries(req.params ?? {})) if (typeof v === "number" && Number.isFinite(v)) input[k] = v;
+  if (canonicalPath(split.path).startsWith("/gbstock/")) for (const [k, v] of Object.entries(input)) if (DECIMAL_INPUTS.has(k) && typeof v === "string" && NUMERIC_TEXT.test(v.trim())) input[k] = Number(v);
   if (req.body !== undefined && req.body !== null) {
     if (typeof req.body !== "object" || Array.isArray(req.body)) throw new SonbalError("bad_request", "nhplug: body must be a JSON object (the Input_0 fields).");
     const b = req.body as Record<string, unknown>;

@@ -28,7 +28,7 @@ const ACTIONS: readonly string[] = [...LINE_ACTIONS, ...NOW_ACTIONS, ...HUB_ACTI
 /** The line actions that work on a tab of the session: without a session they have nothing to work on (I1). */
 const SESSION_TAB_ACTIONS: readonly string[] = ["use", "release", "close", "reload", "show", "quiet"];
 /** The actions that name their tab. */
-const TAB_GIVEN: readonly string[] = ["use", "take", "release", "close"];
+const TAB_GIVEN: readonly string[] = ["use", "take", "close"];
 type Action = typeof LINE_ACTIONS[number] | typeof NOW_ACTIONS[number] | typeof HUB_ACTIONS[number];
 
 /** `events` answers at most this many events (the newest); the rest is counted. */
@@ -119,6 +119,15 @@ export async function takeTab(x: BrowserCallCtx, tab: number, force: boolean): P
 export async function releaseTab(x: BrowserCallCtx, tab: number): Promise<BrowserResult> {
   await x.ts.session.release(tab, { signal: x.running.signal });
   return { data: { tab, released: true }, note: "the tab stays open in the browser" };
+}
+
+/** `release` without a tab: every tab the session took from the user (and their pop-ups) is given back. */
+export async function releaseTaken(x: BrowserCallCtx): Promise<BrowserResult> {
+  const taken = x.ts.session.ownedTabs().filter((o) => o.how === "taken" || o.how === "popup").map((o) => o.tabId);
+  for (const tab of taken) await x.ts.session.release(tab, { signal: x.running.signal });
+  return taken.length === 0
+    ? { data: { released: [] }, note: "the session held none of the user's tabs; tabs it opened itself are closed with close or end" }
+    : { data: { released: taken }, note: "the tabs stay open in the browser" };
 }
 
 /** `close <tab>`: the tab is closed once the browser reports it gone (a short wait, within the call's deadline). */
@@ -273,7 +282,7 @@ export function tabsSpec(core: Core): ToolSpec {
   return {
     name: "browser_tabs",
     description: "The browser session's tabs. Actions: new <url> (opens and loads a tab, now current), use <tab> (make it "
-      + "current), take <tab> [force] (take the user's tab, or another session's, and make it current; starts the browser if no session is open), release <tab> (give a taken tab back; it stays "
+      + "current), take <tab> [force] (take the user's tab, or another session's, and make it current; starts the browser if no session is open), release [tab] (give a taken tab back, or with no tab every tab the session took; it stays "
       + "open), close <tab>, reload [tab], show [tab] (bring the window forward; Windows may keep it behind), list [all] (this session's tabs, or "
       + "every browser tab with its owner; all starts the browser if no session is open), events [since] (what happened in the browser), status (the call line, tabs, engines and link; "
       + "check it before sending a call again after a time-out; on a hub it also names the session's bound browser), use_node <node> (hub only: drive the browser of attached PC <node>, or the hub's own with server; the old browser's session ends), quiet on|off (whole session: no engine runs on a quiet tab, no Runtime.enable reaches the page; sites in browser.quiet_sites are always quiet), end (end the session), reset (restart this session's engines; tabs stay). "
@@ -306,7 +315,7 @@ export function tabsSpec(core: Core): ToolSpec {
           case "new": return newTab(x, a.url as string);
           case "use": return useTab(x, needTab(x, "use"));
           case "take": return takeTab(x, needTab(x, "take"), a.force === true);
-          case "release": return releaseTab(x, needTab(x, "release"));
+          case "release": return x.tab === undefined ? releaseTaken(x) : releaseTab(x, x.tab);
           case "close": return closeTab(x, needTab(x, "close"));
           case "reload": return reloadTab(x);
           case "show": return showTab(x);

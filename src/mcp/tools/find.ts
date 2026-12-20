@@ -58,6 +58,7 @@ export function findTool(core: Core): ToolSpec {
     input: {
       query: { type: "string", required: true, description: "Keywords, e.g. \"fred series\" or \"binance funding\". An empty query lists every connector." },
       category: { type: "string", description: "Only this category, e.g. \"travel\" or \"korea-realestate\" (the server instructions list them). With an empty query: every connector of it." },
+      limit: { type: "integer", description: "Most connectors and tools to answer (default 20); API-list and map matches keep their own count." },
       kind: { type: "string", enum: ["connector", "tool", "api", "map"], description: "Only connectors, only tools, only functions from the connectors' API lists, or only public APIs with no connector yet (the API map). All by default." },
     },
     readOnly: true,
@@ -126,7 +127,8 @@ export function findTool(core: Core): ToolSpec {
         }
       }
       found.sort((x, y) => y.score - x.score || Number(y.usable) - Number(x.usable) || x.id.localeCompare(y.id));
-      const shown = found.slice(0, kind === "api" || kind === "map" ? 0 : MAX_RESULTS);
+      const limit = typeof a.limit === "number" && Number.isInteger(a.limit) && a.limit > 0 ? a.limit : MAX_RESULTS;
+      const shown = found.slice(0, kind === "api" || kind === "map" ? 0 : limit);
       // Functions of the providers' own API lists (a broker's 300 functions): after the connectors and tools.
       const apis: Entry[] = [];
       if (kind !== "connector" && kind !== "tool" && kind !== "map" && query.length > 0) {

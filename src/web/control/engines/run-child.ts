@@ -13,6 +13,7 @@
 // each is bound to the call that added it: it acts while that call runs and throws once the call ended. Code that runs
 // for no call at all cannot act, and its uploads are refused. Only the child's own lookups run in an `own` scope.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { RUN_PARAMS, runBody } from "./run-code.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -545,7 +546,7 @@ async function run(m: RunCall): Promise<void> {
     context.setDefaultTimeout(m.timeoutMs > 0 ? m.timeoutMs : PLAYWRIGHT_DEFAULT_TIMEOUT_MS);
     if (m.onDialogCode) { context.off("dialog", noDialogAnswer); listening.delete(context); }
     try {
-      const fn = new AsyncFunction("page", "context", "browser", "args", "state", "sonbal", "files", m.code);
+      const fn = new AsyncFunction(...RUN_PARAMS, runBody(m.code));
       const sonbal = sonbalOf(call, page);
       const value = await als.run({ call, inner: false }, () => fn(page, context, browser, m.args, state, sonbal, m.files));
       done = { type: "done", id: m.id, ok: true, value: toJson(value) };

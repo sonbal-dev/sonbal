@@ -45,7 +45,12 @@ export interface AuditRecord {
   pc_ts?: string;
   /** A problem an agent reported with the feedback tool: its kind and what it was about. */
   feedback?: AuditFeedback;
+  /** The owner marked a feedback record, or the failure group of an example record, as handled (sonbal issues resolve). */
+  resolution?: AuditResolution;
 }
+
+export const RESOLUTION_STATUSES = ["fixed", "wontfix", "duplicate"] as const;
+export interface AuditResolution { of: string; status: (typeof RESOLUTION_STATUSES)[number] }
 
 export const FEEDBACK_KINDS = ["bug", "confusing", "missing", "slow", "workaround", "other"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];

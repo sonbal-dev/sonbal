@@ -232,6 +232,15 @@ describe("browser_tabs in the session's line", () => {
     expect(backend.tabList.some((t) => t.tabId === 5)).toBe(true);
   });
 
+  it("release with no tab gives back every tab the session took and keeps its own tabs", async () => {
+    await call({ action: "take", tab: 5 });
+    const r = await call({ action: "release" });
+    expect(r, JSON.stringify(r)).toMatchObject({ ok: true, data: { released: [5] } });
+    expect(tools.get(KEY)!.session.owns(5)).toBe(false);
+    expect(backend.tabList.some((t) => t.tabId === 5)).toBe(true);
+    expect(await call({ action: "release" })).toMatchObject({ ok: true, data: { released: [] } });
+  });
+
   it("release is bound by the call's timeout_ms: dialogs that never get answered fail it at the limit, and the tab stays (m1)", async () => {
     await call({ action: "take", tab: 5 });
     const ts = tools.get(KEY)!;

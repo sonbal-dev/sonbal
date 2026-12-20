@@ -70,6 +70,9 @@ export const NODE_CLI_ALLOWED: Readonly<Record<string, (args: Record<string, unk
   // Only plugins the hub's own image carries, by id: no code or path comes from the PC.
   "plugin-add-bundled": () => true,
   "redaction-check": () => true,
+  // The issues report and marking one handled (the PC is the owner's; the record says it came from that PC).
+  issues: () => true,
+  "issues-resolve": () => true,
   "server-nodes": (a) => a.revoke === undefined,
   // Listing only: issuing, editing and ending connections stay with the owner (admin page or the hub's own CLI).
   "server-tokens": (a) => a.revoke === undefined && a.all !== true && a.new === undefined && a.edit === undefined,

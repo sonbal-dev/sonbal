@@ -191,6 +191,12 @@ describe("core tools (registration and schemas)", () => {
     expect(Object.keys(by("get").inputSchema.properties!)).toContain("offset");
     expect(Object.keys(by("status").inputSchema.properties!)).toContain("offset");
     for (const n of ["find", "describe", "use", "secret_set", "help"]) expect(Object.keys(by(n).inputSchema.properties!), n).not.toContain("max_chars");
+    // Not listed, but not refused either: a read-only tool takes them as its view, use hands them on.
+    const found = parse(await s.call("find", { query: "echo", max_chars: 500 }));
+    expect(found.ok, JSON.stringify(found)).toBe(true);
+    expect(parse(await s.call("describe", { connector: "echo", fields: ["id"] })).ok).toBe(true);
+    expect(parse(await s.call("find", { query: "echo", limit: 1 })).ok).toBe(true);
+    expect(parse(await s.call("secret_set", { connector: "echo", field: "token", value: "x", max_chars: 5 }))).toMatchObject({ ok: false, cause: "bad_request" });
   });
 
   it("send has no offset: paging a write would send it again", async () => {
@@ -458,8 +464,10 @@ describe("save", () => {
     const file = JSON.parse(readFileSync(wsFile(o, "b.json"), "utf8"));
     expect(file.map((x: { i: number }) => x.i)).toEqual([0, 1]);
     expect(file[0].data).toHaveLength(6);
-    const refused = parse(await o.call("batch", { calls: [{ tool: "get", args: { connector: "echo", path: "/a", save: "z.csv" } }] }));
-    expect(refused.data[0]).toMatchObject({ ok: false, cause: "bad_request" });
+    // An item's own save writes that item to its own file.
+    const own = parse(await o.call("batch", { calls: [{ tool: "get", args: { connector: "echo", path: "/a", save: "z.json" } }] }));
+    expect(own.data[0]).toMatchObject({ ok: true });
+    expect(String(own.data[0].data.saved)).toMatch(/z\.json$/);
   });
 
   it("a save that cannot work is refused before a write is sent", async () => {

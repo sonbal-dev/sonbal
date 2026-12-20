@@ -1,5 +1,6 @@
 // Declarative http connector engine: turns a ConnectorDef into prepare / softError / tools.
 import { KEY_EXPIRES } from "../core/key-expiry.js";
+import { parseJsonExact } from "../core/json-exact.js";
 import type { ConnectorDef, ToolDecl } from "./schema.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult } from "./api.js";
 import { validateInput } from "./input.js";
@@ -124,7 +125,7 @@ function makePrepare(def: ConnectorDef, compile: Compile): Module["prepare"] {
       else {
         if (bodyText !== undefined && bodyObj === undefined) {
           let parsed: unknown;
-          try { parsed = JSON.parse(bodyText); } catch { parsed = undefined; }
+          try { parsed = parseJsonExact(bodyText); } catch { parsed = undefined; }
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
             throw new SonbalError("bad_request", `${def.id} puts its key in the JSON body, so the body must be a JSON object.`);
           }

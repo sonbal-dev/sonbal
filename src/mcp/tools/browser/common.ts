@@ -3,6 +3,7 @@
 // must answer while the line is held), and answers in one envelope: the backend, the condensed events, the open
 // dialogs, the hints; a failure with its cause, steps_started and events; an `ask` dialog as needs_decision at once.
 import { createHash, randomBytes } from "node:crypto";
+import { BROWSER_STARTING } from "../../../node-link.js";
 import type { InputField } from "../../../connectors/schema.js";
 import type { Core } from "../../../core/index.js";
 import { CAUSES, SonbalError, type Envelope } from "../../../core/types.js";
@@ -445,7 +446,7 @@ async function openBy(open: Promise<ToolSession>, startBy: number | undefined): 
     timer = setTimeout(() => {
       // Still opening in the background: a failure of it is the next call's, never unhandled.
       open.catch(() => undefined);
-      reject(new SonbalError("not_executed", `the browser on this PC was still starting after ${Math.max(1, Math.round((Date.now() - began) / 1000))} s, so the call did not start; nothing was done.`, {
+      reject(new SonbalError("not_executed", `${BROWSER_STARTING} after ${Math.max(1, Math.round((Date.now() - began) / 1000))} s, so the call did not start; nothing was done.`, {
         next_steps: ["It keeps starting: send the call again in a moment."],
       }));
     }, Math.max(0, startBy - began));

@@ -176,6 +176,8 @@ export interface SiteFetchJob {
  * answers not_executed (B5 M4). The work then has its own limit, so 5 s of the grace are left for the answer's way back.
  */
 export const CONTROL_WAIT_MS = 10_000;
+/** How a PC's not_executed answer starts when its browser was still starting (the hub sends such a call again). */
+export const BROWSER_STARTING = "the browser on this PC was still starting";
 /** How long the hub waits for a `browser.control` answer: the call's limit plus the grace. */
 export const controlDeadlineMs = (limitMs: number): number => limitMs + PC_JOB_GRACE_MS;
 

@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 (2026-12-20)
+
+- The issues report (sonbal issues, audit_query report: "issues") sorts failures by who has to act (Sonbal, usage, setup,
+  provider), leaves out answers that are not failures (still_running, waiting for approval or a person), marks groups that
+  repeat (more than 3, with the number of sessions), and gives slow calls their p50 and p95.
+- sonbal issues resolve <id> --status fixed|wontfix|duplicate [--note]: marks a feedback record, or the failure group of an
+  example record, as handled (an audit record). The report folds it, and shows the group again if it fails after that.
+- On a PC attached to a hub, sonbal issues and issues resolve run on the hub, which holds the PC's records too (--local:
+  this PC's own); if the hub does not answer, this PC's records are shown with a note.
+- An argument error's next_steps say to report a misleading description once with feedback.
+- Integers too large for a double (Binance order and trade ids such as 8389766279621306451) come back exact, as strings.
+- A saved answer's head keeps each row's plain fields within 1,500 characters: a row that held a whole answer (Yahoo's
+  chart.result) no longer echoed the saved data back. A batch item may carry its own save (one file per item).
+- browser_run code may declare a name the wrapper passes (const state = ...).
+- The hub sends a browser call again, up to twice, when the PC's browser was still starting (nothing had run).
+- browser_tabs release with no tab gives back every tab the session took.
+- find takes limit; find, describe and help take the paging options, and use passes them on, without listing them.
+- naver: a 024 scope error says the app has no Search or Shopping Insight API and where to search instead.
+- The extension's work window and popup show Korean in a Korean browser.
+- nhplug: numbers stay JSON numbers, and the overseas decimal inputs (fc_orr_uit_pr, orr_amt, fc_stop_orr_bse_pr) are sent as
+  numbers when given as text; NH refused them as text (IGW40011), so get could not pass a price or an amount.
 
 ## 0.1.6 (2026-12-19)
 

@@ -21,6 +21,8 @@ import { parseEnvFile, planEnvImport } from "../core/env-import.js";
 import type { Core } from "../core/index.js";
 import { moduleState, PLAYWRIGHT_CORE } from "../core/modules.js";
 import { SonbalError } from "../core/types.js";
+import { issueReport } from "../core/issues.js";
+import { RESOLUTION_STATUSES, type AuditResolution } from "../core/audit.js";
 import { readUserFile as readFile, UserFileError } from "../core/user-file.js";
 import { ENV_SEAL_SLOT } from "../node-link.js";
 import type { Session } from "../mcp/session.js";
@@ -617,6 +619,35 @@ function table(): CliCommandTable {
       return { session: name, last: s.events.last, events: s.events.since(since) };
     },
 
+    /** The issues report from this computer's audit records (a hub's include its PCs' uploaded records). */
+    async issues(a, c) {
+      const days = typeof a.days === "number" && a.days > 0 ? a.days : 7;
+      const since = text(a, "since") ?? new Date(c.core.clock.now() - days * 86_400_000).toISOString();
+      const until = new Date(c.core.clock.now()).toISOString();
+      const connector = text(a, "connector");
+      const rows = await c.core.audit.query({ since, until, limit: Number.MAX_SAFE_INTEGER, ...(connector ? { connector } : {}) });
+      return { ...issueReport(rows, since, until), source: "this computer" };
+    },
+    /** Marks a feedback record, or the failure group of an example record, as handled: an audit record, never an edit. */
+    async "issues-resolve"(a, c) {
+      const of = text(a, "id", true);
+      const status = text(a, "status") ?? "fixed";
+      if (!(RESOLUTION_STATUSES as readonly string[]).includes(status)) throw new CliError(`--status is one of ${RESOLUTION_STATUSES.join(", ")}.`);
+      const found = await c.core.audit.query({ limit: Number.MAX_SAFE_INTEGER, text: of });
+      const target = found.find((r) => r.id === of);
+      if (!target) throw new CliError(`No audit record with id ${of}; sonbal issues lists the ids.`);
+      if (target.feedback === undefined && target.result?.ok !== false) throw new CliError(`${of} is neither feedback nor a failed call, so there is nothing to resolve.`);
+      const note = text(a, "note");
+      const resolution: AuditResolution = { of, status: status as AuditResolution["status"] };
+      const id = await c.core.audit.write({
+        session: c.session.info.route === "attached"
+          ? { client: c.session.info.client, id: c.session.info.id, route: "attached" }
+          : { client: BRAND.cli, id: c.session.info.id, route: "cli" },
+        tool: "issues_resolve", effect: "admin", resolution,
+        ...(target.connector !== undefined ? { connector: target.connector } : {}), ...(note ? { note } : {}),
+      });
+      return { resolved: of, status, audit_id: id, what: target.feedback !== undefined ? "feedback" : `failures of ${target.tool ?? "?"}${target.connector ? ` ${target.connector}` : ""}${target.result?.cause ? ` [${target.result.cause}]` : ""}` };
+    },
     async "connector-test"(a, c) {
       const id = text(a, "id", true);
       const def = connectorOf(c.core, id);
@@ -1089,6 +1120,19 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
     "secret-expiry": routed("secret-expiry", (link, a) => hubCli(link, "secret-expiry", a)),
     "connector-list": plain("connector-list"),
     "connector-remove": plain("connector-remove"),
+    // The hub holds this PC's records too (uploaded), so the report comes from there; unreachable, this PC's own.
+    issues: async (a, c) => {
+      const link = o.hubMode ? undefined : attachedLink(c.core, doFetch);
+      if (!link || a.local === true) return base.issues!(a, c);
+      try {
+        const r = await hubCli(link, "issues", a);
+        return isPlain(r) ? { ...r, source: `hub ${link.base}` } : r;
+      } catch (e) {
+        const own = await base.issues!(a, c);
+        return isPlain(own) ? { ...own, note: `The hub did not answer (${e instanceof Error ? e.message : String(e)}): this PC's records only, without other PCs' and sessions on the hub.` } : own;
+      }
+    },
+    "issues-resolve": routed("issues-resolve", (link, a) => hubCli(link, "issues-resolve", a), true),
     // On an attached PC: the hub's connected apps and personal tokens, listed only (changing them is the owner's, on
     // the hub). Not attached, or on the hub itself, the server command answers as before.
     ...(o.hubMode ? {} : {

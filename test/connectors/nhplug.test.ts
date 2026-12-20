@@ -46,6 +46,21 @@ describe("built-in connector nhplug", () => {
     expect(await core.pipeline.call({ connector: "nhplug", method: "GET", path: "/krstock/inquiry/v1/balance" }, GET)).toMatchObject({ cause: "bad_request" });
   });
 
+  it("keeps numbers as JSON numbers and sends the overseas decimal fields as numbers even when given as text", async () => {
+    const core = await nh({ secrets: { ...SECRETS, "nhplug.default.account_no": "20299999999" } });
+    const env = await core.pipeline.call({ connector: "nhplug", method: "GET", path: "/gbstock/inquiry/v1/buyableAmount",
+      params: { pcs_dit: "1", fc_sec_trd_nat_cd: "200", iem_cd: "AAPL", fc_orr_uit_pr: 200.5, orr_amt: "100", wtm_cur_knd_cd: "1", ahi_nmn_pr_tp_cd: "00" } }, GET);
+    expect(env, String(env.error)).toMatchObject({ ok: true });
+    const input = JSON.parse(core.requests.at(-1)!.body!).Input_0;
+    expect(input).toMatchObject({ fc_orr_uit_pr: 200.5, orr_amt: 100, pcs_dit: "1", fc_sec_trd_nat_cd: "200", iem_cd: "AAPL" });
+    // A code that only looks like a number stays text.
+    await core.pipeline.call({ connector: "nhplug", method: "GET", path: PRICE, params: { iem_cd: "005930", market_cd: "KRX" } }, GET);
+    expect(JSON.parse(core.requests.at(-1)!.body!).Input_0).toEqual({ iem_cd: "005930", market_cd: "KRX" });
+    // Text that is not a number is left for NH to refuse.
+    await core.pipeline.call({ connector: "nhplug", method: "GET", path: "/gbstock/inquiry/v1/buyableAmount", params: { pcs_dit: "1", orr_amt: "abc" } }, GET);
+    expect(JSON.parse(core.requests.at(-1)!.body!).Input_0).toMatchObject({ orr_amt: "abc" });
+  });
+
   it("without account, the default profile's own account_no is used", async () => {
     const core = await nh({ secrets: { ...SECRETS, "nhplug.default.account_no": "20299999999" } });
     const env = await tool(core, "balance", {});

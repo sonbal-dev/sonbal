@@ -245,3 +245,15 @@ describe("file names", () => {
     expect(long.endsWith(".pdf")).toBe(true);
   });
 });
+
+import { boundedHead } from "../../src/core/save.js";
+
+describe("the saved answer's head stays small", () => {
+  it("keeps plain fields of each row and stops within its size, so a row holding a whole chart is not echoed", () => {
+    const big = { symbol: "MNQ=F", timestamp: Array.from({ length: 5000 }, (_, i) => 1_700_000_000 + i), indicators: { quote: [{ close: Array(5000).fill(1.5) }] } };
+    const head = boundedHead([big]);
+    expect(head).toEqual([{ symbol: "MNQ=F", _nested_fields: 2 }]);
+    expect(JSON.stringify(boundedHead(Array.from({ length: 5 }, (_, i) => ({ i, note: "x".repeat(600) })))).length).toBeLessThanOrEqual(1500);
+    expect(boundedHead([{ a: 1 }, { a: 2 }])).toEqual([{ a: 1 }, { a: 2 }]);
+  });
+});

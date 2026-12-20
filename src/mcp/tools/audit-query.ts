@@ -9,7 +9,7 @@ export function auditQueryTool(core: Core): ToolSpec {
     name: "audit_query",
     description: "Look up what was called before: newest first, filtered by time, connector, effect or text. "
       + "A write's full response is kept here: pass its audit_id as id. Page long results with offset. "
-      + "report: \"issues\" groups failures, slow and repeated calls and feedback instead (since defaults to 7 days ago).",
+      + "report: \"issues\" groups failures by who has to act (Sonbal, usage, setup, provider), slow and repeated calls and open feedback instead (since defaults to 7 days ago).",
     input: {
       id: { type: "string", description: "One record by its audit_id, with its full stored request and response body (also a long one)." },
       since: { type: "string", description: "Date/time (ISO 8601, any offset); only records at or after it." },

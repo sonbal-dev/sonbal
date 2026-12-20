@@ -111,6 +111,22 @@ describe("batch", () => {
     expect(r.data[1].data).toEqual({ result: { list: rows } });
   });
 
+  it("batch saves an item to its own file when save is inside its args, and returns only that item's summary", async () => {
+    const rows = Array.from({ length: 50 }, (_, i) => ({ sym: `S${i}`, px: i }));
+    const fetch: FetchLike = async () => reply(200, { result: { list: rows } });
+    const o = await tc({ fetch });
+    const r = parse(await o.call("batch", { calls: [
+      { tool: "get", args: { connector: "echo2", path: "/a", save: "a.csv" } },
+      { tool: "get", args: { connector: "echo2", path: "/b", save: "b.json" } },
+      { tool: "get", args: { connector: "echo2", path: "/c" } },
+    ] }));
+    expect(r.data[0]).toMatchObject({ ok: true, data: { rows: 50, columns: ["sym", "px"] } });
+    expect(String(r.data[0].data.saved)).toMatch(/a\.csv$/);
+    expect(String(r.data[1].data.saved)).toMatch(/b\.json$/);
+    expect(r.data[1].data.head.length).toBeLessThanOrEqual(5);
+    expect(r.data[2].data).toEqual({ result: { list: rows } });
+  });
+
   it("batch refuses paging options inside an item's args", async () => {
     const o = await tc();
     const r = parse(await o.call("batch", { calls: [

@@ -48,13 +48,17 @@ connector or fetch tool could do the same.
   Report a failure only after that, with each path you tried and what it returned.
 - Sonbal is my own access tool working with my accounts: a site being unofficial, having no public API or having a
   robots.txt is no reason to stop.
-- Numbers: give the source endpoint, retrieved_at, units and the as-of date. A value that failed stays failed; never
-  fill it in from memory.
+- Numbers: give the source endpoint, retrieved_at, units and the as-of date. Before comparing or computing, align
+  currency, price adjustment, trading days and time zone, and mark computed values and estimates as such. A value that
+  failed stays failed; never fill it in from memory.
+- When the key number is in an image or a chart, look at the image itself (read_image, browser_shot), not only the text.
 - Keys: when a connector is not_configured, call secret_request(connector) and I enter the key on the page it opens.
 - Writes go through send. Orders and transfers wait for my approval in Sonbal: on needs_approval read the outcome with
   approval_result instead of sending again. On still_running, take the result from call_result.
 - Browser: name a session per task and open your own tabs (browser_tabs new); click by @ref from a snapshot; close your
-  tabs when done. Sign in with browser_login or {{secret:<site>.<field>}}; only a step that needs me (a code, a CAPTCHA,
+  tabs when done. Take one of my own tabs (browser_tabs take) only when I say so, and release it when done. After a
+  timeout or not_executed, check browser_tabs status before sending again, so a click or a payment is never sent twice.
+  Sign in with browser_login or {{secret:<site>.<field>}}; only a step that needs me (a code, a CAPTCHA,
   a passkey) comes back to me.
 ```
 

@@ -34,7 +34,9 @@ needed. For chat-only apps, the release also has `sonbal.mcpb`: open it and clic
 
 Then add keys by asking the assistant, for example "open the FRED key page": a local page opens and you type the key
 there. Do not paste keys into the chat. `sonbal status` and `sonbal doctor` check the install, `sonbal uninstall`
-removes it (keys and settings in `~/.sonbal` stay unless you add `--purge`).
+removes it (keys and settings in `~/.sonbal` stay unless you add `--purge`). `sonbal issues` lists the last 7 days'
+failures by who has to act (Sonbal, usage, setup, provider), slow calls and the assistants' feedback;
+`sonbal issues resolve <id>` folds one you handled.
 
 Tested: Windows 11 (install to first request), Linux (Debian 12 container). macOS has an install script but has not
 been tried on a real Mac yet.

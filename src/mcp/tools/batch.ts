@@ -7,7 +7,7 @@ import { DEFAULT_MAX_CHARS, narrow } from "../../core/envelope.js";
 
 const VIEW_KEYS = ["offset", "fields", "where", "fmt", "max_chars", "save"];
 /** View options an item may carry: they narrow that item's own rows (its answer is not paged on its own). */
-const ITEM_KEYS = ["fields", "where"];
+const ITEM_KEYS = ["fields", "where", "save"];
 /**
  * Tools whose answer is a document paged by characters (read_url): inside batch each item is cut to a part of its own,
  * by the item's own offset and max_chars, or else to an equal share of the batch's max_chars, so a batch of pages is a
@@ -33,7 +33,7 @@ export function batchTool(toolset: Toolset): ToolSpec {
       + "Each call is get or a connector's read tool (any tool name, also one not in your tool list); writes are refused per item. "
       + "Answer: data is a list of {i, tool, ok, data, source, audit_id, cause, error, ...} with each answer's own notes (tried, coverage, as_of, etc.; "
       + "transport details such as endpoint and retrieved_at are left out); one failing item does not fail the others. "
-      + "fields and where inside a call's args narrow that item's rows (its answer says narrowed); "
+      + "fields and where inside a call's args narrow that item's rows (its answer says narrowed); save inside a call's args writes that item's answer to its own file and returns only its summary; "
       + "the results list is paged by whole items (offset, max_chars, fmt, save go next to calls, not inside a call; fields and where next to calls act on the results list); "
       + "a read_url item is cut to a part of its text: its own max_chars and offset in its args, else an equal share of the batch's max_chars, with its own page.next_offset; "
       + "each page reruns the calls (cheap for cached reads). all: true (and max_pages) go inside a call's args: that item fetches every page and carries pages. "
@@ -81,6 +81,7 @@ export function batchTool(toolset: Toolset): ToolSpec {
         const inner = args ? Object.fromEntries(Object.entries(args).filter(([k]) => !ITEM_KEYS.includes(k))) : {};
         const run = await toolset.run(tool, inner, { ...t, mode: "get", via: "batch", ...stepCall(t, `item ${i + 1}/${calls.length}: ${tool}`) });
         const env = document ? run : narrow(run, args?.fields as string[] | undefined, args?.where as Record<string, unknown> | undefined);
+        if (typeof args?.save === "string" && args.save.trim() !== "") return stepItem(i, tool, await toolset.saveItem(env, args.save, t));
         if (!document) return stepItem(i, tool, env);
         const own = (k: string): number | undefined => (typeof args?.[k] === "number" ? args[k] as number : undefined);
         return stepItem(i, tool, toolset.documentPart(env, { offset: own("offset") ?? 0, max_chars: own("max_chars") ?? share }));

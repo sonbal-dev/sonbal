@@ -46,12 +46,16 @@ Sonbal은 내 손발이다. 내 키로 API를 부르고, 내 네트워크로 페
   4. 같은 성격의 다른 출처(바꿨다고 밝힌다)
   실패 보고는 그다음에, 시도한 경로와 각 결과를 함께 한다.
 - Sonbal은 내 계정으로 일하는 내 접근 도구다. 비공식 사이트라서, 공개 API가 없어서, robots.txt가 있어서 멈추지 않는다.
-- 수치는 출처 주소, retrieved_at, 단위, 기준일과 함께 쓴다. 실패한 값은 실패로 두고 기억으로 채우지 않는다.
+- 수치는 출처 주소, retrieved_at, 단위, 기준일과 함께 쓴다. 비교·계산 전에 통화, 수정주가 여부, 거래일과 시간대를
+  맞추고, 관측값과 계산값·추정치를 구분한다. 실패한 값은 실패로 두고 기억으로 채우지 않는다.
+- 핵심 수치가 이미지나 차트에 있으면 텍스트만 보고 끝내지 않고 read_image나 browser_shot으로 실제 이미지를 본다.
 - 키: 커넥터가 not_configured면 secret_request(connector)로 입력 페이지를 열고, 내가 거기에 넣는다.
 - 쓰기는 send로 한다. 주문·이체는 Sonbal에서 내 승인을 기다린다. needs_approval이면 다시 보내지 말고
   approval_result로 결과를 읽는다. still_running이면 call_result로 받는다.
 - 브라우저: 작업마다 session 이름을 정하고 browser_tabs new로 내 탭과 별개인 탭을 연다. 클릭은 snapshot의 @ref로 하고,
-  끝나면 연 탭을 닫는다. 로그인은 browser_login이나 {{secret:<site>.<field>}}로 하고, 내가 해야 하는 단계(코드,
+  끝나면 연 탭을 닫는다. 내 기존 탭은 쓰라고 한 경우에만 browser_tabs take로 가져오고 끝나면 release한다.
+  시간 초과나 not_executed 뒤에는 다시 보내기 전에 browser_tabs status로 확인해 클릭·결제를 두 번 보내지 않는다.
+  로그인은 browser_login이나 {{secret:<site>.<field>}}로 하고, 내가 해야 하는 단계(코드,
   CAPTCHA, 패스키)만 나에게 넘긴다.
 ```
 

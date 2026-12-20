@@ -3,6 +3,7 @@
 // set. Public streams need no key; myOrder and myAsset go to the private address with a JWT in the Authorization
 // header, signed afresh on every (re)connect. A "PING" text keeps the link (the server answers {"status":"UP"}).
 import { randomUUID } from "node:crypto";
+import { parseJsonExact } from "../../core/json-exact.js";
 import type { ConnectorContext } from "../api.js";
 import type { RealtimeAdapter, RtPair, RtParseResult } from "../../realtime/types.js";
 import { SonbalError } from "../../core/types.js";
@@ -33,7 +34,7 @@ function request(all: RtPair[]): string[] {
 
 function parse(text: string): RtParseResult {
   let m: Record<string, unknown>;
-  try { m = JSON.parse(text) as Record<string, unknown>; } catch { return {}; }
+  try { m = parseJsonExact(text) as Record<string, unknown>; } catch { return {}; }
   if (m.status === "UP") return {};
   const err = m.error as { name?: string; message?: string } | undefined;
   if (err && typeof err === "object") return { error: { message: `${err.name ?? "error"}: ${err.message ?? ""}`.trim() } };

@@ -47,6 +47,7 @@ limits:
   enforce: "1000/d"
   documented: "DataLab search trend 1,000 calls/day, counted per client ID. developers.naver.com/products/intro/plan (checked 2026-12-14)"
 errors:
+  - { when: { eq: { errorCode: "024" } }, message: "Naver 024: {{errorMessage}} This Naver app is not allowed this API: Sonbal's app has no Search (blog, news, cafe, web) or Shopping Insight API, left out on purpose. For web search use kakao_search, or read_url on search.naver.com." }
   - { when: { exists: errorCode }, message: "Naver {{errorCode}}: {{errorMessage}}" }
 health: { path: /v1/datalab/search, method: POST, json: { startDate: "2026-01-01", endDate: "2026-01-31", timeUnit: month, keywordGroups: [{ groupName: "코스피", keywords: ["코스피"] }] } }
 

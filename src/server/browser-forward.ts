@@ -9,7 +9,7 @@ import { SonbalError, type Envelope } from "../core/types.js";
 import { clientKey } from "../mcp/calls/tracker.js";
 import { withAuditDetail, type ToolCtx } from "../mcp/toolset.js";
 import { auditArgsOf, callLimitMs, liveUseOf, SESSION_NAME_PATTERN, sessionKeyOf } from "../mcp/tools/browser/common.js";
-import { BROWSER_CONTROL, CONTROL_WAIT_MS, controlDeadlineMs, parseWireEnvelope, type BrowserControlJob, type ControlTool, type WireAnswer } from "../node-link.js";
+import { BROWSER_CONTROL, BROWSER_STARTING, CONTROL_WAIT_MS, controlDeadlineMs, parseWireEnvelope, type BrowserControlJob, type ControlTool, type WireAnswer } from "../node-link.js";
 import type { SessionKey } from "../web/control/session.js";
 import type { BackendRef } from "./browser-route.js";
 
@@ -83,6 +83,13 @@ function nameOf(a: Record<string, unknown>): string | undefined {
   return typeof a.session === "string" && SESSION_NAME_PATTERN.test(a.session) ? a.session : undefined;
 }
 
+/** How many times a call is sent again while the PC's browser is still starting (each waits CONTROL_WAIT_MS there). */
+const STARTING_RESENDS = 2;
+const startingAnswer = (raw: unknown): boolean => {
+  const r = raw as { ok?: unknown; cause?: unknown; error?: unknown } | null;
+  return r?.ok === false && r.cause === "not_executed" && typeof r.error === "string" && r.error.startsWith(BROWSER_STARTING);
+};
+
 /**
  * Sends one browser tool call to the PC `ref` and returns the hub's answer. `o.key` is the hub session the call belongs
  * to (the client and the name the PC keys its own session by); `o.limitMs` replaces the call's own limit.
@@ -96,7 +103,13 @@ export async function forwardBrowserCall(core: Core, t: ToolCtx, tool: ControlTo
   try { t.call?.step(`running on ${ref.name}`); } catch { /* the tracker reports its own failures */ }
   let env: Envelope;
   try {
-    const raw = await jobs.send(ref.nodeId, BROWSER_CONTROL, job, controlDeadlineMs(limit));
+    let raw = await jobs.send(ref.nodeId, BROWSER_CONTROL, job, controlDeadlineMs(limit));
+    // The PC's browser was still starting, so the call did not run (not_executed): it is sent again, up to twice, while
+    // the start goes on there. Nothing ran, so nothing runs twice.
+    for (let again = 0; again < STARTING_RESENDS && startingAnswer(raw); again++) {
+      try { t.call?.step(`the browser on ${ref.name} is starting; sending again`); } catch { /* the tracker reports its own failures */ }
+      raw = await jobs.send(ref.nodeId, BROWSER_CONTROL, job, controlDeadlineMs(limit));
+    }
     const w = parseWireEnvelope(raw);
     const { images, audit_id: pcAudit, browser, ...rest } = w;
     env = redactDeep(core, rest) as Envelope;

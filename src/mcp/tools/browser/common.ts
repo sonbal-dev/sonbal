@@ -3,6 +3,7 @@
 // must answer while the line is held), and answers in one envelope: the backend, the condensed events, the open
 // dialogs, the hints; a failure with its cause, steps_started and events; an `ask` dialog as needs_decision at once.
 import { createHash, randomBytes } from "node:crypto";
+import { phases, timed } from "../../../core/phases.js";
 import { BROWSER_STARTING } from "../../../node-link.js";
 import type { InputField } from "../../../connectors/schema.js";
 import type { Core } from "../../../core/index.js";
@@ -469,6 +470,9 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
   let visibility: { state: string; tab?: number } | undefined;
   const lead: string[] = [];
   let env: Envelope;
+  // Taken now: the session's line may run this call's work from the previous call's async context.
+  const rec = phases();
+  let queuedAt: number | undefined;
   /** A call without a settle list (no toolset around it): the session's values are let go when this runner returns. */
   let unpinLater: (() => void) | undefined;
   try {
@@ -490,7 +494,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
         request: { method: o.label, url: "" }, sent: a, received: { summary: summaryOf(core, missing), browser_events: [] },
       });
     }
-    const opened = await openBy(tools.open(key, t.call), t.startBy);
+    const opened = await timed("browser_start", () => openBy(tools.open(key, t.call), t.startBy), [], rec);
     ts = opened;
     // B3 M6: the session's masked values last until this call's answer is rendered, even if the session ends meanwhile.
     const unpin = opened.secrets.pin();
@@ -507,6 +511,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
       opened.autofill.probeWithin(tab ?? opened.current(), { signal: running.signal, leftMs: deadline - s.clock.now() });
     const work = async (running: RunningCall): Promise<BrowserResult> => {
       ran = true;
+      if (queuedAt !== undefined) rec.add("session_wait", performance.now() - queuedAt);
       const deadline = s.clock.now() + limitMs;
       try {
         // Quiet mode (B4): a tab that is quiet now (an engine's navigation into a quiet site, a changed config) is entered before the call acts.
@@ -516,7 +521,8 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
           tab = r.tab;
           if (r.hint !== undefined) lead.push(r.hint);
         } else tab = args.tab;
-        const done = await fn({ ts: opened, ...(tab !== undefined ? { tab } : {}), running, deadline, t, ...(args.onDialogCode ? { onDialogCode: true as const } : {}) });
+        const done = await timed(o.label === "browser_run" ? "code" : "engine",
+          () => fn({ ts: opened, ...(tab !== undefined ? { tab } : {}), running, deadline, t, ...(args.onDialogCode ? { onDialogCode: true as const } : {}) }), [], rec);
         // The last guard (Gap 15): what the page autofilled is held before the answer is rendered.
         await guardAutofill(running, deadline);
         return done;
@@ -534,6 +540,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
       }
     };
     if (o.line) {
+      queuedAt = performance.now();
       const outcome = await opened.queue.run(t.call, {
         label: o.label, ...(args.tab !== undefined ? { tab: args.tab } : {}), ...(args.onDialog !== undefined ? { onDialog: args.onDialog } : {}), limitMs,
       }, work);

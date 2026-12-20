@@ -1,6 +1,7 @@
 // Audit log: one JSON line per call in audit/<local-date>.jsonl, always on. Every string is
 // redacted before the record is serialized, and the finished line is redacted once more.
 
+import type { Phases } from "./phases.js";
 import { createHash } from "node:crypto";
 import { mkdir, open, readdir, readFile, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -21,7 +22,7 @@ export interface AuditRecord {
   via?: string;
   effect: Effect | "admin";
   request?: { method: string; url: string; params?: string };
-  result?: { ok: boolean; http_status?: number; elapsed_ms?: number; bytes?: number; items?: number; cached?: boolean; error?: string; cause?: Cause };
+  result?: { ok: boolean; http_status?: number; elapsed_ms?: number; bytes?: number; items?: number; cached?: boolean; error?: string; cause?: Cause; phases?: Phases };
   body?: { sent?: unknown; received?: unknown };
   body_ref?: string;
   note?: string;

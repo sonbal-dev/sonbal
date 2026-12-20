@@ -1,3 +1,4 @@
+import { PhaseRecorder, withPhases } from "../../src/core/phases.js";
 import { EventEmitter } from "node:events";
 import type { ServerResponse } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -75,6 +76,15 @@ describe("forwardBrowserCall", () => {
     const s3 = await setup([node("a")], { ok: false, cause: "not_executed", error: "browser session w1 was busy for 10 s; nothing was done." });
     await forwardBrowserCall(s3.core, s3.t, "browser_tabs", { action: "list", session: "w1" }, ref("a"));
     expect(s3.sent).toHaveLength(1);
+  });
+
+  it("takes the PC's phases as they are and counts the rest of the round trip as relay", async () => {
+    const s = await setup([node("a")], { ok: true, data: "ok", phases: { session_wait: 40, code: 10 } });
+    const rec = new PhaseRecorder();
+    await withPhases(rec, () => forwardBrowserCall(s.core, s.t, "browser_run", { code: "1" }, ref("a")));
+    const got = rec.snapshot()!;
+    expect(got).toMatchObject({ session_wait: 40, code: 10 });
+    expect(got.relay).toBeGreaterThanOrEqual(0);
   });
 
   it("merges events, steps_started, images and the browser label", async () => {

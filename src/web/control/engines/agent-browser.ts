@@ -95,8 +95,12 @@ export function plainWaitMs(argv: readonly string[]): number | undefined {
  * What to do when agent-browser lost a command's answer ("Invalid response: EOF"): seen when the page sends a very large
  * number of events (console messages, network chunks) while the command runs. Undefined for any other failure.
  */
+/** The command reached the engine's daemon but its answer never came back (EOF, a read timeout such as os error 10060). */
+const answerLost = (error: string | undefined): error is string =>
+  error !== undefined && /Invalid response: EOF|daemon may be busy or unresponsive|no response came back|os error 10060/.test(error);
+
 export function lostAnswerSteps(error: string | undefined): string[] | undefined {
-  if (error === undefined || !/Invalid response: EOF|daemon may be busy or unresponsive/.test(error)) return undefined;
+  if (!answerLost(error)) return undefined;
   return [
     "agent-browser lost the answer: the page is likely sending a very large number of events (console messages, a streaming answer). The command may or may not have run.",
     "Read the page's state (get url, get title, snapshot) before repeating a command that changes it; once the page is calmer, commands answer again.",
@@ -311,6 +315,8 @@ export class AgentBrowser implements EngineProc {
     if (waitMs !== undefined) return await this.plainWait(waitMs, o.tab, deadline, o.signal);
     let tab = o.tab;
     let retried = false;
+    // Selecting a tab twice leaves it selected: a select whose answer was lost is sent once more (a click never is).
+    let reselected = false;
     for (;;) {
       const target = this.targetOf(tab);
       if (this.selected !== target) {
@@ -321,6 +327,7 @@ export class AgentBrowser implements EngineProc {
         bin = sel.bin;
         if (!sel.result.ok) {
           if (isTabGone(sel.result) && !retried) { retried = true; tab = this.again(o.tab); continue; }
+          if (answerLost(sel.result.error) && !reselected) { reselected = true; continue; }
           const lost = lostAnswerSteps(sel.result.error);
           throw engineFailed(`agent-browser could not select tab ${tab}: ${sel.result.error ?? "no reason given"}`, { retry: lost !== undefined, stderr_tail: [], ...(lost ? { next_steps: lost } : {}) });
         }

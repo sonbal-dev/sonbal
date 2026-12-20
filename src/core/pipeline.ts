@@ -23,6 +23,7 @@ import { originOf, resolveHost, stricter } from "./effects.js";
 import { unbracket } from "./netaddr.js";
 import type { SendResult } from "./http.js";
 import type { Core } from "./index.js";
+import { phases, timed } from "./phases.js";
 import { backoffSeconds, effectiveSpec, limitSpec, RateLimited, type RateLimiter } from "./limiter.js";
 import { fetchAll, MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, type PagesInfo } from "./pages.js";
 import { checkPolicy, type PolicyDecision } from "./policy.js";
@@ -691,9 +692,10 @@ export class Pipeline {
     const sendOnce = async (): Promise<void> => {
       // 5-6. inject secrets, send, retry
       try {
-        sent = f.o.site === true
-          ? await this.siteSend(c, f, prepared, await this.inject(id, f, prepared))
-          : await this.sendWithRetries(c, f, prepared, await this.inject(id, f, prepared), limiter);
+        const injected = await this.inject(id, f, prepared);
+        sent = await timed("provider", () => f.o.site === true
+          ? this.siteSend(c, f, prepared, injected)
+          : this.sendWithRetries(c, f, prepared, injected, limiter), ["wait_limit"]);
       } catch (e) {
         if (e instanceof SonbalError && e.cause === "unreachable") {
           log.warn(`${id} ${f.endpoint} unreachable: ${e.message}`);
@@ -996,7 +998,7 @@ export class Pipeline {
   /** @internal used by TradeFlow */
   async take(limiter: RateLimiter, id: string, effect: Effect | undefined, after?: string): Promise<void> {
     try {
-      await limiter.acquire();
+      await timed("wait_limit", () => limiter.acquire());
     } catch (e) {
       if (!(e instanceof RateLimited)) throw e;
       throw new Stop({
@@ -1204,7 +1206,7 @@ export class Pipeline {
       effect: f.effect ?? (isSafe(f.method) ? "read" : "write"),
       request: { method: f.method, url: f.url ?? f.endpoint ?? "", params: JSON.stringify(f.params ?? {}) },
       result: {
-        ok: out.ok, ...r,
+        ok: out.ok, ...r, ...(phases().snapshot() ? { phases: phases().snapshot()! } : {}),
         ...(typeof out.error === "string" ? { error: out.error } : {}),
         ...(typeof out.cause === "string" ? { cause: out.cause as NonNullable<AuditRecord["result"]>["cause"] } : {}),
       },

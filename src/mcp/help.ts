@@ -35,7 +35,7 @@ ${P} lets you call web APIs with the user's own keys, logins and network. A loca
 | secret_request(connector, fields?, account?) | Open the key entry page for the user |
 | oauth_connect(connector, account?) / oauth_disconnect | Sign a connector that declares oauth2 (or an http MCP server that asks for a sign-in) in with the user's own account on the provider's page, or disconnect it |
 | secret_set(connector, field, value, account?) | Store a key the user already pasted into the chat |
-| audit_query(id? / since?, until?, connector?, effect?, text?, limit?, report?) | Read the audit log; id returns one record with its full body; report: "issues" groups failures by who has to act (Sonbal, usage, setup, provider), slow calls (20 s+, with p50/p95) and repeated calls, and open feedback; what the owner resolved (sonbal issues resolve) is folded (since defaults to 7 days) |
+| audit_query(id? / since?, until?, connector?, effect?, text?, limit?, report?) | Read the audit log; id returns one record with its full body; report: "issues" groups failures by who has to act (Sonbal, usage, setup, provider), slow calls (20 s+, with p50/p95 and the phase they spent most in) and repeated calls, and open feedback; what the owner resolved (sonbal issues resolve) is folded (since defaults to 7 days) |
 | feedback(text, kind?, tool?, connector?, audit_id?) | Note a problem with Sonbal (bug, confusing, missing, slow, workaround, other) for its maintainers; it stays in the local audit log |
 | approval_result(id) | How a trade approval ended (read-only; only the user can approve). See help("approvals") |
 | call_result(call_id) | The result of a call that answered still_running (read-only). See help("calls") |

@@ -218,6 +218,26 @@ describe("render", () => {
   });
 });
 
+describe("render: dotted fields and fields no row has", () => {
+  const rows = [
+    { ts: "t1", tool: "get", result: { ok: true, phases: { provider: 120 } } },
+    { ts: "t2", tool: "browser", result: { ok: false } },
+  ];
+  it("a dotted field reaches into nested records and keeps its path as the key", () => {
+    const out = parse(render({ ok: true, data: rows }, { fields: ["ts", "result.phases"], fmt: "json" }, r()));
+    expect(out.data).toEqual([{ ts: "t1", "result.phases": { provider: 120 } }, { ts: "t2" }]);
+    expect(out.page.missing_fields).toBeUndefined();
+  });
+  it("a field no row has is named in missing_fields, in render and narrow, and on one record", () => {
+    const out = parse(render({ ok: true, data: rows }, { fields: ["ts", "result.phase"], fmt: "json" }, r()));
+    expect(out.page.missing_fields).toEqual(["result.phase"]);
+    expect(narrow({ ok: true, data: rows }, ["tool", "nope"], undefined).narrowed).toMatchObject({ missing_fields: ["nope"] });
+    const one = parse(render({ ok: true, data: { id: "x", state: { up: true } } }, { fields: ["id", "state.up", "nope"], fmt: "json" }, r()));
+    expect(one.data).toEqual({ id: "x", "state.up": true });
+    expect(one.page.missing_fields).toEqual(["nope"]);
+  });
+});
+
 describe("render: an empty page never exceeds the cap", () => {
   const rows = Array.from({ length: 10 }, (_, i) => ({ i, name: `n${i}` }));
   const env = { ok: true, data: { rows, note: "y".repeat(400_000), more: Array.from({ length: 5 }, () => "z".repeat(1_000)) } };

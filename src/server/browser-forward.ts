@@ -9,6 +9,7 @@ import { SonbalError, type Envelope } from "../core/types.js";
 import { clientKey } from "../mcp/calls/tracker.js";
 import { withAuditDetail, type ToolCtx } from "../mcp/toolset.js";
 import { auditArgsOf, callLimitMs, liveUseOf, SESSION_NAME_PATTERN, sessionKeyOf } from "../mcp/tools/browser/common.js";
+import { phases, type Phase } from "../core/phases.js";
 import { BROWSER_CONTROL, BROWSER_STARTING, CONTROL_WAIT_MS, controlDeadlineMs, parseWireEnvelope, type BrowserControlJob, type ControlTool, type WireAnswer } from "../node-link.js";
 import type { SessionKey } from "../web/control/session.js";
 import type { BackendRef } from "./browser-route.js";
@@ -103,6 +104,8 @@ export async function forwardBrowserCall(core: Core, t: ToolCtx, tool: ControlTo
   try { t.call?.step(`running on ${ref.name}`); } catch { /* the tracker reports its own failures */ }
   let env: Envelope;
   try {
+    const rec = phases();
+    const began = performance.now();
     let raw = await jobs.send(ref.nodeId, BROWSER_CONTROL, job, controlDeadlineMs(limit));
     // The PC's browser was still starting, so the call did not run (not_executed): it is sent again, up to twice, while
     // the start goes on there. Nothing ran, so nothing runs twice.
@@ -111,7 +114,11 @@ export async function forwardBrowserCall(core: Core, t: ToolCtx, tool: ControlTo
       raw = await jobs.send(ref.nodeId, BROWSER_CONTROL, job, controlDeadlineMs(limit));
     }
     const w = parseWireEnvelope(raw);
-    const { images, audit_id: pcAudit, browser, ...rest } = w;
+    const { images, audit_id: pcAudit, browser, phases: pcPhases, ...rest } = w;
+    // The PC's own parts go in as they are; the rest of the round trip is the relay (sending, queueing, answering).
+    let onPc = 0;
+    for (const [p, ms] of Object.entries(pcPhases ?? {}) as Array<[Phase, number]>) { rec.add(p, ms); onPc += ms; }
+    rec.add("relay", Math.max(0, performance.now() - began - onPc));
     env = redactDeep(core, rest) as Envelope;
     if (browser !== undefined) env.browser = core.redactor.redact(`${browser} on ${ref.name}`);
     if (pcAudit !== undefined) env.pc_audit_id = pcAudit;

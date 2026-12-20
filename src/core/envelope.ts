@@ -61,10 +61,33 @@ function findMain(data: unknown): Path | null {
 }
 
 /** Whether a row of some list of records inside `data` (up to MAX_DEPTH levels) has one of the keys. */
+/** A field of a row: its own key, or a dotted path into nested records ("result.phases"); undefined when absent. */
+function fieldAt(row: Obj, k: string): { value: unknown } | undefined {
+  if (k in row) return { value: row[k] };
+  if (!k.includes(".")) return undefined;
+  let v: unknown = row;
+  for (const part of k.split(".")) {
+    if (!isObj(v) || !(part in v)) return undefined;
+    v = v[part];
+  }
+  return { value: v };
+}
+const hasField = (row: Obj, k: string): boolean => fieldAt(row, k) !== undefined;
+/** The row cut to the fields it has; a dotted field keeps its path as its key. */
+function project(row: Obj, fields: readonly string[]): Obj {
+  const out: Obj = {};
+  for (const k of fields) { const f = fieldAt(row, k); if (f) out[k] = f.value; }
+  return out;
+}
+/** The fields no row has: a misspelt or absent name is said, never dropped in silence. */
+function missingFields(rows: readonly unknown[], fields: readonly string[]): string[] {
+  return fields.filter((k) => !rows.some((r) => isObj(r) && hasField(r, k)));
+}
+
 function rowsHaveAny(data: unknown, keys: string[]): boolean {
   const walk = (obj: unknown, depth: number): boolean => {
     if (Array.isArray(obj)) {
-      if (obj.some((r) => isObj(r) && keys.some((k) => k in r))) return true;
+      if (obj.some((r) => isObj(r) && keys.some((k) => hasField(r, k)))) return true;
       return depth < MAX_DEPTH && obj.some((v) => typeof v === "object" && v !== null && walk(v, depth + 1));
     }
     if (depth >= MAX_DEPTH || !isObj(obj)) return false;
@@ -160,16 +183,16 @@ function locate(
   // that list's rows, not of the record: the list is what the fields are for.
   if (path !== null && fields) {
     const coll = getAt(data, path);
-    if (isObj(coll) && !fields.some((k) => k in coll)) {
+    if (isObj(coll) && !fields.some((k) => hasField(coll, k))) {
       const list = largestRecordList(coll);
       const rows = list === null ? undefined : getAt(coll, list);
-      if (list !== null && Array.isArray(rows) && rows.some((r) => isObj(r) && fields.some((k) => k in r))) path = [...path, ...list];
+      if (list !== null && Array.isArray(rows) && rows.some((r) => isObj(r) && fields.some((k) => hasField(r, k)))) path = [...path, ...list];
     }
   }
   // A list nested in the rows of a short list (each 매물 carries its other 중개사' copies) can outweigh it, while the
   // fields name keys of the outer rows: the nearest enclosing list whose rows have them is the one meant.
   if (path !== null && fields) {
-    const has = (v: unknown) => Array.isArray(v) && v.some((r) => isObj(r) && fields.some((k) => k in r));
+    const has = (v: unknown) => Array.isArray(v) && v.some((r) => isObj(r) && fields.some((k) => hasField(r, k)));
     if (!has(getAt(data, path))) {
       for (let n = path.length - 1; n >= 0; n--) {
         if (has(getAt(data, path.slice(0, n)))) { path = path.slice(0, n); break; }
@@ -187,9 +210,9 @@ function locate(
  */
 function pickRecord(data: unknown, fields: string[] | undefined): Obj | undefined {
   if (!fields || !isObj(data)) return undefined;
-  if (!fields.some((k) => k in data)) return undefined;
+  if (!fields.some((k) => hasField(data, k))) return undefined;
   if (rowsHaveAny(data, fields)) return undefined;
-  return Object.fromEntries(fields.filter((k) => k in data).map((k) => [k, data[k]]));
+  return project(data, fields);
 }
 
 /**
@@ -214,8 +237,10 @@ export function narrow(env: Envelope, fields: string[] | undefined, where: Recor
     info.total_before_filter = coll.length;
   }
   if (f) {
-    rows = rows.map((row) => (isObj(row) ? Object.fromEntries(f.filter((k) => k in row).map((k) => [k, row[k]])) : row));
+    const missing = missingFields(rows, f);
+    rows = rows.map((row) => (isObj(row) ? project(row, f) : row));
     info.fields = f;
+    if (missing.length > 0) info.missing_fields = missing;
   }
   info.returned = rows.length;
   return { ...env, data: putAt(env.data, path, rows), narrowed: info };
@@ -266,8 +291,9 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
   // One record (no list of rows): fields picks its keys.
   const record = pickRecord(data, fields);
   if (record) {
+    const missing = (fields ?? []).filter((k) => !hasField(record, k));
     data = record;
-    env = { ...env, data, page: { fields, record: true } };
+    env = { ...env, data, page: { fields, record: true, ...(missing.length > 0 ? { missing_fields: missing } : {}) } };
   }
 
   // Text that may be cut is redacted in full first (a key cut in half no longer matches); offsets refer to the redacted text.
@@ -296,8 +322,10 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
     info.total_before_filter = before;
   }
   if (fields && !isDict) {
-    items = items.map((row) => (isObj(row) ? Object.fromEntries(fields.filter((k) => k in row).map((k) => [k, row[k]])) : row));
+    const missing = missingFields(items, fields);
+    items = items.map((row) => (isObj(row) ? project(row, fields) : row));
     info.fields = fields;
+    if (missing.length > 0) info.missing_fields = missing;
   }
   const total = items.length;
   const rest = items.slice(offset);
@@ -483,6 +511,6 @@ export function rowsForSave(env: Envelope, view: ViewOptions, main?: ReadonlyArr
   }
   let items: unknown[] = coll;
   if (where) items = items.filter((row) => match(row, where));
-  if (fields) items = items.map((row) => (isObj(row) ? Object.fromEntries(fields.filter((k) => k in row).map((k) => [k, row[k]])) : row));
+  if (fields) items = items.map((row) => (isObj(row) ? project(row, fields) : row));
   return { data: putAt(data, path, items), main: path };
 }

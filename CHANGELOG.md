@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.8 (2026-12-20)
+
+- fields takes dotted paths into nested records ("result.phases"), kept as the key; a field no row has is named in
+  page.missing_fields (narrowed.missing_fields for a batch item) instead of being dropped in silence.
+- Browser tools and other core tools that change something take the options that only shape their answer (fields, where,
+  fmt, max_chars) without listing them; offset and save stay refused there (offset would run the call again).
+- Those unlisted options are read as their types when a client sends them as text ('["a","b"]', "a,b", "500").
+- Audit records carry result.phases, the milliseconds a call spent in each phase: wait_limit (rate limits and spacing),
+  provider (the request, retries included, without their limiter waits), browser_start, session_wait (the browser
+  session's earlier calls), engine or code (browser_run's code), and relay (a hub's round trip to the PC, without the
+  PC's own phases, which come back with its answer). The issues report gives slow groups their p95 by phase and the phase
+  their slow calls spent the most time in. Records from before this have no phases.
+- agent-browser: a tab select whose answer was lost (a read timeout such as Windows' os error 10060) is sent once more;
+  selecting a tab twice leaves it selected. Other commands whose answer was lost are still not resent.
+- The issues report sorts more failures to who has to act: errors thrown by the agent's own browser_run code (its locator
+  waits, its JavaScript, its timeout_s), a call to a busy browser session and a tab no extension may control count as usage;
+  a provider's firewall behind an MCP server as provider; a wrong owner password as setup; a connector definition that is not
+  valid YAML, a delete of a key that is not there or a field the connector lacks, a call stopped by the agent's own
+  browser_tabs reset and a browser sent to a chrome:// page as usage. The same tool and cause
+  split into groups by category.
+
 ## 0.1.7 (2026-12-20)
 
 - The issues report (sonbal issues, audit_query report: "issues") sorts failures by who has to act (Sonbal, usage, setup,

@@ -442,6 +442,22 @@ describe("browser_tabs at once", () => {
     expect(JSON.stringify(audit)).toContain("2 tabs");
   });
 
+  it("takes the options that shape an answer (fields), not offset", async () => {
+    await withTab();
+    const r = await call({ action: "list", all: true, fields: ["tab", "url"] });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    for (const t of dataOf(r).tabs as Record<string, unknown>[]) expect(Object.keys(t).sort()).toEqual(["tab", "url"]);
+    expect(await call({ action: "list", offset: 2 })).toMatchObject({ ok: false, cause: "bad_request" });
+  });
+
+  it("a browser call's audit record carries its phases (browser start, the work)", async () => {
+    await withTab();
+    await call({ action: "list", all: true });
+    const phases = (auditRecord("browser_tabs") as { result?: { phases?: Record<string, number> } }).result?.phases;
+    expect(phases).toBeDefined();
+    expect(Object.keys(phases!)).toEqual(expect.arrayContaining(["browser_start", "engine"]));
+  });
+
   it("events answers the condensed events after a seq", async () => {
     const { ts } = await withTab();
     ts.session.report("navigation", { tabId: 5, url: "https://a.example/" });

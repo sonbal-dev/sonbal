@@ -65,9 +65,47 @@ describe("issueReport", () => {
     expect(r.calls).toBe(3);
   });
 
+  it("the agent's own browser_run errors, a busy session, provider firewalls, a wrong password and bad YAML are not Sonbal's", () => {
+    const f = (id: string, tool: string, cause: string | undefined, error: string) => rec({ id, tool, result: { ok: false, ...(cause ? { cause: cause as never } : {}), error } });
+    const r = issueReport([
+      f("b1", "browser_run", "engine_failed", "TimeoutError: frame.click: Timeout 15000ms exceeded."),
+      f("b2", "browser_run", "engine_failed", "browser_run timed out after 60 s (timeout_s); the code did not stop"),
+      f("b3", "browser_run", "engine_failed", "SyntaxError: Identifier 'x' has already been declared"),
+      f("b4", "browser_run", "engine_failed", "Error: frame.goto: Protocol error (Page.navigate): Detached while handling command."),
+      f("s1", "browser_shot", "not_executed", "browser session kakaoapp was busy for 10 s; nothing was done."),
+      f("s2", "browser_tabs", "not_executed", "the browser on this PC was still starting after 10 s"),
+      f("t1", "tripadvisor_search_hotels", "plugin_error", "Streamable HTTP error: Request blocked by AWS WAF Bot Control."),
+      f("a1", "admin_login", undefined, "owner sign-in failed: wrong password"),
+      f("y1", "node_cli", undefined, "Connector restcountries was not added: line 4: Nested mappings are not allowed"),
+      f("u1", "browser_shot", "unattachable", "tab 1 shows a page no extension may control"),
+      f("d1", "node_cli", undefined, "Nothing to delete for culture.default.pq_check."),
+      f("d2", "node_cli", undefined, 'culture has no credential field "pq_check". Fields: api_key.'),
+      f("r1", "browser_run", "engine_failed", "reset by browser_tabs reset"),
+      f("c1", "browser", "engine_failed", 'Error: frame.goto: Protocol error (Page.navigate): Detached. Call log: - navigating to "chrome://settings/x", waiting'),
+    ], "a", "b");
+    expect(r.by_category).toEqual({ usage: 10, sonbal: 2, provider: 1, setup: 1 });
+    const of = (tool: string) => r.failures.filter((g) => g.tool === tool).map((g) => [g.category, g.count]);
+    // The same tool and cause split by category: the agent's code errors apart from the engine's own failure.
+    expect(of("browser_run")).toEqual([["sonbal", 1], ["usage", 4]]);
+    expect([of("browser_shot"), of("browser_tabs"), of("tripadvisor_search_hotels"), of("admin_login"), of("node_cli")])
+      .toEqual([[["usage", 1], ["usage", 1]], [["sonbal", 1]], [["provider", 1]], [["setup", 1]], [["usage", 3]]]);
+  });
+
   it("slow groups carry call count and percentiles", () => {
     const r = issueReport(Array.from({ length: 20 }, (_, i) => rec({ id: `t${i}`, tool: "read_url", result: { ok: true, elapsed_ms: i === 19 ? SLOW_MS * 2 : (i + 1) * 100 } })), "a", "b");
     expect(r.slow).toEqual([expect.objectContaining({ tool: "read_url", count: 1, calls: 20, p50_ms: 1000, p95_ms: 1900, max_ms: SLOW_MS * 2, example_id: "t19" })]);
+  });
+
+  it("slow groups name the phase the slow calls spent most in, with p95 by phase; records without phases are left out of it", () => {
+    const r = issueReport([
+      rec({ id: "q1", tool: "browser_run", result: { ok: true, elapsed_ms: SLOW_MS + 1, phases: { browser_start: 18_000, code: 3_000 } } }),
+      rec({ id: "q2", tool: "browser_run", result: { ok: true, elapsed_ms: SLOW_MS + 5, phases: { browser_start: 1_000, code: 19_000, session_wait: 500 } } }),
+      rec({ id: "q3", tool: "browser_run", result: { ok: true, elapsed_ms: SLOW_MS * 2, phases: { browser_start: 30_000, code: 9_000 } } }),
+      rec({ id: "q4", tool: "browser_run", result: { ok: true, elapsed_ms: SLOW_MS * 3 } }),
+      rec({ id: "q5", tool: "browser_run", result: { ok: true, elapsed_ms: 900, phases: { code: 800 } } }),
+    ], "a", "b");
+    expect(r.slow[0]).toMatchObject({ count: 4, calls: 5, main_phase: "browser_start", slow_with_phases: 3, phases_p95_ms: { browser_start: 30_000, code: 19_000, session_wait: 500 } });
+    expect(issueText(r)).toContain("mostly browser_start (3 slow calls with phases)");
   });
 
   it("cuts long errors and strips terminal colour codes", () => {

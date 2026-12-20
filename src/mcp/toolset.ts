@@ -5,6 +5,7 @@ import { wildcard } from "../core/effects.js";
 import { EventEmitter } from "node:events";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectorModule } from "../connectors/api.js";
+import { PHASES_OF, PhaseRecorder, withPhases, type Phases } from "../core/phases.js";
 import { toJsonSchema, validateInput } from "../connectors/input.js";
 import { RESERVED_INPUT_NAMES, type InputField } from "../connectors/schema.js";
 import { standaloneNotice } from "../attach/fallback.js";
@@ -135,6 +136,21 @@ const VIEW_INPUT: Record<string, InputField> = {
   save: { type: "string", description: "Write the whole answer to this workspace file (.csv .json .ndjson .md .txt); a summary comes back." },
 };
 const VIEW_KEYS = Object.keys(VIEW_INPUT);
+/** The view options that only shape an answer (no paging, no file). */
+const SHAPE_KEYS = ["fields", "where", "fmt", "max_chars"].filter((k) => VIEW_KEYS.includes(k));
+/** A view option given outside a tool's schema, as the type the view takes; what cannot be read is left as it came. */
+function looseValue(key: string, v: unknown): unknown {
+  if (typeof v !== "string") return v;
+  const t = v.trim();
+  if (key === "fields") {
+    if (t.startsWith("[")) { try { const a: unknown = JSON.parse(t); if (Array.isArray(a)) return a.map(String); } catch { /* as a list below */ } }
+    return t.split(",").map((x) => x.trim()).filter((x) => x !== "");
+  }
+  if (key === "where") { try { return JSON.parse(t) as unknown; } catch { return v; } }
+  if (key === "max_chars" || key === "offset") { const n = Number(t); return Number.isFinite(n) ? n : v; }
+  return v;
+}
+
 /** On an argument error: the agent may have been misled by a description, which only it can tell (once per problem). */
 const FEEDBACK_HINT = "If a tool description or help text led you to these arguments, report it once with feedback(text, kind: \"confusing\").";
 /**
@@ -792,6 +808,7 @@ export class Toolset extends EventEmitter {
 
   private async execWith(name: string, given: unknown, t: ToolCtx): Promise<{ env: Envelope; view: ViewOptions }> {
     const started = Date.now();
+    const rec = new PhaseRecorder();
     let env: Envelope;
     let view: ViewOptions = {};
     let target: Target | undefined;
@@ -829,9 +846,13 @@ export class Toolset extends EventEmitter {
         const tg = target;
         if (tg.schema === undefined && tg.connector === undefined && isPlain(args)) {
           const given = args;
-          const keys = VIEW_KEYS.filter((k) => given[k] !== undefined && !Object.hasOwn(tg.input, k));
-          if (keys.length > 0 && (tg.readOnly || name === "use")) {
-            loose = Object.fromEntries(keys.map((k) => [k, given[k]]));
+          // A tool that changes something takes only the options that shape its answer: offset would run it again, save
+          // writes a file the tool does not expect.
+          const allowed = tg.readOnly || name === "use" ? VIEW_KEYS : SHAPE_KEYS;
+          const keys = allowed.filter((k) => given[k] !== undefined && !Object.hasOwn(tg.input, k));
+          if (keys.length > 0) {
+            // Not in the tool's schema, a client may send them as text: '["a","b"]', "a,b", '{"k":1}', "500".
+            loose = Object.fromEntries(keys.map((k) => [k, looseValue(k, given[k])]));
             const rest = Object.fromEntries(Object.entries(given).filter(([k]) => !keys.includes(k)));
             if (name === "use") {
               args = { ...rest, args: { ...loose, ...(isPlain(rest.args) ? rest.args : {}) } };
@@ -856,7 +877,8 @@ export class Toolset extends EventEmitter {
           const refused = pages.refused ?? (view.save !== undefined ? this.refuseSave(view.save, t) : undefined);
           // all and max_pages belong to this call only: a tool it runs (use, batch items) gets its own.
           const { pages: _outer, ...own } = t;
-          const out: unknown = refused ?? await target.invoke(rest, extras, pages.request ? { ...own, pages: pages.request } : own);
+          const runner = target;
+          const out: unknown = refused ?? await withPhases(rec, () => runner.invoke(rest, extras, pages.request ? { ...own, pages: pages.request } : own));
           if (out && typeof out === "object" && typeof (out as Envelope).ok === "boolean") {
             env = out as Envelope;
             const inner = (out as { [VIEW_OF]?: ViewOptions })[VIEW_OF];
@@ -872,14 +894,16 @@ export class Toolset extends EventEmitter {
       env = fail(`Tool ${name} failed: ${errorText(e)}`, "plugin_error");
     }
     // Calls through the pipeline carry its audit_id already; every other call is recorded here.
-    if (typeof env.audit_id !== "string") env = await this.record(name, target, audited, env, t, Date.now() - started);
+    if (typeof env.audit_id !== "string") env = await this.record(name, target, audited, env, t, Date.now() - started, rec.snapshot());
     // After record (it copies the envelope): the mark survives `use`, which returns this envelope as its own.
     const nonRead = target !== undefined && !target.readOnly && !FOLLOWS_MODE.has(name);
     if (target?.pageByCallResult === true || nonRead) Object.defineProperty(env, BY_CALL, { value: true, enumerable: false, configurable: true });
+    const taken = rec.snapshot();
+    if (taken) Object.defineProperty(env, PHASES_OF, { value: taken, enumerable: false, configurable: true });
     return { env, view };
   }
 
-  private async record(name: string, target: Target | undefined, args: Record<string, unknown>, env: Envelope, t: ToolCtx, elapsedMs: number): Promise<Envelope> {
+  private async record(name: string, target: Target | undefined, args: Record<string, unknown>, env: Envelope, t: ToolCtx, elapsedMs: number, phases?: Phases): Promise<Envelope> {
     const { audit, log, redactor } = this.core;
     const id = audit.newId();
     const connector = target?.connector ?? (typeof args.connector === "string" ? args.connector : undefined);
@@ -909,6 +933,7 @@ export class Toolset extends EventEmitter {
         result: {
           ok: env.ok,
           elapsed_ms: elapsedMs,
+          ...(phases ? { phases } : {}),
           ...(typeof env.error === "string" ? { error: redactor.redact(env.error) } : {}),
           ...(cause !== undefined ? { cause } : {}),
         },

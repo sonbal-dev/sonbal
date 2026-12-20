@@ -3,6 +3,7 @@
 // `site.request` opens this PC's own site entry page, so a hub session's sign-ins are stored on the PC that types them
 // (J16). `browser.site_fetch` sends a connector's request from a tab of this PC's browser on the connector's site
 // (design 2026-12-18-browser-session-requests) and answers the tab's answer. A hub job is a local call on this PC: its vault, guards and policy apply, and the PC's stricter policy wins.
+import { PHASES_OF } from "../core/phases.js";
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { BRAND } from "../brand.js";
@@ -73,6 +74,8 @@ function wireOf(core: Core, env: Envelope): WireAnswer {
   const { _images: images, ...rest } = env;
   const out = redactDeep(core, rest) as Record<string, unknown>;
   if (Array.isArray(images) && images.length > 0) out.images = images;
+  const taken = (env as { [PHASES_OF]?: unknown })[PHASES_OF];
+  if (taken !== undefined) out.phases = taken;
   return parseWireEnvelope(out);
 }
 

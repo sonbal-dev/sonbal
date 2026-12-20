@@ -2,6 +2,7 @@
 // audit records; with the owner's resolutions folded in.
 import type { AuditRecord, AuditResolution } from "./audit.js";
 import type { Cause } from "./types.js";
+import { PHASES, type Phase, type Phases } from "./phases.js";
 
 export const SLOW_MS = 20_000;
 const EXAMPLE_CHARS = 300;
@@ -20,13 +21,32 @@ const CATEGORY: Partial<Record<Cause, IssueCategory>> = {
   not_configured: "setup", vault_locked: "setup", secret_scope: "setup", secret_not_found: "setup", no_browser: "setup",
   extension_outdated: "setup", node_unavailable: "setup", paused_by_user: "setup", quiet_mode: "setup",
   bad_request: "usage", tab_not_owned: "usage", blocked_by_policy: "usage", local_file_blocked: "usage",
-  origin_mismatch: "usage", blocked_by_dialog: "usage",
+  origin_mismatch: "usage", blocked_by_dialog: "usage", unattachable: "usage",
   plugin_error: "sonbal", outcome_unknown: "sonbal", not_executed: "sonbal", engine_failed: "sonbal",
-  dialog_loop: "sonbal", unattachable: "sonbal",
+  dialog_loop: "sonbal",
 };
 
-export function categoryOf(cause: Cause | undefined, httpStatus?: number): IssueCategory {
+/** Errors thrown by the agent's own browser_run code (its locator waits, its JavaScript), not by the engine. */
+const AGENT_CODE = /^(SyntaxError|ReferenceError|TypeError|RangeError|TimeoutError|Error: (frame|locator|page|elementHandle)\.[a-zA-Z]+: (?!Protocol error))|^browser_run timed out after \d+ s \(timeout_s\)/;
+/** A provider's firewall or bot guard refusing the request behind an MCP server or plugin. */
+const PROVIDER_REFUSAL = /blocked by [A-Za-z ]*(WAF|Bot)|Request blocked|Access denied|403 Forbidden|Too Many Requests|HTTP 5\d\d/;
+
+/** Who has to act on one failed call: by its cause, then by what the tool and error say where the cause does not settle it. */
+export function categoryOf(cause: Cause | undefined, httpStatus?: number, tool?: string, error?: string): IssueCategory {
   if (typeof httpStatus === "number" && httpStatus >= 500) return "provider";
+  const e = error ?? "";
+  if (cause === "engine_failed" && tool === "browser_run" && AGENT_CODE.test(e)) return "usage";
+  // The agent sent a browser to a page no extension may drive (chrome://, the Web Store).
+  if (cause === "engine_failed" && /navigating to "(chrome|edge|about|chrome-extension):/.test(e)) return "usage";
+  // The agent's own browser_tabs reset stopped a call it still had running.
+  if (cause === "engine_failed" && /^reset by browser_tabs reset/.test(e)) return "usage";
+  if (cause === "plugin_error" && PROVIDER_REFUSAL.test(e)) return "provider";
+  // A busy session: the agent sent a call before its last one on that session finished.
+  if (cause === "not_executed" && /^browser session \S+ was busy/.test(e)) return "usage";
+  if (cause === undefined) {
+    if (tool === "admin_login") return "setup";
+    if (/was not added: line \d+|is not valid YAML|Invalid connector definition|^Nothing to delete for |has no credential field /i.test(e)) return "usage";
+  }
   return (cause !== undefined ? CATEGORY[cause] : undefined) ?? "sonbal";
 }
 
@@ -50,7 +70,14 @@ export interface IssueGroup {
   after_resolution?: number;
 }
 
-export interface SlowGroup { tool: string; connector?: string; count: number; calls: number; p50_ms: number; p95_ms: number; max_ms: number; example_id: string }
+export interface SlowGroup {
+  tool: string; connector?: string; count: number; calls: number; p50_ms: number; p95_ms: number; max_ms: number; example_id: string;
+  /** Per phase, the p95 over the group's calls that recorded phases (records from before phases were kept have none). */
+  phases_p95_ms?: Phases;
+  /** The phase the slow calls spent the most time in, and how many of them recorded phases. */
+  main_phase?: Phase;
+  slow_with_phases?: number;
+}
 
 export interface FeedbackItem { ts: string; id: string; kind: string; text: string; about_tool?: string; about_id?: string; client: string; resolved?: Resolved }
 
@@ -85,8 +112,24 @@ function pct(sorted: readonly number[], p: number): number {
   return sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)]!;
 }
 
+/** Phase p95s over a group's calls, and the phase its slow calls spent the most time in. */
+function phaseSummary(all: readonly Phases[], slow: readonly Phases[]): Pick<SlowGroup, "phases_p95_ms" | "main_phase" | "slow_with_phases"> {
+  if (all.length === 0) return {};
+  const p95: Phases = {};
+  for (const p of PHASES) {
+    const v = all.map((x) => x[p]).filter((n): n is number => n !== undefined).sort((a, b) => a - b);
+    if (v.length > 0) p95[p] = pct(v, 95);
+  }
+  let main: Phase | undefined, most = -1;
+  for (const p of PHASES) {
+    const sum = slow.reduce((n, x) => n + (x[p] ?? 0), 0);
+    if (sum > most && sum > 0) { most = sum; main = p; }
+  }
+  return { phases_p95_ms: p95, ...(main ? { main_phase: main, slow_with_phases: slow.length } : {}) };
+}
+
 const ORDER: Record<IssueCategory, number> = { sonbal: 0, usage: 1, setup: 2, provider: 3 };
-const groupKey = (tool: string, connector: string | undefined, cause: string | undefined): string => `${tool}\u0000${connector ?? ""}\u0000${cause ?? ""}`;
+const groupKey = (tool: string, connector: string | undefined, cause: string | undefined, category: IssueCategory): string => `${tool}\u0000${connector ?? ""}\u0000${cause ?? ""}\u0000${category}`;
 
 /** Groups records (any order) into the report; newest examples win; the latest resolution of a record counts. */
 export function issueReport(records: readonly AuditRecord[], since: string, until: string): IssueReport {
@@ -101,12 +144,12 @@ export function issueReport(records: readonly AuditRecord[], since: string, unti
   for (const r of sorted) {
     const res = resolutionOf.get(r.id);
     if (res === undefined || r.result?.ok !== false) continue;
-    const key = groupKey(r.tool ?? "(unknown)", r.connector, r.result.cause);
+    const key = groupKey(r.tool ?? "(unknown)", r.connector, r.result.cause, categoryOf(r.result.cause, r.result.http_status, r.tool, r.result.error));
     const had = groupResolution.get(key);
     if (had === undefined || had.at < res.at) groupResolution.set(key, res);
   }
   const fails = new Map<string, IssueGroup & { sessionIds: Set<string> }>();
-  const timings = new Map<string, { tool: string; connector?: string; ms: number[]; slow: number; max: number; example: string }>();
+  const timings = new Map<string, { tool: string; connector?: string; ms: number[]; slow: number; max: number; example: string; phases: Phases[]; slowPhases: Phases[] }>();
   const feedback: FeedbackItem[] = [];
   const by_category: Record<IssueCategory, number> = { sonbal: 0, usage: 0, provider: 0, setup: 0 };
   let calls = 0, failed = 0, late = 0, repeated = 0;
@@ -129,9 +172,9 @@ export function issueReport(records: readonly AuditRecord[], since: string, unti
     const res = r.result;
     if (res?.ok === false && !(res.cause !== undefined && NORMAL.has(res.cause))) {
       failed++;
-      const category = categoryOf(res.cause, res.http_status);
+      const category = categoryOf(res.cause, res.http_status, tool, res.error);
       by_category[category]++;
-      const key = groupKey(tool, r.connector, res.cause);
+      const key = groupKey(tool, r.connector, res.cause, category);
       const g = fails.get(key);
       const resolved = groupResolution.get(key);
       if (g) {
@@ -151,9 +194,10 @@ export function issueReport(records: readonly AuditRecord[], since: string, unti
     const ms = res?.elapsed_ms;
     if (typeof ms === "number") {
       const key = `${tool}\u0000${r.connector ?? ""}`;
-      const t = timings.get(key) ?? { tool, ...(r.connector !== undefined ? { connector: r.connector } : {}), ms: [], slow: 0, max: -1, example: r.id };
+      const t = timings.get(key) ?? { tool, ...(r.connector !== undefined ? { connector: r.connector } : {}), ms: [], slow: 0, max: -1, example: r.id, phases: [], slowPhases: [] };
       t.ms.push(ms);
-      if (ms >= SLOW_MS) t.slow++;
+      if (res?.phases) t.phases.push(res.phases);
+      if (ms >= SLOW_MS) { t.slow++; if (res?.phases) t.slowPhases.push(res.phases); }
       if (ms > t.max) { t.max = ms; t.example = r.id; }
       timings.set(key, t);
     }
@@ -166,7 +210,10 @@ export function issueReport(records: readonly AuditRecord[], since: string, unti
   const done = all.filter((g) => g.resolved && (g.after_resolution ?? 0) === 0);
   const slowList: SlowGroup[] = [...timings.values()].filter((t) => t.slow > 0).map((t) => {
     const ms = [...t.ms].sort((a, b) => a - b);
-    return { tool: t.tool, ...(t.connector !== undefined ? { connector: t.connector } : {}), count: t.slow, calls: ms.length, p50_ms: pct(ms, 50), p95_ms: pct(ms, 95), max_ms: t.max, example_id: t.example };
+    return {
+      tool: t.tool, ...(t.connector !== undefined ? { connector: t.connector } : {}), count: t.slow, calls: ms.length,
+      p50_ms: pct(ms, 50), p95_ms: pct(ms, 95), max_ms: t.max, example_id: t.example, ...phaseSummary(t.phases, t.slowPhases),
+    };
   }).sort((a, b) => b.count - a.count || b.max_ms - a.max_ms);
   const dropped = Math.max(0, open.length - MAX_GROUPS) + Math.max(0, slowList.length - MAX_GROUPS);
   return {
@@ -203,7 +250,13 @@ export function issueText(r: IssueReport): string {
   }
   if (r.slow.length) {
     lines.push("", `Slow calls (${SLOW_MS / 1000} s or more; calls, p50, p95, max):`);
-    for (const g of r.slow) lines.push(`  ${g.count} of ${g.calls}  ${g.tool}${g.connector ? ` ${g.connector}` : ""}  p50 ${(g.p50_ms / 1000).toFixed(1)} s  p95 ${(g.p95_ms / 1000).toFixed(1)} s  max ${(g.max_ms / 1000).toFixed(1)} s  e.g. ${g.example_id}`);
+    for (const g of r.slow) {
+      lines.push(`  ${g.count} of ${g.calls}  ${g.tool}${g.connector ? ` ${g.connector}` : ""}  p50 ${(g.p50_ms / 1000).toFixed(1)} s  p95 ${(g.p95_ms / 1000).toFixed(1)} s  max ${(g.max_ms / 1000).toFixed(1)} s  e.g. ${g.example_id}`);
+      if (g.main_phase !== undefined) {
+        const parts = (Object.entries(g.phases_p95_ms ?? {}) as Array<[Phase, number]>).map(([p, ms]) => `${p} ${(ms / 1000).toFixed(1)} s`).join(", ");
+        lines.push(`      mostly ${g.main_phase} (${g.slow_with_phases} slow calls with phases); p95 by phase: ${parts}`);
+      }
+    }
   }
   if (r.feedback.length) {
     lines.push("", "Open feedback:");

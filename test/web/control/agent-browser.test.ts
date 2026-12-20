@@ -210,6 +210,27 @@ describe("AgentBrowser", () => {
     expect(verbs().slice(4)).toEqual(["get", "tab", "get"]);
   });
 
+  it("a tab select whose answer was lost (os error 10060) is sent once more; a lost answer to a click is never resent", async () => {
+    const { ts, tab } = await open();
+    const LOST = "Failed to read: no answer from the connected party (os error 10060) (the command reached the daemon but no response came back; it may or may not have run, so it was not retried)";
+    setScript({ tab: [FAIL(LOST), OK({})], get: [OK({ title: "fine" })] });
+    const ab = runner(ts);
+    expect(await run(ab, ["get", "title"], tab)).toMatchObject({ ok: true, data: { title: "fine" } });
+    expect(verbs()).toEqual(["tab", "tab", "get"]);
+
+    // Twice in a row: the second lost answer is the answer, and the command is not sent.
+    const other = (await ts.session.openTab("https://work.example/two")).tabId;
+    setScript({ tab: [FAIL(LOST), FAIL(LOST)] });
+    await expect(run(ab, ["get", "url"], other)).rejects.toMatchObject({ cause: "engine_failed" });
+    expect(verbs().slice(3)).toEqual(["tab", "tab"]);
+
+    // A click whose answer is lost is not sent again: it may have run.
+    setScript({ tab: [OK({})], click: [FAIL(LOST)] });
+    const click = await run(ab, ["click", "@e1"], tab);
+    expect(click).toMatchObject({ ok: false });
+    expect(verbs().slice(5).filter((v) => v === "click")).toHaveLength(1);
+  });
+
   it("a tab_gone of a tab the session no longer holds falls back to its most recent remaining tab (resolveTab)", async () => {
     const { ts, tab } = await open();
     const other = (await ts.session.openTab("https://work.example/two")).tabId;

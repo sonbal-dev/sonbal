@@ -1,5 +1,6 @@
 // What an attached PC and its hub agree on over the link (design 6.5), shared by both sides so neither imports the
 // other's modules. The link protocol number itself is NODE_PROTOCOL in src/version.ts.
+import { phasesFrom, type Phases } from "./core/phases.js";
 import { BRAND } from "./brand.js";
 import { CAUSES, SonbalError, type Cause, type FailureExtra } from "./core/types.js";
 import type { EnvelopeImage } from "./mcp/toolset.js";
@@ -194,6 +195,8 @@ export interface WireEnvelope {
   browser_events?: unknown[];
   open_dialogs?: unknown[];
   steps_started?: unknown[];
+  /** How long the PC's own parts of the call took (browser start, session wait, engine, code), in ms. */
+  phases?: Phases;
   images?: EnvelopeImage[];
   audit_id?: string;
   /** A needs_decision answer: the dialog that waits and how long the question stands (seconds). */
@@ -262,6 +265,7 @@ export function parseWireEnvelope(raw: unknown): WireAnswer {
   const dialogs = list("open_dialogs"); if (dialogs !== undefined) out.open_dialogs = dialogs;
   const steps = list("steps_started"); if (steps !== undefined) out.steps_started = steps;
   const audit = str("audit_id", 200); if (audit !== undefined) out.audit_id = audit;
+  const ph = phasesFrom(x.phases); if (ph !== undefined) out.phases = ph;
   if (x.dialog !== undefined) {
     if (typeof x.dialog !== "object" || x.dialog === null || Array.isArray(x.dialog)) throw malformed();
     out.dialog = x.dialog as Record<string, unknown>;

@@ -196,7 +196,14 @@ describe("core tools (registration and schemas)", () => {
     expect(found.ok, JSON.stringify(found)).toBe(true);
     expect(parse(await s.call("describe", { connector: "echo", fields: ["id"] })).ok).toBe(true);
     expect(parse(await s.call("find", { query: "echo", limit: 1 })).ok).toBe(true);
-    expect(parse(await s.call("secret_set", { connector: "echo", field: "token", value: "x", max_chars: 5 }))).toMatchObject({ ok: false, cause: "bad_request" });
+    // Sent as text by a client that has no schema for them: read as the types the view takes.
+    const asText = parse(await s.call("describe", { connector: "echo", fields: '["id","nope"]', max_chars: "4000" }));
+    expect(asText.ok, JSON.stringify(asText)).toBe(true);
+    expect(asText.page?.missing_fields).toEqual(["nope"]);
+    expect(parse(await s.call("describe", { connector: "echo", fields: "id, title" })).ok).toBe(true);
+    // A tool that changes something takes the options that shape its answer, never offset (it would run again) or save.
+    expect(parse(await s.call("secret_set", { connector: "echo", field: "token", value: "x", offset: 5 }))).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(parse(await s.call("secret_set", { connector: "echo", field: "token", value: "x", save: "x.json" }))).toMatchObject({ ok: false, cause: "bad_request" });
   });
 
   it("send has no offset: paging a write would send it again", async () => {

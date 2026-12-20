@@ -31,6 +31,7 @@ import { PAIR_TTL_MS, type NodeStore } from "../server/nodes.js";
 import { OwnerError, SETUP_CODE_TTL_MS, type OwnerAccount } from "../server/owner.js";
 import { disconnect } from "../server/oauth/disconnect.js";
 import { editPersonalToken, issuePersonalToken } from "../server/oauth/personal.js";
+import { readScope, type ScopeKnown, type TokenLimits } from "../server/oauth/scope.js";
 import { clientLabel, type OAuthStore } from "../server/oauth/store.js";
 import { seal, SealError, sealContext, type TransportKey } from "../server/transport-key.js";
 import { credentialsOf, SITE_NS } from "../core/site.js";
@@ -680,7 +681,7 @@ function table(): CliCommandTable {
  * the public base the hub runs with, for `server tokens`.
  */
 export function serverCommands(
-  owner: OwnerAccount | undefined, remote: { store?: OAuthStore; unavailable?: string; publicBase?: string } = {},
+  owner: OwnerAccount | undefined, remote: { store?: OAuthStore; unavailable?: string; publicBase?: string; known?: ScopeKnown } = {},
   nodes: { store?: NodeStore; unavailable?: string; jobs?: JobHub; transportKey?: () => Promise<TransportKey> } = {},
 ): CliCommandTable {
   const nodesDown = (): CliError => new CliError(`Attached PCs are unavailable: ${nodes.unavailable ?? "the node store did not open"}. They work again once the vault opens and the daemon restarts.`, [`${BRAND.cli} doctor`, `${BRAND.cli} logs`]);
@@ -836,10 +837,25 @@ export function serverCommands(
         throw new CliError(`Sign-in for apps is unavailable: ${remote.unavailable ?? "the token store did not open"}. It works again once the vault opens and the daemon restarts.`, [`${BRAND.cli} doctor`, `${BRAND.cli} logs`]);
       }
       const iso = (ms: number): string => new Date(ms).toISOString();
+      // A scope (design 2026-12-20-token-scope): allow "" removes it; rules are checked against this hub's tools.
+      let limits: TokenLimits | null | undefined;
+      if (a.allow !== undefined || a.per_minute !== undefined) {
+        const allow = typeof a.allow === "string" ? a.allow : undefined;
+        const per = a.per_minute === undefined ? undefined : Number(a.per_minute);
+        if (allow === undefined || allow.trim() === "") {
+          if (per !== undefined) throw new CliError("--per-minute goes with a scope: give --allow or --allow-file too.");
+          limits = null;
+        } else {
+          const r = readScope(allow, per, remote.known);
+          if (!r.ok) throw new CliError(r.message, [`${BRAND.cli} server tokens --new <name> --allow "yahoo_chart; get binance /fapi/v1/klines"`]);
+          limits = r.limits;
+        }
+      }
       if (editId !== undefined) {
         const newName = text(a, "name");
         const r = await editPersonalToken(store, editId, {
           ...(newName === undefined ? {} : { name: newName }), ...(a.days === undefined ? {} : { days: Number(a.days) }),
+          ...(limits === undefined ? {} : { limits }),
         }, { where: "from the CLI", session: { client: BRAND.cli, id: c.session.info.id, route: "cli" }, audit: c.core.audit, log: c.core.log });
         if (!r.ok) throw new CliError(r.message, [`${BRAND.cli} server tokens`]);
         return { id: r.id, client: r.client, expires: iso(r.expires) };
@@ -848,7 +864,7 @@ export function serverCommands(
         const days = a.days === undefined ? undefined : Number(a.days);
         const r = await issuePersonalToken(store, name, days, {
           where: "from the CLI", session: { client: BRAND.cli, id: c.session.info.id, route: "cli" }, audit: c.core.audit, log: c.core.log,
-        });
+        }, limits ?? undefined);
         if (!r.ok) throw new CliError(r.message, [`${BRAND.cli} server tokens --new <name> --days 365`]);
         return { token: r.token, id: r.id, client: r.client, expires: iso(r.expires), ...(remote.publicBase === undefined ? {} : { mcp_url: `${remote.publicBase}/mcp` }) };
       }
@@ -857,6 +873,7 @@ export function serverCommands(
           grants: store.grants().map((g) => ({
             id: g.id, client: clientLabel(g), scope: g.scope, created: iso(g.created), last_used: iso(g.last_used),
             ...(g.personal ? { personal: true, expires: iso(g.expires!) } : {}),
+            ...(g.limits ? { limits: g.limits } : {}),
           })),
           ...(remote.publicBase === undefined ? {} : { mcp_url: `${remote.publicBase}/mcp` }),
         };

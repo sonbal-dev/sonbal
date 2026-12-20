@@ -329,7 +329,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
 
   const serverTable = serverCommands(owner, {
       ...(oauthStore ? { store: oauthStore } : {}), ...(oauthUnavailable ? { unavailable: oauthUnavailable } : {}),
-      ...(hubBase !== undefined ? { publicBase: hubBase } : {}),
+      ...(hubBase !== undefined ? { publicBase: hubBase } : {}), known: toolset.scopeKnown(),
     }, {
       ...(nodeStore ? { store: nodeStore } : {}), ...(nodeUnavailable ? { unavailable: nodeUnavailable } : {}), jobs, transportKey,
     });

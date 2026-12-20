@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.10 (2026-12-20)
+
+- Personal tokens take an allowed scope (design 2026-12-20-token-scope): tool names, and for get the connector and
+  path prefixes (`get kis /uapi/overseas-futureoption/v1/quotations/`), plus calls a minute. A scoped token only reads;
+  write tools and the browser, secret, config, oauth, realtime, read_url and audit tools are refused even if listed.
+  batch, use and sequence check every inner call; tools/list, find, describe and the server instructions show only
+  the scope. Refusals answer cause token_scope (or rate_limited with retry_in_s) with what was blocked, and are in
+  the audit log under the token's name. Set on the admin page (Remote: issue and edit) or with
+  `server tokens --new/--edit --allow ... --per-minute N` (`--no-scope` removes it). Tokens without a scope are unchanged.
+- where takes dotted keys into nested records, as fields does (`{"session.client": "~scope-test"}`).
+- docs/remote.md: calling /mcp from a server (initialize, the session header, tools/call, argument examples, answer
+  shapes) and what a data center address needs from Cloudflare.
+
 ## 0.1.9 (2026-12-20)
 
 - browser_open shows a document to the user: a PDF, or a file on their computer (a file:/// address or a full path,

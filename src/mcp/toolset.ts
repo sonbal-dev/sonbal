@@ -16,10 +16,12 @@ import { callOption, saveOnSessionPc } from "./tools/common.js";
 import type { CallHandle } from "../core/calls.js";
 import { CallTracker, currentHandle, KEEP_MS, type Finished } from "./calls/tracker.js";
 import type { Core } from "../core/index.js";
+import type { Config } from "../core/config.js";
 import { MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, type PagesInfo } from "../core/pages.js";
 import type { CallOptions, PagesRequest } from "../core/pipeline.js";
 import { CAUSES, SonbalError, type Cause, type Effect, type Envelope, type ViewOptions } from "../core/types.js";
 import { Session } from "./session.js";
+import { alwaysRefused, CallCounter, SCOPE_WRAPPERS, scopeBlocks, scopeConnectors, type ParsedScope, type ScopeKnown } from "../server/oauth/scope.js";
 import { runMcpTool } from "../mcp-ext/call.js";
 import { checkArgs, schemaProperties } from "../mcp-ext/schema-check.js";
 import type { SessionKey } from "../web/control/session.js";
@@ -129,7 +131,7 @@ interface Target {
 const VIEW_INPUT: Record<string, InputField> = {
   offset: { type: "integer", description: "page.next_offset of the previous answer." },
   fields: { type: "array", items: { type: "string" }, description: "Row keys to keep." },
-  where: { type: "object", description: '{"field": value | [values] | "~substring"}' },
+  where: { type: "object", description: '{"field" (or "a.b" nested): value | [values] | "~substring"}' },
   fmt: { type: "string", enum: ["auto", "json", "table"], description: "table = {columns, rows}" },
   max_chars: { type: "integer", description: "Default 45000, max 140000." },
   // Repeated on every read tool, so kept short: help("overview") has the details.
@@ -201,6 +203,8 @@ const VIEW_OF = Symbol("view");
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const fail = (error: string, cause: Cause, extra: Record<string, unknown> = {}): Envelope => ({ ok: false, error, cause, ...extra });
+/** What a token_scope refusal tells the caller to do. */
+const SCOPE_STEP = "Only the token's owner can widen its scope: the admin page, Remote, personal tokens, Edit (or server tokens --edit on the hub).";
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function pick(args: unknown, names: string[]): Record<string, unknown> {
@@ -396,6 +400,8 @@ function withAuditId(env: Envelope, id: string): Envelope {
 
 export class Toolset extends EventEmitter {
   private readonly specs = new Map<string, ToolSpec>();
+  /** Calls a minute of scoped personal tokens (design 2026-12-20-token-scope). */
+  private readonly scopeCalls = new CallCounter();
   private readonly viewKeys = new Map<string, string[]>();   // view option names each registered tool accepts
   /** Every top-level call goes through it: the answer budget, still_running, late results and progress. */
   readonly calls: CallTracker;
@@ -450,7 +456,16 @@ export class Toolset extends EventEmitter {
 
   /** Core tools, then the connector tools that config.tools.exposure shows. Hidden tools still run via call/run. */
   list(session: Session): Tool[] {
-    const exposure = this.core.config.get().tools.exposure;
+    // A scoped token sees the tools it may call (and batch, use, sequence), whatever tools.exposure hides.
+    const scope = session.scope?.get();
+    if (scope !== undefined) {
+      return this.listAs(session, "all").filter((x) => SCOPE_WRAPPERS.has(x.name)
+        || (x.annotations?.readOnlyHint === true && !alwaysRefused(x.name) && scope.tools.has(x.name)));
+    }
+    return this.listAs(session, this.core.config.get().tools.exposure);
+  }
+
+  private listAs(session: Session, exposure: Config["tools"]["exposure"]): Tool[] {
     const tools: Tool[] = [...this.specs.values()].filter((s) => exposure === "all" || s.listed === undefined || s.listed(this.core, session))
       .map((s) => {
         const tool = this.describe(s.name, s.describeMore ? `${s.description}${s.describeMore(this.core)}` : s.description, s.input, s.readOnly);
@@ -661,6 +676,73 @@ export class Toolset extends EventEmitter {
     return documentPart(env, view, this.core.redactor);
   }
 
+  /**
+   * Why a scoped session may not make this call (design 2026-12-20-token-scope), else undefined: outside the scope, or
+   * over its calls a minute (a call that passes is counted). batch, use and sequence pass; their inner calls come here
+   * one by one.
+   */
+  private scopeRefusal(name: string, target: Target, args: unknown, t: ToolCtx): Envelope | undefined {
+    const scope = t.session.scope?.get();
+    if (scope === undefined) return undefined;
+    const blocked = scopeBlocks(scope, name, args, target.readOnly);
+    if (blocked === undefined && (name === "describe" || name === "find")) {
+      const c = isPlain(args) && typeof args.connector === "string" ? args.connector : undefined;
+      if (name === "describe" && c !== undefined && !this.scopeConnectors(scope).has(c)) {
+        return fail(`this token may not describe ${c}: it is outside the token's scope; nothing was read`, "token_scope", {
+          blocked: { tool: name, connector: c }, next_steps: [SCOPE_STEP],
+        });
+      }
+    }
+    if (blocked !== undefined) {
+      const { reason, ...what } = blocked;
+      return fail(`${reason}; nothing was sent`, "token_scope", { blocked: what, next_steps: [SCOPE_STEP] });
+    }
+    if (scope.per_minute !== undefined && !SCOPE_WRAPPERS.has(name)) {
+      const r = this.scopeCalls.take(t.session.scope!.key, scope.per_minute, this.core.clock.now());
+      if (!r.ok) {
+        return fail(`this token may make ${scope.per_minute} calls a minute and has made them; nothing was sent`, "rate_limited", {
+          retry_in_s: r.retry_in_s, blocked: { tool: name, per_minute: scope.per_minute },
+        });
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * find for a scoped token: only the connectors, tools and API functions in its scope (other connectors' names and
+   * key status stay unseen). A search answers a list of matches; find("") a list of connectors with categories.
+   */
+  private scopeFind(env: Envelope, scope: ParsedScope): Envelope {
+    const reach = this.scopeConnectors(scope);
+    const keep = (r: unknown): boolean => {
+      if (!isPlain(r)) return false;
+      const c = typeof r.connector === "string" ? r.connector : typeof r.id === "string" ? r.id.split(":")[0]! : undefined;
+      if (r.type === "tool") return typeof r.id === "string" && scope.tools.has(r.id);
+      return c !== undefined && reach.has(c) && r.type !== "map";
+    };
+    const onlyTools = (r: unknown): unknown => (isPlain(r) && Array.isArray(r.tools) ? { ...r, tools: r.tools.filter((x) => typeof x === "string" && scope.tools.has(x)) } : r);
+    if (Array.isArray(env.data)) return { ...env, data: env.data.filter(keep).map(onlyTools) };
+    if (isPlain(env.data) && Array.isArray(env.data.list)) {
+      const list = env.data.list.filter((r) => isPlain(r) && typeof r.id === "string" && reach.has(r.id))
+        .map((r) => ({ ...(r as Record<string, unknown>), tools: ((r as { tools?: unknown }).tools as unknown[] | undefined ?? []).filter((x) => typeof x === "string" && scope.tools.has(x)) }));
+      return { ...env, data: { connectors: list.length, list, notes: ["This token has a scope: only the connectors and tools it may use are listed."] } };
+    }
+    return env;
+  }
+
+  /** The connectors a scope reaches (its get rules', and its connector tools'). */
+  private scopeConnectors(scope: ParsedScope): Set<string> {
+    return scopeConnectors(scope, (tool) => this.resolve(tool)?.connector);
+  }
+
+  /** What a scope's rules are checked against on this hub (its tools and their read-only flag, its connectors). */
+  scopeKnown(): ScopeKnown {
+    return {
+      tool: (n) => { const r = this.readOnlyOf(n); return r === undefined ? undefined : { readOnly: r }; },
+      connector: (id) => this.core.registry.get(id) !== undefined,
+    };
+  }
+
   readOnlyOf(name: string): boolean | undefined {
     return this.resolve(name)?.readOnly;
   }
@@ -814,6 +896,7 @@ export class Toolset extends EventEmitter {
     let target: Target | undefined;
     let audited: Record<string, unknown> = {};
     let args = given;
+    let scopeEnv: Envelope | undefined;
     try {
       if (t.session.incompatible === undefined) target = this.resolve(name);
       // A hub-local MCP tool and a PC's of the same name: `node` names the PC's.
@@ -829,6 +912,10 @@ export class Toolset extends EventEmitter {
         env = fail(`Unknown tool "${name}". Use find("<keywords>") to search connectors and tools, then describe(connector) for its tools.`, "bad_request", {
           next_steps: [`find("${name}")`],
         });
+      } else if ((scopeEnv = this.scopeRefusal(name, target, args, t)) !== undefined) {
+        // A scoped personal token (design 2026-12-20-token-scope): refused before anything runs, recorded below.
+        audited = scrub(name, pick(args, target.auditArgs));
+        env = scopeEnv;
       } else if (t.mode === "get" && !target.readOnly && !FOLLOWS_MODE.has(name)) {
         env = fail(`Tool ${name} is not read-only, and ${t.via ?? "the caller"} ran it from a read-only call; it was not run.`, "bad_request", {
           next_steps: [`Call ${name} directly, or from a tool declared as a write.`],
@@ -884,6 +971,8 @@ export class Toolset extends EventEmitter {
           const out: unknown = refused ?? await withPhases(rec, () => runner.invoke(rest, extras, pages.request ? { ...own, pages: pages.request } : own));
           if (out && typeof out === "object" && typeof (out as Envelope).ok === "boolean") {
             env = out as Envelope;
+            const scoped = t.session.scope?.get();
+            if (scoped !== undefined && name === "find" && env.ok) env = this.scopeFind(env, scoped);
             const inner = (out as { [VIEW_OF]?: ViewOptions })[VIEW_OF];
             if (inner) view = { ...inner, ...view };        // options given to this tool itself win
             if (pages.request && refused === undefined) env = withPages(env, pages.request);

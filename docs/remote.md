@@ -199,6 +199,11 @@ new owner password.
 - Optional firewall: you can limit `/mcp` and `/oauth/*` to Anthropic's outbound range `160.79.104.0/21` (check
   Anthropic's current published list) plus your own address. Claude Code on your PC also signs in through
   `/oauth/*` and connects to `/mcp` from your own address, so that address must be on the list.
+- Requests from another service's servers (a web app on Vercel, AWS, ...) come from data center addresses. In
+  Cloudflare, keep Bot Fight Mode off for the hub's host and leave `/mcp` out of any challenge or "block AI bots"
+  rule: a challenge page is HTML a server cannot pass. The security level and Browser Integrity Check can also
+  challenge a request with a poor reputation address or no `User-Agent`; send a `User-Agent` from your server, and
+  if its calls get an HTML `403` or a challenge page instead of JSON, add a WAF skip rule for the `/mcp` path.
 - Other tunnels (for example Tailscale Funnel) work under the same conditions: HTTPS, a fixed address, and paths
   passed through unchanged.
 
@@ -306,6 +311,90 @@ edit its days before it expires, or issue a new one. Issuing and editing are in 
 `oauth_token_issue` and `oauth_token_edit` (never the token itself). An attached PC can list the hub's connections
 with `sonbal server tokens`; issuing, editing and ending them stay on the hub. Requests from an app's servers still pass through your
 tunnel's bot rules (section 5).
+
+**Scoped personal tokens.** A token you put in another service's settings (a web app's server, a scheduled job)
+should be able to do only what that service needs. Give it an **allowed scope** when you issue or edit it: one rule
+a line in the **Allowed scope** box, and optionally **Calls a minute**. Leave the box empty for an unrestricted token
+(every token issued before this works as it did).
+
+```text
+datagokr_derivative_price
+yahoo_chart
+upbit_candles
+get binance /fapi/v1/klines
+get kis /uapi/overseas-futureoption/v1/quotations/
+describe
+find
+```
+
+- A rule is a tool name (a core tool or a connector tool such as `yahoo_chart`), or `get <connector> <path prefix>`:
+  `get` may then read only that connector's paths that start with the prefix (what comes before `?`). A path with
+  `..`, `\` or an encoded dot or slash is refused, so `/uapi/overseas-futureoption/v1/quotations/` does not reach
+  the account paths beside it. Blank lines and anything after `#` are ignored.
+- A scoped token only reads. Tools that change something (send, orders, `secret_set`, `connector_add`, ...) are
+  refused even if listed, and so are these read-only ones, which reach your browser, keys, settings, sign-ins,
+  live streams, other records or any address through your network: `browser*`, `secret_request`, `config`,
+  `oauth_*`, `realtime_*`, `web_rule_*`, `audit_query`, `approval_result`, `feedback`, `read_url`, `read_image`.
+  Issuing such a rule fails and names the line.
+- `batch`, `use` and `sequence` need no rule; each call they run gets the same check. The token's tool list
+  (`tools/list`) holds only what it may call, `find` and `describe` show only the connectors in its scope, and its
+  server instructions name the scope.
+- **Calls a minute** (1-6000) counts every tool call, a batch's items one by one, over the last 60 seconds. Over it,
+  a call answers `rate_limited` with `retry_in_s`. The count starts again when the hub restarts.
+- An edit applies to the token's next call. On the hub's CLI:
+  `server tokens --new <name> --allow 'yahoo_chart; get binance /fapi/v1/klines' --per-minute 60`
+  (`--allow-file <file>` takes one rule a line; `--edit <grant> --no-scope` removes the scope).
+
+### Calling /mcp from a server
+
+The address is `<public_url>/mcp`, the transport MCP Streamable HTTP. Send every request as a `POST` with
+`Authorization: Bearer <token>`, `Content-Type: application/json` and `Accept: application/json, text/event-stream`,
+and no `Origin` header. Keep the token on the server; never send it to a browser.
+
+1. `initialize`. The answer's `Mcp-Session-Id` header names the session; send it on every later request.
+
+   ```sh
+   curl -sS -D - https://<your hub>/mcp \
+     -H "Authorization: Bearer $SONBAL_TOKEN" -H "Content-Type: application/json" \
+     -H "Accept: application/json, text/event-stream" \
+     -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"my-app","version":"1"}}}'
+   ```
+
+2. `notifications/initialized` (no answer body), with the session header.
+3. `tools/call`, as many as you need, with the session header. The answer comes as an event stream
+   (`event: message` then `data: {...}`) or as JSON; read `result.content[0].text`, which is the tool's JSON answer.
+
+   ```sh
+   curl -sS https://<your hub>/mcp -H "Authorization: Bearer $SONBAL_TOKEN" -H "Content-Type: application/json" \
+     -H "Accept: application/json, text/event-stream" -H "Mcp-Session-Id: $SESSION" \
+     -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"yahoo_chart","arguments":{"symbol":"MCL=F","range":"1y","interval":"1d"}}}'
+   ```
+
+A session that sits idle for 30 minutes is closed: on `404` for the session, run `initialize` again. Other
+arguments, for the calls a market data app needs:
+
+| Call | `name` | `arguments` |
+|---|---|---|
+| KRX futures, one day | `datagokr_derivative_price` | `{"kind": "StockFutures", "date": "20261218", "like": "코스피200"}` |
+| CME continuous contract, daily | `yahoo_chart` | `{"symbol": "MCL=F", "range": "1y", "interval": "1d"}` |
+| Upbit KRW market, daily | `upbit_candles` | `{"market": "KRW-BTC", "interval": "days", "count": 200}` |
+| Binance perpetual, daily | `get` | `{"connector": "binance", "path": "/fapi/v1/klines", "params": {"symbol": "BTCUSDT", "interval": "1d", "limit": "500"}}` |
+| KIS overseas futures, daily | `get` | `{"connector": "kis", "path": "/uapi/overseas-futureoption/v1/quotations/daily-ccnl", "headers": {"tr_id": "HHDFC55020100"}, "params": {"srs_cd": "MHIZ26", "exch_cd": "HKEx", "close_date_time": "20261218", "qry_tp": "Q", "qry_cnt": "30", "start_date_time": "", "qry_gap": "", "index_key": ""}}` (rows in `data.output2`, oldest first; the fields are in `describe("kis", search: "daily-ccnl")`) |
+
+Several at once: `{"name": "batch", "arguments": {"calls": [{"tool": "yahoo_chart", "args": {...}}, ...]}}` (up to 20).
+
+What the answers look like:
+
+- Success: `{"ok": true, "data": ..., "source": ..., "endpoint": ..., "retrieved_at": ..., "audit_id": ...}`. A long
+  answer comes in parts: while `page.next_offset` is set, call again with `"offset": <next_offset>`.
+- A call outside the token's scope: `{"ok": false, "cause": "token_scope", "error": "get on kis /uapi/domestic-stock/... is not
+  in this token's scope; nothing was sent", "blocked": {"tool": "get", "connector": "kis", "path": "..."}}`.
+- Over the token's calls a minute: `{"ok": false, "cause": "rate_limited", "retry_in_s": 12, "blocked": {"tool": "...", "per_minute": 60}}`.
+- A provider's own failure: `{"ok": false, "cause": "upstream_error" | "rate_limited" | "unreachable" | ..., "error": ..., "next_steps": [...]}`.
+- HTTP errors before any tool runs: `401` with `invalid_token` (unknown, expired or disconnected token), `403` for an
+  `Origin` of another site, `404` for a session that ended.
+
+Every call is in the hub's audit log under the token's name, refusals included.
 
 **An app whose connector form asks for a client ID.** Some apps do not register themselves (no dynamic client
 registration) and want a client ID typed in. Add the app's callback address to `server.oauth.extra_redirects`,

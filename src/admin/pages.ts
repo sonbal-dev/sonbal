@@ -94,12 +94,16 @@ const T = {
     disconnect: "Disconnect", disconnectAll: "Disconnect all", disconnected: "Disconnected",
     personalToken: "Personal token", expiresAt: "Expires",
     personalTitle: "Issue a personal token",
-    personalIntro: "For an app that cannot sign in with OAuth (no connector setting, only HTTP requests): it calls the address above with this token as a bearer token. It can use every tool, like a connected app. Disconnect it here to end it.",
+    personalIntro: "For an app that cannot sign in with OAuth (no connector setting, only HTTP requests): it calls the address above with this token as a bearer token. It can use every tool, like a connected app, unless you give it an allowed scope: then it only reads, and only what the scope names. Disconnect it here to end it.",
     personalName: "App name", personalDays: "Valid for (days, 1-3650)", personalIssue: "Issue",
     personalOnce: "The token (shown only now; copy it before leaving this page)",
     personalUse: "Give the app the address and this header on every request:",
     tokenIssued: "Issued; valid until {expires}.",
     edit: "Edit", editName: "New name (leave as is to keep it)", editDays: "Valid for how many more days from today (1-3650; empty keeps the expiry)",
+    personalAllow: "Allowed scope: one rule a line, a tool name or get <connector> <path prefix> (empty: every tool, as before)",
+    personalRate: "Calls a minute (empty: no limit)",
+    scopeSome: "scope: {n} rules", scopeRate: "{n} calls a minute", scopeAll: "no scope: every tool", scopeRules: "Rules",
+    editSave: "Save", editCancel: "Cancel",
     confirmAll: "Disconnect every app? Each one must sign in and be approved again to reconnect.",
     disconnectHint: "A disconnected app's next request is refused; it reconnects only by signing in and being approved again.",
     lifetimes: "Token lifetimes", accessLife: "Access token: {n} s", refreshLife: "Refresh token: {n} days, renewed and replaced on each use",
@@ -227,12 +231,16 @@ const T = {
     disconnect: "끊기", disconnectAll: "모두 끊기", disconnected: "끊었습니다",
     personalToken: "고정 토큰", expiresAt: "만료",
     personalTitle: "고정 토큰 발급",
-    personalIntro: "OAuth로 로그인할 수 없는 앱(커넥터 설정 없이 HTTP 요청만 보내는 앱)용입니다. 앱이 위 주소를 이 토큰과 함께 부릅니다. 연결된 앱처럼 모든 도구를 쓸 수 있고, 여기서 끊으면 바로 무효가 됩니다.",
+    personalIntro: "OAuth로 로그인할 수 없는 앱(커넥터 설정 없이 HTTP 요청만 보내는 앱)용입니다. 앱이 위 주소를 이 토큰과 함께 부릅니다. 허용 범위를 주지 않으면 연결된 앱처럼 모든 도구를 쓸 수 있고, 주면 읽기만 하며 범위에 적힌 것만 씁니다. 여기서 끊으면 바로 무효가 됩니다.",
     personalName: "앱 이름", personalDays: "유효 기간(일, 1~3650)", personalIssue: "발급",
     personalOnce: "토큰(지금 한 번만 보입니다. 이 페이지를 떠나기 전에 복사하세요)",
     personalUse: "앱이 모든 요청에 이 주소와 아래 헤더를 쓰게 하세요:",
     tokenIssued: "발급했습니다. {expires}까지 쓸 수 있습니다.",
     edit: "편집", editName: "새 이름(그대로 두면 유지)", editDays: "오늘부터 며칠 더 쓸지(1~3650, 비우면 만료일 유지)",
+    personalAllow: "허용 범위: 한 줄에 규칙 하나, 도구 이름 또는 get <커넥터> <경로 앞부분> (비우면 지금처럼 모든 도구)",
+    personalRate: "분당 호출 수(비우면 한도 없음)",
+    scopeSome: "허용 범위: 규칙 {n}개", scopeRate: "분당 {n}회", scopeAll: "제한 없음: 모든 도구", scopeRules: "규칙",
+    editSave: "저장", editCancel: "취소",
     confirmAll: "모든 앱의 연결을 끊을까요? 다시 연결하려면 앱마다 로그인과 승인을 다시 거쳐야 합니다.",
     disconnectHint: "끊은 앱의 다음 요청은 거부됩니다. 다시 로그인하고 승인을 받아야만 다시 연결됩니다.",
     lifetimes: "토큰 수명", accessLife: "접근 토큰: {n}초", refreshLife: "갱신 토큰: {n}일, 쓸 때마다 새로 바뀌고 기간이 늘어남",
@@ -937,7 +945,7 @@ export interface RemoteView {
   /** The token store; `reason` (a classified one) when it did not open. */
   store: { available: true } | { available: false; reason: string };
   /** `personal` marks a personal token (issued by hand, no OAuth sign-in) and `expires` when it stops working. */
-  apps: Array<{ id: string; client: string; client_id: string; scope: string; created: string; last_used: string; personal?: true; expires?: string }>;
+  apps: Array<{ id: string; client: string; client_id: string; scope: string; created: string; last_used: string; personal?: true; expires?: string; limits?: { allow: string[]; per_minute?: number } }>;
   /** Settings changed in config.yaml that the running hub has not picked up. */
   restart_to_apply?: string[];
 }
@@ -965,32 +973,46 @@ for (const b of document.querySelectorAll("button[data-grant]")) b.addEventListe
   if (r.ok) { st.className = "st ok"; st.textContent = D.disconnected; b.style.visibility = "hidden"; }
   else { st.className = "st bad"; st.textContent = D.failed + ": " + r.error; b.disabled = false; }
 });
-for (const b of document.querySelectorAll("button[data-edit]")) b.addEventListener("click", async () => {
-  const st = b.closest("tr").querySelector(".st");
-  const name = prompt(D.editname, b.dataset.name);
-  if (name === null) return;
-  const days = prompt(D.editdays, "");
-  if (days === null) return;
-  const body = { grant: b.dataset.edit };
-  if (name.trim() !== "" && name.trim() !== b.dataset.name) body.name = name.trim();
-  if (days.trim() !== "") body.days = Number(days.trim());
-  if (!("name" in body) && !("days" in body)) return;
-  b.disabled = true; st.className = "st mut"; st.textContent = D.working;
+for (const b of document.querySelectorAll("button[data-edit]")) b.addEventListener("click", () => {
+  const f = document.querySelector('form[data-form="' + b.dataset.edit + '"]');
+  if (f) { f.hidden = !f.hidden; if (!f.hidden) f.querySelector("input").focus(); }
+});
+for (const c of document.querySelectorAll("button[data-cancel]")) c.addEventListener("click", () => {
+  const f = document.querySelector('form[data-form="' + c.dataset.cancel + '"]');
+  if (f) f.hidden = true;
+});
+for (const f of document.querySelectorAll("form[data-form]")) f.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const st = f.closest("tr").querySelector(".st"), btn = f.querySelector("button[type=submit]");
+  const body = { grant: f.dataset.form };
+  const name = f.elements.name.value.trim(), days = f.elements.days.value.trim();
+  const allow = f.elements.allow.value, rate = f.elements.per_minute.value.trim();
+  if (name !== "" && name !== f.elements.name.dataset.was) body.name = name;
+  if (days !== "") body.days = Number(days);
+  if (allow.trim() !== f.elements.allow.dataset.was.trim() || rate !== f.elements.per_minute.dataset.was) {
+    body.allow = allow;
+    if (allow.trim() !== "") body.per_minute = rate === "" ? null : Number(rate);
+  }
+  if (Object.keys(body).length === 1) { f.hidden = true; return; }
+  btn.disabled = true; st.className = "st mut"; st.textContent = D.working;
   try {
     const r = await fetch("/api/remote/token/edit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (r.ok) location.reload();
-    else { st.className = "st bad"; st.textContent = D.failed + ": " + (j.error || ("HTTP " + r.status)); b.disabled = false; }
-  } catch (err) { st.className = "st bad"; st.textContent = D.failed + ": " + D.unreachable; b.disabled = false; }
+    else { st.className = "st bad"; st.textContent = D.failed + ": " + (j.error || ("HTTP " + r.status)); btn.disabled = false; }
+  } catch (err) { st.className = "st bad"; st.textContent = D.failed + ": " + D.unreachable; btn.disabled = false; }
 });
 const nt = document.getElementById("newtoken");
 if (nt) nt.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const st = document.getElementById("ntst"), out = document.getElementById("ntout"), btn = nt.querySelector("button");
   const name = document.getElementById("ntname").value.trim(), days = Number(document.getElementById("ntdays").value);
+  const allow = document.getElementById("ntallow").value, rate = document.getElementById("ntrate").value.trim();
+  const body = { name, days };
+  if (allow.trim() !== "") { body.allow = allow; if (rate !== "") body.per_minute = Number(rate); }
   btn.disabled = true; st.className = "st mut"; st.textContent = D.working; out.hidden = true;
   try {
-    const r = await fetch("/api/remote/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, days }) });
+    const r = await fetch("/api/remote/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { st.className = "st bad"; st.textContent = D.failed + ": " + (j.error || ("HTTP " + r.status)); return; }
     document.getElementById("nttoken").value = j.token;
@@ -1015,6 +1037,24 @@ if (all) all.addEventListener("click", async () => {
 });
 `;
 
+/** A personal token's scope in one line: its rule count and calls a minute, or "no scope". */
+function scopeLine(t: (typeof T)[Lang], l: RemoteView["apps"][number]["limits"]): string {
+  if (!l) return t.scopeAll;
+  return t.scopeSome.replace("{n}", String(l.allow.length)) + (l.per_minute !== undefined ? ` · ${t.scopeRate.replace("{n}", String(l.per_minute))}` : "");
+}
+
+/** A personal token's edit form, hidden until its Edit button: name, days, scope rules and calls a minute. */
+function editForm(t: (typeof T)[Lang], a: RemoteView["apps"][number]): string {
+  const id = esc(a.id);
+  const name = a.client.replace(/ \(personal\)$/, "");
+  return `<form class="ef" data-form="${id}" hidden>`
+    + `<label for="en_${id}">${esc(t.editName)}</label><input id="en_${id}" name="name" maxlength="60" value="${esc(name)}" data-was="${esc(name)}">`
+    + `<label for="ed_${id}">${esc(t.editDays)}</label><input id="ed_${id}" name="days" type="number" min="1" max="3650">`
+    + `<label for="ea_${id}">${esc(t.personalAllow)}</label><textarea id="ea_${id}" name="allow" rows="6" spellcheck="false" data-was="${esc(a.limits?.allow.join("\n") ?? "")}">${esc(a.limits?.allow.join("\n") ?? "")}</textarea>`
+    + `<label for="er_${id}">${esc(t.personalRate)}</label><input id="er_${id}" name="per_minute" type="number" min="1" max="6000" value="${a.limits?.per_minute ?? ""}" data-was="${a.limits?.per_minute ?? ""}">`
+    + `<div class="row"><button type="submit">${esc(t.editSave)}</button> <button type="button" class="sec" data-cancel="${id}">${esc(t.editCancel)}</button></div></form>`;
+}
+
 export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0): string {
   const t = T[lang];
   const example = `server:\n  public_url: https://${BRAND.cli}.example.com`;
@@ -1030,9 +1070,12 @@ export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0
   const apps = v.apps.length === 0 ? `<p class="mut">${esc(t.noApps)}</p>`
     : `<table class="apps">`
       + v.apps.map((a) => `<tr><td><strong>${esc(a.client)}</strong><div class="mut">`
-        + (a.personal ? `${esc(t.personalToken)} · ${esc(t.expiresAt)} ${esc(a.expires ?? "")}` : `${esc(t.scope)} <code>${esc(a.scope)}</code>`)
-        + ` · ${esc(t.lastUsed)} ${esc(a.last_used)} · ${esc(t.connectedAt)} ${esc(a.created)}</div><div class="st" role="status"></div></td>`
-        + `<td>${a.personal ? `<button type="button" class="sec" data-edit="${esc(a.id)}" data-name="${esc(a.client.replace(/ \(personal\)$/, ""))}">${esc(t.edit)}</button> ` : ""}`
+        + (a.personal ? `${esc(t.personalToken)} · ${esc(t.expiresAt)} ${esc(a.expires ?? "")} · ${esc(scopeLine(t, a.limits))}` : `${esc(t.scope)} <code>${esc(a.scope)}</code>`)
+        + ` · ${esc(t.lastUsed)} ${esc(a.last_used)} · ${esc(t.connectedAt)} ${esc(a.created)}</div>`
+        + (a.limits ? `<details><summary>${esc(t.scopeRules)}</summary><pre><code>${esc(a.limits.allow.join("\n"))}</code></pre></details>` : "")
+        + (a.personal ? editForm(t, a) : "")
+        + `<div class="st" role="status"></div></td>`
+        + `<td>${a.personal ? `<button type="button" class="sec" data-edit="${esc(a.id)}">${esc(t.edit)}</button> ` : ""}`
         + `<button type="button" class="sec" data-grant="${esc(a.id)}">${esc(t.disconnect)}</button></td></tr>`).join("")
       + `</table><p class="mut">${esc(t.disconnectHint)}</p>`
       + `<div class="row"><button type="button" class="no" id="all">${esc(t.disconnectAll)}</button></div><p class="st" id="allst" role="status"></p>`;
@@ -1046,6 +1089,8 @@ export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0
   const issue = !v.store.available ? "" : `<h2>${esc(t.personalTitle)}</h2><p class="mut">${esc(t.personalIntro)}</p>`
     + `<form id="newtoken"><label for="ntname">${esc(t.personalName)}</label><input id="ntname" maxlength="60" required placeholder="Pickle">`
     + `<label for="ntdays">${esc(t.personalDays)}</label><input id="ntdays" type="number" min="1" max="3650" value="365" required>`
+    + `<label for="ntallow">${esc(t.personalAllow)}</label><textarea id="ntallow" rows="6" spellcheck="false" placeholder="yahoo_chart&#10;get binance /fapi/v1/klines"></textarea>`
+    + `<label for="ntrate">${esc(t.personalRate)}</label><input id="ntrate" type="number" min="1" max="6000">`
     + `<div class="row"><button type="submit">${esc(t.personalIssue)}</button></div></form><p class="st" id="ntst" role="status"></p>`
     + `<div id="ntout" hidden><label for="nttoken">${esc(t.personalOnce)}</label><div class="sec"><input id="nttoken" readonly spellcheck="false">`
     + `<button type="button" class="eye" id="ntcopy">${esc(t.copy)}</button></div><p id="ntcopied" role="status"></p>`

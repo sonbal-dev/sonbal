@@ -2,7 +2,13 @@
 // Both write one oauth_token_issue audit record (never the token value), a failed one included.
 import type { AuditInput, AuditLog } from "../../core/audit.js";
 import type { Logger } from "../../core/log.js";
+import type { TokenLimits } from "./scope.js";
 import { clientLabel, PERSONAL_DAYS, type OAuthStore } from "./store.js";
+
+/** What the audit note says of a scope (never the token): its rule count and calls a minute. */
+export const scopeNote = (l: TokenLimits | null | undefined): string =>
+  l === undefined ? "" : l === null ? ", scope removed (no limit)"
+    : `, scope ${l.allow.length} rule${l.allow.length === 1 ? "" : "s"}${l.per_minute !== undefined ? `, ${l.per_minute} calls a minute` : ""}`;
 
 export type IssueResult =
   | { ok: true; token: string; id: string; client: string; expires: number; days: number }
@@ -17,6 +23,7 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
 export async function issuePersonalToken(
   store: OAuthStore, name: string, days: number | undefined,
   o: { where: string; session: AuditInput["session"]; audit: AuditLog; log: Pick<Logger, "info" | "error"> },
+  limits?: TokenLimits,
 ): Promise<IssueResult> {
   const d = days ?? PERSONAL_DAYS.default;
   if (typeof name !== "string" || name.trim() === "" || name.trim().length > 60) {
@@ -27,10 +34,10 @@ export async function issuePersonalToken(
   }
   let made: ReturnType<OAuthStore["issuePersonal"]> | undefined;
   let failure: string | undefined;
-  try { made = store.issuePersonal(name, d); } catch (e) { failure = errorText(e); }
+  try { made = store.issuePersonal(name, d, limits); } catch (e) { failure = errorText(e); }
   const label = clientLabel({ client_id: "personal", client_name: name.trim() });
   const note = made
-    ? `issued a personal token for ${label}, valid ${d} days, connection ${made.grant.id}, ${o.where}`
+    ? `issued a personal token for ${label}, valid ${d} days${scopeNote(limits)}, connection ${made.grant.id}, ${o.where}`
     : `issuing a personal token for ${label} ${o.where} failed: ${failure}`;
   try {
     await o.audit.write({ session: o.session, tool: "oauth_token_issue", effect: "admin", result: made ? { ok: true } : { ok: false, error: failure! }, note });
@@ -54,10 +61,10 @@ export type EditResult =
  * or an unknown id writes no record; a change, or one that could not be saved, writes oauth_token_edit.
  */
 export async function editPersonalToken(
-  store: OAuthStore, id: string, change: { name?: string; days?: number },
+  store: OAuthStore, id: string, change: { name?: string; days?: number; limits?: TokenLimits | null },
   o: { where: string; session: AuditInput["session"]; audit: AuditLog; log: Pick<Logger, "info" | "error"> },
 ): Promise<EditResult> {
-  if (change.name === undefined && change.days === undefined) return { ok: false, cause: "bad_request", message: "Give a new name or days; nothing was changed." };
+  if (change.name === undefined && change.days === undefined && change.limits === undefined) return { ok: false, cause: "bad_request", message: "Give a new name, days or scope; nothing was changed." };
   if (change.name !== undefined && (change.name.trim() === "" || change.name.trim().length > 60)) {
     return { ok: false, cause: "bad_request", message: "A name has 1-60 characters; nothing was changed." };
   }
@@ -68,7 +75,8 @@ export async function editPersonalToken(
   if (!store.grants().some((g) => g.id === id && g.personal)) {
     return { ok: false, cause: "unknown_token", message: `No personal token has the id ${JSON.stringify(id.slice(0, 100))}; nothing was changed.` };
   }
-  const what = [change.name !== undefined ? `name ${change.name.trim()}` : "", d !== undefined ? `valid ${d} days from now` : ""].filter(Boolean).join(", ");
+  const what = [change.name !== undefined ? `name ${change.name.trim()}` : "", d !== undefined ? `valid ${d} days from now` : "",
+    scopeNote(change.limits).replace(/^, /, "")].filter(Boolean).join(", ");
   let g: ReturnType<OAuthStore["editPersonal"]> | undefined;
   let failure: string | undefined;
   try { g = store.editPersonal(id, change); } catch (e) { failure = errorText(e); }

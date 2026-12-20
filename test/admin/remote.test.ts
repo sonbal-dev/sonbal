@@ -1,5 +1,6 @@
 // The hub's "Remote & home server" admin page (/remote, /api/remote, /api/remote/revoke) and `server tokens` on the
 // daemon side. A hub here is createAdmin in server mode on a loopback port; requests carry the public Host.
+import { ECHO2 } from "../helpers/fixtures.js";
 import { writeFileSync } from "node:fs";
 import { request, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -247,6 +248,38 @@ describe("admin /remote page", () => {
     expect(h.store.grants()).toEqual([]);
   });
 
+  it("a personal token with a scope: issued with rules and calls a minute, listed with them, edited, removed; a bad rule is refused naming it", async () => {
+    const h = await hub();
+    expect(core.registry.add("echo2", ECHO2).ok).toBe(true);
+    const cookie = await h.cookie();
+    // This test's toolset has no core tools: get rules only (a tool rule is checked against the hub's tools).
+    const rules = "get echo2 /fapi/v1/klines\nget echo2 /uapi/overseas-futureoption/v1/quotations/\n# comment\nbatch";
+    const r = await h.req("POST", "/api/remote/token", { headers: { cookie }, json: { name: "intraday-trend-app", days: 365, allow: rules, per_minute: 60 } });
+    expect(r.status, r.body).toBe(200);
+    const j = JSON.parse(r.body);
+    expect(h.store.grants()[0]!.limits).toEqual({ allow: ["get echo2 /fapi/v1/klines", "get echo2 /uapi/overseas-futureoption/v1/quotations/", "batch"], per_minute: 60 });
+    const v = JSON.parse((await h.req("GET", "/api/remote", { headers: { cookie } })).body);
+    expect(v.apps[0].limits.per_minute).toBe(60);
+    const page = (await h.req("GET", "/remote", { headers: { cookie } })).body;
+    expect(page).toContain('id="ntallow"');
+    expect(page).toContain(`data-form="${j.id}"`);
+    const note = (await core.audit.query({ effect: "admin" })).find((x) => x.tool === "oauth_token_issue")!.note;
+    expect(note).toContain("scope 3 rules, 60 calls a minute");
+
+    expect((await h.req("POST", "/api/remote/token/edit", { headers: { cookie }, json: { grant: j.id, allow: "get echo2 /x/", per_minute: null } })).status).toBe(200);
+    expect(h.store.grants()[0]!.limits).toEqual({ allow: ["get echo2 /x/"] });
+    expect((await h.req("POST", "/api/remote/token/edit", { headers: { cookie }, json: { grant: j.id, allow: "" } })).status).toBe(200);
+    expect(h.store.grants()[0]!.limits).toBeUndefined();
+
+    for (const allow of ["send", "browser_tabs", "nosuch_tool", "get nosuch /x", "get echo2 x"]) {
+      const bad = await h.req("POST", "/api/remote/token", { headers: { cookie }, json: { name: "x", allow } });
+      expect(bad.status, allow).toBe(400);
+      expect(JSON.parse(bad.body).error, allow).toContain(allow.split(" ")[0]!);
+    }
+    expect((await h.req("POST", "/api/remote/token", { headers: { cookie }, json: { name: "x", per_minute: 5 } })).status).toBe(400);
+    expect(h.store.grants()).toHaveLength(1);
+  });
+
   it("refuses a bad body, a foreign Origin and a non-JSON body; nothing is disconnected", async () => {
     const h = await hub();
     const a = connect(h.store, "Claude");
@@ -326,6 +359,24 @@ describe("server tokens (daemon side)", () => {
     await expect(Promise.resolve(cmd({ edit: made.id }, ctx()))).rejects.toBeInstanceOf(CliError);
     const notes = (await core.audit.query({ effect: "admin" })).filter((r) => r.tool === "oauth_token_issue").map((r) => r.note);
     expect(notes).toEqual([`issued a personal token for Pickle (personal), valid 365 days, connection ${made.id}, from the CLI`]);
+  });
+
+  it("--new and --edit take a scope (rules and calls a minute) and --no-scope removes it; a bad rule is refused", async () => {
+    const owner = new OwnerAccount(core.paths, clock, core.log);
+    const store = await OAuthStore.open(core.paths, core.vault, core.redactor, clock, { access_s: 3600, refresh_days: 30 });
+    const known = { tool: (n: string) => (n === "send" ? { readOnly: false } : ["yahoo_chart", "describe"].includes(n) ? { readOnly: true } : undefined), connector: (id: string) => id === "binance" };
+    const cmd = serverCommands(owner, { store, publicBase: PUBLIC, known })["server-tokens"]!;
+    const made = (await cmd({ new: "intraday-trend-app", allow: "yahoo_chart\nget binance /fapi/v1/klines", per_minute: 60 }, ctx())) as { id: string };
+    expect(store.grants()[0]!.limits).toEqual({ allow: ["yahoo_chart", "get binance /fapi/v1/klines"], per_minute: 60 });
+    const listed = (await cmd({}, ctx())) as { grants: Array<Record<string, unknown>> };
+    expect(listed.grants[0]!.limits).toMatchObject({ per_minute: 60 });
+    await cmd({ edit: made.id, allow: "describe" }, ctx());
+    expect(store.grants()[0]!.limits).toEqual({ allow: ["describe"] });
+    await cmd({ edit: made.id, allow: "" }, ctx());
+    expect(store.grants()[0]!.limits).toBeUndefined();
+    await expect(Promise.resolve(cmd({ new: "x", allow: "send" }, ctx()))).rejects.toThrow(/only reads/);
+    await expect(Promise.resolve(cmd({ new: "x", allow: "get kis /x" }, ctx()))).rejects.toThrow(/no connector kis/);
+    await expect(Promise.resolve(cmd({ new: "x", per_minute: 5 }, ctx()))).rejects.toBeInstanceOf(CliError);
   });
 
   it("outside server mode, or with the token store unavailable, says why", async () => {

@@ -157,11 +157,12 @@ export function whereProblem(where: unknown): string | undefined {
   return undefined;
 }
 
-/** where grammar: {field: value | [values] | "~substring"}; case-insensitive, any listed option may match. */
+/** where grammar: {field: value | [values] | "~substring"}, a field dotted for nested records; case-insensitive, any listed option may match. */
 function match(row: unknown, where: Record<string, unknown>): boolean {
   if (!isObj(row)) return false;
   for (const [key, expected] of Object.entries(where)) {
-    const actual = cell(row[key]);
+    // A dotted key reaches into nested records, as fields does ("session.client"); a key the row has as it is wins.
+    const actual = cell(fieldAt(row, key)?.value);
     const options = Array.isArray(expected) ? expected : [expected];
     const ok = options.some((e) => {
       const want = String(e).trim().toLowerCase();

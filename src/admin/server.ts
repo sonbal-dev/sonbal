@@ -50,6 +50,7 @@ import { fillAfterStore } from "../core/key-expiry-fill.js";
 import { validExtraRedirect } from "../server/oauth/clients.js";
 import { disconnect as endConnections } from "../server/oauth/disconnect.js";
 import { editPersonalToken, issuePersonalToken } from "../server/oauth/personal.js";
+import { readScope, type TokenLimits } from "../server/oauth/scope.js";
 import { NODE_PREFIX, type NodeRoutes } from "../server/node-routes.js";
 import type { JobHub } from "../server/jobs.js";
 import { PAIR_TTL_MS, type NodeStore } from "../server/nodes.js";
@@ -118,11 +119,11 @@ function cookieOf(req: IncomingMessage): string | undefined {
 }
 
 /**
- * `toolset` is unused today: the vault's "changed" event already refreshes every session's tool list. It stays in the
- * signature so later admin features (connector management) can reach it.
+ * `toolset` checks a personal token's scope rules against this hub's tools (design 2026-12-20-token-scope); the vault's
+ * "changed" event already refreshes every session's tool list.
  */
 export function createAdmin(
-  core: Core, _toolset: Toolset,
+  core: Core, toolset: Toolset,
   o: {
     port: () => number;
     /**
@@ -660,6 +661,7 @@ export function createAdmin(
       apps: (store?.grants() ?? []).map((g) => ({
         id: g.id, client: clientLabel(g), client_id: g.client_id, scope: g.scope, created: local(g.created), last_used: local(g.last_used),
         ...(g.personal ? { personal: true as const, expires: local(g.expires!) } : {}),
+        ...(g.limits ? { limits: g.limits } : {}),
       })),
       ...(restart.length ? { restart_to_apply: restart } : {}),
     };
@@ -691,14 +693,16 @@ export function createAdmin(
   async function issueToken(srv: NonNullable<typeof o.server>, body: string, lang: Lang): Promise<{ ok: true; token: string; id: string; client: string; expires: string; mcp_url?: string }> {
     const parsed = parseJson(body);
     const keys = isPlain(parsed) ? Object.keys(parsed) : [];
-    if (!isPlain(parsed) || typeof parsed.name !== "string" || (parsed.days !== undefined && typeof parsed.days !== "number") || keys.some((k) => k !== "name" && k !== "days")) {
-      throw new HttpError(400, `The body must be {"name": "<app>", "days": <1-3650>} (days optional, default 365); nothing was issued.`);
+    if (!isPlain(parsed) || typeof parsed.name !== "string" || (parsed.days !== undefined && typeof parsed.days !== "number")
+      || keys.some((k) => !["name", "days", "allow", "per_minute"].includes(k))) {
+      throw new HttpError(400, `The body must be {"name": "<app>", "days": <1-3650>, "allow": "<rules, one a line>", "per_minute": <n>} (all but name optional); nothing was issued.`);
     }
+    const limits = scopeFromBody(parsed, "issued");
     const store = srv.oauth?.store;
     if (!store) throw new HttpError(503, text(lang).storeDown.replace("{why}", storeDownReason(srv)));
     const r = await issuePersonalToken(store, parsed.name, parsed.days as number | undefined, {
       where: "on the admin page", session: ADMIN_SESSION, audit: core.audit, log: core.log,
-    });
+    }, limits ?? undefined);
     if (!r.ok) throw new HttpError(r.cause === "bad_request" ? 400 : 503, r.message);
     return {
       ok: true, token: r.token, id: r.id, client: r.client, expires: local(r.expires),
@@ -706,18 +710,39 @@ export function createAdmin(
     };
   }
 
-  /** POST /api/remote/token/edit {grant, name?, days?}: renames a personal token or gives it a new expiry from now. */
+  /**
+   * The scope a token body asks for (design 2026-12-20-token-scope): undefined when it names none, null when `allow` is
+   * empty (the scope is removed: no limit), else the rules read against this hub. A bad rule is a 400 naming it.
+   */
+  function scopeFromBody(b: Record<string, unknown>, done: string): TokenLimits | null | undefined {
+    if (b.allow === undefined && b.per_minute === undefined) return undefined;
+    const allow = b.allow === undefined ? undefined : Array.isArray(b.allow) && b.allow.every((x) => typeof x === "string") ? b.allow.join("\n") : b.allow;
+    if (allow !== undefined && typeof allow !== "string") throw new HttpError(400, `allow is the rules as text, one a line; nothing was ${done}.`);
+    const per = b.per_minute === null || b.per_minute === "" ? undefined : b.per_minute;
+    if (per !== undefined && typeof per !== "number") throw new HttpError(400, `per_minute is a number of calls, or empty for no limit; nothing was ${done}.`);
+    if (allow === undefined || allow.trim() === "") {
+      if (per !== undefined) throw new HttpError(400, `Calls a minute go with a scope: give the allowed tools too; nothing was ${done}.`);
+      return null;
+    }
+    const r = readScope(allow, per, toolset.scopeKnown());
+    if (!r.ok) throw new HttpError(400, `${r.message} Nothing was ${done}.`);
+    return r.limits;
+  }
+
+  /** POST /api/remote/token/edit {grant, name?, days?, allow?, per_minute?}: renames a personal token, gives it a new expiry from now, or changes its scope. */
   async function editToken(srv: NonNullable<typeof o.server>, body: string, lang: Lang): Promise<{ ok: true; id: string; client: string; expires: string }> {
     const p = parseJson(body);
     const keys = isPlain(p) ? Object.keys(p) : [];
     if (!isPlain(p) || typeof p.grant !== "string" || (p.name !== undefined && typeof p.name !== "string") || (p.days !== undefined && typeof p.days !== "number")
-      || keys.some((k) => k !== "grant" && k !== "name" && k !== "days")) {
-      throw new HttpError(400, `The body must be {"grant": "<id>", "name": "<app>", "days": <1-3650>} (name or days); nothing was changed.`);
+      || keys.some((k) => !["grant", "name", "days", "allow", "per_minute"].includes(k))) {
+      throw new HttpError(400, `The body must be {"grant": "<id>", "name": "<app>", "days": <1-3650>, "allow": "<rules>" ("" removes the scope), "per_minute": <n> or null}; nothing was changed.`);
     }
+    const limits = scopeFromBody(p, "changed");
     const store = srv.oauth?.store;
     if (!store) throw new HttpError(503, text(lang).storeDown.replace("{why}", storeDownReason(srv)));
     const r = await editPersonalToken(store, p.grant, {
       ...(p.name === undefined ? {} : { name: p.name as string }), ...(p.days === undefined ? {} : { days: p.days as number }),
+      ...(limits === undefined ? {} : { limits }),
     }, { where: "on the admin page", session: ADMIN_SESSION, audit: core.audit, log: core.log });
     if (!r.ok) throw new HttpError(r.cause === "bad_request" ? 400 : r.cause === "unknown_token" ? 404 : 503, r.message);
     return { ok: true, id: r.id, client: r.client, expires: local(r.expires) };

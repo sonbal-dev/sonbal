@@ -16,6 +16,7 @@
 // access() runs on every MCP request, so it does not write: it moves the grant's last_used in memory, and that reaches
 // the disk with the next write, at most 60 s later on a later access(), or on flush(). A crash can lose up to a minute
 // of last_used, nothing else.
+import type { TokenLimits } from "./scope.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
@@ -45,7 +46,8 @@ export interface OAuthClient { client_id: string; client_name?: string; redirect
  * A connection. `personal` marks a personal token: one access token the owner issued by hand for an app that cannot
  * sign in with OAuth (client_id "personal", no refresh token); `expires` is when it stops working.
  */
-export interface Grant { id: string; client_id: string; client_name?: string; scope: string; created: number; last_used: number; personal?: true; expires?: number }
+/** `limits`: a personal token's scope (design 2026-12-20-token-scope); none means no limit. */
+export interface Grant { id: string; client_id: string; client_name?: string; scope: string; created: number; last_used: number; personal?: true; expires?: number; limits?: TokenLimits }
 /** The client_id every personal token carries. */
 export const PERSONAL_CLIENT = "personal";
 /** How long a personal token may be issued for, in days. */
@@ -113,6 +115,9 @@ function asClient(v: unknown): StoredClient | undefined {
   return v as unknown as StoredClient;
 }
 
+const isLimits = (v: unknown): v is TokenLimits => isObj(v) && Array.isArray(v.allow) && v.allow.every(isStr)
+  && (v.per_minute === undefined || (isNum(v.per_minute) && Number.isInteger(v.per_minute) && v.per_minute > 0));
+
 function asGrant(v: unknown): StoredGrant | undefined {
   if (!isObj(v) || !isStr(v.id) || !isStr(v.client_id) || !optStr(v.client_name) || !isStr(v.scope)) return undefined;
   if (!isNum(v.created) || !isNum(v.last_used) || !isHashed(v.access) || !isHashed(v.refresh)) return undefined;
@@ -120,6 +125,7 @@ function asGrant(v: unknown): StoredGrant | undefined {
   if (v.prev_refresh !== undefined && !(isObj(v.prev_refresh) && isHash(v.prev_refresh.hash) && isNum(v.prev_refresh.rotated_at))) return undefined;
   if (v.personal !== undefined && v.personal !== true) return undefined;
   if (v.expires !== undefined) return undefined;
+  if (v.limits !== undefined && !isLimits(v.limits)) return undefined;
   return v as unknown as StoredGrant;
 }
 
@@ -133,6 +139,7 @@ function publicGrant(g: StoredGrant): Grant {
     created: g.created,
     last_used: g.last_used,
     ...(g.personal ? { personal: true as const, expires: g.access.expires } : {}),
+    ...(g.limits ? { limits: { allow: [...g.limits.allow], ...(g.limits.per_minute !== undefined ? { per_minute: g.limits.per_minute } : {}) } } : {}),
   };
 }
 
@@ -344,7 +351,7 @@ export class OAuthStore {
    * and no refresh token, for an app that calls /mcp with a fixed bearer token. It is a grant like any other: listed,
    * ended by revokeGrant, refused once it expires. Throws on a bad name or number of days; nothing is stored then.
    */
-  issuePersonal(name: string, days: number): { token: string; grant: Grant } {
+  issuePersonal(name: string, days: number, limits?: TokenLimits): { token: string; grant: Grant } {
     const label = typeof name === "string" ? name.trim() : "";
     if (label.length === 0 || label.length > PERSONAL_NAME_MAX) throw new Error(`A personal token needs a name of 1-${PERSONAL_NAME_MAX} characters.`);
     if (!Number.isInteger(days) || days < PERSONAL_DAYS.min || days > PERSONAL_DAYS.max) {
@@ -361,6 +368,7 @@ export class OAuthStore {
       access: { hash: this.remember(token), expires },
       refresh: { hash: this.hash(newValue()), expires },
       old_refresh: [],
+      ...(limits ? { limits } : {}),
     };
     this.grantMap.set(id, g);
     this.reindex();
@@ -372,10 +380,10 @@ export class OAuthStore {
    * Changes a personal token: `name` renames it, `days` sets a new expiry counted from now. The token value stays, so
    * the app keeps working. Throws for an unknown id, an OAuth grant, nothing to change, or a bad name or days.
    */
-  editPersonal(id: string, change: { name?: string; days?: number }): Grant {
+  editPersonal(id: string, change: { name?: string; days?: number; limits?: TokenLimits | null }): Grant {
     const g = this.grantMap.get(id);
     if (!g || !g.personal || this.grantExpired(g, this.clock.now())) throw new Error(`No personal token has the id ${JSON.stringify(String(id).slice(0, 100))}.`);
-    if (change.name === undefined && change.days === undefined) throw new Error("Give a new name or days; nothing was changed.");
+    if (change.name === undefined && change.days === undefined && change.limits === undefined) throw new Error("Give a new name, days or scope; nothing was changed.");
     const label = change.name === undefined ? undefined : String(change.name).trim();
     if (label !== undefined && (label.length === 0 || label.length > PERSONAL_NAME_MAX)) throw new Error(`A personal token needs a name of 1-${PERSONAL_NAME_MAX} characters.`);
     const d = change.days;
@@ -383,6 +391,9 @@ export class OAuthStore {
       throw new Error(`A personal token lasts ${PERSONAL_DAYS.min}-${PERSONAL_DAYS.max} whole days.`);
     }
     const next: StoredGrant = { ...g, ...(label === undefined ? {} : { client_name: label }) };
+    // null clears the scope (the token is unrestricted again); a value replaces it.
+    if (change.limits === null) delete next.limits;
+    else if (change.limits !== undefined) next.limits = change.limits;
     if (d !== undefined) {
       const expires = this.clock.now() + d * 86_400_000;
       next.access = { ...g.access, expires };

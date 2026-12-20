@@ -63,11 +63,27 @@ function elicitVia(core: Core, server: Server): NonNullable<SessionInfo["elicit"
   };
 }
 
+/**
+ * A scoped personal token's instructions (design 2026-12-20-token-scope): what it may call, in place of the full guide,
+ * whose connectors and tools it mostly may not reach.
+ */
+function scopedInstructions(session: Session): string | undefined {
+  const scope = session.scope?.get();
+  if (scope === undefined) return undefined;
+  const rules = [...scope.tools].filter((t) => t !== "get").sort()
+    .concat([...scope.paths].flatMap(([c, ps]) => ps.map((p) => `get ${c} ${p}`)));
+  return `${BRAND.product} calls web APIs with its owner's keys. This token has a scope: it only reads, and only this: `
+    + `${rules.join("; ")}${scope.per_minute !== undefined ? `; at most ${scope.per_minute} calls a minute` : ""}. `
+    + "batch({calls: [{tool, args}]}) runs up to 20 of these at once; use(name, {args}) runs one by name. Any other call answers "
+    + "ok: false with cause token_scope (rate_limited with retry_in_s over the limit). Answers carry source, endpoint and retrieved_at; "
+    + "a long answer comes in parts: call again with offset = page.next_offset.";
+}
+
 /** `keysOnHub`: this PC answers a session of its hub's on its own (the hub is out of reach); the keys are on the hub. */
 export function createMcpServer(core: Core, toolset: Toolset, session: Session, opts: { keysOnHub?: boolean } = {}): Server {
   const server = new Server(
     { name: BRAND.serverName, version: VERSION },
-    { capabilities: { tools: { listChanged: true } }, instructions: instructionsFor(core, opts) },
+    { capabilities: { tools: { listChanged: true } }, instructions: scopedInstructions(session) ?? instructionsFor(core, opts) },
   );
   session.server = server;
 

@@ -254,6 +254,21 @@ describe("remote MCP endpoint: bearer tokens", () => {
     await client.close();
   });
 
+  it("a scoped personal token over /mcp: allowed get runs, a path outside its scope is token_scope, tools/list is filtered, an edit applies at once", async () => {
+    const h = await hub();
+    const { token, grant } = h.store.issuePersonal("intraday-trend-app", 30, { allow: ["get echo2 /quotes/", "describe"], per_minute: 100 });
+    const { client } = await sdkClient(h, token);
+    expect(await callText(client, "get", { connector: "echo2", path: "/quotes/daily" })).toMatchObject({ ok: true });
+    expect(await callText(client, "get", { connector: "echo2", path: "/account/balance" })).toMatchObject({ ok: false, cause: "token_scope" });
+    expect(await callText(client, "send", { connector: "echo2", path: "/quotes/x", method: "POST" })).toMatchObject({ ok: false, cause: "token_scope" });
+    expect((await client.listTools()).tools.map((x) => x.name).sort()).toEqual(["batch", "describe", "get", "sequence", "use"]);
+    expect(client.getInstructions()).toContain("get echo2 /quotes/");
+    expect(client.getInstructions()).toContain("100 calls a minute");
+    h.store.editPersonal(grant.id, { limits: null });
+    expect(await callText(client, "get", { connector: "echo2", path: "/account/balance" })).toMatchObject({ ok: true });
+    await client.close();
+  });
+
   it("an unnamed client is labelled by its client_id", async () => {
     const h = await hub();
     const c = h.store.registerClient({ redirect_uris: [CALLBACK], kind: "dcr" });

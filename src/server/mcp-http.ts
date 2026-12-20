@@ -17,6 +17,7 @@
 // expired, PC detached) the sweep closes it. Sessions live in memory only, so after a restart the old id gets 404 and
 // the client initializes again (spec behaviour). At most 64 sessions: the 65th initialize closes the one idle longest.
 // A session with no request for 30 minutes is closed by the sweep.
+import { scopeOf, type ParsedScope, type TokenLimits } from "./oauth/scope.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -54,6 +55,8 @@ export interface SessionOwner {
   node?: { id: string; name: string; hub_url?: string };
   /** False once the owner ended (grant revoked or expired, PC detached): its sessions close. */
   live(): boolean;
+  /** A scoped personal token's limits, read at each call (undefined: no limit). */
+  scope?(): TokenLimits | undefined;
 }
 
 export interface McpSessionsOptions {
@@ -215,6 +218,20 @@ export function createMcpSessions(o: McpSessionsOptions): McpSessions {
       id: "", client: owner.label(), route: owner.route, capabilities: {},
       ...(owner.node ? { node: owner.node.id, pc: owner.node.name, ...(owner.node.hub_url ? { hubBase: owner.node.hub_url } : {}) } : {}),
     });
+    if (owner.scope) {
+      const read = owner.scope.bind(owner);
+      let last: { text: string; parsed: ParsedScope } | undefined;
+      session.scope = {
+        key: owner.key,
+        get: () => {
+          const l = read();
+          if (l === undefined) return undefined;
+          const text = JSON.stringify(l);
+          if (last?.text !== text) last = { text, parsed: scopeOf(l) };
+          return last.parsed;
+        },
+      };
+    }
     const e = {} as Entry;
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,
@@ -391,6 +408,7 @@ export function createRemoteMcp(o: RemoteMcpOptions): RemoteMcp {
     const { grant, client_id } = access;
     return pool.serve(req, res, {
       key: `grant:${grant}`, route: "remote", label: () => labelOf(grant, client_id), live: () => grantLive(grant),
+      scope: () => store.grants().find((g) => g.id === grant)?.limits,
     });
   }
 

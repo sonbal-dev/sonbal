@@ -247,6 +247,12 @@ describe("where: a filter that matches nothing, and conditions it does not know"
     const n = narrow({ ok: true, data: rows }, ["url", "nope"], { url: "~nothing" });
     expect(n.narrowed).toMatchObject({ returned: 0, missing_fields: ["nope"] });
   });
+  it("a dotted where key reaches into nested records, as fields does", () => {
+    const recs = [{ tool: "get", session: { client: "scope-test (personal)" } }, { tool: "find", session: { client: "Claude" } }];
+    const out = parse(render({ ok: true, data: recs }, { where: { "session.client": "~scope-test" }, fields: ["tool"], fmt: "json" }, r()));
+    expect(out.data).toEqual([{ tool: "get" }]);
+    expect(narrow({ ok: true, data: recs }, ["tool"], { "session.client": "claude" }).data).toEqual([{ tool: "find" }]);
+  });
   it("whereProblem names a condition given as an object, and passes values, lists and ~substrings", () => {
     expect(whereProblem({ url: "~pdf", tab: [1, 2], ok: true, none: null })).toBeUndefined();
     expect(whereProblem(undefined)).toBeUndefined();

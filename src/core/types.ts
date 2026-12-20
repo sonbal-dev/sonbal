@@ -9,6 +9,8 @@ export const CAUSES = [
   // Browser control (B1, design 5 section 11); the rest of that table arrives with the bundles that use it.
   "no_browser", "extension_outdated", "blocked_by_dialog", "needs_decision", "tab_not_owned", "unattachable", "paused_by_user",
   "local_file_blocked", "dialog_loop", "interstitial",
+  // A scoped personal token (design 2026-12-20-token-scope).
+  "token_scope",
   // Browser engines (B2).
   "engine_failed", "needs_user",
   // Secrets in pages (B3).

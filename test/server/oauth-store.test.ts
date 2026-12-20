@@ -420,7 +420,7 @@ describe("OAuthStore", () => {
     expect(s.access(token)).toMatchObject({ grant: grant.id });
     expect((await open()).grants()[0]).toMatchObject({ client_name: "Pickle phone", expires: clock.now() + 90 * DAY });
     expect(s.editPersonal(grant.id, { name: "P2" })).toMatchObject({ client_name: "P2", expires: clock.now() + 90 * DAY });
-    expect(() => s.editPersonal(grant.id, {})).toThrow(/name or days/);
+    expect(() => s.editPersonal(grant.id, {})).toThrow(/name, days or scope/);
     expect(() => s.editPersonal(grant.id, { days: 0 })).toThrow(/days/);
     expect(() => s.editPersonal("nope", { name: "x" })).toThrow(/No personal token/);
     const { client_id } = await connected();

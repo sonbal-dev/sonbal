@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.13 (2026-12-21)
+
+- New version notice: a hub or a standalone PC asks GitHub for the latest public release when it is used, at most once a day, and a tool answer carries one line a day when a newer release is out (and, on a hub, names attached PCs older than it). `status` shows it. `updates.check: false` turns the request off. An attached PC reports its version to the hub.
+- At the hub's limit of 64 MCP sessions, the app holding the most sessions gives one up. An app that opened a session for every message (Pickle) had pushed out other apps' sessions.
+- The daemon logs when its event loop was blocked for more than 2 seconds, with the sessions and requests it held.
+
 ## 0.1.12 (2026-12-21)
 
 - The travel MCP servers (Tineo, Otto, LetsFG, SlickTrip, trivago, Kiwi) list only their main search tools; find and use reach the rest. Their 220 tool definitions (about 520,000 characters) had pushed the tool list past what Claude apps load, which dropped some tools.

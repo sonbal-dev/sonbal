@@ -1,5 +1,6 @@
 // `doctor`: checks the things that make the tool fail, each answered ok or fix (with what to do). The daemon-side
 // facts arrive as input, so this file never starts or talks to the daemon itself.
+import type { UpdateInfo } from "../core/updates.js";
 import { randomBytes } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,6 +21,8 @@ export interface DoctorInput {
 }
 export interface DaemonStatus {
   daemon: { pid: number; version: string; build?: string; node: string; uptime_s: number; sessions: unknown[] };
+  /** The new version notice (a hub or a standalone PC). */
+  updates?: UpdateInfo;
   vault: { state: string; protection?: string; locked_reason?: string };
   connectors: { usable: number; total: number };
   config_errors: Array<{ line?: number; message: string; severity?: "warning" }>;

@@ -568,6 +568,13 @@ export class Toolset extends EventEmitter {
       // A tool may carry the hint in its own place already (the browser tools' runner): it is given once.
       if (!hints.includes(t.call.same.hint)) ran.env.hints = [...hints, t.call.same.hint];
     }
+    // The new version notice: a call is what starts the day's check, and the day's one line rides on an answer.
+    const updates = this.core.updates;
+    if (updates !== undefined) {
+      void updates.touch();
+      const line = ran.env.ok !== false ? updates.hint() : undefined;
+      if (line !== undefined) ran.env.hints = [...(Array.isArray(ran.env.hints) ? ran.env.hints : []), line];
+    }
     const env = this.withNotice(ran.env, t);
     const view = ran.view;
     // The kept answer to page: call_result pages the answer of the call it names (and says so, whatever that call was),

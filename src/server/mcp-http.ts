@@ -15,7 +15,7 @@
 // the pipe gives a local client. A session belongs to the owner that opened it (an OAuth grant, or an attached PC):
 // another owner's token on its id is answered as an unknown session (404), and once its owner ends (grant revoked or
 // expired, PC detached) the sweep closes it. Sessions live in memory only, so after a restart the old id gets 404 and
-// the client initializes again (spec behaviour). At most 64 sessions: the 65th initialize closes the one idle longest.
+// the client initializes again (spec behaviour). At most 64 sessions: the 65th initialize closes the one idle longest of the owner holding the most.
 // A session with no request for 30 minutes is closed by the sweep.
 import { scopeOf, type ParsedScope, type TokenLimits } from "./oauth/scope.js";
 import { randomUUID } from "node:crypto";
@@ -200,11 +200,19 @@ export function createMcpSessions(o: McpSessionsOptions): McpSessions {
     try { sweep(); } catch (e) { log.warn(`MCP session sweep failed: ${errorText(e)}`); }
   }, SWEEP_EVERY_MS);
 
-  /** Room for one more session: the one idle longest (preferring one with no request running) is closed. */
+  /**
+   * Room for one more session: the owner holding the most sessions gives one up, the one idle longest (preferring one
+   * with no request running). An app that opens a session for every message (Pickle, 2026-12-21) so loses its own,
+   * not another app's.
+   */
   function makeRoom(): void {
     while (entries.size >= MCP_SESSION_MAX) {
+      const held = new Map<string, number>();
+      for (const e of entries.values()) held.set(e.owner.key, (held.get(e.owner.key) ?? 0) + 1);
+      const most = Math.max(...held.values());
       let victim: Entry | undefined;
       for (const e of entries.values()) {
+        if (held.get(e.owner.key) !== most) continue;
         if (victim === undefined || (e.active === 0 && victim.active > 0)
           || ((e.active === 0) === (victim.active === 0) && e.lastUsed < victim.lastUsed)) victim = e;
       }

@@ -214,6 +214,7 @@ function table(): CliCommandTable {
           uptime_s: Math.max(0, Math.round((core.clock.now() - (daemon?.started ?? core.started)) / 1000)),
           sessions: (daemon?.sessions() ?? []).map((s) => ({ client: s.info.client, route: s.info.route })),
         },
+        ...(core.updates ? { updates: core.updates.info() } : {}),
         vault: { state: core.vault.state, protection: core.vault.protection, locked_reason: core.vault.lockedReason },
         config_errors: core.config.errors(),
         locks: core.locks.get(),

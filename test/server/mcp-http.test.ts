@@ -403,6 +403,20 @@ describe("remote MCP endpoint: limits", () => {
     expect((await ping(h, t.access, extra.id)).status).toBe(200);
   });
 
+  it("at the limit an app that opens many sessions loses its own, not another app's (Pickle opened one every few seconds)", async () => {
+    const h = await hub();
+    const quiet = h.token();
+    const busy = h.token();
+    const kept = await h.init(quiet.access);   // the longest idle of all
+    h.clock.advance(1000);
+    for (let i = 0; i < MCP_SESSION_MAX + 5; i++) {
+      expect((await h.init(busy.access)).res.status).toBe(200);
+      h.clock.advance(1000);
+    }
+    expect(h.sessions.size).toBe(MCP_SESSION_MAX);
+    expect((await ping(h, quiet.access, kept.id)).status).toBe(200);
+  });
+
   it("a session idle for 30 minutes is closed by the sweep; one used meanwhile stays", async () => {
     const h = await hub();
     const t = h.token();

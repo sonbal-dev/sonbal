@@ -13,7 +13,7 @@
 //   POST /node/audit        {records}: the PC's audit records of a standalone period, added once each under ids namespaced
 //                           by this PC, with origin: <PC name> (AuditLog.importRecords) -> {ok, added, skipped, invalid}
 //   POST /node/detach       {} -> {ok:true}: the calling PC leaves (its token is revoked and its stream closed; audited)
-//   POST /node/push         {kind:"capabilities", capabilities} replaces this PC's capability list; {kind:"login_hosts", domains}
+//   POST /node/push         {kind:"capabilities", capabilities, version?} replaces this PC's capability list (and version); {kind:"login_hosts", domains}
 //                           records the sites it signed in to (audited as node_push) -> {ok:true}
 // Any other `/node/*` path answers 404 once the token is checked.
 import { randomUUID } from "node:crypto";
@@ -277,7 +277,11 @@ export function createNodeRoutes(o: NodeRoutesOptions): NodeRoutes {
       if (!Array.isArray(c) || !c.every((x) => typeof x === "string") || c.length > CAPABILITIES_MAX || c.some((x: string) => x === "" || x.length > CAPABILITY_MAX)) {
         throw new Refused(400, `capabilities may list at most ${CAPABILITIES_MAX} entries of 1 to ${CAPABILITY_MAX} characters.`);
       }
-      store.seen(node.id, { capabilities: c as string[] });
+      const version: unknown = body.version;
+      if (version !== undefined && (typeof version !== "string" || !/^\d+\.\d+\.\d+[\w.+-]{0,20}$/.test(version))) {
+        throw new Refused(400, "version is a release number such as 0.1.12.");
+      }
+      store.seen(node.id, { capabilities: c as string[], ...(typeof version === "string" ? { version } : {}) });
       o.jobs.announceChange();   // the browser tools' list follows the PCs' capabilities
       await audit(node, "node_push", `this PC refreshed its capabilities (${c.length})`);
       return { ok: true };

@@ -38,7 +38,8 @@ import { attachedMode, hubUrl, listenAddress, noteVolumeKey, publicBase, serverM
 import { unavailableReason } from "../server/oauth/routes.js";
 import { OAuthStore } from "../server/oauth/store.js";
 import { OwnerAccount, setupCodeLine } from "../server/owner.js";
-import { PROTOCOL, VERSION } from "../version.js";
+import { BUILD, PROTOCOL, VERSION } from "../version.js";
+import { BRAND } from "../brand.js";
 import { findBrowser } from "../web/browser/find.js";
 import { restrictUmask } from "../web/browser/run-as.js";
 import { BrowserSession } from "../web/browser/session.js";
@@ -54,6 +55,8 @@ import { startHttp } from "./http.js";
 import { Lifecycle } from "./lifecycle.js";
 import { acquireLock, releaseLock } from "./lock.js";
 import { startControl } from "../web/control/sessions.js";
+import { watchStalls } from "./stall-watch.js";
+import { compareVersions, RELEASES_URL, UpdateCheck } from "../core/updates.js";
 import { closeOrphanSessions } from "../web/control/engines/agent-browser.js";
 import { ToolSessions } from "../web/control/tool-session.js";
 import { TabSiteSender } from "../web/control/site-fetch.js";
@@ -207,6 +210,23 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
       nodeUnavailable = unavailableReason(e);
       core.log.error(`attaching PCs is unavailable: ${errorText(e)}; it works again once the vault opens and the daemon restarts`);
     }
+  }
+  // The new version notice: a hub or a standalone PC asks; an attached PC's calls carry the hub's line.
+  if (!attached) {
+    core.updates = new UpdateCheck({
+      file: join(p.state, "update-check.json"), now: () => core.clock.now(), current: VERSION,
+      enabled: () => core.config.get().updates.check && BUILD !== "source",
+      log: core.log,
+      fetchLatest: async () => {
+        const r = await fetch(RELEASES_URL, { headers: { accept: "application/vnd.github+json", "user-agent": BRAND.product }, signal: AbortSignal.timeout(15_000) });
+        if (!r.ok) throw new Error(`GitHub answered HTTP ${r.status}`);
+        const j = await r.json() as { tag_name?: unknown; html_url?: unknown };
+        if (typeof j.tag_name !== "string") throw new Error("the answer had no tag_name");
+        core.log.info(`latest Sonbal release: ${j.tag_name} (this one is ${VERSION})`);
+        return { version: j.tag_name, url: typeof j.html_url === "string" ? j.html_url : "" };
+      },
+      ...(nodeStore ? { olderPcs: () => nodeStore.list().filter((n) => compareVersions(n.version, VERSION) < 0).map((n) => ({ name: n.name, version: n.version })) } : {}),
+    });
   }
   // Hub mode: the MCP sessions of /mcp (apps over OAuth) and /node/mcp (attached PCs), one pool with one set of limits.
   const mcpPool: McpSessions | undefined = hubMode ? createMcpSessions({ core, toolset, sessions, track: (w) => lifecycle.track(w) }) : undefined;
@@ -421,6 +441,13 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   writeState(p, state);
   lifecycle.start();   // idle time counts only once clients can find the daemon (no stale daemon.json on a quick idle exit)
   core.log.info(`daemon ${VERSION} listening (pid ${process.pid}, http port ${http.port})`);
+  const stopStallWatch = watchStalls({
+    now: () => Date.now(),
+    every: (fn, ms) => { const t = setInterval(fn, ms); t.unref(); return () => clearInterval(t); },
+    warn: (m) => core.log.warn(m),
+    snapshot: () => `${sessions.size} MCP sessions, ${lifecycle.inflight()} requests running, ${Math.round(process.memoryUsage().heapUsed / 1_048_576)} MB heap`,
+  });
+  process.once("exit", stopStallWatch);
   if (attached) {
     const base = hubUrl(core.config.get())!;
     /** The hub's public address, told at each greeting: `open_url` jobs may use it as well as hub.url. */
@@ -435,7 +462,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
       if (!l) return;
       const list = pcCapabilities(core);
       const key = [...list].sort().join(",");
-      void pushToHub(l, { kind: "capabilities", capabilities: list }).then(
+      void pushToHub(l, { kind: "capabilities", capabilities: list, version: VERSION }).then(
         () => { sentCapabilities = key; },
         (e: unknown) => { sentCapabilities = undefined; core.log.warn(`telling the hub what this PC can do failed: ${errorText(e)}`); },
       );

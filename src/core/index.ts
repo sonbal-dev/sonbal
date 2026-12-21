@@ -1,4 +1,5 @@
 // Core assembly: builds every core service on one home folder and wires them together.
+import type { UpdateCheck } from "./updates.js";
 import type { HubMcp } from "../server/mcp-remote.js";
 import { Plugins } from "../plugins/plugins.js";
 import { McpCatalog } from "../mcp-ext/catalog.js";
@@ -98,6 +99,8 @@ export interface Core {
   /** True when network.private_addresses is deny and the host resolves to a private or local address (same check as every send). */
   isPrivateHost(host: string): Promise<boolean>;
   log: Logger; pipeline: Pipeline; started: number; close(): Promise<void>;
+  /** The new version notice (a hub or a standalone PC, set by the daemon; unset in tests and on an attached PC). */
+  updates?: UpdateCheck;
   approvalWaitMs: number;   // one budget per trade call: the in-chat question and the admin-page wait together
   approvalProgressMs: number;   // how often a waiting trade call reports progress (when its request asked for it)
   /** Site rules for the web reader: built-in ones plus the user's `<home>/web/*.yaml`. */

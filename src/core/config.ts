@@ -85,6 +85,8 @@ export interface Config {
   calls: { budget: Record<string, { wait_s: number; answer_s: number }> };
   audit: { reads: "summary" | "full"; writes: "summary" | "full"; retention_days: number; /** writes (default): fsync records of changes at once, reads at most once a second; always: every record; batch: all at most once a second. */ fsync: "always" | "writes" | "batch" };
   tools: { exposure: "auto" | "all" | "core" };
+  /** check: ask the public repository for its latest release when used, at most once a day (a hub or a standalone PC). */
+  updates: { check: boolean };
   daemon: { idle_exit_minutes: number; always_on: boolean };
   /** block_requests: connectors and the web reader refuse this daemon's admin page (off: they may reach it). */
   admin: { port: number; block_requests: boolean };
@@ -118,6 +120,7 @@ export const DEFAULT_CONFIG: Config = {
   calls: { budget: { "claude-code": { wait_s: 90, answer_s: 170 }, codex: { wait_s: 90, answer_s: 170 }, default: { wait_s: 20, answer_s: 50 } } },
   audit: { reads: "summary", writes: "full", retention_days: 365, fsync: "writes" },
   tools: { exposure: "auto" },
+  updates: { check: true },
   daemon: { idle_exit_minutes: 30, always_on: false },
   admin: { port: 7662, block_requests: false },
   server: {
@@ -236,6 +239,7 @@ const makeSchema = (strict: boolean) => {
       retention_days: z.number().int().min(0).optional(), fsync: z.enum(["always", "writes", "batch"]).optional(),
     }),
     tools: section({ exposure: z.enum(["auto", "all", "core"]).optional() }),
+    updates: section({ check: z.boolean().optional() }),
     daemon: section({ idle_exit_minutes: z.number().positive().optional(), always_on: z.boolean().optional() }),
     admin: section({ port: z.number().int().min(1).max(65535).optional(), block_requests: z.boolean().optional() }),
     server: section({

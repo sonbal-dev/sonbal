@@ -53,7 +53,7 @@ export const PC_JOB_GRACE_MS = 15_000;
 export const NODE_PUSH_PATH = "/node/push";
 /** Where an attached PC sends the catalog of its external MCP servers (design 7 section 7); up to 4 MB. */
 export const NODE_MCP_CATALOG_PATH = "/node/mcp-catalog";
-export type NodePush = { kind: "capabilities"; capabilities: string[] } | { kind: "login_hosts"; domains: string[] };
+export type NodePush = { kind: "capabilities"; capabilities: string[]; version?: string } | { kind: "login_hosts"; domains: string[] };
 
 /** What a PC advertises when it can render pages (an extension is paired or a browser is found). */
 export const BROWSER_CAPABILITIES = ["browser.read", "browser.open"] as const;

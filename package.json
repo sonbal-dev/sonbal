@@ -1,6 +1,6 @@
 {
   "name": "sonbal",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Lets AI agents call APIs with your own keys, logins and network.",
   "type": "module",
   "license": "Apache-2.0",

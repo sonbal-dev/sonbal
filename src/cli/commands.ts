@@ -362,6 +362,9 @@ export function statusText(s: DaemonStatus, port?: number): string {
     `clients connected: ${d.sessions.length}`,
     ...(port ? [`admin page: http://127.0.0.1:${port}/ (\`${cli} open\` opens it signed in)`] : []),
   ];
+  const u = s.updates;
+  if (u?.newer) lines.push(`a newer release: ${u.latest} (this one is ${u.current})${u.url ? ` ${u.url}` : ""}`);
+  if (u?.older_pcs?.length) lines.push(`PCs older than this hub: ${u.older_pcs.map((x) => `${x.name} ${x.version}`).join(", ")}`);
   const locked = Object.keys(s.locks ?? {});
   if (locked.length) lines.push(`locked settings: ${locked.join(", ")}`);
   for (const e of s.config_errors) lines.push(`config ${e.severity === "warning" ? "warning" : "problem"}${e.line !== undefined ? ` (line ${e.line})` : ""}: ${e.message}`);

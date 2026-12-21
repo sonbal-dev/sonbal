@@ -147,6 +147,14 @@ describe("authentication", () => {
     expect(log).toHaveLength(1);
   });
 
+  it("POST /node/push capabilities may carry the PC's version, which replaces the one from pairing", async () => {
+    const h = await hub();
+    const p = await h.pairOne();
+    expect((await h.req("POST", "/node/push", { token: p.device_token, json: { kind: "capabilities", capabilities: ["notify"], version: "0.1.9" } })).status).toBe(200);
+    expect(h.store.list().find((n) => n.id === p.node_id)!.version).toBe("0.1.9");
+    expect((await h.req("POST", "/node/push", { token: p.device_token, json: { kind: "capabilities", capabilities: ["notify"], version: "x".repeat(40) } })).status).toBe(400);
+  });
+
   it("POST /node/push login_hosts records the domains for that node", async () => {
     const h = await hub();
     const p = await h.pairOne();

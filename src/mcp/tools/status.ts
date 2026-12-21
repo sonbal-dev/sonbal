@@ -37,6 +37,7 @@ export function statusTool(core: Core, daemon: DaemonInfo, toolset: Toolset): To
                 client: s.info.client, route: s.info.route, capabilities: s.info.capabilities, ...(s.info.shim ? { shim: s.info.shim } : {}),
               })),
             },
+            ...(core.updates ? { updates: core.updates.info() } : {}),
             vault: { state: core.vault.state, protection: core.vault.protection, locked_reason: core.vault.lockedReason },
             config_errors: core.config.errors(),
             locks: core.locks.get(),

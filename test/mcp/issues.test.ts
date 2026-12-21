@@ -91,6 +91,20 @@ describe("issueReport", () => {
       .toEqual([[["usage", 1], ["usage", 1]], [["sonbal", 1]], [["provider", 1]], [["setup", 1]], [["usage", 3]]]);
   });
 
+  it("a scoped token's refusal is the caller's, not Sonbal's", () => {
+    const r = issueReport([rec({ id: "k1", tool: "get", connector: "kis", result: { ok: false, cause: "token_scope", error: "get on kis /uapi/x is not in this token's scope; nothing was sent" } })], "a", "b");
+    expect(r.by_category).toEqual({ usage: 1, sonbal: 0, provider: 0, setup: 0 });
+  });
+
+  it("a batch whose every item failed is not counted again: its items are recorded on their own", () => {
+    const r = issueReport([
+      rec({ id: "i1", tool: "get", connector: "kis", result: { ok: false, cause: "bad_request", error: "bad path" } }),
+      rec({ id: "b1", tool: "batch", result: { ok: false, cause: "bad_request", error: "Every call failed; see data[]." } }),
+    ], "a", "b");
+    expect(r.failed).toBe(1);
+    expect(r.failures.map((g) => g.tool)).toEqual(["get"]);
+  });
+
   it("slow groups carry call count and percentiles", () => {
     const r = issueReport(Array.from({ length: 20 }, (_, i) => rec({ id: `t${i}`, tool: "read_url", result: { ok: true, elapsed_ms: i === 19 ? SLOW_MS * 2 : (i + 1) * 100 } })), "a", "b");
     expect(r.slow).toEqual([expect.objectContaining({ tool: "read_url", count: 1, calls: 20, p50_ms: 1000, p95_ms: 1900, max_ms: SLOW_MS * 2, example_id: "t19" })]);

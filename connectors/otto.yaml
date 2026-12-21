@@ -6,7 +6,8 @@ category: travel
 docs: https://www.ottotheagent.com
 transport: http
 url: https://api.ottotheagent.com/mcp
-list: ["*"]
+# The main search tools are listed; find and use reach every other tool of the server.
+list: ["search_flights", "search_hotels", "get_bookings"]
 notes: "Otto's MCP server, signed in with the user's Otto account (oauth_connect): flight and hotel search, room rates, booking and the user's bookings. Booking tools spend the user's money: run them only when the user asks for that booking, after showing the price."
 limits:
   enforce: "5/s"

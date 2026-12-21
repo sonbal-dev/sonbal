@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.12 (2026-12-21)
+
+- The travel MCP servers (Tineo, Otto, LetsFG, SlickTrip, trivago, Kiwi) list only their main search tools; find and use reach the rest. Their 220 tool definitions (about 520,000 characters) had pushed the tool list past what Claude apps load, which dropped some tools.
+- The issues report counts a scoped token's refusal (`token_scope`) as usage, not a Sonbal problem, and no longer counts a batch whose every item failed on top of those items.
+- A malformed `{{secret:...}}` placeholder is named in the refusal, with the form it needs (`<site>.<field>`).
+
 ## 0.1.11 (2026-12-21)
 
 - A call that must fit several limits (connector, group, API) checks them all before taking a slot in any: a refusal by one no longer uses up a slot of another (a daily budget lost nothing).

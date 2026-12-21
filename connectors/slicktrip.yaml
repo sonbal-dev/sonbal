@@ -6,7 +6,8 @@ category: travel
 docs: https://slicktrip.com
 transport: http
 url: https://mcp.slicktrip.com/mcp
-list: ["*"]
+# The main search tools are listed; find and use reach every other tool of the server.
+list: ["search_flights", "search_hotels", "price_calendar"]
 notes: "SlickTrip's MCP server, signed in with the user's SlickTrip account (oauth_connect): flight search with flexible dates and multi-city, return-flight pairing, price calendar, hotel search, seat availability, and price-drop alerts (track_flight, track_hotel, bucket lists). Prices are USD unless currency is given (USD, CAD, EUR, GBP, ILS, INR, JPY)."
 limits:
   enforce: "5/s"

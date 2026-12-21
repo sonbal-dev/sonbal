@@ -69,6 +69,11 @@ describe("resolveText", () => {
     expect(e.message).toContain("malformed secret placeholder");
     expect(err(() => resolveText("{{secret:demo.password", deps)).cause).toBe("bad_request");
   });
+  it("names the near miss and the form it needs (a one-part name is the usual one)", () => {
+    const m = err(() => resolveText("id {{secret:naver}} pw", deps)).message;
+    expect(m).toContain('"{{secret:naver}}"');
+    expect(m).toContain("{{secret:<site>.<field>}}");
+  });
   it("a totp field becomes the RFC code", () => {
     const r = resolveText("{{secret:demo.totp}}", deps);
     expect(r.text()).toBe("287082");   // RFC 6238 appendix B, T=59, SHA1, 6 digits

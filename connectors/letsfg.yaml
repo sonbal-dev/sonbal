@@ -6,7 +6,8 @@ category: travel
 docs: https://letsfg.co
 transport: http
 url: https://letsfg.co/mcp
-list: ["*"]
+# The main search tools are listed; find and use reach every other tool of the server.
+list: ["search_flights", "search_hotels", "find_deals"]
 notes: "LetsFG's MCP server, signed in with the user's LetsFG account (oauth_connect): flight and hotel search across airlines and hotel sites, destination ideas, and booking on the user's behalf. Booking and payment tools spend the user's money: run them only when the user asks for that booking, after showing the price."
 limits:
   enforce: "5/s"

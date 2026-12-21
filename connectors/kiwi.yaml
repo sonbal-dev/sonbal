@@ -6,7 +6,8 @@ category: travel
 docs: https://www.kiwi.com
 transport: http
 url: https://mcp.kiwi.com/
-list: ["*"]
+# The main search tools are listed; find and use reach every other tool of the server.
+list: ["search-flight"]
 notes: "Kiwi.com's own MCP server, no key: flight search (one way or return, flexible dates, cabin, passengers, stops, times) with prices and booking links. Dates are dd/mm/yyyy; pass currency: KRW and locale: ko for Korean users. Prices change; booking happens on kiwi.com."
 limits:
   enforce: "5/s"

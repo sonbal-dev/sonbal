@@ -21,7 +21,7 @@ const CATEGORY: Partial<Record<Cause, IssueCategory>> = {
   not_configured: "setup", vault_locked: "setup", secret_scope: "setup", secret_not_found: "setup", no_browser: "setup",
   extension_outdated: "setup", node_unavailable: "setup", paused_by_user: "setup", quiet_mode: "setup",
   bad_request: "usage", tab_not_owned: "usage", blocked_by_policy: "usage", local_file_blocked: "usage",
-  origin_mismatch: "usage", blocked_by_dialog: "usage", unattachable: "usage",
+  origin_mismatch: "usage", blocked_by_dialog: "usage", unattachable: "usage", token_scope: "usage",
   plugin_error: "sonbal", outcome_unknown: "sonbal", not_executed: "sonbal", engine_failed: "sonbal",
   dialog_loop: "sonbal",
 };
@@ -170,7 +170,9 @@ export function issueReport(records: readonly AuditRecord[], since: string, unti
     if (r.late) late++;
     if (r.same_as !== undefined) repeated++;
     const res = r.result;
-    if (res?.ok === false && !(res.cause !== undefined && NORMAL.has(res.cause))) {
+    // A batch whose every item failed: its items are recorded on their own, so the batch is not counted again.
+    const batchSummary = tool === "batch" && res?.ok === false && /^Every call failed/.test(res.error ?? "");
+    if (res?.ok === false && !batchSummary && !(res.cause !== undefined && NORMAL.has(res.cause))) {
       failed++;
       const category = categoryOf(res.cause, res.http_status, tool, res.error);
       by_category[category]++;

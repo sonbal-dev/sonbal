@@ -6,7 +6,8 @@ category: travel
 docs: https://www.trivago.com
 transport: http
 url: https://mcp.trivago.com/mcp
-list: ["*"]
+# The main search tools are listed; find and use reach every other tool of the server.
+list: ["trivago-accommodation-radius-search", "trivago-accommodation-search"]
 notes: "trivago's own MCP server, no key: hotel search around coordinates (radius search, preferred) or by name, with prices from many booking sites, and monthly price trends of a destination. Pass country: KR, currency: KRW, language: KO_KR for Korean users. Prices change; booking happens on the provider's site."
 limits:
   enforce: "5/s"

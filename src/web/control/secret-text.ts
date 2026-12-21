@@ -83,7 +83,13 @@ export interface ResolveDeps {
 /** Resolves every placeholder in `text`; throws (resolving nothing for the caller) at the first one that cannot be. */
 export function resolveText(text: string, deps: ResolveDeps): ResolvedText {
   const stripped = text.replace(PLACEHOLDER, "");
-  if (hasPlaceholder(stripped)) throw new SonbalError("bad_request", "malformed secret placeholder: write {{secret:<name>}} with no spaces, e.g. {{secret:mysite.password}}");
+  const miss = LOOSE_START.exec(stripped);
+  if (miss) {
+    const from = stripped.slice(miss.index);
+    const end = from.indexOf("}}");
+    const shown = end >= 0 && end < 80 ? from.slice(0, end + 2) : `${from.slice(0, 40)}...`;
+    throw new SonbalError("bad_request", `malformed secret placeholder "${shown}": write {{secret:<site>.<field>}} (two or three parts of letters, digits, _ or -, joined by dots, no spaces), e.g. {{secret:mysite.password}}`);
+  }
   const parts: Part[] = [];
   let at = 0;
   for (const m of text.matchAll(PLACEHOLDER)) {

@@ -6,7 +6,8 @@ category: travel
 docs: https://tineo.ai
 transport: http
 url: https://api.tineo.ai/mcp/claude
-list: ["*"]
+# The main search tools are listed; find and use reach every other tool of the server.
+list: ["search_flight_prices", "search_hotels", "trips_list", "trip_details", "flight_status_lookup"]
 notes: "Tineo's MCP server, signed in with the user's Tineo account (oauth_connect): the user's trips and itineraries (flights, hotels, activities, checklists, expenses, sharing), importing bookings, flight status, hotel and Google Flights price search, Airbnb search, attractions, tours, weather and packing lists."
 limits:
   enforce: "5/s"

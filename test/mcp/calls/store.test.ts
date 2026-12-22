@@ -211,7 +211,9 @@ describe("resent requests", () => {
     expect(r.runs.wr).toBe(1);
     await tick(40_000);
     expect(parsed(await first).call_id).toBe(id);
-    expect(parsed(await r.toolset.call("call_result", { call_id: id }, r.ctx(s))).cause).toBe("still_running");
+    const asked = r.toolset.call("call_result", { call_id: id }, r.ctx(s));
+    await tick(20_000);
+    expect(parsed(await asked).cause).toBe("still_running");
   });
 
   it("a resent write that finished gets its result; the handler ran once", async () => {

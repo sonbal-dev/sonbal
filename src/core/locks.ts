@@ -10,6 +10,7 @@ export const LOCKABLE: Readonly<Record<string, string>> = Object.freeze({
   "policy.secret_scope": "confirm",
   "policy.plugin_sandbox": "on",
   "policy.secret_set_tool": "off",
+  "filters.edit": "owner",
   "files.save": "listed",
   "network.private_addresses": "deny",
   "audit.reads": "full",

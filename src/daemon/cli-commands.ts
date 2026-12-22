@@ -308,6 +308,7 @@ function table(): CliCommandTable {
       const id = text(a, "connector");
       // The CLI is the user's own: full sessions. With trades waiting, `open` lands on the approvals page.
       if (id === undefined) return { url: core.approvals.pending().length > 0 ? links.approvalUrl() : links.adminUrl() };
+      if (id === "allow" && links.allowUrl !== undefined) return { url: links.allowUrl() };
       connectorOf(core, id);
       const account = text(a, "account");
       return { url: links.secretUrl(id, account, undefined, { full: true }) };

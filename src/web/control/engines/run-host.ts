@@ -25,7 +25,7 @@ import { ensureModule, PLAYWRIGHT_CORE } from "../../../core/modules.js";
 import { CAUSES, SonbalError, type Cause } from "../../../core/types.js";
 import type { EnvelopeImage } from "../../../mcp/toolset.js";
 import { permissionFlag } from "../../convert/hwp5.js";
-import { localPathNextSteps, localPathRefusalOf, normalPath, pathComparers, REAL_FS, resolveLocalPath, type LocalFileRule } from "../local-files.js";
+import { localPathNextSteps, localPathRefusalOf, normalPath, ownHosts, pathComparers, REAL_FS, resolveLocalPath, type LocalFileRule } from "../local-files.js";
 import { isInputStep } from "../autofill.js";
 import type { RunningCall } from "../queue.js";
 import type { EngineProc, ToolSession } from "../tool-session.js";
@@ -142,6 +142,8 @@ export function sandboxFilesDirs(dirs: readonly string[], o: { home: string; wor
         case "tilde": why = "it starts with ~ (not expanded; give the full path)"; break;
         case "empty": why = "it is empty"; break;
         case "file_url": why = "it is a file: address (give the folder's path)"; break;
+        // Whatever browser.network_files says: a share may be this computer's own disk, home and all, under another name.
+        case "network": case "own_share": why = "it is on a network share, which the sandbox does not read"; break;
         case "odd_form": case "unresolvable": why = `it is ${r.reason}`; break;
         case "protected": case "upload_dirs": case "missing": case "not_a_file": case "unreadable": case undefined: break;
       }
@@ -186,7 +188,7 @@ function fileRuleOf(core: Pick<Core, "paths" | "config">): LocalFileRule {
   const cfg = core.config.get().browser;
   const masterKeyFile = masterKeyFilePath();
   return {
-    home: core.paths.home, workspace: core.paths.workspace, uploadDirs: cfg.upload_dirs, fileUrls: cfg.file_urls,
+    home: core.paths.home, workspace: core.paths.workspace, uploadDirs: cfg.upload_dirs, fileUrls: cfg.file_urls, networkFiles: cfg.network_files, ownHosts,
     platform: process.platform, fs: REAL_FS, ...(masterKeyFile ? { masterKeyFile } : {}),
   };
 }
@@ -307,6 +309,16 @@ interface Active {
   reject(e: unknown): void;
   timers: NodeJS.Timeout[];
   offSignal(): void;
+}
+
+/** Playwright colours its call log for a terminal. */
+const ANSI = /\u001b\[[0-9;]*m/g;
+/** The way out of the mistakes that come up again and again. */
+function whatToDo(message: string): string | undefined {
+  const global = /^(document|window|location|localStorage|innerWidth|devicePixelRatio|getComputedStyle) is not defined/.exec(message)?.[1];
+  if (global !== undefined) return `The code runs in Node, not in the page: read ${global} inside page.evaluate(() => ...).`;
+  if (/Execution context was destroyed/.test(message)) return "The page moved on while it was being read: wait for the new page first (page.waitForLoadState or a locator of it), then read. What the page was sent before that may have gone through.";
+  return undefined;
 }
 
 const engineFailed = (message: string, extra: Record<string, unknown> = {}): SonbalError => new SonbalError("engine_failed", message, { retry: true, ...extra });
@@ -561,13 +573,13 @@ export class RunHost implements EngineProc {
   /** A failure of the code itself: a Sonbal cause stays it; anything else is engine_failed with the error's own name and message. */
   private codeError(e: RunError | undefined, rec: ChildRec): SonbalError {
     const name = e?.name ?? "Error";
-    const message = this.mask(e?.message ?? "the code failed");
+    const message = this.mask(e?.message ?? "the code failed").replace(ANSI, "");
     if (e?.cause !== undefined && (CAUSES as readonly string[]).includes(e.cause)) {
       return new SonbalError(e.cause as Cause, message, e.next_steps ? { next_steps: e.next_steps.map((s) => this.mask(s)) } : {});
     }
     return new SonbalError("engine_failed", `${name}: ${message}`, {
       retry: name === "TimeoutError", error_name: name, ...(e?.stack ? { stack: this.mask(e.stack) } : {}), stderr_tail: this.tail(rec),
-      next_steps: ["The code threw: fix it and call again (the error is the code's own, from Playwright or the page)."],
+      next_steps: [whatToDo(message) ?? "The code threw: fix it and call again (the error is the code's own, from Playwright or the page)."],
     });
   }
 

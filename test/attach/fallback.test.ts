@@ -49,6 +49,22 @@ describe("Fallback state file", () => {
   const make = (core: Core, onRepair?: (r: StateRepair) => void): Fallback =>
     new Fallback({ paths: core.paths, clock: core.clock, audit: core.audit, upload: async (r) => ({ added: r.length, skipped: 0 }), ...(onRepair ? { onRepair } : {}) });
 
+  it("tries a hub that just went away every 5 s, and every 30 s after five minutes; anew the next time", async () => {
+    const clock = fakeClock();
+    const core = await testCore({ clock }); cleanup.push(() => core.close());
+    const f = make(core);
+    expect(f.retryCapS()).toBeUndefined();
+    f.enter("ECONNREFUSED");
+    expect(f.retryCapS()).toBe(5);
+    clock.advance(4 * 60_000);
+    f.enter("ECONNRESET");   // still the same absence
+    clock.advance(61_000);
+    expect(f.retryCapS()).toBe(30);
+    await f.leave();
+    f.enter("ECONNREFUSED");
+    expect(f.retryCapS()).toBe(5);
+  });
+
   it("writes go through writeDurable", async () => {
     const core = await testCore(); cleanup.push(() => core.close());
     make(core).enter("ECONNREFUSED");

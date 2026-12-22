@@ -19,7 +19,7 @@ describe("lock store", () => {
   it("lists the lockable keys with their strict values", () => {
     expect(LOCKABLE).toEqual({
       "policy.writes": "deny", "policy.extensions": "confirm", "policy.secret_scope": "confirm", "policy.plugin_sandbox": "on",
-      "policy.secret_set_tool": "off", "files.save": "listed", "network.private_addresses": "deny", "audit.reads": "full", "audit.writes": "full",
+      "policy.secret_set_tool": "off", "filters.edit": "owner", "files.save": "listed", "network.private_addresses": "deny", "audit.reads": "full", "audit.writes": "full",
     });
   });
 

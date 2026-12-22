@@ -33,6 +33,7 @@ const KEYS: Record<string, Record<string, string>> = {
   massive: { api_key: "fakeMassiveApiKey0001" },
   nasdaq: { api_key: "fakeNasdaqDataLink001" },
   naver: { client_id: "fakeNaverClientId0001", client_secret: "fakeNaverSecret00001" },
+  openrouter: { api_key: "sk-or-fakeOpenRouter01" },
   opendart: { api_key: "fakeOpenDartKey000001" },
   seoul: { api_key: "fakeSeoulOpenApiKey01", subway_key: "fakeSeoulSubwayKey0001" },
   gyeonggi: { api_key: "fakeGyeonggiApiKey0001" },
@@ -108,7 +109,7 @@ describe("built-in catalog: loading", () => {
     const want: Record<string, string> = {
       alphavantage: "ALPHAVANTAGE_API_KEY", bea: "BEA_API_KEY", bls: "BLS_API_KEY", cmc: "CMC_API_KEY", coingecko: "COINGECKO_API_KEY",
       datagokr: "DATAGOKR_SERVICE_KEY_DECODED", dbnomics: "DBNOMICS_API_KEY", ecos: "ECOS_API_KEY", finnhub: "FINNHUB_API_KEY",
-      krx: "KRX_API_KEY", massive: "MASSIVE_API_KEY", nasdaq: "NASDAQ_DATA_LINK_API_KEY", opendart: "OPENDART_API_KEY",
+      krx: "KRX_API_KEY", massive: "MASSIVE_API_KEY", nasdaq: "NASDAQ_DATA_LINK_API_KEY", opendart: "OPENDART_API_KEY", openrouter: "OPENROUTER_API_KEY",
       tiingo: "TIINGO_API_KEY", twelvedata: "TWELVEDATA_API_KEY",
       indexgo: "INDEXGO_API_KEY", kakao: "KAKAO_REST_API_KEY", kosis: "KOSIS_API_KEY", naver: "NAVER_CLIENT_SECRET",
       seoul: "SEOUL_API_KEY", gyeonggi: "GYEONGGI_API_KEY", rone: "RONE_API_KEY", law: "LAW_OC", culture: "CULTURE_API_KEY", eshare: "ESHARE_API_KEY", seibro: "SEIBRO_API_KEY", skopenapi: "SK_OPENAPI_APP_KEY",
@@ -128,7 +129,9 @@ describe.each(CATALOG)("built-in catalog connector %s", (id) => {
     const KEYED = ["upbit", "bithumb", "okx", "bybit", "gateio", "hyperliquid"];
     // Tools on sign-in paths (oauth2.paths) need the user's sign-in: test/connectors/oauth.test.ts covers them.
     const signIn = new Set((loaded.def.tools ?? []).filter((t) => oauthApplies(loaded.def.oauth2, t.request.path.split("?")[0]!)).map((t) => t.name));
-    const tools = Object.entries(loaded.module.tools ?? {}).filter(([name]) => !(KEYED.includes(id) && PRIVATE.has(name)) && !signIn.has(name));
+    // Declared writes (openrouter_chat) are no reads; their request shape has its own test.
+    const writes = new Set((loaded.def.tools ?? []).filter((t) => t.effect !== undefined && t.effect !== "read").map((t) => t.name));
+    const tools = Object.entries(loaded.module.tools ?? {}).filter(([name]) => !(KEYED.includes(id) && PRIVATE.has(name)) && !signIn.has(name) && !writes.has(name));
     const runs: Array<{ label: string; run: () => Promise<Record<string, unknown>> }> = tools.map(([name, t]) => ({
       label: `${id}_${name}`, run: () => t.handler(sampleArgs(t.input), c.pipeline.context(id, undefined, GET)),
     }));
@@ -218,6 +221,31 @@ describe("built-in catalog: request shapes", () => {
     expect(r.url.searchParams.get("registrationkey")).toBe(key("bls", "api_key"));
     expect(r.url.searchParams.get("startyear")).toBe("2024");
     expect(env.data).toEqual([{ year: "2026", period: "M10", value: "1" }]);
+  });
+
+  it("openrouter: decide sends the state and questions as given; chat is one write without the options left out", async () => {
+    const c = await core({ secrets: secretsOf("openrouter"), respond: () => ({ status: 200, json: { id: "gen-1", answers: {}, usage: { cost: 0.00001 } } }) });
+    const tools = c.registry.get("openrouter")!.module.tools!;
+    const questions = { ad: { type: "noul", instructions: "광고인가?" }, urgency: { type: "score", instructions: "?", criteria: ["low", "high"] } };
+    const d = await tools.decide!.handler({ state: "지금 구매하세요", questions, model: "typesafe/jev-1.16" }, c.pipeline.context("openrouter", undefined, GET));
+    expect(d).toMatchObject({ ok: true, effect: "read" });
+    expect(c.requests[0]!.url.pathname).toBe("/api/v1/decisions");
+    expect(JSON.parse(c.requests[0]!.body!)).toEqual({ model: "typesafe/jev-1.16", state: "지금 구매하세요", questions });
+    expect(carries(c.requests[0]!, key("openrouter", "api_key"))).toEqual(["header:authorization"]);
+    const messages = [{ role: "user", content: "hi" }];
+    const m = await tools.chat!.handler({ model: "a/b", messages, max_tokens: 50 }, c.pipeline.context("openrouter", undefined, SEND));
+    expect(m).toMatchObject({ ok: true, effect: "write" });
+    expect(JSON.parse(c.requests[1]!.body!)).toEqual({ model: "a/b", messages, max_tokens: 50 });
+  });
+
+  it("openrouter: usage keeps the key's object; chat leaves out the encrypted reasoning blocks and keeps the rest", async () => {
+    const answer = { id: "gen-2", choices: [{ index: 0, message: { role: "assistant", content: "136", reasoning_details: [{ type: "reasoning.encrypted", data: "gAAAA" }] } }], usage: { cost: 0.00002 } };
+    const c = await core({ secrets: secretsOf("openrouter"), respond: (r) => ({ status: 200, json: r.url.pathname.endsWith("/key") ? { data: { usage: 1.5, limit: null } } : answer }) });
+    const tools = c.registry.get("openrouter")!.module.tools!;
+    const u = await tools.usage!.handler({}, c.pipeline.context("openrouter", undefined, GET));
+    expect(u).toMatchObject({ ok: true, data: { data: { usage: 1.5, limit: null } } });
+    const m = await tools.chat!.handler({ model: "a/b", messages: [] }, c.pipeline.context("openrouter", undefined, SEND));
+    expect(m.data).toEqual({ id: "gen-2", choices: [{ index: 0, message: { role: "assistant", content: "136" } }], usage: { cost: 0.00002 } });
   });
 
   it("cmc: X-CMC_PRO_API_KEY header only", async () => {
@@ -473,6 +501,7 @@ describe("built-in catalog: HTTP-200 errors", () => {
     ["finnhub", "/api/v1/quote", { status: 200, json: { error: "You don't have access to this resource." } }, /Finnhub: You don't have access/],
     ["massive", "/v1/marketstatus/now", { status: 200, json: { status: "NOT_AUTHORIZED", message: "Your plan doesn't include this data timeframe" } }, /Massive NOT_AUTHORIZED: Your plan/],
     ["opendart", "/api/list.json", { status: 200, json: { status: "013", message: "no data" } }, /OpenDART 013: no data/],
+    ["openrouter", "/api/v1/key", { status: 200, json: { error: { code: 402, message: "Insufficient credits" } } }, /OpenRouter 402: Insufficient credits/],
     ["tiingo", "/api/test", { status: 200, json: { detail: "Invalid token." } }, /Tiingo: Invalid token/],
     ["twelvedata", "/quote", { status: 200, json: { status: "error", code: 400, message: "symbol not found" } }, /Twelve Data 400: symbol not found/],
     ["worldbank", "/v2/country/XX/indicator/NOPE", { status: 200, json: [{ message: [{ id: "120", key: "Invalid value" }] }] }, /World Bank: .*Invalid value/],
@@ -506,8 +535,10 @@ describe("built-in catalog: HTTP-200 errors", () => {
 });
 
 describe("built-in catalog: effects", () => {
+  // One core for all: classifying reads the definitions only, and a core for each of the connectors took 20 s on a busy PC.
+  let shared: ReturnType<typeof core> | undefined;
   const classify = async (id: string, method: string, path: string) => {
-    const c = await core();
+    const c = await (shared ??= core());
     const origin = Object.values(c.registry.get(id)!.def.hosts)[0]!;
     return c.effects.classify({ origin, method, path, connector: id }).effect;
   };
@@ -515,6 +546,12 @@ describe("built-in catalog: effects", () => {
   it("reads with GET everywhere, and hyperliquid POST /info is a read", async () => {
     for (const id of CATALOG) expect(await classify(id, "GET", "/anything"), id).toBe("read");
     expect(await classify("hyperliquid", "POST", "/info")).toBe("read");
+  });
+
+  it("openrouter: calls that only compute are reads, charged generations are writes, buying credits waits for approval", async () => {
+    for (const p of ["decisions", "embeddings", "rerank"]) expect(await classify("openrouter", "POST", `/api/v1/${p}`), p).toBe("read");
+    for (const p of ["chat/completions", "responses", "messages", "images", "videos", "keys"]) expect(await classify("openrouter", "POST", `/api/v1/${p}`), p).toBe("write");
+    expect(await classify("openrouter", "POST", "/api/v1/credits/purchases")).toBe("trade");
   });
 
   it("only the exchanges' real order paths are trades", async () => {

@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { CallQueue } from "../../../src/core/calls.js";
-import { interstitialType, localFileBlocked, REAL_FS, type WarningPassHook } from "../../../src/web/control/guards.js";
+import { interstitialType, localFileBlocked, localFileRefusal, REAL_FS, type WarningPassHook } from "../../../src/web/control/guards.js";
 import { SessionQueue } from "../../../src/web/control/queue.js";
 import { ClientConn } from "../../../src/web/control/relay.js";
 import type { ControlSession, SessionKey } from "../../../src/web/control/session.js";
@@ -213,6 +213,27 @@ describe("localFileBlocked on Windows fails closed on forms Windows reads in oth
       "file:///C:/Users/u/docs/key.txt.",
       "file://[bad/x",
     ]) expect(localFileBlocked(url, win), url).toBe(true);
+  });
+
+  it("network folders: those of the home network by default, of any server or none as set; never this computer or a Sonbal home by such a name", () => {
+    const net = { ...win, networkFiles: "private" as const, ownHosts: () => ["MAIN", "192.168.0.7"] };
+    for (const u of ["file://192.168.0.9/Plex/%EC%98%81%EC%83%81.html", "file:////nas/share/a.html", "file://nas.local/share/a.html"]) expect(localFileRefusal(u, net), u).toBeUndefined();
+    for (const u of ["file://files.example.com/x/a.html", "file://8.8.8.8/x/a.html", "file:////files.example.com@SSL/x/a.html"]) {
+      expect(localFileRefusal(u, net), u).toMatchObject({ kind: "network", setting: "browser.network_files" });
+      expect(localFileRefusal(u, { ...net, networkFiles: "any" }), u).toBeUndefined();
+    }
+    expect(localFileRefusal("file://192.168.0.9/Plex/a.html", { ...net, networkFiles: "off" })).toMatchObject({ setting: "browser.network_files" });
+    expect(localFileRefusal("file://192.168.0.9/Plex/a.html", { ...net, fileUrls: "deny" })).toMatchObject({ setting: "browser.file_urls" });
+    for (const u of ["file://main/C$/Users/u/a.txt", "file://main.lan/Users/a.txt", "file://192.168.0.7/C$/a.txt", "file://127.0.0.1/C$/a.txt", "file:////2130706433/C$/a.txt",
+      "file://nas/x/.sonbal/vault/v.json", "file://nas/x/master.key", "file:////./C:/a.txt", "file:////./C:/Users/u/.sonbal/vault/v.json", "file:////C:/a.txt", "file:////%3F/C:/a.txt", "file:////nas:80/x/a.txt", "file://nas/x/a.txt:stream", "file://nas/x/a.txt."]) {
+      expect(localFileBlocked(u, { ...net, networkFiles: "any" }), u).toBe(true);
+    }
+  });
+
+  it("a page in the workspace folder may be shown; the rest of the home may not", () => {
+    const o = { ...win, workspace: "C:\\Users\\u\\.sonbal\\workspace" };
+    expect(localFileBlocked("file:///C:/Users/u/.sonbal/workspace/page.html", o)).toBe(false);
+    expect(localFileBlocked("file:///C:/Users/u/.sonbal/workspace/../vault/v.json", o)).toBe(true);
   });
 
   it("an ordinary other file, and localhost (which WHATWG reads as no host), stay allowed", () => {

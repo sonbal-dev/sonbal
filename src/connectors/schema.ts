@@ -34,7 +34,7 @@ export interface ToolDecl {
   /** session: sent from a tab of the user's browser on the connector's session site (a read only). */
   via?: "session";
   request: { method?: string; path: string; params?: Record<string, string>; headers?: Record<string, string>; json?: unknown; /** A form body (application/x-www-form-urlencoded); needs content-type in headers_allowed. */ form?: Record<string, string> };
-  result?: { rows?: string; fields?: string[]; meta?: Record<string, unknown> };
+  result?: { rows?: string; fields?: string[]; drop?: string[]; meta?: Record<string, unknown> };
 }
 export interface CredentialDecl { label: string; required?: boolean; secret?: boolean; help?: string; profiles?: boolean; env?: string[] }
 /**
@@ -64,7 +64,7 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
     paths?: string[]; header?: string; prefix?: string; expired_status?: number[];
   };
   defaults?: { params?: Record<string, string>; headers?: Record<string, string> }; headers_allowed?: string[];
-  cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string>; groups?: LimitGroup[] }; errors?: Array<{ when: Cond; message: string }>;
+  cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string>; groups?: LimitGroup[]; back_off_by?: string }; errors?: Array<{ when: Cond; message: string }>;
   health?: { path: string; params?: Record<string, string>; headers?: Record<string, string>; method?: string; account?: string; json?: unknown };
   effects?: EffectRule[]; money?: boolean; redirects?: "none" | "same_host"; tools?: ToolDecl[]; paginate?: PaginateDecl;
   /** Requests sent from a tab of the user's own browser on this site (design 2026-12-18-browser-session-requests). */
@@ -111,7 +111,7 @@ const toolDecl = z.strictObject({
   name: idString, description: str, input: z.record(z.string(), inputField).optional(), effect: effect.optional(),
   via: z.literal("session").optional(),
   request: z.strictObject({ method: str.optional(), path: str, params: strMap.optional(), headers: strMap.optional(), json: z.unknown().optional(), form: strMap.optional() }),
-  result: z.strictObject({ rows: str.optional(), fields: z.array(str).optional(), meta: z.record(z.string(), z.unknown()).optional() }).optional(),
+  result: z.strictObject({ rows: str.optional(), fields: z.array(str).optional(), drop: z.array(str.min(1)).optional(), meta: z.record(z.string(), z.unknown()).optional() }).optional(),
 });
 
 const paginate = z.strictObject({
@@ -169,7 +169,7 @@ const SCHEMA = z.strictObject({
   defaults: z.strictObject({ params: strMap.optional(), headers: strMap.optional() }).optional(),
   headers_allowed: z.array(str).optional(),
   cache: z.strictObject({ ttl: z.number().nonnegative() }).optional(),
-  limits: z.strictObject({ enforce: str.optional(), documented: str.optional(), hosts: strMap.optional(), groups: z.array(limitGroup).optional() }).optional(),
+  limits: z.strictObject({ enforce: str.optional(), documented: str.optional(), hosts: strMap.optional(), groups: z.array(limitGroup).optional(), back_off_by: str.min(1).optional() }).optional(),
   errors: z.array(z.strictObject({ when: cond, message: str })).optional(),
   health: z.strictObject({ path: str, params: strMap.optional(), headers: strMap.optional(), method: str.optional(), account: str.optional(), json: z.unknown().optional() }).optional(),
   effects: z.array(effectRule).optional(), money: z.boolean().optional(), redirects: z.enum(["none", "same_host"]).optional(),
@@ -346,11 +346,18 @@ function sessionIssues(def: ConnectorDef, issues: Issue[]): void {
 }
 
 /** Keys only a kind: mcp definition has, and keys an mcp definition does not take (its tools come from the server). */
-const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "headers", "list", "exclude", "timeout_s", "idle_minutes", "remote", "oauth"] as const;
+const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "headers", "list", "exclude", "idle_minutes", "remote", "oauth"] as const;
 const NOT_FOR_MCP = ["routes", "profiles", "auth", "defaults", "headers_allowed", "cache", "errors", "health", "money", "redirects", "tools", "runtime", "entry", "uses", "session"] as const;
 
 function mcpIssues(def: ConnectorDef & { expose?: unknown }, hostCount: number, issues: Array<{ path: PropertyKey[]; message: string }>): void {
   if (def.expose !== undefined) issues.push({ path: ["expose"], message: "expose was replaced by list and exclude (list: tools to show in the tool list; exclude: tools to hide entirely)" });
+  // http: how long one request may take (default 20 s); mcp: one tool call (default 60 s).
+  if (def.timeout_s !== undefined) {
+    if (def.kind !== "mcp" && def.kind !== "http") issues.push({ path: ["timeout_s"], message: "timeout_s applies to kind: http and kind: mcp" });
+    else if (!(Number.isInteger(def.timeout_s) && def.timeout_s >= 1 && def.timeout_s <= 200)) {
+      issues.push({ path: ["timeout_s"], message: `timeout_s is a whole number of seconds from 1 to 200 (default ${def.kind === "mcp" ? 60 : 20})` });
+    }
+  }
   if (def.kind !== "mcp") {
     for (const k of MCP_ONLY) if (def[k] !== undefined) issues.push({ path: [k], message: `${k} applies only to kind: mcp` });
     return;
@@ -366,9 +373,6 @@ function mcpIssues(def: ConnectorDef & { expose?: unknown }, hostCount: number, 
     if (def.url === undefined) issues.push({ path: ["url"], message: "an http mcp connector needs url (the server's Streamable HTTP address)" });
     else if (!/^https?:\/\/[^\s/?#]+/i.test(def.url.replace(/\{\{[^}]*\}\}/g, "x"))) issues.push({ path: ["url"], message: "url must be an http(s) address" });
     for (const k of ["command", "args", "cwd", "env"] as const) if (def[k] !== undefined) issues.push({ path: [k], message: `${k} applies to transport: stdio` });
-  }
-  if (def.timeout_s !== undefined && !(Number.isInteger(def.timeout_s) && def.timeout_s >= 1 && def.timeout_s <= 200)) {
-    issues.push({ path: ["timeout_s"], message: "timeout_s is a whole number of seconds from 1 to 200 (default 60)" });
   }
   if (def.idle_minutes !== undefined && !(Number.isInteger(def.idle_minutes) && def.idle_minutes >= 0)) {
     issues.push({ path: ["idle_minutes"], message: "idle_minutes is a whole number, 0 or more (0, the default, keeps the server running)" });

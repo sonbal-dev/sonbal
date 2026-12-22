@@ -367,17 +367,19 @@ describe("browser_tabs without a session", () => {
   });
 
   it("use, release, close, reload and show on a missing session start no browser and say how to start one (I1)", async () => {
-    for (const action of ["use", "release", "close", "reload", "show"]) {
+    for (const action of ["use", "close", "reload", "show"]) {
       const r = await call({ action, tab: 5 });
       expect(r, action).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("no browser session") });
       expect(r.next_steps, action).toEqual([expect.stringContaining("browser_tabs new <url>")]);
     }
+    // What release asks for is so already.
+    expect(await call({ action: "release", tab: 5 })).toMatchObject({ ok: true, data: { released: [] } });
     expect(tools.get(KEY)).toBeUndefined();
     expect(picks).toBe(0);
   });
 
   it("bad arguments are refused before anything is opened: no session, no browser (I1)", async () => {
-    const bad = [{ action: "new" }, { action: "new", url: "" }, { action: "use" }, { action: "take" }, { action: "release" }, { action: "close" }, { action: "events", since: -1 }];
+    const bad = [{ action: "new" }, { action: "new", url: "" }, { action: "use" }, { action: "take" }, { action: "events", since: -1 }];
     for (const args of bad) {
       expect(await call(args), JSON.stringify(args)).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("nothing was done") });
     }
@@ -388,6 +390,14 @@ describe("browser_tabs without a session", () => {
   it("list all still opens the session (it reads the browser's tabs)", async () => {
     expect((await call({ action: "list", all: true })).ok).toBe(true);
     expect(tools.get(KEY)).toBeDefined();
+  });
+
+  it("close without a tab closes the session's own current tab, never one taken from the user", async () => {
+    const { ts, tab } = await withTab();
+    expect(await call({ action: "close" })).toMatchObject({ ok: true, data: { tab } });
+    await ts.session.take(5); ts.use(5);
+    expect(await call({ action: "close" })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("needs a tab") });
+    expect(ts.session.owns(5)).toBe(true);
   });
 
   it("close answers closing, with a hint, while the browser has not reported the tab gone", async () => {

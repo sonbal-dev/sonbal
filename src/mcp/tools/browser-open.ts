@@ -12,7 +12,7 @@ import { SonbalError, type Envelope, type FailureExtra } from "../../core/types.
 import { masterKeyFilePath } from "../../core/masterkey.js";
 import { findBrowser as findInstalledBrowser, type FoundBrowser } from "../../web/browser/find.js";
 import { DedicatedWindow, OPENED_NOTE } from "../../web/browser/window.js";
-import { localFileBlocked, REAL_FS, type LocalFileRule } from "../../web/control/local-files.js";
+import { localFileRefusal, ownHosts, REAL_FS, type LocalFileRule } from "../../web/control/local-files.js";
 import { browserEnv } from "../../web/extension/launch.js";
 import type { Connection, ExtensionHub } from "../../web/extension/hub.js";
 import { browserLabel } from "../../web/extension/pairings.js";
@@ -95,7 +95,8 @@ export async function ownBrowserRoute(
 export interface LocalFileTarget { href: string; path: string }
 
 /**
- * The file `raw` names when it is one (design 2026-12-20-show-pdf): a file:/// address with no host (its fragment kept),
+ * The file `raw` names when it is one (design 2026-12-20-show-pdf): a file: address (its fragment kept; on Windows also one
+ * that names a server, or `\\\\server\\share\\file`),
  * or a full path (a drive path on Windows, a rooted one elsewhere). Undefined for anything else (web addresses, relative
  * paths). A file: address that names a host or no full path throws bad_request.
  */
@@ -104,12 +105,12 @@ export function localFileTarget(raw: string, platform: NodeJS.Platform = process
   if (/^file:/i.test(s)) {
     let u: URL;
     try { u = new URL(s); } catch { throw new SonbalError("bad_request", `not a valid file address: ${s.slice(0, 200)}`); }
-    if (u.host !== "") throw new SonbalError("bad_request", "a file address on another computer (a share or server) is not opened; give a file on this computer");
+    if (u.host !== "" && platform !== "win32") throw new SonbalError("bad_request", "a file address on another computer (a share or server) is not opened; give a file on this computer");
     let path: string;
     try { path = fileURLToPath(u); } catch { throw new SonbalError("bad_request", `the file address names no full path: ${s.slice(0, 200)}`); }
     return { href: u.href, path };
   }
-  const full = platform === "win32" ? /^[A-Za-z]:[\\/]/.test(s) : s.startsWith("/");
+  const full = platform === "win32" ? /^(?:[A-Za-z]:[\\/]|\\\\[^\\/.?])/.test(s) : s.startsWith("/");
   return full ? { href: pathToFileURL(s).href, path: s } : undefined;
 }
 
@@ -119,10 +120,9 @@ function remoteFile(raw: string): LocalFileTarget | undefined {
   if (/^file:/i.test(s)) {
     let u: URL;
     try { u = new URL(s); } catch { throw new SonbalError("bad_request", `not a valid file address: ${s.slice(0, 200)}`); }
-    if (u.host !== "") throw new SonbalError("bad_request", "a file address on another computer (a share or server) is not opened; give a file on the user's computer");
     return { href: u.href, path: u.href };
   }
-  return /^[A-Za-z]:[\\/]/.test(s) || s.startsWith("/") ? { href: s, path: s } : undefined;
+  return /^(?:[A-Za-z]:[\\/]|\\\\[^\\/.?])/.test(s) || s.startsWith("/") ? { href: s, path: s } : undefined;
 }
 
 /** Starts the user's browser with arguments (a running one gets them handed over and opens a new tab). */
@@ -137,7 +137,7 @@ const launchFileDefault = (core: Core): LaunchFile => (found, args) => {
 function fileRule(core: Core): LocalFileRule {
   const masterKeyFile = masterKeyFilePath();
   return {
-    home: core.paths.home, workspace: core.paths.workspace, fileUrls: core.config.get().browser.file_urls,
+    home: core.paths.home, workspace: core.paths.workspace, fileUrls: core.config.get().browser.file_urls, networkFiles: core.config.get().browser.network_files, ownHosts,
     platform: process.platform, fs: REAL_FS, ...(masterKeyFile ? { masterKeyFile } : {}),
   };
 }
@@ -151,16 +151,15 @@ export interface LocalOpenDeps { hub?: BrowserOpenHub; launchFile?: LaunchFile; 
  */
 export function openLocalFile(core: Core, t: LocalFileTarget, d: LocalOpenDeps = {}): Envelope {
   const rule = fileRule(core);
-  if (localFileBlocked(t.href, rule)) {
-    const deny = rule.fileUrls === "deny";
-    throw new SonbalError("local_file_blocked", deny
-      ? "browser.file_urls is deny, so no local file is opened"
-      : `${t.path} is under the ${BRAND.product} home, or is its master key file or /proc, and is not opened`, {
-      ...(deny ? { setting: "browser.file_urls" } : {}),
-      next_steps: deny ? ["Only the user can allow it: browser.file_urls in config.yaml."] : ["Use another file."],
+  const no = localFileRefusal(t.href, rule);
+  if (no !== undefined) {
+    throw new SonbalError("local_file_blocked", `${t.path} is not opened: ${no.reason}`, {
+      ...(no.setting !== undefined ? { setting: no.setting } : {}),
+      next_steps: no.setting !== undefined ? [`Only the user can allow it: ${no.setting}, on the ${BRAND.product} settings page, Allowed (${BRAND.cli} open allow).`] : ["Use another file."],
     });
   }
-  const entry = REAL_FS.entry!(t.path);
+  // A server is not asked (one that is off would hold the daemon up): the browser says when there is no such file.
+  const entry = t.path.startsWith("\\\\") ? "file" : REAL_FS.entry!(t.path);
   if (entry !== "file") {
     throw new SonbalError("bad_request", entry === "missing" ? `there is no file at ${t.path}` : `${t.path} is not a file that can be opened (${entry})`, {
       next_steps: ["Check the path (a full path on this computer), then call again."],

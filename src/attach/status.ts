@@ -8,6 +8,7 @@ import type { Core } from "../core/index.js";
 import { attachedMode, hubUrl } from "../server/mode.js";
 import { hello, HUB_NS } from "./attach.js";
 import type { Fallback } from "./fallback.js";
+import type { HomeState } from "./home-link.js";
 import type { JobClientState } from "./jobs.js";
 
 export interface HubStatus {
@@ -20,6 +21,9 @@ export interface HubStatus {
   node_id?: string;
   /** The job stream: up or down. */
   link?: JobClientState;
+  /** The encrypted home link: up (requests go to home_address), down, no address (the hub names none), off. */
+  way?: HomeState;
+  home_address?: string;
   /** When the hub last sent anything on the job stream (ISO time). */
   last_signal?: string;
   hub_version?: string;
@@ -43,6 +47,8 @@ export interface StatusSources {
   jobs: () => { readonly state: JobClientState; readonly lastSignal: number | undefined } | undefined;
   fallback?: Pick<Fallback, "active" | "since" | "cause" | "localSessions">;
   relayed: () => number;
+  /** The encrypted home link of this daemon. */
+  home?: () => { readonly state: HomeState; readonly where: string | undefined } | undefined;
   fetch?: typeof fetch;
   timeoutMs?: number;
 }
@@ -70,7 +76,7 @@ export async function hubStatus(s: StatusSources): Promise<HubStatus> {
   const nodeId = s.core.vault.kvGet(HUB_NS, "node_id")?.value;
   const out: HubStatus = {
     state: standalone ? "standalone" : "attached", hub: base, fallback: s.core.config.get().hub.fallback, ...(nodeId ? { node_id: nodeId } : {}),
-    ...(jobs ? { link: jobs.state } : {}), ...(jobs?.lastSignal !== undefined ? { last_signal: iso(jobs.lastSignal) } : {}),
+    ...(jobs ? { link: jobs.state } : {}), ...(s.home?.() ? { way: s.home()!.state, ...(s.home()!.where !== undefined ? { home_address: s.home()!.where! } : {}) } : {}), ...(jobs?.lastSignal !== undefined ? { last_signal: iso(jobs.lastSignal) } : {}),
     relayed: s.relayed(), local_sessions: s.fallback?.localSessions ?? 0,
     ...(standalone && s.fallback?.since !== undefined ? { standalone_since: iso(s.fallback.since) } : {}),
     ...(standalone && s.fallback?.cause ? { cause: s.fallback.cause } : {}),

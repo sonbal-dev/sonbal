@@ -4,7 +4,7 @@
 // up to SHEET_WHOLE_BYTES is inflated whole (exact row count, merged cells), a bigger one only as far as its first rows.
 import { SonbalError } from "../../core/types.js";
 import { markdownTable } from "./table.js";
-import { centralDirectory, childElements, inflateHead, local, MAX_INFLATED_BYTES, parseXml, readZip, type CentralEntry, type XmlEl } from "./zip.js";
+import { centralDirectory, childElements, inflateHead, local, MAX_INFLATED_BYTES, parseXml, xmlAttr, readZip, type CentralEntry, type XmlEl } from "./zip.js";
 import type { Converted } from "./index.js";
 
 const MAX_ROWS = 200;
@@ -235,13 +235,14 @@ export function xlsxToMarkdown(bytes: Uint8Array): Converted {
 
   const out: string[] = [];
   const notes: string[] = [];
+  const charts: string[] = [];
   const sheetList = childElements(workbook).find((e) => local(e) === "sheets");
   childElements(sheetList ?? workbook).filter((e) => local(e) === "sheet").forEach((s, i) => {
-    const name = s.getAttribute("name") ?? `Sheet${i + 1}`;
+    const name = xmlAttr(s, "name") ?? `Sheet${i + 1}`;
     const rid = s.getAttribute("r:id") ?? "";
     const rel = rels.get(rid);
     if (rel && (/chartsheet|dialogsheet|macrosheet/i.test(rel.type) || /chartsheets\//.test(rel.target))) {
-      notes.push(`${name}: chart sheet skipped`);
+      charts.push(name);
       return;
     }
     const state = s.getAttribute("state");
@@ -311,6 +312,7 @@ export function xlsxToMarkdown(bytes: Uint8Array): Converted {
     else if (total !== undefined && total > MAX_ROWS) notes.push(`${name}: ${total} rows in total, first ${MAX_ROWS} shown`);
     out.push(`## ${name}${grid.length ? `\n\n${markdownTable(grid)}` : ""}`);
   });
+  if (charts.length > 0) notes.push(`${charts.length === 1 ? "chart sheet" : `${charts.length} chart sheets`} skipped: ${charts.join(", ")}`);
   return { markdown: out.join("\n\n"), notes };
 }
 
@@ -339,7 +341,7 @@ export function xlsxSheet(bytes: Uint8Array, pick: (name: string) => boolean): {
   const date1904 = ["1", "true"].includes(pr?.getAttribute("date1904") ?? "");
   const sheetList = childElements(workbook).find((e) => local(e) === "sheets");
   const sheets = childElements(sheetList ?? workbook).filter((e) => local(e) === "sheet").map((s, i) => ({
-    name: s.getAttribute("name") ?? `Sheet${i + 1}`,
+    name: xmlAttr(s, "name") ?? `Sheet${i + 1}`,
     path: rels.has(s.getAttribute("r:id") ?? "") ? resolveTarget(rels.get(s.getAttribute("r:id") ?? "")!) : `xl/worksheets/sheet${i + 1}.xml`,
   }));
   const names = sheets.map((s) => s.name);

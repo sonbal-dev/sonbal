@@ -25,13 +25,13 @@ import {
   type InterstitialType,
 } from "../warning-kind.js";
 import type { ControlEventKind } from "./events.js";
-import { localFileBlocked, localPathNextSteps, localPathRefusalOf, type LocalFileRule } from "./local-files.js";
+import { localFileBlocked, localFileRefusal, localPathNextSteps, localPathRefusalOf, type LocalFileRule } from "./local-files.js";
 import type { SendContext } from "./relay.js";
 import type { OwnedHow } from "./session.js";
 import type { Backend, BackendEvent, WarningEvent } from "./types.js";
 
 export { interstitialType } from "../warning-kind.js";
-export { localFileBlocked, localPathBlocked, localPathNextSteps, localPathRefusal, localPathRefusalOf, REAL_FS, resolveLocalPath, type FileSystemView, type LocalFileRule } from "./local-files.js";
+export { localFileBlocked, localFileRefusal, localPathBlocked, localPathNextSteps, localPathRefusal, localPathRefusalOf, ownHosts, REAL_FS, resolveLocalPath, type FileSystemView, type LocalFileRule } from "./local-files.js";
 
 /** Why a tab (or the whole session) takes no command now. */
 export type TabGuard =
@@ -223,7 +223,12 @@ export class TabGuards {
   }
 
   /** The local_file_blocked failure for `url` in `tabId` (undefined: a new tab). */
-  fileFailure(tabId: number | undefined, url: string): SonbalError { return this.failure(tabId, { kind: "local_file_blocked", url }); }
+  fileFailure(tabId: number | undefined, url: string): SonbalError {
+    const e = this.failure(tabId, { kind: "local_file_blocked", url });
+    // Asked before anything went to the browser: nothing was opened, and no server was reached.
+    const r = url === "" ? undefined : localFileRefusal(url, this.host.fileRule());
+    return r === undefined ? e : new SonbalError(e.cause, `a local file the browser tools may not read was not opened (${r.reason})`, { ...e.extra, next_steps: (e.extra.next_steps ?? []).filter((x) => x !== "Close the tab.") });
+  }
 
   /** A tab joined the session at `url` ("" while its address is not known: its commands wait for it). */
   adopted(tabId: number, url: string): void {
@@ -388,14 +393,15 @@ export class TabGuards {
           ],
         });
       case "local_file_blocked": {
-        const deny = this.host.fileRule().fileUrls === "deny";
-        return new SonbalError("local_file_blocked", `${tab} opened a local file the browser tools may not read (${deny ? "browser.file_urls is deny" : `a file under the ${BRAND.product} home, its master key file or /proc`}); the tab was sent to about:blank`, {
-          next_steps: ["Use another file or address.", "Close the tab."],
+        const r = localFileRefusal(g.url, this.host.fileRule());
+        return new SonbalError("local_file_blocked", `${tab} opened a local file the browser tools may not read (${r?.reason ?? `a file under the ${BRAND.product} home, its master key file or /proc`}); the tab was sent to about:blank`, {
+          ...(r?.setting !== undefined ? { setting: r.setting } : {}),
+          next_steps: [r?.setting !== undefined ? `Only the user can allow it: ${r.setting}, on the ${BRAND.product} settings page, Allowed (${BRAND.cli} open allow).` : r?.kind === "own_share" ? "Give the file's path on this computer (C:\\...), not its network name." : "Use another file or address.", ...(r?.setting !== undefined ? ["Use another file or address."] : []), "Close the tab."],
         });
       }
       case "admin_blocked":
         return new SonbalError("blocked_by_policy", `${tab} opened the ${BRAND.product} admin page, which ${ADMIN_BLOCKED_WHY}; the tab was sent to about:blank`, {
-          next_steps: ["Use another address.", "Close the tab.", "Only the user can allow it: browser.block_admin in config.yaml."],
+          next_steps: ["Use another address.", "Close the tab.", `Only the user can allow it: browser.block_admin, on the ${BRAND.product} settings page, Allowed (${BRAND.cli} open allow).`],
         });
       case "unattachable":
         return new SonbalError("unattachable", `${tab} shows a page no extension may control (a browser page, an extension's page or the Web Store): ${g.url}`, {

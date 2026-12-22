@@ -2,6 +2,8 @@
 // the daemon takes before the engine does (screenshot, download, dialog, open, eval, tab, and fill, type, keyboard and
 // press with a secret placeholder, which the gate types) or refuses (session, batch, close, the commands that act outside
 // the session, a placeholder anywhere else). Nothing here touches a browser.
+import { scrollUntilOf, type ScrollUntil } from "../scroll-until.js";
+import { emulationOf, type Emulation } from "../viewport.js";
 import { SonbalError } from "../../../core/types.js";
 import { hasPlaceholder } from "../secret-text.js";
 import type { EntryMode } from "../secret-input.js";
@@ -43,6 +45,14 @@ export interface AbCommand {
 
 const bad = (message: string): SonbalError => new SonbalError("bad_request", message);
 
+const inSelector = (word: string): boolean => /\[[\w:-]+[~|^$*]?=$|:[a-z-]+\($/.test(word);
+/** Where the quote at `at` closes (with a flag after it), when what follows it closes the selector's bracket too. */
+function selectorQuote(line: string, at: number): number | undefined {
+  const close = line.indexOf(line[at]!, at + 1);
+  const after = close > 0 ? /^(\s+[is])?\]|^\)/.exec(line.slice(close + 1)) : null;
+  return after === null || line.slice(at, close).includes("\\") ? undefined : close + (after[1]?.length ?? 0);
+}
+
 /** Splits a command line into words by POSIX-shell rules (see the Task 16 spec), then refuses global flags. */
 export function parseCommand(line: string): AbCommand {
   const argv: string[] = [];
@@ -57,6 +67,11 @@ export function parseCommand(line: string): AbCommand {
       else word += "\\";
       inWord = true;
       i += 2;
+    } else if ((ch === '"' || ch === "'") && inSelector(word) && selectorQuote(line, i) !== undefined) {
+      // iframe[title='Sandpack Preview'], :has-text("Sign in"): the quotes are the selector's own, whose words need them.
+      const end = selectorQuote(line, i)!;
+      word += line.slice(i, end + 1);
+      i = end + 1;
     } else if (ch === '"') {
       const start = i;
       i++;
@@ -119,12 +134,14 @@ function globalFlag(w: string): string | undefined {
 
 export type Intercepted =
   | { kind: "engine" }
-  | { kind: "shot"; o: ShotOptions }
+  | { kind: "scroll_until"; o: ScrollUntil }
+  | { kind: "shot"; o: ShotOptions; of?: string; file?: string }
   | { kind: "download"; ref: string; save?: string }
   | { kind: "dialog"; accept: boolean; text?: string }
   | { kind: "open"; url: string }
   | { kind: "eval"; expression: string }
   | { kind: "tab"; action: string; arg?: string }
+  | { kind: "emulate"; e: Emulation }
   /** A wait Sonbal polls itself (FC-08): the engine would hold its daemon for the whole wait. */
   | { kind: "wait"; wait: PageWait }
   /** A secret placeholder in the text of fill, type, keyboard or press: the gate resolves and types it, the engine only focuses `target`. */
@@ -142,13 +159,23 @@ export type PageWait =
 
 const WAIT_STATES = new Set(["visible", "hidden", "attached", "detached"]);
 
+/** `wait text Saved`, `wait url /done` and `wait 저장됨` as they are meant: no page has a <text> or a <저장됨> element. */
+function plainWait(args: readonly string[]): string[] {
+  const flag = args.findIndex((a) => a.startsWith("--"));
+  const words = flag < 0 ? args : args.slice(0, flag), rest = flag < 0 ? [] : args.slice(flag);
+  if (words.length > 1 && /^(text|url|fn)$/.test(words[0]!)) return [`--${words[0]!}`, words.slice(1).join(" "), ...rest];
+  if (words.length > 0 && /^[^\x00-\x7f]/.test(words[0]!)) return ["--text", words.join(" "), ...rest];
+  return [...args];
+}
+
 /**
  * A wait Sonbal can poll itself, or undefined for the engine's own (milliseconds, which the engine class waits itself;
  * an @ref, which only the engine knows; --load, --download, and anything it does not recognize). agent-browser 0.44 keeps
  * a page's events in a 4,096-event buffer while a command runs and loses the command's answer when it overflows: a page
  * loading at hundreds of network events a second fills it within a long wait.
  */
-export function pageWait(args: readonly string[]): PageWait | undefined {
+export function pageWait(given: readonly string[]): PageWait | undefined {
+  const args = plainWait(given);
   let mode: PageWait["mode"] | undefined;
   let value: string | undefined;
   let state: string | undefined;
@@ -196,6 +223,7 @@ const OUTSIDE_SESSION: Record<string, string> = {
   device: "device manages iOS simulators on this machine, not the session's tab; nothing was sent",
   skills: "skills manages agent-browser's own skills files, not the session's tab; nothing was sent. help(\"browser\") lists the commands",
   profiles: "profiles reads the machine's Chrome profiles, outside the session; nothing was sent. The session already works in the user's browser",
+  window: "window opens a separate browser profile, which the user's own browser does not give; nothing was sent. browser_tabs new <url> opens a tab",
   inspect: "inspect opens DevTools on the user's screen; nothing was sent. browser_tabs show <tab> brings the tab to the front",
 };
 
@@ -288,7 +316,13 @@ export function intercept(c: AbCommand): Intercepted {
   const args = c.argv.slice(1);
   switch (c.verb) {
     case "screenshot":
-      return { kind: "shot", o: args.includes("--full") ? { fullPage: true } : {} };
+      {
+        // agent-browser's own form: screenshot [selector] [path].
+        const words = args.filter((a) => !a.startsWith("--"));
+        const file = words.find((a) => /\.(?:png|jpe?g|webp)$/i.test(a));
+        const of = words.find((a) => a !== file);
+        return { kind: "shot", o: args.includes("--full") ? { fullPage: true } : {}, ...(of !== undefined ? { of } : {}), ...(file !== undefined ? { file } : {}) };
+      }
     case "download": {
       if (args.length === 0) return { kind: "engine" };
       return args.length > 1 ? { kind: "download", ref: args[0]!, save: args[1]! } : { kind: "download", ref: args[0]! };
@@ -303,9 +337,17 @@ export function intercept(c: AbCommand): Intercepted {
       return args.length === 0 ? { kind: "engine" } : { kind: "open", url: args[0]! };
     case "eval":
       return args.length === 0 ? { kind: "engine" } : { kind: "eval", expression: evalExpression(c.line, args) };
+    case "scroll": {
+      const u = scrollUntilOf(args);
+      return typeof u === "string" ? refused(u) : u !== undefined ? { kind: "scroll_until", o: u } : { kind: "engine" };
+    }
     case "wait": {
       const w = pageWait(args);
       return w ? { kind: "wait", wait: w } : { kind: "engine" };
+    }
+    case "set": {
+      const e = emulationOf(args);
+      return typeof e === "string" ? refused(e) : e !== undefined ? { kind: "emulate", e } : { kind: "engine" };
     }
     case "tab": {
       const a = args[0];

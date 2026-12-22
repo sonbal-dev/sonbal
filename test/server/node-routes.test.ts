@@ -12,7 +12,8 @@ import { JobHub } from "../../src/server/jobs.js";
 import { createNodeRoutes } from "../../src/server/node-routes.js";
 import { NodeStore } from "../../src/server/nodes.js";
 import { OwnerAccount } from "../../src/server/owner.js";
-import { TransportKey } from "../../src/server/transport-key.js";
+import { HomeKeys } from "../../src/server/home-link.js";
+import { seal, sealContext, TransportKey } from "../../src/server/transport-key.js";
 import { fakeClock } from "../helpers/clock.js";
 import { readAll, testCore } from "../helpers/test-core.js";
 
@@ -21,6 +22,7 @@ type Res = { status: number; headers: Record<string, any>; body: string };
 
 let clock: ReturnType<typeof fakeClock>;
 let core: Awaited<ReturnType<typeof testCore>>;
+let homeKeys: HomeKeys;
 const servers: Server[] = [];
 const open: Array<{ destroy(): void }> = [];
 
@@ -48,11 +50,13 @@ async function hub(o: { store?: false; publicBase?: string } = {}): Promise<Hub>
   const jobs = new JobHub({ clock });
   const commands = serverCommands(owner, {}, { store, jobs });
   let cliRun: ReturnType<typeof cliCommands> | undefined;
+  homeKeys = new HomeKeys((id) => store.list().some((n) => n.id === id));
   const node = createNodeRoutes({
     core, jobs, ...(o.store === false ? { unavailable: "the vault is locked" } : { store }),
     transportKey: () => TransportKey.open(core.vault, core.redactor),
     cli: (c, s) => cliRun!(c, s),
     ...(o.publicBase ? { publicBase: o.publicBase } : {}),
+    home: { keys: homeKeys, hosts: () => ["192.0.2.10:7662"] },
   });
   let bound = 0;
   const admin = createAdmin(core, new Toolset(core), {
@@ -133,6 +137,19 @@ describe("authentication", () => {
     expect((await h.req("POST", "/node/push", { token: p.device_token, json: {} })).status).toBe(400);   // no kind
   });
 
+  it("POST /node/filter answers with this hub's decision about a PC's press, for a device token only", async () => {
+    const h = await hub();
+    const p = await h.pairOne();
+    const press = { url: "https://shop.example.test/", title: "t", name: "Buy", kind: "button", around: "" };
+    expect((await h.req("POST", "/node/filter", { json: { press } })).status).toBe(401);
+    const none = await h.req("POST", "/node/filter", { token: p.device_token, json: { press, client: "local|x" } });
+    expect([none.status, JSON.parse(none.body)]).toEqual([200, { verdict: "pass" }]);
+    expect((await h.req("POST", "/node/filter", { token: p.device_token, json: {} })).status).toBe(400);
+    const texts = await h.req("POST", "/node/filter", { token: p.device_token, json: { texts: ["a", "b"], url: "https://shop.example.test/", client: "local|x" } });
+    expect([texts.status, JSON.parse(texts.body)]).toEqual([200, { cuts: [[], []] }]);
+    expect((await h.req("POST", "/node/filter", { token: p.device_token, json: { texts: [1], url: "x" } })).status).toBe(400);
+  });
+
   it("POST /node/push capabilities replaces the node's capabilities", async () => {
     const h = await hub();
     const p = await h.pairOne();
@@ -153,6 +170,22 @@ describe("authentication", () => {
     expect((await h.req("POST", "/node/push", { token: p.device_token, json: { kind: "capabilities", capabilities: ["notify"], version: "0.1.9" } })).status).toBe(200);
     expect(h.store.list().find((n) => n.id === p.node_id)!.version).toBe("0.1.9");
     expect((await h.req("POST", "/node/push", { token: p.device_token, json: { kind: "capabilities", capabilities: ["notify"], version: "x".repeat(40) } })).status).toBe(400);
+  });
+
+  it("POST /node/push home_link takes a key sealed for that PC only, and it ends with the PC's pairing", async () => {
+    const h = await hub();
+    const a = await h.pairOne("A"), b = await h.pairOne("B");
+    const jwk = (await TransportKey.open(core.vault, core.redactor)).publicJwk();
+    const key = Buffer.alloc(32, 7);
+    const push = async (token: string, id: string, k: Buffer) => h.req("POST", "/node/push", { token, json: { kind: "home_link", sealed: await seal(jwk, k.toString("base64url"), sealContext(":home-link", id)) } });
+    const ok = await push(a.device_token, a.node_id, key);
+    expect([ok.status, JSON.parse(ok.body)]).toEqual([200, { ok: true, hosts: ["192.0.2.10:7662"] }]);
+    expect(homeKeys.get(a.node_id)).toEqual(key);
+    expect((await push(b.device_token, a.node_id, key)).status).toBe(422);
+    expect((await push(b.device_token, b.node_id, Buffer.alloc(8))).status).toBe(422);
+    expect(homeKeys.get(b.node_id)).toBeNull();
+    h.store.revoke(a.node_id);
+    expect(homeKeys.get(a.node_id)).toBeNull();
   });
 
   it("POST /node/push login_hosts records the domains for that node", async () => {

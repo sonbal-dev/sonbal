@@ -10,6 +10,7 @@ export const CATEGORY_INFO: Readonly<Record<string, string>> = {
   "korea-stats": "official statistics and national indicators",
   "korea-public": "data.go.kr (apartment trades and rents, tourism, travel alerts, visas, weather, holidays, prices), Seoul/Gyeonggi data, laws",
   "korea-portal": "maps, places, transit routes; Kakao/Naver calendars, KakaoTalk memo, Naver cafe, trends",
+  ai: "other AI models (spend credits): chat, cheap text judgments, embeddings",
   travel: "flight and hotel search, price calendars and alerts, trips, bookings (spend money)",
   "travel-info": "weather forecasts and history, holidays, travel guides, country facts; Korea travel data: korea-public",
 };

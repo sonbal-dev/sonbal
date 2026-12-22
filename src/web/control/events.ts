@@ -34,6 +34,8 @@ export type ControlEventKind =
   // The sign-in flow (B3): each state it reaches (`detail`), and an account picked in Chrome's saved-account list (never the account).
   | "login.state" | "autofill.picked"
   // B4: mouse or keys sent to a tab (a count, never the text), a tab brought to the front, and the quiet mode switched on.
+  // A press the user's context filter held back (design 2026-12-22): why, and the approval that lets it through.
+  | "press.held"
   | "input.sent" | "tab.activated" | "quiet.entered"
   // An engine did not hear all of a page's chatty events (event-thinning.ts): the counts held back, by method.
   | "engine.events_thinned";
@@ -156,6 +158,11 @@ export function condense(events: ControlEvent[]): Record<string, unknown>[] {
           download: str(f.name) ?? "", path: str(f.path) ?? "", size: typeof f.size === "number" ? f.size : 0, ...(e.tab !== undefined ? { tab: e.tab } : {}),
           ...(PROGRAM_FILE.test(str(f.name) ?? "") ? { program: true, note: PROGRAM_NOTE } : {}),
         });
+        break;
+      case "press.held":
+        // An engine tries a press again until its time is up: the same notice once.
+        if (out.some((x) => x.press_held === e.message && x.tab === e.tab)) break;
+        out.push({ press_held: str(e.message) ?? "", ...(e.tab !== undefined ? { tab: e.tab } : {}) });
         break;
       case "certificate_warning_passed":
         out.push({ certificate_warning_passed: str(f.host) ?? "", cert: str(f.cert) ?? "", ...(e.tab !== undefined ? { tab: e.tab } : {}), front: f.front === true, note: CERT_NOTE, ...(f.hsts === "unchecked" ? { hsts: "unchecked" } : {}) });

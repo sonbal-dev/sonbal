@@ -125,6 +125,17 @@ describe("pipeline (brief)", () => {
     expect(await core.pipeline.context("echo", "work", GET).get("echo2", "/v1/c")).toMatchObject({ ok: true });
   });
 
+  it("a connector's timeout_s bounds its requests; a write that ran into it is not sent again", async () => {
+    let sent = 0;
+    const fetch: FetchLike = (_u, i) => { sent++; return new Promise((_res, rej) => i.signal?.addEventListener("abort", () => rej(new Error("aborted")))); };
+    const slow = "sonbal: 1\nid: slow\nkind: http\ntitle: Slow\nhosts: { default: \"https://slow.example.test\" }\ntimeout_s: 1\n";
+    const core = await testCore({ user: { "slow.yaml": slow }, fetch });
+    const env = await core.pipeline.call({ connector: "slow", method: "POST", path: "/x", body: {} }, SEND);
+    expect(env.ok).toBe(false);
+    expect(String(env.error)).toMatch(/within 1 s/);
+    expect(sent).toBe(1);
+  });
+
   it("secrets never reach output, audit or log", async () => {
     const core = await testCore({ user: { "echo.yaml": ECHO }, secrets: { "echo.default.token": "fakeEchoToken123456" },
       fetch: throwingFetch((url, init) => `connect ECONNREFUSED ${url} ${init.headers.authorization}`) });

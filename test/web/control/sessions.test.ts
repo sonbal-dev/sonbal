@@ -713,6 +713,13 @@ describe("ControlSessions", () => {
     backend.emit({ kind: "cdp", tabId: tab.tabId, method: "Page.frameNavigated", params: { frame: { id: "F", url: "https://work.example/next" } } });
     backend.emit({ kind: "cdp", tabId: tab.tabId, method: "Page.frameNavigated", params: { frame: { id: "C", parentId: "F", url: "https://ads.example/" } } });
     expect(a.owned()[0]?.url).toBe("https://work.example/next");
+    // A page that sets its own address (pushState); a frame's does not count.
+    backend.emit({ kind: "cdp", tabId: tab.tabId, method: "Page.navigatedWithinDocument", params: { frameId: "C", url: "https://ads.example/2" } });
+    expect(a.owned()[0]?.url).toBe("https://work.example/next");
+    backend.emit({ kind: "cdp", tabId: tab.tabId, method: "Page.navigatedWithinDocument", params: { frameId: tab.targetId, url: "https://work.example/item/3" } });
+    expect(a.owned()[0]?.url).toBe("https://work.example/item/3");
+    Object.assign(backend.tabList.find((t) => t.tabId === tab.tabId)!, { url: "https://work.example/item/3", title: "Item 3" });
+    expect(await a.refreshed(tab.tabId)).toMatchObject({ url: "https://work.example/item/3", title: "Item 3" });
   });
 
   it("I2: a grant two sessions of one browser hold is given back by the last one only; no rule of Sonbal's is left after it", async () => {

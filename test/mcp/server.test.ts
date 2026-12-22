@@ -205,7 +205,7 @@ describe("mcp server (more)", () => {
   it("instructions and help topics cover the basics", () => {
     expect(INSTRUCTIONS.length).toBeLessThanOrEqual(4096);
     for (const w of ["find", "describe", "get", "next_offset", "alternatives", "next_steps", "secret_request", "secret_set", "send", "help"]) expect(INSTRUCTIONS).toContain(w);
-    expect(Object.keys(HELP_TOPICS).sort()).toEqual(["accounts", "approvals", "browser", "browser-commands", "calls", "connector-format", "failures", "hub", "install", "mcp", "overview", "realtime", "secrets", "web", "web-browsers", "writes"]);
+    expect(Object.keys(HELP_TOPICS).sort()).toEqual(["accounts", "approvals", "browser", "browser-commands", "calls", "connector-format", "failures", "filter", "hub", "install", "mcp", "overview", "realtime", "secrets", "web", "web-browsers", "writes"]);
     expect(HELP_TOPICS["connector-format"]).toContain(`${BRAND.formatKey}: 1`);
     for (const k of ["sign", "token", "paginate"]) expect(HELP_TOPICS["connector-format"]).toContain(k);
     for (const c of ["not_configured", "vault_locked", "secret_scope", "rate_limited", "upstream_error", "unreachable", "blocked_by_policy",

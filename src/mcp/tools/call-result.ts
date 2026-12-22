@@ -1,6 +1,7 @@
 // call_result: the result of a call that answered still_running. It only reads: it never runs anything again.
 import type { Core } from "../../core/index.js";
 import type { Envelope, ViewOptions } from "../../core/types.js";
+import { budgetFor } from "../calls/budget.js";
 import { clientKey, KEEP_MS, type CallRecord } from "../calls/tracker.js";
 import { STORED, withMain, type ToolSpec, type Toolset } from "../toolset.js";
 import { fail } from "./common.js";
@@ -10,7 +11,7 @@ const VIEW_KEYS = ["offset", "fields", "where", "fmt", "max_chars", "save"];
 export function callResultTool(core: Core, toolset: Toolset): ToolSpec {
   return {
     name: "call_result",
-    description: "The result of a call that answered still_running (pass its call_id): still_running again with the current step while it runs, "
+    description: "The result of a call that answered still_running (pass its call_id): waits a while for its end (20 s by default); still_running again with the current step if it goes on, "
       + "otherwise the result exactly as the call would have answered; view options (offset, max_chars, fields, where, fmt, save) page or shape it. "
       + "A result is kept 30 minutes. Read-only. Use it after still_running instead of sending the call again.",
     input: { call_id: { type: "string", required: true, description: "The call_id of the still_running answer." } },
@@ -26,6 +27,7 @@ export function callResultTool(core: Core, toolset: Toolset): ToolSpec {
         const lost = toolset.calls.interrupted(id, clientKey(info));
         return lost !== undefined ? interrupted(lost.readOnly) : unknown(core, id, t.session.info);
       }
+      await toolset.calls.settled(rec, budgetFor(info, core.config.get()).waitMs);
       return answer(toolset, rec, t.view);
     },
   };

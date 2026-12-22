@@ -2,6 +2,7 @@
 // bound of one capture (P20), the guards of Sonbal's own path, and the tool's answer and audit. FakeBackend scripts the
 // CDP answers; nothing touches a real browser.
 import { createHash } from "node:crypto";
+import { PNG } from "pngjs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -120,7 +121,23 @@ describe("captureTab", () => {
     const r = await captureTab(ts, tab, {});
     expect(r.scale).toBe(0.666);
     expect(r.notes).toEqual(["scaled to 0.666"]);
-    expect(shots()[0]!.params.clip).toEqual({ x: 0, y: 0, width: 3000, height: 900, scale: 0.666 });
+    // What cannot be shrunk here (this picture is only a header) is scaled by the browser.
+    expect(shots().at(-1)!.params.clip).toEqual({ x: 0, y: 0, width: 3000, height: 900, scale: 0.666 });
+  });
+
+  it("a scaled picture is taken whole and shrunk here, so a line one px thin stays", async () => {
+    page({ vw: 3000, vh: 60 });
+    const whole = new PNG({ width: 3000, height: 60 });
+    whole.data.fill(255);
+    for (let x = 0; x < 3000; x++) whole.data.fill(0, (31 * 3000 + x) * 4, (31 * 3000 + x) * 4 + 3);
+    backend.answer("Page.captureScreenshot", () => ({ data: PNG.sync.write(whole).toString("base64") }));
+    const r = await captureTab(ts, tab, { scale: 0.5 });
+    expect(shots()).toHaveLength(1);
+    expect(shots()[0]!.params.clip).toEqual({ x: 0, y: 0, width: 3000, height: 60, scale: 1 });
+    expect(r).toMatchObject({ scale: 0.5, width: 1500, height: 30, mime: "image/png" });
+    const got = PNG.sync.read(Buffer.from(r.base64, "base64"));
+    expect(Math.min(...Array.from({ length: 30 }, (_, y) => got.data[y * 1500 * 4]!))).toBeLessThan(140);
+    expect((await captureTab(ts, tab, { scale: 0.5, format: "jpeg" })).mime).toBe("image/jpeg");
   });
 
   it("the device pixel ratio counts toward the long side", async () => {
@@ -182,6 +199,43 @@ describe("captureTab", () => {
     expect(ts.session.unresponsiveCause(tab)).toBeUndefined();
     hang = false;
     expect((await captureTab(ts, tab, {})).mime).toBe("image/png");
+  });
+
+  it("a tab with nothing new to draw is made to draw a frame, by a screencast that is stopped again", async () => {
+    let drawn: (v: unknown) => void = () => {};
+    backend.answer("Page.captureScreenshot", () => new Promise((r) => { drawn = r; }));
+    backend.answer("Page.startScreencast", () => { drawn({ data: png(1280, 900).toString("base64") }); return {}; });
+    expect(await captureTab(ts, tab, {})).toMatchObject({ width: 1280, height: 900 });
+    await vi.waitFor(() => expect(backend.sent.map((s) => s.method).filter((m) => m.startsWith("Page.") && m !== "Page.getLayoutMetrics"))
+      .toEqual(["Page.captureScreenshot", "Page.startScreencast", "Page.stopScreencast"]));
+  });
+
+  it("a capture that answers in time starts no screencast; one that cannot start does not fail the capture", async () => {
+    await captureTab(ts, tab, {});
+    expect(backend.sent.some((s) => s.method.includes("Screencast"))).toBe(false);
+    backend.answer("Page.captureScreenshot", async () => { await new Promise((r) => setTimeout(r, 500)); return { data: png(1280, 900).toString("base64") }; });
+    backend.answer("Page.startScreencast", () => { throw new Error("not here"); });
+    expect((await captureTab(ts, tab, {})).width).toBe(1280);
+  });
+
+  it("two captures at once share the screencast; a tab that is being recorded keeps its own", async () => {
+    const wait: Array<(v: unknown) => void> = [];
+    const casts = (): string[] => backend.sent.map((s) => s.method).filter((m) => m.includes("Screencast"));
+    backend.answer("Page.captureScreenshot", () => new Promise((r) => { wait.push(r); }));
+    const image = { data: png(1280, 900).toString("base64") };
+    const both = [captureTab(ts, tab, {}), captureTab(ts, tab, {})];
+    await new Promise((r) => setTimeout(r, 450));
+    wait[0]!(image); await both[0];
+    expect(casts()).toEqual(["Page.startScreencast"]);
+    wait[1]!(image); await both[1];
+    await vi.waitFor(() => expect(casts()).toEqual(["Page.startScreencast", "Page.stopScreencast"]));
+
+    await ts.session.command(tab, "Page.startScreencast", {});
+    backend.sent.length = 0;
+    const third = captureTab(ts, tab, {});
+    await new Promise((r) => setTimeout(r, 450));
+    wait[2]!(image); await third;
+    expect(casts()).toEqual([]);
   });
 
   it("a JPEG still over 5 MB, asked for or retried, gets a note", async () => {
@@ -247,7 +301,7 @@ describe("captureTab", () => {
     });
     backend.answer("Runtime.evaluate", () => ({ result: { type: "number", value: 2 } }));
     const r = await captureTab(ts, tab, {});
-    expect(shots()).toHaveLength(2);
+    expect(shots()).toHaveLength(3);
     expect(r).toMatchObject({ dpr: 2, scale: 0.833, width: 1999 });
     expect(r.notes.join(" ")).toMatch(/scaled to 0\.833/);
   });

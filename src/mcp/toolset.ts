@@ -1,11 +1,13 @@
 // The tools one MCP session sees and calls: registered core tools plus the connectors' own tools, filtered by
 // config `tools.exposure`. Every call is validated, run, audited and rendered here; failures come back as
 // `ok: false` envelopes, never as protocol errors.
+import { FILTER_REMOVED } from "../core/audit.js";
+import { FILTERED_TOOLS, filterAnswer } from "../filter/answer.js";
 import { wildcard } from "../core/effects.js";
 import { EventEmitter } from "node:events";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectorModule } from "../connectors/api.js";
-import { PHASES_OF, PhaseRecorder, withPhases, type Phases } from "../core/phases.js";
+import { PHASES_OF, PhaseRecorder, timed, withPhases, type Phases } from "../core/phases.js";
 import { toJsonSchema, validateInput } from "../connectors/input.js";
 import { RESERVED_INPUT_NAMES, type InputField } from "../connectors/schema.js";
 import { standaloneNotice } from "../attach/fallback.js";
@@ -1014,6 +1016,7 @@ export class Toolset extends EventEmitter {
             const inner = (out as { [VIEW_OF]?: ViewOptions })[VIEW_OF];
             if (inner) view = { ...inner, ...view };        // options given to this tool itself win
             if (pages.request && refused === undefined) env = withPages(env, pages.request);
+            if (FILTERED_TOOLS.has(name)) { const read = env; env = await timed("filter", () => this.filtered(read, t), [], rec); }
           } else {
             env = fail(`Tool ${name} returned no result envelope.`, "plugin_error");
           }
@@ -1031,6 +1034,19 @@ export class Toolset extends EventEmitter {
     const taken = rec.snapshot();
     if (taken) Object.defineProperty(env, PHASES_OF, { value: taken, enumerable: false, configurable: true });
     return { env, view };
+  }
+
+  /** The page's text without what the user's context filter takes out; the removed sentences go to the audit record only. */
+  private async filtered(env: Envelope, t: ToolCtx): Promise<Envelope> {
+    const r = await filterAnswer(this.core, env, t.session.info, { ...(t.call ? { signal: t.call.signal, step: (m) => t.call?.step(m) } : {}) });
+    if (r.removed.length === 0) return r.env;
+    const d = (r.env as { [AUDIT_DETAIL]?: AuditDetail })[AUDIT_DETAIL];
+    const url = typeof r.env.final_url === "string" ? r.env.final_url : "";
+    return withAuditDetail(r.env, {
+      request: d?.request ?? { method: "read", url }, ...(d?.sent !== undefined ? { sent: d.sent } : {}),
+      // A forwarded call's summary holds the text's beginning as the PC read it: the filtered one takes its place.
+      received: { ...(isPlain(d?.received) ? d.received : {}), ...(isPlain(d?.received) && "summary" in d.received ? { summary: String(r.env.data).slice(0, 300) } : {}), [FILTER_REMOVED]: r.removed },
+    });
   }
 
   private async record(name: string, target: Target | undefined, args: Record<string, unknown>, env: Envelope, t: ToolCtx, elapsedMs: number, phases?: Phases): Promise<Envelope> {

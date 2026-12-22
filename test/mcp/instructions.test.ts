@@ -9,7 +9,7 @@ const REAL = { builtinDir: join(__dirname, "..", "..", "connectors"), builtinMod
 
 const many = (n: number, keyed = false): Record<string, string> =>
   Object.fromEntries(Array.from({ length: n }, (_v, i) => [`zzconnector${i}.yaml`, `sonbal: 1\nid: zzconnector${i}\nkind: http\ntitle: Z ${i}\ncategory: extra\nhosts:\n  default: https://z${i}.example.test\n${keyed ? "credentials:\n  api_key: { label: API key, required: true }\nauth:\n  - { in: query, name: k, value: \"{{secret.api_key}}\" }\n" : ""}`]));
-const BUILTIN_CATEGORIES = ["crypto", "equity", "equity_kr", "korea-portal", "korea-public", "korea-realestate", "korea-stats", "macro", "travel", "travel-info"];
+const BUILTIN_CATEGORIES = ["ai", "crypto", "equity", "equity_kr", "korea-portal", "korea-public", "korea-realestate", "korea-stats", "macro", "travel", "travel-info"];
 const lineOf = (text: string, cat: string): string => text.split("\n").find((l) => l.startsWith(`${cat} (`)) ?? "";
 const cats = (n: number): Record<string, string> =>
   Object.fromEntries(Array.from({ length: n }, (_v, i) => [`zzcat${i}.yaml`, `sonbal: 1\nid: zzcat${i}\nkind: http\ntitle: A rather long connector title number ${i}\ncategory: own-category-${i}\nhosts:\n  default: https://c${i}.example.test\n`]));

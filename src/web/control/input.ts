@@ -32,7 +32,8 @@ export interface MouseInput {
 export interface KeysInput { text?: string; combo?: string | string[]; mode: "text" | "physical"; korean?: "2beolsik"; assume?: "english" | "korean"; delay_ms?: number; /** Editing commands the key down carries (`["paste"]`): Chrome on macOS runs no editing shortcut for a synthesized key without them. Combo only. */ commands?: string[] }
 /** `typed` counts the characters (text mode) or key presses (physical mode) that went in. */
 export interface Sent { events: number; typed?: number; hints: string[] }
-export interface SendOptions { signal?: AbortSignal; deadline: number }
+/** `unreported`: the keys are how a command types, which its own answer says: no `input.sent` event. */
+export interface SendOptions { signal?: AbortSignal; deadline: number; unreported?: true }
 /** `lockHeld`: the caller (a paste) already holds CLIPBOARD_LOCK, so a paste-shaped combo does not wait for it again. */
 export interface KeysOptions extends SendOptions { lockHeld?: true }
 
@@ -130,7 +131,7 @@ async function run(ts: ToolSession, tab: number, device: "mouse" | "keys", o: Se
     throw e;
   } finally {
     await pad.releaseAll(failed);
-    ts.session.report("input.sent", { tabId: tab, device, events: pad.events });
+    if (o.unreported !== true) ts.session.report("input.sent", { tabId: tab, device, events: pad.events });
   }
 }
 

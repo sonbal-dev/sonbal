@@ -11,8 +11,10 @@
 // plain path never needs fail closed, and every path is also compared by its real path (links and short names resolved)
 // and the key files by their file identity (hard links).
 import { realpathSync, statSync } from "node:fs";
+import { hostname, networkInterfaces } from "node:os";
 import { basename, dirname, join, posix, win32 } from "node:path";
 import { BRAND } from "../../brand.js";
+import { isPrivateIp } from "../../core/netaddr.js";
 
 /** What the rule asks of the file system (a fake one in tests; without one only the strings are compared). */
 export interface FileSystemView {
@@ -51,6 +53,10 @@ export interface LocalFileRule {
   /** The secret file the master key may be read from (masterkey.ts masterKeyFilePath). */
   masterKeyFile?: string;
   fileUrls: "allow" | "deny";
+  /** browser.network_files: files in network folders (`\\\\server\\share`, Windows): of servers at home (private), of any, or none (the default here). */
+  networkFiles?: "private" | "any" | "off";
+  /** The names and addresses this computer has on the network (REAL: ownHosts): its own files under such a name stay refused. */
+  ownHosts?: () => readonly string[];
   platform: NodeJS.Platform;
   /** The real file system of this computer (only when `platform` is this process's): real paths and identities compare too. */
   fs?: FileSystemView;
@@ -92,6 +98,40 @@ function oddWindowsForm(s: string): boolean {
   const afterDrive = /^[A-Za-z]:/.test(s) ? s.slice(2) : s;
   if (afterDrive.includes(":")) return true;
   return s.split("/").some((c) => c !== "." && c !== ".." && (c.endsWith(".") || c.endsWith(" ")));
+}
+
+/** This computer's names and addresses on the network. */
+export function ownHosts(): string[] {
+  const out = [hostname()];
+  for (const l of Object.values(networkInterfaces())) for (const a of l ?? []) out.push(a.address.replace(/%.*$/, ""));
+  return out;
+}
+
+const HOME_NAME = /\.(?:local|lan|home|internal|home\.arpa)$/;
+const shareName = (h: string): string => h.toLowerCase().replace(/@.*$/, "").replace(/\.$/, "").replace(/^\[|\]$/g, "").replace(/^([0-9a-f-]+)(?:s[0-9a-z]+)?\.ipv6-literal\.net$/, (_, a: string) => a.replaceAll("-", ":"));
+
+/**
+ * Why the network folder path `s` (`//server/share/...`) may not be used; undefined: it may. By its words only: asking a
+ * server that is off would hold the whole daemon up. A folder named as the Sonbal home, or a file named as its key, is
+ * refused on every server (this computer may have names not known here).
+ */
+function shareRefusal(s: string, o: LocalFileRule): PathRefusal | undefined {
+  const [server = "", ...rest] = s.slice(2).split("/");
+  // `//./C:/x` reaches here as `//C:/x` (a URL drops the dot): a drive, not a server. Only an address in brackets has a colon.
+  if (server === "" || server === "." || server === "?" || (server.includes(":") && !/^\[[0-9a-f:.]+\]$/i.test(server)) || oddWindowsForm(`/${rest.join("/")}`)) return refusal("odd_form", ODD_WINDOWS_REASON);
+  const mode = o.networkFiles ?? "off";
+  if (mode === "off") return refusal("network", "in a network folder, and browser.network_files is off");
+  const host = shareName(server);
+  const v4 = /^\d+\.\d+\.\d+\.\d+$/.test(host), ip = v4 || host.includes(":");
+  // A bare number is an address in disguise (2130706433 is 127.0.0.1).
+  if (!v4 && /^(?:0x[0-9a-f]+|[\d.]+)$/.test(host)) return refusal("odd_form", ODD_WINDOWS_REASON);
+  if (host === "localhost" || host === "::1" || (v4 && /^(?:127|0)\./.test(host)) || (o.ownHosts?.() ?? []).some((h) => { const own = h.toLowerCase(); return own === host || host.split(".")[0] === own; })) {
+    return refusal("own_share", "this computer under its network name");
+  }
+  const guarded = [basename(o.home), ...HOME_KEY_FILES, ...(o.masterKeyFile ? [basename(o.masterKeyFile)] : [])].map((x) => x.toLowerCase());
+  if (rest.some((c) => guarded.includes(c.toLowerCase()))) return refusal("protected", `a ${BRAND.product} home folder or master key file on a network folder`);
+  if (mode === "any" || (!server.includes("@") && (ip ? isPrivateIp(host) : !host.includes(".") || HOME_NAME.test(host)))) return undefined;
+  return refusal("network", `on ${host}, a server outside the home network (browser.network_files is private)`);
 }
 
 /** Protected real paths (and the workspace's), worked out once per home, key file and workspace. */
@@ -155,13 +195,14 @@ const HOME_REASON = `inside the ${BRAND.product} home`;
  * - `protected`: the home (but its workspace), a master key file, /proc;
  * - `unresolvable`: the file system will not resolve it;
  * - `odd_form`: a Windows share, device or stream form;
+ * - `network`: a network folder browser.network_files does not allow; `own_share`: this computer by its network name;
  * - `relative`, `tilde`, `file_url`, `empty`: not a full path;
  * - `upload_dirs`: outside browser.upload_dirs;
  * - `missing`, `not_a_file`, `unreadable`: nothing readable there.
  */
 export interface PathRefusal {
   reason: string;
-  kind: "protected" | "unresolvable" | "odd_form" | "relative" | "tilde" | "file_url" | "empty" | "upload_dirs" | "missing" | "not_a_file" | "unreadable";
+  kind: "protected" | "unresolvable" | "odd_form" | "network" | "own_share" | "relative" | "tilde" | "file_url" | "empty" | "upload_dirs" | "missing" | "not_a_file" | "unreadable";
 }
 
 const refusal = (kind: PathRefusal["kind"], reason: string): PathRefusal => ({ kind, reason });
@@ -199,14 +240,15 @@ function protectedReason(p: string, o: LocalFileRule, purpose: LocalPathCheck["p
   return undefined;
 }
 
-/** A decoded local path checked as the rule says; `fromUrl`: the path of a file: URL ("/C:/..." on Windows). */
-function pathBlocked(raw: string, o: LocalFileRule, fromUrl: boolean): boolean {
+/** A decoded path of a file: URL ("/C:/..." or "//server/..." on Windows) checked as the rule says; the workspace may be shown. */
+function urlPathRefusal(raw: string, o: LocalFileRule): PathRefusal | undefined {
   let s = raw.replace(/\\/g, "/");
   if (o.platform === "win32") {
-    if (fromUrl && /^\/[A-Za-z]:(\/|$)/.test(s)) s = s.slice(1);
-    if (oddWindowsForm(s)) return true;
+    if (/^\/[A-Za-z]:(\/|$)/.test(s)) s = s.slice(1);
+    if (s.startsWith("//")) return shareRefusal(s, o);
+    if (oddWindowsForm(s)) return refusal("odd_form", ODD_WINDOWS_REASON);
   }
-  return protectedReason(norm(s), o, undefined) !== undefined;
+  return protectedReason(norm(s), o, "file");
 }
 
 /** Whether `path` starts with `~` as a folder (`~`, `~/x`, `~\x`): a home folder shorthand nothing here expands. */
@@ -215,22 +257,27 @@ const tildePath = (path: string): boolean => /^~(?=$|[\\/])/.test(path);
 /**
  * Whether a frame on `url` may not be read (J15): a file: address of a protected file (see the module comment), and with
  * `fileUrls: "deny"` every file: address. The address is decoded, `..` resolved and `\` read as `/`; paths compare
- * case-insensitively on Windows. A file: address that cannot be parsed or decoded, or that names a host, is blocked. A
+ * case-insensitively on Windows. A file: address that cannot be parsed or decoded is blocked; one that names a server goes
+ * by `networkFiles`. A
  * view-source: page of a file is that file.
  */
-export function localFileBlocked(url: string, o: LocalFileRule): boolean {
+export function localFileBlocked(url: string, o: LocalFileRule): boolean { return localFileRefusal(url, o) !== undefined; }
+
+/** Why localFileBlocked holds, with the setting that decides it when there is one. */
+export function localFileRefusal(url: string, o: LocalFileRule): (PathRefusal & { setting?: string }) | undefined {
   let s = url;
   while (VIEW_SOURCE.test(s)) s = s.replace(VIEW_SOURCE, "");
-  if (!FILE_SCHEME.test(s)) return false;
-  if (o.fileUrls === "deny") return true;
+  if (!FILE_SCHEME.test(s)) return undefined;
+  if (o.fileUrls === "deny") return { ...refusal("network", "a local file, and browser.file_urls is deny"), setting: "browser.file_urls" };
   let u: URL;
-  try { u = new URL(s.trim()); } catch { return true; }
-  if (u.protocol !== "file:") return false;
-  // WHATWG gives localhost the empty host; any other host is a share or a server.
-  if (u.host !== "") return true;
+  try { u = new URL(s.trim()); } catch { return refusal("odd_form", "a file address that cannot be read"); }
+  if (u.protocol !== "file:") return undefined;
+  // WHATWG gives localhost the empty host; any other host is a share or a server, which only Windows opens.
+  if (u.host !== "" && o.platform !== "win32") return refusal("odd_form", "a file address on another computer");
   let decoded: string;
-  try { decoded = decodeURIComponent(u.pathname); } catch { return true; }
-  return pathBlocked(decoded, o, true);
+  try { decoded = decodeURIComponent(u.pathname); } catch { return refusal("odd_form", "a file address that cannot be read"); }
+  const r = urlPathRefusal(u.host !== "" ? `//${u.host}${decoded}` : decoded, o);
+  return r?.kind === "network" ? { ...r, setting: "browser.network_files" } : r;
 }
 
 const ODD_WINDOWS_REASON = "a path form Windows may read as another file (a share, device or stream name, a trailing dot or space)";
@@ -292,9 +339,12 @@ export function localPathRefusalOf(path: string, o: LocalFileRule & LocalPathChe
   const full = purpose !== undefined && (o.relative ?? "workspace") === "workspace" ? resolveLocalPath(path, o) : fullPath(path, o.platform) ? path : undefined;
   if (full === undefined) return refusal("relative", RELATIVE_REASON);
   const s = full.replace(/\\/g, "/");
-  if (o.platform === "win32" && oddWindowsForm(s)) return refusal("odd_form", ODD_WINDOWS_REASON);
+  const share = o.platform === "win32" && s.startsWith("//");
+  if (o.platform === "win32" && !share && oddWindowsForm(s)) return refusal("odd_form", ODD_WINDOWS_REASON);
   const p = norm(s);
-  const why = protectedReason(p, o, purpose);
+  // A network folder is judged by its words: no file system call may wait for a server.
+  if (share) { const { fs: _, ...words } = o; o = words; }
+  const why = share ? shareRefusal(s, o) : protectedReason(p, o, purpose);
   if (why !== undefined || purpose === undefined) return why;
   if (purpose === "upload" && o.uploadDirs && o.uploadDirs.length > 0 && !inUploadDirs(p, o.uploadDirs, o)) {
     return refusal("upload_dirs", "outside browser.upload_dirs (the folders the user allows uploads from)");
@@ -321,6 +371,8 @@ export function localPathNextSteps(r: PathRefusal, path: string, o: LocalFileRul
     : dirs.length > 0 ? `Copy the file into one of browser.upload_dirs (${dirs.join(", ")}) and give that path.` : undefined;
   const another = "Use another file.";
   switch (r.kind) {
+    case "network": return [`Only the user can allow it: browser.network_files, on the ${BRAND.product} settings page, Allowed (${BRAND.cli} open allow).`, ...(copy !== undefined ? [copy] : [])];
+    case "own_share": return ["Give the file's path on this computer (C:\\...), not its network name."];
     case "protected": return [`${another} The ${BRAND.product} home is never handed to a page, except its workspace folder; nor are the master key file and /proc.`];
     case "relative": {
       const full = resolveLocalPath(path, o);

@@ -2,6 +2,8 @@
 // screenshot through the browser_run tool (the real child bundle with a stand-in playwright that connects to the gate for
 // real, a FakeBackend scripting the browser), the run's limit on a helper (its deadline, and its signal at the abort),
 // and collectScroll's virtual-list walk in a real headless browser (P29: skipped without Chrome or Edge).
+import { scrollUntil } from "../../../src/web/control/scroll-until.js";
+import type { ToolSession } from "../../../src/web/control/tool-session.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -220,9 +222,27 @@ describe.skipIf(!browserPath)("collectScroll in a real browser (headless)", () =
     expect(await sonbal.collectScroll(".none", { key: "text" })).toEqual([]);
   });
 
+  it("without a key the items are told apart by their text", async () => {
+    await page.setContent(VIRTUAL(60));
+    expect(await sonbal.collectScroll(".row")).toHaveLength(60);
+  });
+
+  it("scroll until finds a text a feed loads later, never one in a script, and knows the page's end", async () => {
+    await page.setContent(`<body style="margin:0"><script>var hidden = "Row 45 here";</script><div id="f"></div><script>
+      let n = 0; const add = () => { for (let i = 0; i < 10 && n < 60; i++) { const d = document.createElement("div"); d.style.height = "120px"; d.textContent = "Row " + (n++) + " here"; f.append(d); } };
+      add(); addEventListener("scroll", () => { if (innerHeight + scrollY > document.body.scrollHeight - 50) setTimeout(add, 100); });
+    </script></body>`);
+    const ts = { session: { clock: { now: () => Date.now() }, command: async (_t: number, _m: string, p: { expression: string }) => ({ result: { value: await page.evaluate(p.expression) } }) } } as unknown as ToolSession;
+    const o = () => ({ signal: new AbortController().signal, deadline: Date.now() + 20_000 });
+    expect(await scrollUntil(ts, 1, { text: "Row 45 here" }, o())).toMatchObject({ found: "Row 45 here" });
+    expect(await page.evaluate(() => { const r = [...document.querySelectorAll("#f div")].find((d) => d.textContent === "Row 45 here")!.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })).toBe(true);
+    await expect(scrollUntil(ts, 1, { text: "Row 99 here" }, o())).rejects.toThrow("scrolled to its end");
+    await expect(scrollUntil(ts, 1, { text: "x", selector: "#none" }, o())).rejects.toThrow("nothing on the page matches");
+  }, 30_000);
+
   it("a selector or key that is not a string, or a step outside (0, 1], is bad_request", async () => {
     await expect(sonbal.collectScroll(1 as unknown as string, { key: "text" })).rejects.toMatchObject({ sonbalCause: "bad_request" });
-    await expect(sonbal.collectScroll(".p", {} as { key: string })).rejects.toMatchObject({ sonbalCause: "bad_request" });
+    await expect(sonbal.collectScroll(".p", { key: 1 as unknown as string })).rejects.toMatchObject({ sonbalCause: "bad_request" });
     await expect(sonbal.collectScroll(".p", { key: "text", step: 2 })).rejects.toMatchObject({ sonbalCause: "bad_request" });
   });
 });

@@ -103,6 +103,20 @@ describe("browser_input", () => {
     expect(r).toMatchObject({ ok: true, data: { sent: "mouse", action: "click", events: 2 }, note: NOTE });
   });
 
+  it("a point given in the last screenshot's px goes to the same place of the page, also after a scroll", async () => {
+    await withTab();
+    const metrics = (pageY: number) => ({ cssVisualViewport: { pageX: 0, pageY, clientWidth: 1000, clientHeight: 800 }, visualViewport: { clientWidth: 1500 }, cssContentSize: { width: 1000, height: 4000 } });
+    backend.answer("Page.getLayoutMetrics", () => metrics(100));
+    expect(await call({ mouse: { x: 1, y: 1, action: "click", in: "image" } })).toMatchObject({ ok: false, error: expect.stringContaining("no screenshot") });
+    const head = Buffer.alloc(40); head.writeUInt32BE(0x89504e47, 0); head.write("IHDR", 12, "ascii"); head.writeUInt32BE(1500, 16); head.writeUInt32BE(1200, 20);
+    backend.answer("Page.captureScreenshot", () => ({ data: head.toString("base64") }));
+    parsed(await toolset.call("browser_shot", {}, { session: mcp("s1"), requestId: 2, resent: false } as ToolCtx));
+    backend.answer("Page.getLayoutMetrics", () => metrics(140));
+    expect(await call({ mouse: { x: 300, y: 600, action: "click", in: "image" } })).toMatchObject({ ok: true, data: { at: { x: 200, y: 360 } } });
+    expect(await call({ mouse: { x: 300, y: 15, action: "click", in: "image" } })).toMatchObject({ ok: false, error: expect.stringContaining("not in the visible part") });
+    expect(await call({ mouse: { x: 300, y: 15, action: "click", in: "px" } })).toMatchObject({ ok: false, cause: "bad_request" });
+  });
+
   it("keys physical with korean: the hint names assume and browser_shot; the answer has events and typed", async () => {
     await withTab();
     const r = await call({ keys: { text: "한a", mode: "physical", korean: "2beolsik", assume: "english" } });

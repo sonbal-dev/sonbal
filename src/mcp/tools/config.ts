@@ -1,4 +1,5 @@
 // config: read or change settings in config.yaml for sessions that cannot edit the file (claude.ai through the hub).
+import { GROUPS } from "../../admin/allow.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { BRAND } from "../../brand.js";
@@ -28,7 +29,7 @@ const TRADE_KEYS = new Set(["trades", "trade", "approvals"]);
  * (an AI that could change them could route a read of a private site through that browser, or exempt a site from the
  * user's exclusion). web.block_rest_minutes decides whether a site that blocked this network is left alone for a while
  * (an AI that could turn it off could keep knocking and grow the block). browser.file_urls decides whether file: pages
- * may be opened in the browser (an AI must not loosen a restriction the user set). browser.block_admin decides whether browser
+ * may be opened in the browser, and browser.network_files those in network folders (an AI must not loosen a restriction the user set). browser.block_admin decides whether browser
  * control may open this daemon's admin page (approvals, trade settings: an AI must not open the way to them). browser.engines.agent_browser decides which
  * browser engine build runs (the pinned one, or the newest, whose hash is only recorded when first installed). browser.upload_dirs limits the folders
  * files may be uploaded from (an AI must not widen the user's limit). browser.cert_pass: strict keeps a certificate warning
@@ -36,7 +37,7 @@ const TRADE_KEYS = new Set(["trades", "trade", "approvals"]);
  * child under Node's permission model (files and processes; an AI must not lift it). browser.secrets.check_origin decides whether a site sign-in value is filled only on a listed origin (an AI must not change where a password may go). Refused by name, and
  * when a parent key (web, web.browser) would change them.
  */
-const USER_ONLY = [["web", "browser", "path"], ["web", "browser", "downloads_dir"], ["web", "browser", "use"], ["web", "browser", "exclude"], ["web", "block_rest_minutes"], ["browser", "file_urls"], ["browser", "block_admin"], ["admin", "block_requests"], ["browser", "engines", "agent_browser"], ["browser", "upload_dirs"], ["browser", "cert_pass"], ["browser", "run", "permissions"], ["browser", "secrets", "check_origin"]] as const;
+const USER_ONLY = [["web", "browser", "path"], ["web", "browser", "downloads_dir"], ["web", "browser", "use"], ["web", "browser", "exclude"], ["web", "block_rest_minutes"], ["browser", "file_urls"], ["browser", "network_files"], ["browser", "block_admin"], ["admin", "block_requests"], ["browser", "engines", "agent_browser"], ["browser", "upload_dirs"], ["browser", "cert_pass"], ["browser", "run", "permissions"], ["browser", "secrets", "check_origin"]] as const;
 /**
  * The value of a user-only key as written in the file text, read leniently (a file that fails validation elsewhere still
  * has its user-only values compared, so an edit through a parent key cannot wipe them).
@@ -46,6 +47,8 @@ const userOnlyValue = (text: string, key: readonly string[]): string => {
   for (const k of key) cur = typeof cur === "object" && cur !== null ? (cur as Record<string, unknown>)[k] : undefined;
   return JSON.stringify(cur ?? null);
 };
+/** Whether the admin page's Allowed tab has the setting (a parent key: any of it). */
+const onPage = (name: string): boolean => GROUPS.some((g) => g.items.some((i) => i.key === name || i.key.startsWith(`${name}.`)));
 /** Settings read at start-up: a change is saved and takes effect after the daemon restarts. */
 const RESTART_KEYS = ["admin.port"];
 const UNSAFE_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
@@ -62,9 +65,10 @@ export function configTool(core: Core): ToolSpec {
     description: "Read or change config.yaml settings. get returns the effective value of a dotted key (e.g. audit.retention_days) "
       + "or, without key, the whole effective config. set writes one key into config.yaml (comments kept), checks the whole file first and "
       + "takes effect at once; value is JSON of the right type (number, boolean, string, list). "
+      + "filters.rules: what the user does not want in the pages you read, or pressed in the browser, in their own words (help(\"filter\")). "
       + "server.*, audit.*, hub.* and trade approval settings are read-only here (get still reads them): server.* and audit.* are changed only in config.yaml on the hub, "
       + "hub.* only in config.yaml on the attached PC (hub.url with the attach and detach commands), "
-      + "trade approval settings only on the admin page's Trade settings, web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml, browser.file_urls, browser.block_admin, browser.engines.agent_browser, browser.upload_dirs, browser.cert_pass, browser.run.permissions and browser.secrets.check_origin too. A key the owner locked on the admin page cannot be changed here; get lists them in locked.",
+      + "trade approval settings only on the admin page's Trade settings, web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml, browser.file_urls, browser.network_files, browser.block_admin, browser.engines.agent_browser, browser.upload_dirs, browser.cert_pass, browser.run.permissions and browser.secrets.check_origin too. A key the owner locked on the admin page cannot be changed here; get lists them in locked.",
     input: {
       action: { type: "string", enum: ["get", "set"], required: true },
       key: { type: "string", description: "Dotted key such as policy.writes or tools.exposure. Required for set." },
@@ -108,6 +112,11 @@ export function configTool(core: Core): ToolSpec {
           setting: "admin_page", next_steps: [`Ask the user to unlock ${hit} on the admin page (${BRAND.cli} open) if it must change.`],
         });
       }
+      if (top === "filters" && core.config.get().filters.edit === "owner") {
+        return fail(`${key} cannot be changed through this tool: the owner keeps the context filter's settings to themselves (filters.edit: owner).`, "blocked_by_policy", {
+          setting: "config.yaml", next_steps: ["Ask the user to change filters in config.yaml."],
+        });
+      }
       if (top === "hub") {
         return fail(`${key} cannot be changed through this tool (it decides which hub this PC follows and sends its keys to); change it in config.yaml on the attached PC.`, "blocked_by_policy", {
           setting: "config.yaml", next_steps: [`Ask the user to change it in config.yaml on the attached PC, or to run ${BRAND.cli} attach or ${BRAND.cli} detach there.`],
@@ -121,8 +130,8 @@ export function configTool(core: Core): ToolSpec {
       }
       const lower = path!.map((p) => p.toLowerCase());
       const userOnly = (name: string): ReturnType<typeof fail> => fail(
-        `${name} cannot be changed through this tool (it decides which program ${BRAND.product} starts, where the dedicated window's downloads go, or whether pages are read in the user's own browser and which sites are left out of it); the user sets it in config.yaml on the computer where ${BRAND.product} runs.`,
-        "blocked_by_policy", { setting: "config.yaml", next_steps: [`Tell the user: set ${name} in config.yaml yourself (on the computer where ${BRAND.product} runs).`] },
+        `${name} cannot be changed through this tool (it decides which program ${BRAND.product} starts, where the dedicated window's downloads go, or whether pages are read in the user's own browser and which sites are left out of it); the user sets it ${onPage(name) ? "on the settings page (Allowed) or " : ""}in config.yaml on the computer where ${BRAND.product} runs.`,
+        "blocked_by_policy", { setting: "config.yaml", next_steps: [`Tell the user: set ${name} ${onPage(name) ? `on the settings page, Allowed (${BRAND.cli} open allow), or ` : ""}in config.yaml yourself (on the computer where ${BRAND.product} runs).`] },
       );
       const named = USER_ONLY.find((k) => k.length <= lower.length && k.every((s, i) => lower[i] === s));
       if (named) return userOnly(named.join("."));

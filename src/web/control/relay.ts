@@ -5,6 +5,7 @@
 // Each client holds its own root sessionId per tab (`scope.tabSession`); child sessionIds are Chrome's. One relay per
 // scope (`relayOf`) hears the backend once, keeps what a second client must be told (execution contexts, children) and
 // fans every event of an attached tab out to each client under that client's own id. A user's tab is never heard.
+import { drawn } from "./still-tab.js";
 import { randomBytes } from "node:crypto";
 import type { RawData, WebSocket } from "ws";
 import { SonbalError } from "../../core/types.js";
@@ -657,7 +658,7 @@ export function pageCommand(s: PageSender, r: PageRoute, method: string, params:
     return scope.backend.send(tabId, child, method, p, { ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}), ...(o.onAnswer ? { onAnswer: o.onAnswer } : {}) });
   };
   let sent: Promise<unknown>;
-  try { sent = s.staged(r.key, c, go); } catch (e) { unwatch?.(); throw e; }
+  try { sent = s.staged(r.key, c, () => drawn(scope.backend, tabId, method, go)); } catch (e) { unwatch?.(); throw e; }
   return sent.then(
     (result) => {
       unwatch?.();

@@ -1,3 +1,4 @@
+import { htmlToMarkdown } from "../../src/web/convert/html.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -256,13 +257,13 @@ describe("xlsxToMarkdown number formats", () => {
     expect(xlsxToMarkdown(bytes).markdown).toBe("## S\n\n| Head | Head |\n| --- | --- |\n| a | b |");
   });
   it("notes hidden sheets and skips chart sheets, reads prefixed elements, counts only non-empty rows", () => {
-    const wb = `<workbook xmlns="x" xmlns:r="r"><sheets><sheet name="H" state="hidden" r:id="rId1"/><sheet name="C" r:id="rId2"/></sheets></workbook>`;
-    const rels = `<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://x/chartsheet" Target="chartsheets/sheet2.xml"/></Relationships>`;
+    const wb = `<workbook xmlns="x" xmlns:r="r"><sheets><sheet name="H" state="hidden" r:id="rId1"/><sheet name="C" r:id="rId2"/><sheet name="S&amp;P 500" r:id="rId3"/></sheets></workbook>`;
+    const rels = `<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://x/chartsheet" Target="chartsheets/sheet2.xml"/><Relationship Id="rId3" Type="http://x/chartsheet" Target="chartsheets/sheet3.xml"/></Relationships>`;
     const empties = Array.from({ length: 300 }, (_, i) => `<x:row r="${i + 10}"><x:c r="A${i + 10}"/></x:row>`).join("");
     const ws = `<x:worksheet xmlns:x="x"><x:sheetData><x:row r="1"><x:c r="A1" t="inlineStr"><x:is><x:t>p</x:t></x:is></x:c></x:row>${empties}</x:sheetData></x:worksheet>`;
     const r = xlsxToMarkdown(zip({ "xl/workbook.xml": wb, "xl/_rels/workbook.xml.rels": rels, "xl/worksheets/sheet1.xml": ws }));
     expect(r.markdown).toBe("## H\n\n| p |\n| --- |");
-    expect(r.notes).toEqual(["H: hidden sheet", "C: chart sheet skipped"]);
+    expect(r.notes).toEqual(["H: hidden sheet", "2 chart sheets skipped: C, S&P 500"]);
   });
   it("notes columns beyond 500 instead of overwriting", () => {
     const cells = `<c r="A1"><v>1</v></c><c r="SH1"><v>2</v></c>`; // SH = column 502
@@ -452,5 +453,38 @@ describe("convert in a worker thread", () => {
     const r = await convert("html", strToU8("<p>x</p>"), opts, { inThread: true });
     expect(r.markdown).toBe("x");
     await expect(convert("pdf", new Uint8Array(8), opts, { workerFile: join(dir, "nope.mjs") })).rejects.toMatchObject({ cause: "upstream_error" });
+  });
+});
+
+describe("pages that are no article", () => {
+  const card = (i: number): string => `<li><a href="/p/${i}"><img src="/big${i}.jpg" alt="Sock ${i}"><img src="/chip${i}.jpg"><p>WOMEN, 24cm</p><h3>Sock ${i}</h3><p>7,900원</p></a></li>`;
+  const page = (main: string, aside = ""): string => `<html><head><title>Cart</title></head><body><header><nav><a href="/w">women</a></nav></header>${aside}<main>${main}</main><footer>Company 123</footer></body></html>`;
+  const read = (html: string, mode: "article" | "full" = "article") => htmlToMarkdown(html, { baseUrl: "https://shop.example/", mode });
+
+  it("a cart keeps its goods though the page marks them outside its main part, and drops the menus", () => {
+    const html = page(`<h2>장바구니</h2><table><tr><th><p>합계</p></th><td><p>15,800원</p></td></tr><tr><td><div><p>세금</p></div></td><td>1,437원</td></tr></table><button>주문하기</button>`, `<aside aria-label="cart"><h3>히트텍삭스</h3><p>컬러: 10 PINK</p><p>7,900원</p></aside>`);
+    const r = read(html);
+    expect(r.markdown).toContain("컬러: 10 PINK");
+    expect(r.markdown).toContain("| 합계 | 15,800원 |\n| --- | --- |\n| 세금 | 1,437원 |");
+    expect(r.markdown).not.toContain("women");
+    expect(r.markdown).not.toContain("Company 123");
+    expect(r.notes.join()).toContain("not an article");
+    expect(read(html, "full").markdown).toContain("Company 123");
+  });
+
+  it("a list of goods gives one line a card, without the pictures' addresses; a few pictures stay", () => {
+    const many = read(page(`<ul>${Array.from({ length: 20 }, (_, i) => card(i)).join("")}</ul>`));
+    expect(many.markdown).toContain("[WOMEN, 24cm Sock 3 7,900원](https://shop.example/p/3)");
+    expect(many.markdown).not.toContain(".jpg");
+    expect(many.images).toHaveLength(40);
+    expect(many.notes.join()).toContain("40 pictures inside links left out");
+    expect(read(page(`<ul>${card(1)}${card(2)}</ul>`)).markdown).toContain("![Sock 1](https://shop.example/big1.jpg)");
+  });
+
+  it("prose stays article extraction's, whatever else the page holds", () => {
+    const p = "<p>" + "The committee met on Tuesday and agreed on the plan that was put before it. ".repeat(6) + "</p>";
+    const r = read(page(`<article><h1>Plan agreed</h1>${p.repeat(5)}</article>`, `<aside>Related: other news</aside>`));
+    expect(r.markdown).toContain("The committee met");
+    expect(r.notes.join()).not.toContain("not an article");
   });
 });

@@ -44,7 +44,7 @@ Notes per tool:
 - **`browser_run`** gets `page` (the session's current tab, Playwright), `context` and `sonbal` (the helpers). `files`
   hands it files by name (`{"script": "<path>"}` then `files.script`), `save` writes its result to a file, and
   `on_dialog: "code"` lets the code answer dialogs itself.
-- **The engines** (agent-browser 0.45.1 and playwright-core 1.66.0) are pinned: they are downloaded on first use into
+- **The engines** (agent-browser 0.45.1 and playwright-core 1.66.1) are pinned: they are downloaded on first use into
   the Sonbal home, and their hash is checked before every use. `browser.engines.agent_browser: latest` runs the newest
   agent-browser instead (back to the pinned one when it does not start).
 - **`browser_shot`** says how its image pixels map to the page's CSS pixels (`css_px`), which is what `browser_input`
@@ -320,7 +320,8 @@ an attached PC by name, or `server` for the hub's own browser; the old browser's
   **Release** (the next call picks a browser again; a session on a PC ends there after 30 minutes without a call, one
   in the hub's own browser ends at once), the browsers a session can choose now, and the quiet sites.
 - **Quiet sites** are the one setting the panel changes (`browser.quiet_sites` in `config.yaml`, one host or
-  `*.host` per line). The limits below are shown, not changed: they are set in `config.yaml`.
+  `*.host` per line). The limits below are shown, not changed: they are
+  set on the **Allowed** page.
 - A page opened from a link an assistant was given (to enter keys) shows the panel but cannot change it.
 
 **The admin page itself is reachable.** Browser control does not keep its tabs off Sonbal's admin page (a deliberate choice: everything is allowed unless you limit it), and
@@ -329,11 +330,12 @@ pairing, change these limits, or approve a trade. "Set by you" in this guide the
 chat cannot change it". To make it real, turn on `browser.block_admin: true`: session tabs then cannot open the admin
 page (the browser blocks the request before it leaves, and the session's events say `admin_blocked`). The admin page's
 **Locks** says so while it is off. Connector requests, `read_url` and `browser_open` have their own switch,
-`admin.block_requests` (off by default; also set by you in `config.yaml` only): while it is on they refuse the admin page.
+`admin.block_requests` (off by default; also set by you, on **Allowed** or in `config.yaml`): while it is on they refuse the admin page.
 
 ## Your limits
 
-The limits are yours to set, in `config.yaml` only. "Set by you" here and elsewhere in this guide means that the
+The limits are yours to set, on the admin page's **Allowed** tab (`sonbal open allow` on the PC whose browser it is) or in
+`config.yaml`. "Set by you" here and elsewhere in this guide means that the
 `config` tool and the chat cannot change it; a browser control tool that opens Sonbal's admin page can, through your
 admin sign-in, unless you turn on `browser.block_admin` (the admin page's lock panel says so while it is off).
 
@@ -350,8 +352,12 @@ admin sign-in, unless you turn on `browser.block_admin` (the admin page's lock p
   ([Secrets and sign-in](#secrets-and-sign-in)).
 - `browser.cert_pass: strict`: a certificate warning is not passed when the HSTS check could not tell.
 - `browser.engines.agent_browser: latest` instead of `pinned` runs the newest agent-browser (back to the pinned one when
-  it does not start).
-- `browser.file_urls: deny` blocks every `file:` page. Sonbal's own home is blocked either way.
+  it does not start). In `config.yaml` only.
+- `browser.file_urls: deny` blocks every `file:` page. Sonbal's own home is blocked either way (its workspace folder may be
+  shown).
+- `browser.network_files` decides about files in network folders (Windows: `\\server\share`, `file://server/...`):
+  `private` (default) allows servers on the home network, `any` every server, `off` none. Windows sends the user's sign-in
+  to a server whose folder it opens, so `any` can let it out to the internet.
 - `hub.browser_control: false` (on an attached PC): the hub's sessions cannot drive this PC's browser
   ([Hubs and attached PCs](#hubs-and-attached-pcs)).
 - `browser.popups` (`work_sites`, `all`, `chrome_default`) and `browser.page_hook: off`: see

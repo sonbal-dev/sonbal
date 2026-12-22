@@ -51,6 +51,9 @@ describe("kind: mcp definitions", () => {
     expect(msgs(base + "command: x\n")).toMatch(/transport/);
   });
   it("mcp-only fields are refused on other kinds", () => {
+    const http = "sonbal: 1\nid: fx\nkind: http\ntitle: F\nhosts: { default: \"https://a.test\" }\n";
+    expect(msgs(http + "timeout_s: 180\n")).toBe("");
+    expect(msgs(http + "timeout_s: 201\n")).toMatch(/timeout_s is a whole number of seconds from 1 to 200 \(default 20\)/);
     expect(msgs("sonbal: 1\nid: fx\nkind: http\ntitle: F\nhosts: { default: \"https://a.test\" }\ncommand: x\n")).toMatch(/command applies only to kind: mcp/);
   });
 });

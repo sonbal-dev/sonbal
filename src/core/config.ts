@@ -14,6 +14,14 @@ const withHome = (p: string): string => (/^~(?=$|[\\/])/.test(p) ? join(homedir(
 export type DialogPolicy = "accept" | "dismiss" | "ask";
 export type DialogKind = "alert" | "confirm" | "prompt" | "beforeunload";
 export interface PolicyRule { connector?: string; method?: string; path?: string; effect?: Effect; action: "allow" | "deny" }
+/** Where a filter rule applies: a host name (and what is under it), "*" for every site, "!name" to leave one out. */
+interface FilterRuleBase { name: string; sites?: string[]; /** The apps it holds for (filter/apps.ts); none: every app. */ apps?: string[]; /** false: kept, but not applied. */ enabled?: boolean }
+/** What the AI reads: sentences that fit `text` are removed, or kept with a note (do: mark). */
+export interface TextFilterRule extends FilterRuleBase { text: string; do: "remove" | "mark"; remove_at?: number; unsure_at?: number }
+/** What the AI presses in the browser: a button that fits `action` is refused, asked about, or let through. */
+export interface ActionFilterRule extends FilterRuleBase { action: string; do: "deny" | "ask" | "allow" }
+export type FilterRule = TextFilterRule | ActionFilterRule;
+
 export interface Config {
   timezone: string;
   policy: { writes: "allow" | "deny"; rules: PolicyRule[]; extensions: "allow" | "confirm"; secret_scope: "open" | "confirm";
@@ -54,6 +62,8 @@ export interface Config {
     interstitial: "blank" | "report";
     /** Whether file: pages may be opened. Set by the user only (the config tool refuses it). */
     file_urls: "allow" | "deny";
+    /** Files in network folders (\\\\server\\share, Windows): of servers on the home network, of any server, or none. Set by the user only. */
+    network_files: "private" | "any" | "off";
     /** Whether browser control may not open this daemon's admin page (B2, 9.4). Off: it may (decision 4, J9). Set by the user only. */
     block_admin: boolean;
     /** Whether a connector's tab request that finds the site signed out signs in by the connector's session.login and sends again (design 2026-12-19-session-auto-login). */
@@ -83,6 +93,17 @@ export interface Config {
   };
   /** Tool calls: per-client time budgets in seconds (key: a client name prefix, or "default"). */
   calls: { budget: Record<string, { wait_s: number; answer_s: number }> };
+  /**
+   * The context filter (design 2026-12-22): rules in the user's words, judged by OpenRouter decision models in the order
+   * given (free_only: used only while it costs nothing). `edit: owner`: the config tool may not change any of it.
+   */
+  filters: {
+    /** false: no rule is applied; the rules stay. */
+    enabled: boolean;
+    /** The apps the filter works for: names, "!name" to leave one out; empty: every app. */
+    apps: string[];
+    models: { id: string; free_only?: boolean }[]; monthly_usd: number; on_error: "show" | "hide"; edit: "chat" | "owner"; rules: FilterRule[];
+  };
   audit: { reads: "summary" | "full"; writes: "summary" | "full"; retention_days: number; /** writes (default): fsync records of changes at once, reads at most once a second; always: every record; batch: all at most once a second. */ fsync: "always" | "writes" | "batch" };
   tools: { exposure: "auto" | "all" | "core" };
   /** check: ask the public repository for its latest release when used, at most once a day (a hub or a standalone PC). */
@@ -99,7 +120,7 @@ export interface Config {
    * Attaching this PC to a hub: the hub's origin, what to do while it is unreachable, and whether the hub's sessions may
    * drive this PC's browser (`browser_control`, default true; false: the PC does not offer browser.control and refuses it).
    */
-  hub: { url: string; fallback: "local" | "fail"; browser_control: boolean };
+  hub: { url: string; fallback: "local" | "fail"; browser_control: boolean; /** Reach the hub straight on the home network, encrypted, when it can be (hub.url otherwise). */ home_link: boolean };
   limits: Record<string, string>;          // connector id -> "110/min" override
   connectors: { disabled: string[] };
   sources: Record<string, string[]>;       // category -> connector ids in the order bundle tools try them
@@ -115,9 +136,18 @@ export const DEFAULT_CONFIG: Config = {
   web: { max_bytes: 52_428_800, browser: { path: "", tabs: 4, downloads_dir: "", use: "auto", exclude: [], launch: true }, block_rest_minutes: 30, renderers: [] },
   browser: {
     dialogs: { timeout_ms: 3000, ask_timeout_ms: 60_000, pre_attach: "report", loop: "blank", alert: "accept", confirm: "accept", prompt: "accept", beforeunload: "accept", sites: {} },
-    popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", block_admin: false, site_auto_login: true, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false },
+    popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", network_files: "private", block_admin: false, site_auto_login: true, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false },
   },
   calls: { budget: { "claude-code": { wait_s: 90, answer_s: 170 }, codex: { wait_s: 90, answer_s: 170 }, default: { wait_s: 20, answer_s: 50 } } },
+  filters: {
+    enabled: true, apps: [],
+    models: [
+      // Ordered by a score of price, speed, accuracy and release date, in that weight (measured 2026-12-22, design doc).
+      { id: "perplexity/pplx-decider-v1.3:free", free_only: true }, { id: "perplexity/pplx-decider-flash-v1.3:free", free_only: true },
+      { id: "respan/span-01-lite", free_only: true }, { id: "celeris/celeris-1.1-decision" },
+    ],
+    monthly_usd: 1, on_error: "show", edit: "chat", rules: [],
+  },
   audit: { reads: "summary", writes: "full", retention_days: 365, fsync: "writes" },
   tools: { exposure: "auto" },
   updates: { check: true },
@@ -127,7 +157,7 @@ export const DEFAULT_CONFIG: Config = {
     enabled: false, listen: "0.0.0.0:7662", public_url: "", lan_hosts: [], secret_entry: "any",
     oauth: { access_ttl_s: 3600, refresh_ttl_days: 30, extra_redirects: [] },
   },
-  hub: { url: "", fallback: "local", browser_control: true },
+  hub: { url: "", fallback: "local", browser_control: true, home_link: true },
   limits: {},
   connectors: { disabled: [] },
   sources: {},
@@ -185,6 +215,15 @@ const makeSchema = (strict: boolean) => {
   const quietSite = z.string().trim().toLowerCase()
     .refine((v) => /^(\*\.)?[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?$/.test(v), "must be a host name such as example.com or *.example.com (no scheme, path or port)");
   const dialogPolicy = z.enum(["accept", "dismiss", "ask"]);
+  // A filter rule's name goes into the note of do: mark: short, on one line (filter/remove.ts writes its brackets as round ones).
+  const ruleName = z.string().transform((v) => v.replace(/\s+/g, " ").trim()).pipe(z.string().min(1).max(60));
+  const ruleSites = z.array(z.string().trim().toLowerCase().regex(/^(\*|!?(\*\.)?[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?)$/, 'must be "*", a host name such as example.com, or "!example.com" to leave one out')).optional();
+  const ruleApps = z.array(z.string().trim().min(1).max(100)).max(50).optional();
+  const chance = z.number().min(0).max(1);
+  const filterRule = z.union([
+    obj({ name: ruleName, sites: ruleSites, apps: ruleApps, enabled: z.boolean().optional(), text: z.string().trim().min(1).max(1000), do: z.enum(["remove", "mark"]).default("remove"), remove_at: chance.optional(), unsure_at: chance.optional() }),
+    obj({ name: ruleName, sites: ruleSites, apps: ruleApps, enabled: z.boolean().optional(), action: z.string().trim().min(1).max(1000), do: z.enum(["deny", "ask", "allow"]).default("ask") }),
+  ], { error: "a rule has a name and either text (what to take out of what is read; do: remove or mark) or action (what must not be pressed; do: deny, ask or allow)" });
   return obj({
     timezone: z.string().refine(validZone, "unknown IANA time zone").optional(),
     policy: section({
@@ -221,6 +260,7 @@ const makeSchema = (strict: boolean) => {
       page_hook: z.enum(["work_sites", "off"]).optional(),
       interstitial: z.enum(["blank", "report"]).optional(),
       file_urls: z.enum(["allow", "deny"]).optional(),
+      network_files: z.enum(["private", "any", "off"]).optional(),
       block_admin: z.boolean().optional(),
       site_auto_login: z.boolean().optional(),
       engines: section({ agent_browser: z.enum(["pinned", "latest"]).optional() }),
@@ -233,6 +273,15 @@ const makeSchema = (strict: boolean) => {
     }),
     calls: section({
       budget: z.record(z.string(), z.strictObject({ wait_s: z.number().int().min(1).max(3600), answer_s: z.number().int().min(1).max(3600) })).optional(),
+    }),
+    filters: section({
+      enabled: z.boolean().optional(),
+      apps: ruleApps,
+      models: z.array(obj({ id: z.string().min(1).max(100), free_only: z.boolean().optional() })).max(5).optional(),
+      monthly_usd: z.number().min(0).max(1000).optional(),
+      on_error: z.enum(["show", "hide"]).optional(),
+      edit: z.enum(["chat", "owner"]).optional(),
+      rules: z.array(filterRule).max(20).refine((r) => new Set(r.map((x) => x.name)).size === r.length, "two rules have the same name").optional(),
     }),
     audit: section({
       reads: z.enum(["summary", "full"]).optional(), writes: z.enum(["summary", "full"]).optional(),
@@ -257,6 +306,7 @@ const makeSchema = (strict: boolean) => {
       url: z.string().refine(validHubUrl, "must be an origin such as https://sonbal.example.com or http://192.168.0.10:7662 (no path)").optional(),
       fallback: z.enum(["local", "fail"]).optional(),
       browser_control: z.boolean().optional(),
+      home_link: z.boolean().optional(),
     }),
     limits: z.record(z.string(), z.string()).optional(),
     connectors: section({ disabled: z.array(z.string()).optional() }),

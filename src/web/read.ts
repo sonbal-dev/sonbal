@@ -419,7 +419,7 @@ async function convertHtml(raw: RawResponse, args: ReadArgs, rule: WebRule | und
   // A page that is about to be left for its <meta refresh> target is not judged for a browser.
   const need = rendered || refresh || (p?.notFound && args.render !== "always") ? { needed: false } : args.render === "always"
     ? { needed: true, reason: "render: always was asked" }
-    : p ? renderNeed({ ...(rule ? { rule } : {}), visibleChars: p.visibleChars, ...(p.bodyChars !== undefined ? { bodyChars: p.bodyChars } : {}), ...(p.bodyHead !== undefined ? { bodyText: p.bodyHead } : {}), text: p.textHead, botCheck: p.botCheck, login: p.login, loginHost })
+    : p ? renderNeed({ ...(rule ? { rule } : {}), visibleChars: p.visibleChars, ...(p.bodyChars !== undefined ? { bodyChars: p.bodyChars } : {}), ...(p.bodyHead !== undefined ? { bodyText: p.bodyHead } : {}), text: p.textHead, ...(p.toFill !== undefined ? { toFill: p.toFill } : {}), botCheck: p.botCheck, login: p.login, loginHost })
       : { needed: false };
   const markdown = [...lead.map(noteLine), ...(conv.markdown ? [conv.markdown] : [])].join("\n\n");
   // Judged on a rendered page too: one still showing the notice in the browser lacks a sign-in.

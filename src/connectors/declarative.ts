@@ -168,6 +168,17 @@ function pick(row: unknown, fields: string[]): unknown {
   return out;
 }
 
+/** `data` without the value at `path` (keys; a list on the way applies it to every item). The answer itself, which may be cached, is not changed. */
+function without(data: unknown, path: string[]): unknown {
+  if (Array.isArray(data)) return data.map((x) => without(x, path));
+  const [head, ...rest] = path;
+  if (data === null || typeof data !== "object" || head === undefined || !Object.hasOwn(data, head)) return data;
+  const out = { ...(data as Record<string, unknown>) };
+  if (rest.length === 0) delete out[head];
+  else out[head] = without(out[head], rest);
+  return out;
+}
+
 function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
   const effect = t.effect ?? "read";
   return {
@@ -206,6 +217,7 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
       }
       const fields = t.result.fields;
       if (fields && Array.isArray(data)) data = data.map((r) => pick(r, fields));
+      for (const p of t.result.drop ?? []) data = without(data, p.split("."));
       out.data = data;
       if (t.result.meta) {
         const meta = renderJson(t.result.meta, vars) as Record<string, unknown>;

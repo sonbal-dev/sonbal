@@ -84,6 +84,9 @@ they type the key; you never see it. `describe("<connector>")` says which keys a
 For web pages that need the user's sign-ins: `sonbal browser extension install`, then follow what it prints (the user loads
 the extension in Chrome or Edge once).
 
+Do not install agent-browser or Playwright: Sonbal downloads its own pinned agent-browser and playwright-core on the first
+browser call (about 12 MB, checked against their published hashes) and leaves a copy the user already has alone.
+
 ## 7. Optional: research procedures as Claude Code skills
 
 `sonbal install skills` copies four procedures (equity report, data collection, local-language web research, account

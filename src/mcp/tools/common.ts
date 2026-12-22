@@ -25,6 +25,8 @@ export interface AdminLinks {
   open(url: string): Promise<boolean>;
   /** A one-time link to the admin page making a full session. Only the daemon and the CLI's `open` use it. */
   adminUrl(): string;
+  /** This computer's own Allowed page (an attached PC's first page leads to its hub). */
+  allowUrl?(): string;
   /** A one-time full-session link to the trade approvals page, at approval `id` when given. Never handed to a client. */
   approvalUrl(id?: string): string;
 }

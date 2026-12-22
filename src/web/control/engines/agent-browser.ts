@@ -110,6 +110,30 @@ export function lostAnswerSteps(error: string | undefined): string[] | undefined
 
 const isTabGone = (r: AbResult): boolean => !r.ok && /tab_gone/.test(`${r.error ?? ""} ${r.raw}`);
 
+/**
+ * The engine's wait as the page runs it: nothing for `cap` 0, and nothing in a frame too small to see. The browser runs a
+ * frame nobody sees at one timer a second, so the wait took a second there however short it was meant to be.
+ */
+export function scrollWaitIn(declaration: string, cap: number): string {
+  if (cap === 0) return "function () { return 'idle'; }";
+  return `function (cap, quiet) { if (window !== window.top && (innerWidth < 8 || innerHeight < 8)) return 'idle'; return (${declaration})(cap, quiet); }`;
+}
+
+/** Keys that scroll a page; any other key or text leaves it where it is. */
+const SCROLL_KEY = /^(?:PageUp|PageDown|Home|End|Space| |Arrow(?:Up|Down|Left|Right)|Tab)$/i;
+/** The engine waits after its commands until nothing scrolls any more, 3 s at most. */
+const SCROLL_WAIT_MS = 1_000;
+
+/**
+ * How long the engine may wait for the page to stop scrolling after `argv`. A page with a part that keeps moving (Google
+ * Docs, a ticker) used the whole wait up at every key: typing a line of keys took a minute. Typing scrolls nothing worth
+ * a wait, and what does scroll is still within a second.
+ */
+export function scrollWaitMs(argv: readonly string[]): number {
+  const typed = argv[0] === "keyboard" || argv[0] === "keydown" || argv[0] === "keyup" || (argv[0] === "press" && !SCROLL_KEY.test((argv[1] ?? "").split("+").pop() ?? ""));
+  return typed ? 0 : SCROLL_WAIT_MS;
+}
+
 // ---- the engine's home --------------------------------------------------------------------------------------------------
 
 const engineHome = (core: Pick<Core, "paths">): string => join(core.paths.home, "engines", "agent-browser");
@@ -294,6 +318,17 @@ export class AgentBrowser implements EngineProc {
    * changed since the engine was last given one) costs one more `tab <targetId>` command (F2: positional numbers fail).
    */
   async run(argv: string[], o: { timeoutMs: number; tab: number; signal: AbortSignal }): Promise<AbResult> {
+    const cap = scrollWaitMs(argv);
+    const off = this.ts.session.pipeline.add("guards", (c) => {
+      if (c.method !== "Runtime.callFunctionOn" || typeof c.params.functionDeclaration !== "string" || !c.params.functionDeclaration.includes("agent-browser.scroll-settle")) return;
+      const first = Array.isArray(c.params.arguments) ? c.params.arguments[0] as { value?: unknown } | undefined : undefined;
+      if (typeof first?.value === "number" && first.value > cap) first.value = cap;
+      c.params.functionDeclaration = scrollWaitIn(c.params.functionDeclaration, cap);
+    });
+    try { return await this.runOnTab(argv, o); } finally { off(); }
+  }
+
+  private async runOnTab(argv: string[], o: { timeoutMs: number; tab: number; signal: AbortSignal }): Promise<AbResult> {
     if (this.ending !== undefined || this.ts.closed) throw new SonbalError("bad_request", `the browser session "${this.ts.session.label}" has ended`);
     if (o.signal.aborted) throw engineFailed("the call was cancelled before agent-browser started", { retry: true });
     const alias = this.ts.alias("agent-browser");

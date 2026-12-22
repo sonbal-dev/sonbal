@@ -23,7 +23,7 @@ import type { SessionKey } from "../../../src/web/control/session.js";
 import { ControlSessions } from "../../../src/web/control/sessions.js";
 import { ToolSessions, type ToolSession } from "../../../src/web/control/tool-session.js";
 import { FakeBackend, tabOf } from "../../helpers/fake-backend.js";
-import { testCore } from "../../helpers/test-core.js";
+import { readAll, testCore } from "../../helpers/test-core.js";
 import { tmpDir } from "../../helpers/tmp-dir.js";
 
 type Core = Awaited<ReturnType<typeof testCore>>;
@@ -315,6 +315,173 @@ describe("browser: the tool", () => {
     expect(await call({ cmd: 'eval "1 + 1"' })).toMatchObject({ ok: true, data: { cmd: 'eval "1 + 1"', output: { result: 2 } } });
   });
 
+  it("set viewport is Sonbal's own: Chrome gets it and no engine runs; reset takes it back; a bad size sends nothing", async () => {
+    await withTab();
+    const sent = (): unknown[] => backend.sent.filter((c) => c.method.startsWith("Emulation.") && !c.method.includes("Focus")).map((c) => [c.method.slice(10), c.params]);
+    expect(await call({ cmd: "set viewport 390 844" })).toMatchObject({ ok: true, data: { output: { width: 390, height: 844 } } });
+    expect(sent()).toEqual([["setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 0, mobile: false }]]);
+    expect(await call({ cmd: "set viewport 390 844 3" })).toMatchObject({ ok: true, data: { output: { scale: 3 } } });
+    expect(await call({ cmd: "set viewport reset" })).toMatchObject({ ok: true });
+    expect(sent().slice(2)).toEqual([["clearDeviceMetricsOverride", {}], ["setTouchEmulationEnabled", { enabled: false }], ["setUserAgentOverride", { userAgent: "" }]]);
+    backend.sent.length = 0;
+    expect(await call({ cmd: "set viewport 390" })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("a width and a height") });
+    expect(sent()).toEqual([]);
+    expect(runs()).toEqual([]);
+  });
+
+  it("screenshot <selector> pictures that element alone, wherever the page is scrolled, and says a path is not written", async () => {
+    await withTab();
+    setScript({ get: [OK({ x: 10, y: -20, width: 50, height: 25 })] });
+    backend.answer("Page.getLayoutMetrics", () => ({ cssVisualViewport: { pageX: 0, pageY: 300, clientWidth: 1280, clientHeight: 900 }, cssContentSize: { width: 1280, height: 3000 } }));
+    const clips: unknown[] = [];
+    backend.answer("Page.captureScreenshot", (_t, _s, p) => { clips.push((p as { clip?: unknown }).clip); return { data: png(50, 25).toString("base64") }; });
+    const r = await call({ cmd: "screenshot #b out.png" });
+    expect(r).toMatchObject({ ok: true, data: { output: { width: 50, height: 25 } } });
+    expect(clips).toEqual([{ x: 10, y: 280, width: 50, height: 25, scale: 1 }]);
+    expect((r.hints as string[]).join()).toContain("out.png was not written");
+  });
+
+  it("after frame <sel>, wait and eval go to the engine, which knows the frame; frame main or a new page ends that", async () => {
+    await withTab();
+    evaluated = () => ({ result: { type: "number", value: 1 } });
+    setScript({ frame: [OK()], wait: [OK()], eval: [OK({ result: 7 })], reload: [OK()] });
+    expect(await call({ cmds: ["frame #fr", "wait #in", "eval 1", "frame main", "eval 1", "frame #fr", "reload", "eval 1"] })).toMatchObject({ ok: true });
+    expect(verbs().filter((v) => v !== "tab")).toEqual(["frame", "wait", "eval", "frame", "frame", "reload"]);
+  });
+
+  it("a snapshot comes without its refs map, which only repeats its text", async () => {
+    await withTab();
+    setScript({ snapshot: [OK({ origin: "o", refs: { e1: { role: "button", name: "Go" } }, removedRefs: [], snapshot: '- button "Go" [ref=e1]' })] });
+    expect((await call({ cmd: "snapshot -i" })).data).toEqual({ cmd: "snapshot -i", output: { origin: "o", snapshot: '- button "Go" [ref=e1]' } });
+  });
+
+  it("a wait is read as it is meant, and one that ran out says what did not come and what is like it", async () => {
+    await withTab();
+    const asked: string[] = [];
+    evaluated = (expression) => { asked.push(expression); return expression.includes("querySelectorAll(controls") ? { result: { type: "object", value: [{ text: "저장 중", kind: "div" }] } } : { result: { type: "boolean", value: false } }; };
+    const r = await call({ cmd: "wait text 저장됨 --timeout 50" });
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining('text "저장됨" did not come') });
+    expect((r.next_steps as string[])[0]).toContain("저장 중");
+    expect(asked[0]).toContain("저장됨");
+  });
+
+  it("a click that leads elsewhere waits for the new page and says where; one that does not adds nothing", async () => {
+    const { ts, tab } = await withTab();
+    const main = ts.session.ownedTabs().find((t) => t.tabId === tab)?.targetId;
+    setScript({ click: [OK({ clicked: "@e1" }), OK({ clicked: "@e2" })] });
+    const go = setInterval(() => {
+      if (!verbs().includes("click")) return;
+      clearInterval(go);
+      backend.emit({ kind: "cdp", tabId: tab, method: "Page.frameRequestedNavigation", params: { frameId: main, url: "https://work.example/next", disposition: "currentTab" } });
+      setTimeout(() => backend.emit({ kind: "cdp", tabId: tab, method: "Page.frameNavigated", params: { frame: { id: main, url: "https://work.example/next" } } }), 200);
+    }, 5);
+    expect((await call({ cmd: "click @e1" })).data).toMatchObject({ output: { clicked: "@e1", now_at: "https://work.example/next" } });
+    expect((await call({ cmd: "click @e2" })).data).toEqual({ cmd: "click @e2", output: { clicked: "@e2" } });
+  });
+
+  it("a click in an app that only changes the address says where; one that lands on a bot check says so; a missed name points at the text", async () => {
+    const { ts, tab } = await withTab();
+    const main = ts.session.ownedTabs().find((t) => t.tabId === tab)?.targetId;
+    setScript({ click: [OK({ clicked: "@e1" }), OK({ clicked: "@e2" })], find: [FAIL('70 elements have role "button", but none match name "삭제". Names seen: "닫기"')] });
+    afterVerb.click = () => backend.emit({ kind: "cdp", tabId: tab, method: "Page.navigatedWithinDocument", params: { frameId: main, url: "https://work.example/item/3" } });
+    const app = await call({ cmd: "click @e1" });
+    expect(app).toMatchObject({ data: { output: { now_at: "https://work.example/item/3" } } });
+    expect(app.hints).toEqual([]);
+    shows = () => ({ title: "Just a moment...", text: "Verify you are human by completing the action below.", url: "https://work.example/search" });
+    afterVerb.click = () => backend.emit({ kind: "cdp", tabId: tab, method: "Page.frameNavigated", params: { frame: { id: main, url: "https://work.example/search" } } });
+    expect((await call({ cmd: "click @e2" })).hints).toEqual([expect.stringContaining("bot check")]);
+    expect((await call({ cmd: 'find role button click --name "삭제"' })).next_steps).toEqual([expect.stringContaining('find text "삭제" click'), expect.any(String)]);
+  });
+
+  /** The page asks for a file as the click runs (what Chrome reports while the file window is held back). */
+  const asksForFile = (tab: number, mode = "selectSingle"): void => {
+    afterVerb.click = () => { if (backend.sent.some((x) => x.method === "Page.setInterceptFileChooserDialog" && (x.params as { enabled: boolean }).enabled)) backend.emit({ kind: "cdp", tabId: tab, method: "Page.fileChooserOpened", params: { mode, backendNodeId: 77, frameId: "F" } }); };
+  };
+  const intercepts = (): unknown[] => backend.sent.filter((x) => x.method === "Page.setInterceptFileChooserDialog").map((x) => (x.params as { enabled: boolean }).enabled);
+
+  it("a click that asks for a file says so, opens no window, and leaves the tab's own clicks as they were", async () => {
+    const { tab } = await withTab();
+    asksForFile(tab);
+    setScript({ click: [OK({ clicked: "#fb" })] });
+    const r = await call({ cmd: "click \"#fb\"" });
+    expect(r).toMatchObject({ ok: true, data: { output: { clicked: "#fb", file_window: "asked for, not opened" } } });
+    expect((r.hints as string[]).join(" ")).toContain("upload");
+    expect(intercepts()).toEqual([true, false]);
+  });
+
+  it("upload on a button gives the files to the field its click asks for; one that asks for none says so", async () => {
+    const { tab } = await withTab();
+    const file = join(scratch, "a.csv");
+    writeFileSync(file, "x");
+    asksForFile(tab);
+    setScript({ upload: [FAIL("not_file_input: #fb is a button"), FAIL("not_file_input: #no is a button")], click: [OK({ clicked: "#fb" }), OK({ clicked: "#no" })] });
+    expect(await call({ cmd: `upload "#fb" '${file}'` })).toMatchObject({ ok: true, data: { output: { selector: "#fb", uploaded: 1 } } });
+    expect(backend.sent.find((x) => x.method === "DOM.setFileInputFiles")!.params).toMatchObject({ files: [file], backendNodeId: 77 });
+    afterVerb = {};
+    expect(await call({ cmd: `upload "#no" '${file}'` })).toMatchObject({ ok: false, error: expect.stringContaining("asked for no file") });
+    expect(intercepts()).toEqual([true, false, true, false]);
+  });
+
+  it("scroll until runs in the page, goes on where a stretch ended, and says when the end does not show the text", async () => {
+    await withTab();
+    const states = [{ state: "more", steps: 3, idle: 400 }, { state: "found", steps: 2 }, { state: "end", steps: 6 }];
+    const asked: string[] = [];
+    evaluated = (e) => { if (!e.includes("endMs")) return undefined; asked.push(e); return { result: { type: "object", value: states.shift() } }; };
+    expect(await call({ cmd: 'scroll until "Order 73"' })).toMatchObject({ ok: true, data: { output: { found: "Order 73", scrolls: 5 } } });
+    expect(asked[1]).toContain(", 400, ");
+    expect(await call({ cmd: "scroll until gone" })).toMatchObject({ ok: false, error: expect.stringContaining("scrolled to its end") });
+    expect(verbs()).toEqual([]);
+  });
+
+  it("in a Google sheet typing goes key by key, and in its editors a Ctrl+Alt shortcut is followed by a Shift", async () => {
+    const { tab } = await withTab();
+    const { ts } = { ts: await tools.open(KEY) };
+    const open = "https://docs.google.com/spreadsheets/create";
+    backend.emit({ kind: "cdp", tabId: tab, method: "Page.frameNavigated", params: { frame: { id: "M", url: open } } });
+    // The editor changed its address without a navigation: only the browser's list knows.
+    backend.tabList.find((t) => t.tabId === tab)!.url = "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit?gid=0#gid=0";
+    expect(ts.session.owned().find((t) => t.tabId === tab)!.url).toBe(open);
+    setScript({ press: [OK({ pressed: "Control+Alt+2" }), OK({ pressed: "Shift" }), OK({ pressed: "Enter" })] });
+    expect(await call({ cmds: ["keyboard type \"배 3\"", "press Control+Alt+2", "press Enter"] })).toMatchObject({ ok: true, data: { ran: 3, results: [{ output: { typed: "배 3" } }, {}, {}] } });
+    expect(backend.sent.filter((x) => x.method === "Input.dispatchKeyEvent" && (x.params as { type: string }).type === "keyDown").map((x) => (x.params as { text?: string }).text)).toEqual(["배", " ", "3"]);
+    expect(runs().filter((x) => x.verb === "press").map((x) => x.argv.at(-1))).toEqual(["Control+Alt+2", "Shift", "Enter"]);
+  });
+
+  it("browser_read gives an open Google sheet as its CSV; an export that is a web page falls back to the page, and says so", async () => {
+    const { tab } = await withTab();
+    const page = "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit?gid=5#gid=5";
+    backend.emit({ kind: "cdp", tabId: tab, method: "Page.frameNavigated", params: { frame: { id: "M", url: page } } });
+    backend.tabList.find((t) => t.tabId === tab)!.url = page;
+    let mime = "text/csv";
+    backend.answer("Network.loadNetworkResource", () => ({ resource: { success: true, httpStatusCode: 200, headers: { "content-type": mime }, stream: "S" } }));
+    backend.answer("IO.read", () => ({ data: "a,b\r\n1,2", base64Encoded: false, eof: true }));
+    const r = await call({}, mcp("s1"), "browser_read");
+    expect(r).toMatchObject({ ok: true, data: "a,b\n1,2", format: "csv", final_url: page });
+    expect(backend.sent.find((x) => x.method === "Network.loadNetworkResource")!.params).toMatchObject({ url: expect.stringContaining("/export?format=csv&gid=5") });
+    mime = "text/html";
+    const f = await call({}, mcp("s1"), "browser_read");
+    if (f.ok === true) expect((f.notes as string[])[0]).toContain("export of the file could not be read");
+    else expect(String(f.error)).not.toContain("export");
+  });
+
+  it("a timeout over the most is taken as the most, with a hint", async () => {
+    await withTab();
+    const r = await call({ cmd: "get title", timeout_ms: 320_000 });
+    expect(r).toMatchObject({ ok: true });
+    expect((r.hints as string[])[0]).toContain("320000 was taken as 300000");
+  });
+
+  it("a find by text that found nothing names what is like it, without what the context filter takes out", async () => {
+    await withTab();
+    setScript({ find: [FAIL("No element found by text '변동성 카드'. Verify the selector, role, or name is correct and the element exists in the DOM.")] });
+    evaluated = (e) => (e.includes('"변동성 카드"') ? { result: { type: "object", value: [{ text: "총선 변동성", kind: "a" }, { text: "변동성 비중", kind: "tab" }] } } : undefined);
+    core.filter.textRules = () => [{ name: "정치", text: "선거", do: "remove" }] as never;
+    core.filter.pieces = async ({ texts }) => ({ cuts: texts.map((t) => (t.includes("총선") ? [{ start: 0, end: t.length, rule: "정치" }] : [])) });
+    const r = await call({ cmd: 'find text "변동성 카드" click' });
+    expect(r).toMatchObject({ ok: false, cause: "upstream_error" });
+    expect((r.next_steps as string[])[0]).toBe('Shown on the page and like it: tab "변동성 비중".');
+  });
+
   it("open follows the bot-check rule (Task 9): it waits for the check to clear, never clicks, and no engine runs", async () => {
     const { tab } = await withTab();
     const start = Date.now();
@@ -418,6 +585,30 @@ describe("browser: the tool", () => {
     const r = await call({ cmds: ["get title", "click @e1", "get url"] });
     expect(r).toMatchObject({ ok: false, cause: "engine_failed", ran: 1, stopped_at: 1, results: [{ i: 0, ok: true }, { i: 1, ok: false, cause: "engine_failed" }] });
     expect(verbs()).toEqual(["tab", "get", "click"]);
+  });
+
+  it("the context filter: a snapshot and an eval lose what fits a rule, a screenshot is painted over only while it is taken, the audit keeps it", async () => {
+    const { tab } = await withTab();
+    core.filter.textRules = () => [{ name: "정치", text: "선거", do: "remove" }] as never;
+    core.filter.pieces = async ({ texts }) => ({ cuts: texts.map((t) => (t.includes("총선") ? [{ start: 0, end: t.length, rule: "정치" }] : [])) });
+    setScript({ snapshot: [OK({ snapshot: '- link "총선 소식" [ref=e1]\n- link "요리" [ref=e2]' })] });
+    const snap = await call({ cmd: "snapshot -i" });
+    expect(dataOf(snap).output.snapshot).toBe('- link "요리" [ref=e2]');
+    expect(JSON.stringify(snap)).not.toContain("총선");
+    expect(readAll(core.paths.audit)).toContain("총선 소식");
+    evaluated = (e) => (e.includes("titles") ? { result: { type: "object", value: ["총선 소식", "요리"] } } : undefined);
+    expect(dataOf(await call({ cmd: "eval titles()" })).output).toEqual({ result: ["", "요리"] });
+    const steps: string[] = [];
+    backend.answer("Page.getFrameTree", () => ({ frameTree: { frame: { id: `T${tab}` } } }));
+    evaluated = (e) => {
+      if (!e.includes("__shotMask")) return undefined;
+      const known = e.includes('"총선 소식"');
+      steps.push(e.startsWith("(function") ? "install" : e.includes(".show(") ? "show" : known ? "hide" : "look");
+      return { result: { value: e.includes(".hide(") && !known ? ["총선 소식"] : true } };
+    };
+    backend.answer("Page.captureScreenshot", () => { steps.push("capture"); return { data: png(1280, 900).toString("base64") }; });
+    expect(await call({ cmd: "screenshot" })).toMatchObject({ ok: true });
+    expect(steps).toEqual(["install", "look", "hide", "capture", "show"]);
   });
 
   it("a 100,000-char snapshot is paged with next_offset, and the next part comes from call_result", async () => {

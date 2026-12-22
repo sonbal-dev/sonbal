@@ -4,12 +4,13 @@
 import { stamp } from "../../../core/time.js";
 import { SonbalError } from "../../../core/types.js";
 import type { Core } from "../../../core/index.js";
+import { googleFileIn, readGoogleFile } from "../../../web/control/google-doc.js";
 import { snapshotResult, snapshotTab } from "../../../web/control/snapshot.js";
 import { readRendered, type ReadArgs } from "../../../web/read.js";
 import { LINKS_DESCRIPTION, LINKS_MODES, shortenLinks, type LinksMode } from "../../../web/links.js";
 import type { ToolSpec } from "../../toolset.js";
 import { attachImages, MAX_IMAGES } from "../read-url.js";
-import { BROWSER_COMMON_INPUT, noSessionError, runBrowserCall } from "./common.js";
+import { BROWSER_COMMON_INPUT, filterRead, noSessionError, runBrowserCall } from "./common.js";
 
 const DEFAULT_IMAGES = 3;
 const bad = (message: string): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`);
@@ -18,7 +19,7 @@ export function readSpec(core: Core): ToolSpec {
   return {
     name: "browser_read",
     description: "Read a tab of the browser session into Markdown, as read_url reads a page: the page as the tab shows it now (its scripts run, "
-      + "its frames in place), without navigating. data is the Markdown; long results come in parts: the next part comes from call_result "
+      + "its frames in place), without navigating; an open Google document, sheet or presentation comes as its own text (Markdown, CSV). data is the Markdown; long results come in parts: the next part comes from call_result "
       + "{call_id, offset} (the same snapshot), never by sending the call again.",
     readOnly: true,
     view: true,
@@ -45,10 +46,32 @@ export function readSpec(core: Core): ToolSpec {
         },
         whenMissing: () => { throw noSessionError("browser_read"); },
       }, async (x) => {
+        const g = args!.mode === "full" ? undefined : await googleFileIn(x.ts, x.tab!);
+        let gNote: string | undefined;
+        if (g !== undefined) {
+          try {
+            const text = await readGoogleFile(x.ts, x.tab!, g, core.config.get().web.max_bytes, { core, signal: x.running.signal, deadline: x.deadline });
+            const o = x.ts.session.owned().find((t2) => t2.tabId === x.tab);
+            const f = await filterRead(x, x.tab, text);
+            return {
+              data: String(f.value),
+              doc: {
+                tab: x.tab, final_url: g.page, ...(o?.title !== undefined ? { title: o.title } : {}), format: g.kind === "sheet" ? "csv" : g.kind === "document" ? "markdown" : "text",
+                via: "tab", retrieved_at: stamp(core.clock.now(), core.config.get().timezone),
+                notes: [g.kind === "sheet" ? "the open sheet as CSV, from Google's export (values as shown, not formulas)" : "the file's text from Google's export, not the editor's page (mode full reads that)"],
+              },
+              ...(f.failed !== undefined ? { hints: [f.failed] } : {}),
+              audit: { url: g.url, received: { chars: text.length } },
+            };
+          } catch (e) {
+            if (x.running.signal.aborted) throw e;
+            gNote = `Google's export of the file could not be read (${e instanceof Error ? e.message : String(e)}); the editor's page is shown, which does not hold the file's text`;
+          }
+        }
         const snap = await snapshotTab(x.ts, x.tab!, { signal: x.running.signal });
         const owned = x.ts.session.owned().find((o) => o.tabId === x.tab);
         const r = await readRendered(core, snapshotResult(snap, owned?.title), { ...args!, url: snap.main.url }, t.session.info, { via: "tab" });
-        const notes = [...r.notes];
+        const notes = [...(gNote !== undefined ? [gNote] : []), ...r.notes];
         let attached: Awaited<ReturnType<typeof attachImages>> | undefined;
         if (args!.images === "attach") attached = await attachImages(core, r, args!.max_images, t, notes);
         const markdown = shortenLinks(r.markdown, (a.links as LinksMode | undefined) ?? "short").markdown;

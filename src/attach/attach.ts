@@ -14,6 +14,8 @@
 // A step from 4 to 7 that stops the attach puts the previous `_internal.hub` values back, so the PC keeps the hub
 // settings it had. Key values cross the link only sealed; before every sealing step the hub's current key (from
 // /node/hello) is compared with the pinned one, and a different key stops the step with "the hub's key changed".
+import type { Press, Verdict } from "../filter/actions.js";
+import type { Cut, PiecesAnswer } from "../filter/filter.js";
 import { hasRemoteMcp, MCP_CALL, type HubCatalog } from "./mcp-jobs.js";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
@@ -22,7 +24,7 @@ import { editConfigText, parseConfig, type Config } from "../core/config.js";
 import { writeDurable } from "../core/durable.js";
 import type { Core } from "../core/index.js";
 import {
-  BROWSER_CAPABILITIES, BROWSER_CONTROL, NODE_CLI_PATH, NODE_MCP_CATALOG_PATH, NODE_PREFIX, NODE_PUSH_PATH, OWN_BROWSER_CAPABILITY, PUSH_BODY_MAX_BYTES, PUSH_DOMAINS_MAX, WEB_FETCH_CAPABILITY, type NodePush,
+  BROWSER_CAPABILITIES, BROWSER_CONTROL, NODE_CLI_PATH, NODE_FILTER_PATH, NODE_MCP_CATALOG_PATH, NODE_PREFIX, NODE_PUSH_PATH, OWN_BROWSER_CAPABILITY, PUSH_BODY_MAX_BYTES, PUSH_DOMAINS_MAX, WEB_FETCH_CAPABILITY, type NodePush,
 } from "../node-link.js";
 import { attachedMode, hubUrl } from "../server/mode.js";
 import { seal, sealContext } from "../server/transport-key.js";
@@ -36,6 +38,9 @@ import type { LoginHosts } from "../web/login-hosts.js";
 import type { Renderer } from "../web/render-types.js";
 import { SITE_KEPT_NOTE, SITE_NS } from "../core/site.js";
 import { LOCAL_PATHS, MIRROR_MARKER, mirrorFile } from "./mirror.js";
+
+/** A screen's texts: up to four models, ten seconds each. */
+const PIECES_TIMEOUT_MS = 45_000;
 
 /** The vault's internal kv namespace that holds this PC's pairing (plan ruling 1). */
 export const HUB_NS = "_internal.hub";
@@ -70,6 +75,29 @@ export function pcCapabilities(
 export async function pushMcpCatalog(link: HubLink, catalog: HubCatalog): Promise<void> {
   const { status, data } = await post(link, NODE_MCP_CATALOG_PATH, catalog);
   if (status !== 200) throw new AttachError(`The hub refused the MCP server list (HTTP ${status}): ${typeof data.error === "string" ? data.error : "no reason given"}`);
+}
+
+/** POST /node/filter: whether the hub's action rules let this PC's browser press `press`; AttachError when it did not say. */
+export async function askFilter(link: HubLink, press: Press, client: string): Promise<Verdict> {
+  const { status, data } = await post(link, NODE_FILTER_PATH, { press, client });
+  if (status === 200) {
+    if (data.verdict === "pass") return { verdict: "pass" };
+    if ((data.verdict === "deny" || data.verdict === "ask") && typeof data.rule === "string" && typeof data.message === "string") {
+      return { verdict: data.verdict, rule: data.rule, message: data.message, ...(data.verdict === "ask" && typeof data.approval === "string" ? { approval: data.approval } : {}) } as Verdict;
+    }
+  }
+  throw new AttachError(status === 404 ? "the hub is older than this PC and has no context filter" : `HTTP ${status}`);
+}
+
+/** POST /node/filter with a screen's texts: what the hub's rules take out of each; AttachError when it did not say. */
+export async function askPieces(link: HubLink, texts: string[], url: string, client: string, signal?: AbortSignal): Promise<PiecesAnswer> {
+  const { status, data } = await post(link, NODE_FILTER_PATH, { texts, url, client }, { timeoutMs: PIECES_TIMEOUT_MS, ...(signal ? { signal } : {}) });
+  if (status === 200 && Array.isArray(data.cuts) && data.cuts.length === texts.length) {
+    const cuts = data.cuts.map((l: unknown, i) => (Array.isArray(l) ? l : []).filter((c): c is Cut => isObj(c) && typeof c.start === "number" && typeof c.end === "number"
+      && c.start >= 0 && c.end <= texts[i]!.length && c.start < c.end && typeof c.rule === "string"));
+    return { cuts, ...(typeof data.failed === "string" ? { failed: data.failed } : {}) };
+  }
+  throw new AttachError(status === 404 || status === 400 ? "the hub is older than this PC and does not filter screens" : `HTTP ${status}`);
 }
 
 /** POST /node/push with `token`: tells the hub this PC's capabilities or newly signed-in sites; AttachError when it fails. */
@@ -198,11 +226,11 @@ const asPublicKey = (v: unknown): JwkPublic | undefined =>
 // The P-256 point always; the ML-KEM key too once both sides have one (a pin from before hybrid sealing has none).
 const sameKey = (a: JwkPublic, b: JwkPublic): boolean => a.x === b.x && a.y === b.y && (a.mlkem === undefined || b.mlkem === undefined || a.mlkem === b.mlkem);
 
-async function post(link: { base: string; fetch: typeof fetch; token?: string }, path: string, body: unknown): Promise<{ status: number; data: Record<string, unknown> }> {
+async function post(link: { base: string; fetch: typeof fetch; token?: string }, path: string, body: unknown, o: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<{ status: number; data: Record<string, unknown> }> {
   let res: Response;
   try {
     res = await link.fetch(`${link.base}${path}`, {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      method: "POST", redirect: "error", signal: o.signal ? AbortSignal.any([o.signal, AbortSignal.timeout(o.timeoutMs ?? REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(o.timeoutMs ?? REQUEST_TIMEOUT_MS),
       headers: { "content-type": "application/json", ...(link.token ? { authorization: `Bearer ${link.token}` } : {}) },
       body: JSON.stringify(body),
     });

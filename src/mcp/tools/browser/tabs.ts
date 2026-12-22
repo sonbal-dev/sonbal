@@ -28,7 +28,7 @@ const ACTIONS: readonly string[] = [...LINE_ACTIONS, ...NOW_ACTIONS, ...HUB_ACTI
 /** The line actions that work on a tab of the session: without a session they have nothing to work on (I1). */
 const SESSION_TAB_ACTIONS: readonly string[] = ["use", "release", "close", "reload", "show", "quiet"];
 /** The actions that name their tab. */
-const TAB_GIVEN: readonly string[] = ["use", "take", "close"];
+const TAB_GIVEN: readonly string[] = ["use", "take"];
 type Action = typeof LINE_ACTIONS[number] | typeof NOW_ACTIONS[number] | typeof HUB_ACTIONS[number];
 
 /** `events` answers at most this many events (the newest); the rest is counted. */
@@ -56,10 +56,14 @@ export const PDF_NOT_SHOWN = "the tab did not show the PDF: PDFs are stopped so 
 /** How to show a stopped PDF to the user. */
 export const PDF_SHOW_STEP = "To show it to the user, call browser_open with the address (a tab of their browser that is not driven).";
 
+/** What the answer says of a page given over before its load event. */
+export const STILL_LOADING = "the page can be used; a part of it (a picture, a map tile, an ad) is still loading";
+
 /** The answer of an address that was opened (new, and Task 17's goto): what the page, the PDF, the file or the bot check was. */
 export function navigationResult(tab: number, o: NavigateOutcome): BrowserResult {
   switch (o.kind) {
-    case "page": return { data: { tab, url: o.url, title: o.title, status: o.status, ...(o.challenge === "waited" ? { challenge: "waited" } : {}) } };
+    case "page": return { data: { tab, url: o.url, title: o.title, status: o.status, ...(o.challenge === "waited" ? { challenge: "waited" } : {}), ...(o.still_loading ? { still_loading: true } : {}) },
+      ...(o.still_loading ? { note: STILL_LOADING } : {}) };
     // The PDF was stopped at the response, so the tab stays drivable (RB19): it never showed it (design 2026-12-20-show-pdf).
     case "pdf": return {
       data: { tab, url: o.url, pdf: true, shown: false },
@@ -103,8 +107,9 @@ export async function newTab(x: BrowserCallCtx, url: string): Promise<BrowserRes
 }
 
 /** `use <tab>`: the session's tab becomes the one calls act on without a `tab`. */
-export function useTab(x: BrowserCallCtx, tab: number): BrowserResult {
+export async function useTab(x: BrowserCallCtx, tab: number): Promise<BrowserResult> {
   x.ts.use(tab);
+  await x.ts.session.refreshed(tab);
   return { data: { tab, current: true, ...tabLine(x, tab) } };
 }
 
@@ -139,6 +144,13 @@ export async function releaseTaken(x: BrowserCallCtx): Promise<BrowserResult> {
   return taken.length === 0
     ? { data: { released: [] }, note: "the session held none of the user's tabs; tabs it opened itself are closed with close or end" }
     : { data: { released: taken }, note: "the tabs stay open in the browser" };
+}
+
+/** The tab `close` means without a number: the current one, if the session opened it (the user's own is never closed by default). */
+function ownCurrent(x: BrowserCallCtx): number {
+  const now = x.ts.current();
+  if (now !== undefined && x.ts.session.ownedTabs().find((o) => o.tabId === now)?.how === "opened") return now;
+  return needTab(x, "close");
 }
 
 /** `close <tab>`: the tab is closed once the browser reports it gone (a short wait, within the call's deadline). */
@@ -284,6 +296,8 @@ function checkArgs(action: string, a: Record<string, unknown>): void {
 /** What an action does when its session does not exist: answer without opening it, fail without opening it, or open it. */
 function whenMissingOf(action: string, a: Record<string, unknown>): (() => BrowserResult) | undefined {
   if ((NOW_ACTIONS as readonly string[]).includes(action) && !(action === "list" && a.all === true)) return () => noSession(action);
+  // Nothing is held any more: what release asks for is so already.
+  if (action === "release") return () => ({ data: { released: [] }, note: "there is no browser session (it ended), so it holds no tab; the tabs stay open in the browser" });
   if (SESSION_TAB_ACTIONS.includes(action)) return () => { throw noSessionError(`browser_tabs ${action}`); };
   // new opens a tab; take and list all read the browser's own tabs: they open the session (and may start the browser).
   return undefined;
@@ -294,7 +308,7 @@ export function tabsSpec(core: Core): ToolSpec {
     name: "browser_tabs",
     description: "The browser session's tabs. Actions: new <url> (opens and loads a tab, now current), use <tab> (make it "
       + "current), take <tab> [force] (take the user's tab, or another session's, and make it current; starts the browser if no session is open), release [tab] (give a taken tab back, or with no tab every tab the session took; it stays "
-      + "open), close <tab>, reload [tab], show [tab] (bring the window forward; Windows may keep it behind), list [all] (this session's tabs, or "
+      + "open), close [tab] (without one: the current tab, if the session opened it), reload [tab], show [tab] (bring the window forward; Windows may keep it behind), list [all] (this session's tabs, or "
       + "every browser tab with its owner; all starts the browser if no session is open), events [since] (what happened in the browser), status (the call line, tabs, engines and link; "
       + "check it before sending a call again after a time-out; on a hub it also names the session's bound browser), use_node <node> (hub only: drive the browser of attached PC <node>, or the hub's own with server; the old browser's session ends), quiet on|off (whole session: no engine runs on a quiet tab, no Runtime.enable reaches the page; sites in browser.quiet_sites are always quiet), end (end the session), reset (restart this session's engines; tabs stay). "
       + "list, events, status, end and reset answer at once, even while another call runs; the rest wait in the session's line.",
@@ -327,7 +341,7 @@ export function tabsSpec(core: Core): ToolSpec {
           case "use": return useTab(x, needTab(x, "use"));
           case "take": return takeTab(x, needTab(x, "take"), a.force === true);
           case "release": return x.tab === undefined ? releaseTaken(x) : releaseTab(x, x.tab);
-          case "close": return closeTab(x, needTab(x, "close"));
+          case "close": return closeTab(x, x.tab ?? ownCurrent(x));
           case "reload": return reloadTab(x);
           case "show": return showTab(x);
           case "list": return listTabs(x, a.all === true);

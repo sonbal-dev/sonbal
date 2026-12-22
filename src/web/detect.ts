@@ -15,7 +15,27 @@ export const collapseSpace = (s: string): string => s.replace(/\s+/g, " ").trim(
 /** Parse a page or a bare fragment (a fragment without <html>/<body> is wrapped so nothing is lost). */
 export function parsePage(html: string): Doc {
   const whole = /<(?:html|body)[\s>]/i.test(html);
-  return parseHTML(whole ? html : `<html><body>${html}</body></html>`).document;
+  const document = parseHTML(whole ? html : `<html><body>${html}</body></html>`).document;
+  tidyRoot(document);
+  return document;
+}
+
+/**
+ * <html> holds a <head> and then a <body>, as a browser makes it. The parser keeps what the page wrote (a <meta> before
+ * the <head>, a <script> between the two), and then answers document.body with a new empty one: a page without text.
+ */
+function tidyRoot(document: Doc): void {
+  const root = document.documentElement;
+  if (root?.localName !== "html") return;
+  const kids = Array.from(root.children);
+  const head = kids.find((k) => k.localName === "head"), body = kids.find((k) => k.localName === "body" || k.localName === "frameset");
+  if (body === undefined) return;
+  for (const k of kids) {
+    if (k === head || k === body) continue;
+    const before = kids.indexOf(k) < kids.indexOf(body);
+    if (k.localName === "head" || (before && /^(?:meta|link|script|style|title|base|noscript|template)$/.test(k.localName))) { if (head !== undefined) head.appendChild(k); else k.remove(); }
+    else if (before) body.insertBefore(k, body.firstChild); else body.appendChild(k);
+  }
 }
 
 /** The text a reader would see in a parsed page; removes scripts, styles, noscript and template in place. */

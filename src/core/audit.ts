@@ -12,6 +12,9 @@ import type { Redactor } from "./redact.js";
 import { localDate } from "./time.js";
 import type { Cause, Clock, Effect, SessionInfo } from "./types.js";
 
+/** The body field with the sentences the context filter took out: shown to the user (admin page), never to a tool's caller. */
+export const FILTER_REMOVED = "filter_removed";
+
 export interface AuditRecord {
   ts: string;
   id: string;

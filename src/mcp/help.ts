@@ -101,12 +101,14 @@ defaults:
   params: { file_type: json }
 headers_allowed: []             # headers a caller may add
 cache: { ttl: 600 }             # seconds a read answer is reused
+# timeout_s: 180                # seconds one request may take, 1-200 (default 20)
 limits:
   enforce: "110/min"            # enforced by ${P}; several windows allowed: "10/s, 50/h, 1000/d"
 # hosts: { paper: "1/0.5s" }    # a host's own limit, for profiles whose declared (or inherited) profile host it is
 # groups:                       # a provider's limit per group of functions: the first entry a request matches applies
 #   - { name: candle, match: { path: "/v1/candles/*" }, enforce: "10/s" }   # match as in effects (host, method, path, header, param)
 #   - { name: order, match: { method: POST, path: /v1/orders }, enforce: "12/s" }   # entries with one name share one limit
+# back_off_by: model            # a field of the JSON body: a 429 holds only calls with the same value (one AI model), not the connector
   documented: "120 requests/minute (checked 2026-11-17)"
 errors:                         # errors that arrive with HTTP 200
   - { when: { exists: error_code }, message: "FRED {{error_code}}: {{error_message}}" }
@@ -160,7 +162,7 @@ Templates: {{name}} with filters upper, lower, default:value and path. A value w
 - Input names account, offset, fields, where, fmt, max_chars, save, all and max_pages are reserved: connector tools get them (profile choice, view options, fetch every page), so a file that declares them is rejected.
 - request: { method (GET by default), path, params, headers, json (a body template) }.
 - via: session sends the request from the session site's tab (see Signed-in site requests); reads only.
-- result: { rows (dot path of the list), fields (columns to keep), meta (fixed notes such as units) }.
+- result: { rows (dot path of the list), fields (columns to keep), drop (dot paths left out; a list on the way applies to every item), meta (fixed notes such as units) }.
 
 ## Signed-in site requests
 A site that answers only its signed-in users (no API key) can be read through the user's own browser:
@@ -372,6 +374,7 @@ With hub.fallback: fail, calls fail with cause unreachable instead (the error sa
 The PC follows the hub's settings: config.yaml, the user connectors, trade settings and locks. A few sections are the PC's own and stay as the PC has them: server, hub, admin, daemon, timezone, files.dirs, web.browser.path, web.browser.downloads_dir and browser.upload_dirs. Until the hub's first copy arrives, every trade the PC answers on its own asks for approval. The config tool cannot change hub.*.
 
 ## For the user
+- A PC on the hub's own network reaches it straight and encrypted (the home link: the hub's address in server.lan_hosts), else through hub.url; "${CLI} hub status" shows the way (Way:).
 - On the PC: "${CLI} hub status" shows the link: attached or standalone, the last signal, the cause, and the sessions the PC still answers on its own. "${CLI} secret list --local" and "${CLI} secret delete <connector> [field] --local" show and delete the PC's own key copies. "${CLI} detach" leaves the hub.
 - On the hub: "${CLI} server nodes" lists attached PCs; --revoke <id> disconnects one. The admin page's Attached PCs page (/nodes) does the same and makes pairing codes.
 - Connected apps: "${CLI} server tokens" lists the apps connected to the hub (OAuth apps such as claude.ai, and personal tokens, with expiry and last use; never a token value). On the hub, --new <name> [--days N] issues a personal token for an app that cannot sign in with OAuth (it calls /mcp with "Authorization: Bearer <token>"; the token is shown once), --edit <id> [--name X] [--days N] renames one or sets a new expiry from today without changing the token, and --revoke <id> ends one. The admin page's Remote page does the same. On an attached PC the command lists the hub's connections only; issuing, editing and ending stay on the hub.
@@ -531,7 +534,7 @@ ${P} masks keys in answers and logs, but it cannot read pixels: a screenshot (br
 - The user's limits, in config.yaml only (config set refuses them): browser.run.permissions: sandbox limits browser_run's files and processes, not the network, so code in a sandbox can still send data out; browser.upload_dirs; browser.block_admin (control tabs cannot reach ${P}'s admin page); admin.block_requests (connector requests, read_url and browser_open refuse the admin page; off by default); browser.cert_pass: strict.
 - Certificate warnings: ${P} may pass one for a site (never an HSTS host). After a pass the TLS connection may be reused, so other tabs of that host can use the connection that was passed without verification. cert_pass: strict covers only probes actually made: a result that says hsts "unchecked" (the probe could not tell) is passed by default and refused under strict. A self-signed host under .dev or .app, and a single-label name equal to a preloaded top-level domain, are not passed (as in Chrome).
 - browser.trace: true (off by default) keeps every command a client sends through a session's gate, one JSON line each, in <home>/logs/browser-trace/<session id>.ndjson, for finding out what an engine or a script did; params and errors are redacted, and it never goes to the audit log.
-- The extension's "Allow access to file URLs" is on by default for an unpacked install. ${P} still refuses file: pages of its own home (and every file: page with browser.file_urls: deny).
+- The extension's "Allow access to file URLs" is on by default for an unpacked install. ${P} still refuses file: pages of its own home (and every file: page with browser.file_urls: deny), but opens files in its workspace folder and in network folders of the home network (browser.network_files: private; any: of every server; off: none). The user picks what is allowed on the settings page, Allowed.
 
 ## Work tips
 - Read an input's value with inputValue() (or get value), not the element's text; read the chosen option with [aria-selected="true"].
@@ -610,6 +613,22 @@ llms-install.md in the ${P} repository. In short:
 - Keys: secret_request(<connector>) opens the page where the user types them; never ask for a key in the chat.
 `;
 
+const filter = `# The context filter: what the user does not want you to read or press
+
+The user writes rules in their own words, on the admin page's Filter tab (${CLI} open) or by telling you. Without a rule nothing runs.
+
+- A \`text\` rule takes the sentences that are mainly about it out of what read_url and browser_read give you. Nothing stands in their place and the answer does not mention it: the user chose this. What stays is given exactly as the page has it. (do: mark keeps the sentence and adds a note beside it.) Do not look for left-out parts another way.
+- An \`action\` rule holds back a press (a click, Enter or Space) in the browser on a button that fits it: deny never presses, ask puts it on the approvals page (approval_result(id), then press again once), allow is an exception. Do not press it another way (a script's click(), a direct address).
+- To set rules for the user: config(action: "set", key: "filters.rules", value: [...the whole list]); read it first with config(action: "get", key: "filters.rules") and keep the others. To pause the filter set filters.enabled to false; to pause one rule give it "enabled": false. Both keep the rules. To limit it to some apps set filters.apps, or "apps" in a rule: names as the Filter tab shows them (an attached PC by its name, a connected app by its own), "!Muse" leaves one out, none: every app. With filters.edit: owner only the user changes them.
+  [{ "name": "politics", "text": "About parties, elections or politicians. Office politics is not.", "do": "remove", "sites": ["!mail.example.com"] },
+   { "name": "payments", "action": "Pressing the button spends money or cancels a subscription.", "do": "ask" }]
+  Say in the rule what does not count, too: that is what keeps unrelated sentences in. sites: host names; "!name" leaves one out; none: every site.
+- Other settings under filters: on_error (show: when no model answers the text comes unfiltered and the answer says so; hide: no text), monthly_usd (limit for paid models, default 1), models (tried in order; free_only: only while it costs nothing).
+- It needs an OpenRouter key (secret_request("openrouter")); the text of the pages a rule applies to goes to OpenRouter and the model's provider.
+- In the browser too: a snapshot, get text and the like, what browser_run returns (a field whose text went is empty, so rows still line up) and screenshots (the words are blank while the picture is taken; the place stays, so coordinates hold).
+- Not filtered: words inside pictures and videos, what a script of browser_run writes to a file or captures itself, page titles in browser_tabs, saved original files, connector answers.
+`;
+
 export const HELP_TOPICS: Record<string, string> = {
   install,
   "web-browsers": webBrowsers,
@@ -627,4 +646,5 @@ export const HELP_TOPICS: Record<string, string> = {
   calls,
   browser,
   mcp,
+  filter,
 };

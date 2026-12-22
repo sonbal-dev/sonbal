@@ -15,6 +15,9 @@ import { AUDIT_UPLOAD_BYTES, AUDIT_UPLOAD_RECORDS, NODE_AUDIT_PATH } from "../no
 
 /** While standalone, the job stream tries the hub again this often (seconds). */
 export const STANDALONE_RETRY_S = 30;
+/** Sooner at first: a hub that restarts is back within a minute or two. */
+export const STANDALONE_RETRY_SOON_S = 5;
+const SOON_MS = 5 * 60_000;
 /** How long one audit upload may take. */
 const UPLOAD_TIMEOUT_MS = 30_000;
 /** A record bigger than this (serialized) goes up without its body, which stays on the PC. */
@@ -117,11 +120,19 @@ export class Fallback {
     } catch { /* unreadable: nothing waits */ }
   }
 
+  private enteredAt = 0;
+  /** The longest pause before the hub is tried again, in seconds; undefined while it is not away. */
+  retryCapS(): number | undefined {
+    if (!this.active) return undefined;
+    return this.o.clock.now() - this.enteredAt < SOON_MS ? STANDALONE_RETRY_SOON_S : STANDALONE_RETRY_S;
+  }
+
   /** The hub cannot be reached (or is refused): answer on this PC from now on (a new cause replaces the old, except that a plain one never replaces a refusal; the first since stays). */
   enter(cause: string, refused = false): void {
     // A refusal (version, changed key) is not lifted or reworded by a relay that went down meanwhile: only a new refusal or leave() changes it.
     if (this.active && this.refused && !refused) return;
     if (!this.active || cause !== this.cause) this.log(`hub unreachable (${cause}); answering on this PC on its own until it is back`);
+    if (!this.active) this.enteredAt = this.o.clock.now();
     this.active = true;
     this.cause = cause;
     this.refused = refused;

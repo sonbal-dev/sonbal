@@ -46,7 +46,7 @@ export interface JobClientOptions {
   check?: () => Promise<string | undefined>;
   /**
    * The longest pause right now, in seconds, when it should be shorter than the 60 s cap: a standalone PC passes
-   * STANDALONE_RETRY_S (30), so it tries the hub again every 30 s (design 6.5). Undefined: the normal cap.
+   * 5 for the first five minutes and STANDALONE_RETRY_S (30) after that (design 6.5). Undefined: the normal cap.
    */
   retryCapS?: () => number | undefined;
   timers?: JobTimers;
@@ -64,6 +64,8 @@ export interface JobClient {
    */
   reconnect(): void;
   readonly state: JobClientState;
+  /** Jobs of the hub running here right now. */
+  readonly running: number;
   /** When the hub last sent anything on the stream (epoch ms), or undefined when nothing came yet. */
   readonly lastSignal: number | undefined;
 }
@@ -185,7 +187,12 @@ export function startJobClient(o: JobClientOptions): JobClient {
     }
   };
 
+  let running = 0;
   const runJob = async (job: { id: string; kind: string; args: unknown }): Promise<void> => {
+    running++;
+    try { await doJob(job); } finally { running--; }
+  };
+  const doJob = async (job: { id: string; kind: string; args: unknown }): Promise<void> => {
     let answer: { ok: true; data: unknown } | JobFailure;
     const handler = Object.hasOwn(o.handlers, job.kind) ? (o.handlers as Record<string, (a: unknown) => Promise<unknown>>)[job.kind] : undefined;
     if (!handler) {
@@ -311,6 +318,7 @@ export function startJobClient(o: JobClientOptions): JobClient {
       connect();
     },
     get state() { return state; },
+    get running() { return running; },
     get lastSignal() { return lastSignal; },
   };
 }

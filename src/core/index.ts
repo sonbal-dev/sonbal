@@ -20,6 +20,7 @@ import { HttpSender } from "./http.js";
 import { OAuthManager } from "../connectors/oauth.js";
 import { McpOAuth } from "../mcp-ext/oauth.js";
 import { KvStore } from "./kv.js";
+import { ContextFilter } from "../filter/filter.js";
 import { LimiterStore } from "./limiter.js";
 import { pruneWorkspace } from "./workspace-prune.js";
 import { Logger } from "./log.js";
@@ -90,7 +91,7 @@ export interface ApprovalUi {
 
 export interface Core {
   paths: Paths; clock: Clock; redactor: Redactor; config: ConfigStore; vault: Vault; notices: Notices; repairs: RepairLog; audit: AuditLog;
-  broker: SecretBroker; kv: KvStore; effects: EffectIndex; registry: Registry; limiters: LimiterStore; cache: TtlCache<Envelope>;
+  broker: SecretBroker; kv: KvStore; /** Takes what the user does not want out of what the AI reads (design 2026-12-22). */ filter: ContextFilter; effects: EffectIndex; registry: Registry; limiters: LimiterStore; cache: TtlCache<Envelope>;
   http: HttpSender;
   /** User sign-in of connectors that declare oauth2 (tokens in the vault, renewed on use). */
   oauth: OAuthManager;
@@ -314,6 +315,7 @@ export async function createCore(o: CoreOptions): Promise<Core> {
       clearInterval(pruneTimer);
       await audit.close().catch((e: unknown) => log.error(`flushing the audit log failed: ${errorText(e)}`));
       core.limiters.flush();
+      core.filter?.flush();
       registry!.close();
       config.close();
       await core.extension.close().catch((e: unknown) => log.error(`closing the browser extension connections failed: ${errorText(e)}`));
@@ -324,6 +326,7 @@ export async function createCore(o: CoreOptions): Promise<Core> {
       await Promise.all(core.renderers.map((r) => r.close?.().catch((e: unknown) => log.error(`closing the ${r.id} renderer failed: ${errorText(e)}`))));
     },
   } as Omit<Core, "pipeline" | "renderers" | "extension" | "launchUserBrowser" | "plugins" | "mcp" | "mcpCatalog" | "oauth" | "mcpOAuth"> as Core;
+  core.filter = new ContextFilter(core);
   core.oauth = new OAuthManager({
     vault, http: core.http, clock, def: (id) => registry!.get(id)?.def, log: (m) => log.info(m),
     audit: (e) => {

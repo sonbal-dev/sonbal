@@ -135,7 +135,7 @@ const T = {
     popupsReset: "Give back to the browser's own setting",
     reload: "Reload the extension", reloadHint: "Refused while a session's call runs. The command line can force it: ",
     quiet: "Quiet sites (browser.quiet_sites)", quietHint: "One host per line, such as example.com or *.example.com. On these sites no engine runs and Runtime.enable never reaches the page.",
-    save: "Save", limits: "Limits you set in config.yaml", limitsHint: "The config tool and the chat cannot change these. A browser control tool that opens this page can, through your admin sign-in, unless browser.block_admin is on.",
+    save: "Save", limits: "Limits you set on the Allowed tab", limitsHint: "The config tool and the chat cannot change these. A browser control tool that opens this page can, through your admin sign-in, unless browser.block_admin is on.",
     keysOnly: `This page was opened from a link an assistant was given, so it cannot change browser control. Run \`${BRAND.cli} open\` to change it.`,
     working: "Working...", failed: "Not done", unreachable: "no answer",
   },
@@ -151,7 +151,7 @@ const T = {
     popupsReset: "브라우저 자체 설정으로 되돌리기",
     reload: "확장 다시 불러오기", reloadHint: "세션의 호출이 도는 동안에는 거절됩니다. 명령줄에서는 강제로 할 수 있습니다: ",
     quiet: "조용한 사이트(browser.quiet_sites)", quietHint: "한 줄에 호스트 하나(example.com, *.example.com). 이 사이트에서는 엔진이 돌지 않고 Runtime.enable이 페이지에 닿지 않습니다.",
-    save: "저장", limits: "config.yaml에서 정한 제한", limitsHint: "config 도구와 대화로는 바꿀 수 없습니다. 이 페이지를 연 브라우저 제어 도구는 관리 화면 로그인으로 바꿀 수 있습니다. 막으려면 browser.block_admin을 켜세요.",
+    save: "저장", limits: "허용 탭에서 정한 제한", limitsHint: "config 도구와 대화로는 바꿀 수 없습니다. 이 페이지를 연 브라우저 제어 도구는 관리 화면 로그인으로 바꿀 수 있습니다. 막으려면 browser.block_admin을 켜세요.",
     keysOnly: `이 페이지는 어시스턴트에게 준 링크로 열려 브라우저 제어를 바꿀 수 없습니다. \`${BRAND.cli} open\`을 실행해 여세요.`,
     working: "처리 중...", failed: "하지 못함", unreachable: "응답 없음",
   },
@@ -217,7 +217,7 @@ export function browserControlSection(lang: Lang, v: BrowserControlView, full: b
     ["browser.upload_dirs", l.upload_dirs.length > 0 ? l.upload_dirs.join(", ") : "[]"], ["browser.secrets.check_origin", String(l.check_origin)],
     ["browser.file_urls", l.file_urls], ["browser.cert_pass", l.cert_pass], ["browser.popups", l.popups],
   ];
-  out += `<h3>${esc(t.limits)}</h3><p class="mut">${esc(t.limitsHint)}</p><ul class="det">${lim.map(([k, x]) => `<li><code>${esc(k)}</code>: ${esc(x)}</li>`).join("")}</ul>`;
+  out += `<h3><a href="/allow">${esc(t.limits)}</a></h3><p class="mut">${esc(t.limitsHint)}</p><ul class="det">${lim.map(([k, x]) => `<li><code>${esc(k)}</code>: ${esc(x)}</li>`).join("")}</ul>`;
   return `${out}</div>`;
 }
 

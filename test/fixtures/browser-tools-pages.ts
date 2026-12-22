@@ -67,6 +67,26 @@ function routes(o: { A: string; B: string; C: string; pages: ToolPages }): Recor
     // An attachment link; the file itself is served by the handler (content-disposition: attachment).
     "/attach": () => html("Reports", `<h1>Reports</h1><a id="dl" href="/files/${PAGE.attachmentName}">Download the report</a>`),
     // A file input that shows the chosen files' names and sizes.
+    "/moves": () => html("Moves", `<style>#acc{height:0;overflow:hidden;transition:height .4s}#acc.o{height:160px}@keyframes s{to{transform:rotate(360deg)}}#sp{width:20px;height:20px;animation:s 1s linear infinite}</style>
+<button id="tog" onclick="acc.classList.toggle('o')">Toggle</button><div id="acc">panel</div><button id="below">Below</button><div id="sp"></div>
+<input id="max" maxlength="4"><input id="date" type="date"><select id="pick"><option>Apple &amp; pear</option><option>Fig</option></select><div id="out"></div>
+<button id="off" disabled>Later</button><div id="src" style="width:60px;height:40px;background:#9cf">Drag me</div><div id="dst" style="width:120px;height:60px;margin-top:90px;border:1px solid">Drop here</div>
+<script>{ let on = 0; src.onmousedown = (e) => { on = 1; e.preventDefault(); }; addEventListener("mousemove", () => { if (on) on++; }); dst.onmouseup = () => { if (on > 4) dst.textContent = "Dropped"; on = 0; }; }</script>
+<script>addEventListener("click", (e) => { out.textContent += (e.target.id || e.target.tagName) + " "; }, true);</script>`),
+    "/find": () => html("Find", `<p id="p1">To finish, press Submit below.</p><div style="display:none"><button id="h1">Save</button></div>
+<button id="b0">Save as draft</button> <button id="b1">Save</button> <button id="b2">Submit order</button> <button id="b3">Submit</button>
+<div style="height:0;overflow:hidden"><a id="h2" href="#x">Menu</a></div><a id="b5" href="#m">Menu</a>
+<button id="b6"><span>Next</span></button><h2 id="h3">Next steps</h2>
+<label for="state">State</label><input id="state" role="combobox" aria-autocomplete="list"><input id="plain" aria-label="Plain"><div id="out">none</div><div id="keys"></div>
+<style>#mn ul{display:none}#mn:hover ul{display:block}</style><div id="mn"><a id="mt" href="#p">Products</a><ul><li><a id="mi" href="#l">Laptops</a></li></ul></div>
+<a id="n52" href="#n">52 results</a> <a id="n2" href="#n">Page 2</a>
+<a id="ic" href="#d" style="display:inline-block;width:28px;height:28px;background:#ccc"><span style="position:absolute;left:-99999px;width:0;height:0;overflow:hidden">Get the file</span></a>
+<button id="ex" aria-expanded="false" aria-controls="pan" onclick="pan.hidden=false">More filters</button><div id="pan" hidden><button id="wf">Wool only</button></div>
+<div style="display:none"><input id="hq" placeholder="Search"></div><input id="q" placeholder="Search"><shadow-box></shadow-box>
+<iframe id="fr" width="300" height="80" srcdoc="<button onclick='this.textContent=1'>Pay later</button><button onclick='this.textContent=2'>Pay</button>"></iframe>
+<script>/* Shadow go */ customElements.define("shadow-box", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = "<button onclick=\\"this.textContent='went'\\">Shadow go</button>"; } });</script>
+<script>addEventListener("click", (e) => { out.textContent = (e.target.closest("[id]") || {}).id; }, true);
+addEventListener("keydown", (e) => { keys.textContent += e.key; }, true);</script>`),
     "/upload": () => html("Upload", `<h1>Upload</h1><input type="file" id="file" multiple aria-label="File">${status}`,
       "document.getElementById('file').onchange=async(e)=>{const fs=[...e.target.files];const parts=await Promise.all(fs.map(async(f)=>f.name+':'+(await f.text()).length));document.getElementById('status').textContent='files:'+parts.join(',')};"),
     // Real editors, from the cached builds.
@@ -124,6 +144,18 @@ export async function startToolPages(o: { editorsDir: string }): Promise<ToolPag
     if (url.pathname === `/files/${PAGE.attachmentName}`) {
       r.writeHead(200, { "content-type": "text/plain; charset=utf-8", "content-disposition": `attachment; filename="${PAGE.attachmentName}"` });
       r.end(PAGE.attachment);
+      return;
+    }
+    // A picture that never comes, and a page that waits for it: its load event does not come.
+    if (url.pathname === "/hang.png") return;
+    if (url.pathname === "/hanging") {
+      r.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      r.end(html("Hanging", `<h1>Shops</h1><p>${"A shop near the station. ".repeat(20)}</p><img src="/hang.png" alt="">`));
+      return;
+    }
+    if (url.pathname === "/late") {
+      r.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      r.end(html("Late", `<h1>Late</h1><div id="x"></div>`, `setTimeout(() => { x.innerHTML = '<button onclick="document.title=1">Rating</button><button>Price</button>'; }, 4200);`));
       return;
     }
     if (url.pathname === "/doc.pdf") {

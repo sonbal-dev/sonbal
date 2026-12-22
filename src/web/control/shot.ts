@@ -3,6 +3,8 @@
 // kept small enough for an image block: the long side at most SHOT_MAX_SIDE px, a PNG at most SHOT_PNG_MAX bytes.
 import { createHash } from "node:crypto";
 import { SonbalError } from "../../core/types.js";
+import { fitImageInWorker } from "../convert/index.js";
+import { maskTab } from "./shot-mask.js";
 import type { ToolSession } from "./tool-session.js";
 import { CommandTimeoutError, untilAborted } from "./types.js";
 
@@ -10,6 +12,9 @@ export const SHOT_MAX_SIDE = 2000;
 export const SHOT_PNG_MAX = 5 * 1024 * 1024;
 export const SHOT_JPEG_QUALITY = 60;
 export const SHOT_TIMEOUT_MS = 15_000;
+/** A larger area (device px) is scaled by the browser itself: holding it whole would take too much memory. */
+const SHOT_WHOLE_MAX_PX = 24_000_000;
+const SHRINK_MS = 5_000;
 
 export interface ShotOptions {
   fullPage?: boolean;
@@ -33,6 +38,15 @@ export interface ShotResult {
   notes: string[];
   bytes: number;
   sha256: string;
+}
+
+/** The last picture of each tab: its corner on the page (CSS px) and how many image px one CSS px is. */
+export interface ShotPlace { x: number; y: number; perPx: number }
+const places = new WeakMap<object, Map<number, ShotPlace>>();
+export function shotsOf(ts: object): Map<number, ShotPlace> {
+  let m = places.get(ts);
+  if (m === undefined) places.set(ts, m = new Map());
+  return m;
 }
 
 interface Box { x: number; y: number; width: number; height: number }
@@ -171,36 +185,59 @@ export async function captureTab(ts: ToolSession, tab: number, o: ShotOptions, b
     if (beyond) p.captureBeyondViewport = true;
     return p;
   };
+  /**
+   * The picture at `s`. Below 1 it is taken whole and shrunk here: the browser's own scaled capture leaves out lines
+   * thinner than a pixel (a field's border). What cannot be shrunk here in time is scaled by the browser.
+   */
+  const shoot = async (s: number): Promise<Buffer> => {
+    const p = paramsFor(s);
+    if (s < 1 && area.width * area.height * dpr * dpr <= SHOT_WHOLE_MAX_PX) {
+      // The clip keeps the window's scroll bar out, as in a scaled capture.
+      const { quality, ...whole } = { ...paramsFor(1), clip: { ...area, scale: 1 }, format: "png" } as Record<string, unknown>;
+      const b = await capture(ts, tab, whole, signal);
+      try {
+        return Buffer.from((await fitImageInWorker(b, "image/png", { documentMs: SHRINK_MS, queueMs: SHRINK_MS }, { by: s, ...(p.format === "jpeg" ? { jpeg: quality as number ?? SHOT_JPEG_QUALITY } : {}) })).bytes);
+      } catch { /* the browser scales it below */ }
+    }
+    return capture(ts, tab, p, signal);
+  };
   let params = paramsFor(scale);
-
   let format: "png" | "jpeg" = params.format as "png" | "jpeg";
-  let img = await capture(ts, tab, params, signal);
-  // An emulated device scale factor (Emulation.setDeviceMetricsOverride) is not in the layout metrics: Chrome 158 keeps the
-  // screen's ratio there while the image is drawn at the emulated one (Task 28 e2e). An image whose size does not match
-  // the ratio (more than a scrollbar's worth) has the page asked for its own ratio, which follows the emulation.
-  const drawn = imageSize(img);
-  const off = (want: number, got: number | undefined): boolean => got !== undefined && want > 0 && Math.abs(got - want) > 0.03 * want;
-  if (drawn !== undefined && (off(area.width * dpr * scale, drawn.width) || off(area.height * dpr * scale, drawn.height))) {
-    const own = await pageDpr(ts, tab, signal);
-    if (own !== undefined && off(dpr, own)) {
-      dpr = own;
-      const refit = fit(dpr);
-      if (refit < scale) {
-        scale = refit;
-        params = paramsFor(scale);
-        img = await capture(ts, tab, params, signal);
+  let img: Buffer;
+  // What the user's context filter takes out is painted over while the picture is taken.
+  const mask = await maskTab(ts, tab, area, signal);
+  if (mask !== undefined) notes.push(...mask.notes);
+  try {
+    img = await shoot(scale);
+    // An emulated device scale factor (Emulation.setDeviceMetricsOverride) is not in the layout metrics: Chrome 158 keeps the
+    // screen's ratio there while the image is drawn at the emulated one (Task 28 e2e). An image whose size does not match
+    // the ratio (more than a scrollbar's worth) has the page asked for its own ratio, which follows the emulation.
+    const drawn = imageSize(img);
+    const off = (want: number, got: number | undefined): boolean => got !== undefined && want > 0 && Math.abs(got - want) > 0.03 * want;
+    if (drawn !== undefined && (off(area.width * dpr * scale, drawn.width) || off(area.height * dpr * scale, drawn.height))) {
+      const own = await pageDpr(ts, tab, signal);
+      if (own !== undefined && off(dpr, own)) {
+        dpr = own;
+        const refit = fit(dpr);
+        if (refit < scale) {
+          scale = refit;
+          params = paramsFor(scale);
+          img = await shoot(scale);
+        }
       }
     }
-  }
-  if (scale !== asked) notes.push(`scaled to ${scale}`);
-  if (format === "png" && img.length > SHOT_PNG_MAX) {
-    notes.push(`the PNG was ${mb(img.length)}, over ${mb(SHOT_PNG_MAX)}; captured again as JPEG (quality ${SHOT_JPEG_QUALITY})`);
-    format = "jpeg";
-    img = await capture(ts, tab, { ...params, format, quality: SHOT_JPEG_QUALITY }, signal);
-  }
-  if (img.length > SHOT_PNG_MAX) {
-    notes.push(`the ${format.toUpperCase()} is ${mb(img.length)}, over ${mb(SHOT_PNG_MAX)}; capture a smaller part with clip or a smaller scale`);
-  }
+    if (scale !== asked) notes.push(`scaled to ${scale}`);
+    if (format === "png" && img.length > SHOT_PNG_MAX) {
+      notes.push(`the PNG was ${mb(img.length)}, over ${mb(SHOT_PNG_MAX)}; captured again as JPEG (quality ${SHOT_JPEG_QUALITY})`);
+      format = "jpeg";
+      img = await capture(ts, tab, { ...params, format, quality: SHOT_JPEG_QUALITY }, signal);
+    }
+    if (img.length > SHOT_PNG_MAX) {
+      notes.push(`the ${format.toUpperCase()} is ${mb(img.length)}, over ${mb(SHOT_PNG_MAX)}; capture a smaller part with clip or a smaller scale`);
+    }
+  } finally { await mask?.restore(); }
+  // Where the picture is on the page, for a click given in its px (browser_input mouse in: "image").
+  shotsOf(ts).set(tab, { x: area.x, y: area.y, perPx: dpr * scale });
   const size = imageSize(img) ?? { width: Math.round(area.width * dpr * scale), height: Math.round(area.height * dpr * scale) };
   return {
     mime: `image/${format}`, base64: img.toString("base64"), ...size, scale, dpr, notes,

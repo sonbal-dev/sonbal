@@ -53,5 +53,4 @@ export const AB_COMMANDS: { name: string; usage: string; summary: string }[] = [
   {"name":"uncheck","usage":"uncheck <selector>","summary":"Uncheck a checkbox"},
   {"name":"upload","usage":"upload <selector> <files...>","summary":"Upload files"},
   {"name":"wait","usage":"wait <selector|ms|option>","summary":"Wait for condition"},
-  {"name":"window","usage":"window <operation>","summary":"Manage browser windows"},
 ];

@@ -150,6 +150,9 @@ export function parseXml(bytes: Uint8Array | string): XmlDoc {
   return new DOMParser().parseFromString(typeof bytes === "string" ? bytes : strFromU8(bytes), "text/xml");
 }
 
+/** An attribute's value; the parser leaves &amp;, &lt; and &gt; in it as written. */
+export const xmlAttr = (e: XmlEl, name: string): string | null => e.getAttribute(name)?.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") ?? null;
+
 /** Element name without its namespace prefix. */
 export const local = (e: { tagName: string }): string => e.tagName.slice(e.tagName.indexOf(":") + 1);
 export const childElements = (e: XmlEl): XmlEl[] => Array.from(e.children) as XmlEl[];

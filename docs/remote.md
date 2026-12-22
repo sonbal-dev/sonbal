@@ -4,6 +4,17 @@ Hub mode runs Sonbal as a Docker container on a machine that stays on (a home se
 Your keys stay in its vault. claude.ai (web, desktop, mobile) and Claude Code connect to it as a remote MCP
 connector, so every device gets the same tools without any setup of its own.
 
+**Which way in do you need?** A hub does not depend on Cloudflare; this guide only uses it as the example.
+
+| You want to use the hub from | The hub needs |
+|---|---|
+| PCs at home only | No public address. List the hub's LAN address in `server.lan_hosts` and attach each PC with `http://<that address>`. |
+| Home and away, claude.ai, phone apps | One public HTTPS address: Cloudflare Tunnel (this guide), Tailscale Funnel, or a domain of your own with port 443 forwarded to a reverse proxy such as Caddy or nginx that has a certificate. The rules are in step 5. |
+| One PC, no other devices | No hub: Sonbal runs on the PC by itself. |
+
+A PC on the hub's own network talks to it directly and encrypted, whichever public address you chose ("The home link",
+step 9).
+
 You need: Docker, and a way to reach the container over HTTPS from the internet (this guide uses a Cloudflare
 Tunnel; the rules for other tunnels are in step 5).
 
@@ -204,8 +215,8 @@ new owner password.
   rule: a challenge page is HTML a server cannot pass. The security level and Browser Integrity Check can also
   challenge a request with a poor reputation address or no `User-Agent`; send a `User-Agent` from your server, and
   if its calls get an HTML `403` or a challenge page instead of JSON, add a WAF skip rule for the `/mcp` path.
-- Other tunnels (for example Tailscale Funnel) work under the same conditions: HTTPS, a fixed address, and paths
-  passed through unchanged.
+- Other tunnels (for example Tailscale Funnel) and a reverse proxy of your own work under the same conditions: HTTPS, a
+  fixed address, and paths, the `Host` header and streamed answers passed through unchanged and unbuffered.
 
 ## 6. Add the connector
 
@@ -457,8 +468,22 @@ shell history). Give the hub's address as an origin, with no path: the hub's `se
 `server.lan_hosts` entry or `127.0.0.1`/`localhost`, step 3). The PC tells the hub the address it attached with, and
 the hub builds the key entry and approval links it hands that PC on it; the PC opens pages on that address and on
 the hub's `server.public_url` (which the hub tells it), never on another. `http://` is accepted for a hub on your
-home network, but the PC's device token then travels in plain text on that network (key values never do; see
-below). Attach over `https` when the hub is reachable from outside.
+home network, but the PC's device token then travels in plain text on that network until the home link is up (key values
+never do; see below). Attach over `https` when the hub is reachable from outside.
+
+**The home link.** An attached PC on the hub's own network does not go through the tunnel: it connects straight to an
+address in the hub's `server.lan_hosts`, encrypted, and uses `hub.url` when that does not work (away from home, or the
+address changed). It needs one thing on the hub: its LAN address in `server.lan_hosts`, on a port your LAN can reach
+(`7662:7662` in the compose file). `sonbal hub status` shows the way in use. Turn it off with `hub.home_link: false` in
+the PC's `config.yaml`.
+
+- At every start the PC makes a new 32-byte key and hands it to the hub over `hub.url`, sealed to the hub's pinned
+  transport key (P-256 and ML-KEM-768 together), so the tunnel provider cannot read it. Both sides keep it in memory only.
+- The connection is TLS 1.3 with that key as the proof of identity on both sides; no certificate is accepted. The key
+  exchange is X25519 with ML-KEM-768 (post-quantum) when both run Node with OpenSSL 3.5, else X25519.
+- A machine at that address that does not hold the key gets nothing: not the device token, not a request. The PC never
+  falls back to an unencrypted connection there.
+- Phones, claude.ai and other apps call the hub from their own servers, so they always use the public address.
 
 | Option | Meaning |
 |---|---|
@@ -589,7 +614,7 @@ cause until it is fixed. Meanwhile:
 - the PC uses its own vault, which holds no connector keys unless it was attached with `--keys keep` (so reads that need a key fail with `not_configured` until the hub is back), and its copy of the hub's settings;
 - connectors that use secret keys run on half their limits;
 - a request that may already have reached the hub is never run again on the PC: it ends as `outcome_unknown`;
-- the PC tries the hub again at least every 30 seconds.
+- the PC tries the hub again every 5 seconds for the first five minutes, then every 30 seconds.
 
 When the hub is back, new sessions go to the hub again, and a session the PC answered on its own goes back to the hub
 at its next request: the PC opens a new hub session for the same client (its initialize is replayed), so the client

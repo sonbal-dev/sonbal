@@ -64,6 +64,13 @@ const unsupported = (url: string): SonbalError => new SonbalError("bad_request",
  * CROSS_SITE_ADVICE), a network error unreachable, a body past `maxBytes` bad_request (nothing is saved).
  */
 export async function fetchTabFile(ts: ToolSession, tab: number, url: string, maxBytes: number, o: FetchFileOptions): Promise<FetchedFile> {
+  const f = await fetchTabBytes(ts, tab, url, maxBytes, o);
+  const saved = saveFile({ name: safeFileName(f.name), paths: o.core.paths, config: o.core.config.get(), route: "local", bytes: f.bytes });
+  return { path: saved.saved, name: saved.saved.split(/[\\/]/).pop()!, size: f.bytes.length, mime: f.mime };
+}
+
+/** The same fetch, its bytes given back instead of saved. */
+export async function fetchTabBytes(ts: ToolSession, tab: number, url: string, maxBytes: number, o: FetchFileOptions): Promise<{ bytes: Buffer; name: string; mime: string }> {
   const s = ts.session;
   const own = s.ownedTabs().find((t) => t.tabId === tab);
   if (own === undefined) throw new SonbalError("tab_not_owned", `tab ${tab} is not held by the browser session "${s.label}"`);
@@ -125,9 +132,8 @@ export async function fetchTabFile(ts: ToolSession, tab: number, url: string, ma
     }
     const bytes = Buffer.concat(chunks);
     const named = dispositionFilename(header(res.headers, "content-disposition") ?? null) ?? lastSegment(target);
-    const saved = saveFile({ name: safeFileName(named), paths: o.core.paths, config: o.core.config.get(), route: "local", bytes });
     const mime = (header(res.headers, "content-type") ?? "").split(";")[0]!.trim().toLowerCase() || NO_MIME;
-    return { path: saved.saved, name: saved.saved.split(/[\\/]/).pop()!, size: bytes.length, mime };
+    return { bytes, name: named, mime };
   } finally {
     await close();
   }

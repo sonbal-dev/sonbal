@@ -2,7 +2,7 @@
 // Pure: the vault is passed in, nothing here touches a page.
 import { inspect } from "node:util";
 import { parseTotp, totpCode } from "../../core/totp.js";
-import { SITE_NS } from "../../core/site.js";
+import { SITE_NS, siteOrigins } from "../../core/site.js";
 import { SonbalError } from "../../core/types.js";
 import type { Vault } from "../../core/vault.js";
 
@@ -76,8 +76,20 @@ export class ResolvedText {
 }
 
 export interface ResolveDeps {
-  vault: Pick<Vault, "resolveField" | "state" | "lockedReason">;
+  vault: Pick<Vault, "resolveField" | "state" | "lockedReason"> & Partial<Pick<Vault, "profiles">>;
   now: number;
+}
+
+/** A host name where a site's name belongs ("shop.example.co.kr.password"): the stored sign-in of that host, named as it is written. */
+function namedByHost(shown: string, vault: ResolveDeps["vault"]): string | undefined {
+  const m = /^\{\{\s*secret\s*:\s*(?:site\.)?((?:[a-z0-9-]+\.)+[a-z0-9-]+)\.([a-z0-9_]+)\s*\}\}$/i.exec(shown);
+  if (!m || vault.profiles === undefined || vault.state === "locked") return undefined;
+  const host = m[1]!.toLowerCase().replace(/^www\./, "");
+  const site = vault.profiles(SITE_NS).find((name) => siteOrigins(vault as Vault, name).some((o) => {
+    const h = o.replace(/^https?:\/\//, "").replace(/^\*\./, "").replace(/:\d+$/, "").toLowerCase();
+    return h === host || h.endsWith(`.${host}`) || host.endsWith(`.${h}`);
+  }));
+  return site === undefined ? undefined : `{{secret:${site}.${m[2]!}}}`;
 }
 
 /** Resolves every placeholder in `text`; throws (resolving nothing for the caller) at the first one that cannot be. */
@@ -88,6 +100,8 @@ export function resolveText(text: string, deps: ResolveDeps): ResolvedText {
     const from = stripped.slice(miss.index);
     const end = from.indexOf("}}");
     const shown = end >= 0 && end < 80 ? from.slice(0, end + 2) : `${from.slice(0, 40)}...`;
+    const right = namedByHost(shown, deps.vault);
+    if (right !== undefined) throw new SonbalError("bad_request", `a site is named by its stored name, not its address: write ${right} for "${shown}"; nothing was typed.`);
     throw new SonbalError("bad_request", `malformed secret placeholder "${shown}": write {{secret:<site>.<field>}} (two or three parts of letters, digits, _ or -, joined by dots, no spaces), e.g. {{secret:mysite.password}}`);
   }
   const parts: Part[] = [];
@@ -108,6 +122,9 @@ function valueOf(ref: SecretRef, deps: ResolveDeps): string {
   const [connector, profile] = ref.kind === "site" ? [SITE_NS, ref.site!] : ref.id.split(".");
   const entry = vault.resolveField(connector!, profile, ref.field);
   if (!entry) {
+    // "shop.com.password" reads as a connector's key: a stored site of that address is what was meant.
+    const right = ref.kind === "connector" ? namedByHost(`{{secret:${ref.name}}}`, vault) : undefined;
+    if (right !== undefined) throw new SonbalError("bad_request", `a site is named by its stored name, not its address: write ${right} for "{{secret:${ref.name}}}"; nothing was typed.`);
     throw new SonbalError("secret_not_found", `No stored value for ${ref.name}.`, {
       next_steps: [ref.kind === "site" ? `secret_request("site:${ref.site}")` : `secret_request("${connector}")`],
       secret_ref: ref.kind === "site" ? { kind: "site", site: ref.site! } : { kind: "connector" },

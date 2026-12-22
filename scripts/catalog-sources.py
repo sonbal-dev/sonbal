@@ -39,6 +39,7 @@ FILES = {
     "fred.html": "https://fred.stlouisfed.org/docs/api/fred/",
     "alphavantage.html": "https://www.alphavantage.co/documentation/",
     "krx.html": "https://openapi.krx.co.kr/contents/OPP/INFO/service/OPPINFO004.cmd",
+    "openrouter.json": "https://openrouter.ai/openapi.json",
     "cmc.json": "https://coinmarketcap.com/api/documentation/openapi.json",
 }
 # A plain client name: OpenDART turns away a User-Agent that holds an address.

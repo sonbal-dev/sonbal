@@ -22,6 +22,8 @@ export type LinkState = "connected" | "no daemon" | "pending" | "refused" | "inc
 export const RECONNECT_ALARM = "reconnect";
 /** Its period: 30 s, the shortest Chrome allows. */
 export const RECONNECT_PERIOD_MINUTES = 0.5;
+/** After an open link was lost it is tried again this soon, ms each: a daemon that restarts is back within seconds. The alarm goes on after that. */
+export const QUICK_RETRY_MS = [1_000, 1_000, 2_000, 2_000, 3_000, 5_000, 5_000] as const;
 /** `chrome.storage.local`: the pairing token a welcome gave. */
 export const TOKEN_KEY = "token";
 /** `chrome.storage.session`: set when the user refused this browser; cleared when the browser starts again. */
@@ -179,6 +181,8 @@ export class DaemonLink {
   private queued: string[] = [];
   private queuedBytes = 0;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The next of the quick retries; past the last while none is due. */
+  private quick: number = QUICK_RETRY_MS.length;
   /** The last welcome: admin origins, the daemon's build and the tab pool size. */
   welcome: LinkWelcome | undefined;
 
@@ -395,6 +399,9 @@ export class DaemonLink {
       return;
     }
     this.setState("no daemon");
+    if (wasOnline) this.quick = 0;
+    const ms = QUICK_RETRY_MS[this.quick++];
+    if (ms !== undefined) setTimeout(() => { void this.connect(); }, ms);
   }
 
   private setState(s: LinkState): void { this.current = s; }

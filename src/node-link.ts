@@ -53,6 +53,8 @@ export const PC_JOB_GRACE_MS = 15_000;
 export const NODE_PUSH_PATH = "/node/push";
 /** Where an attached PC sends the catalog of its external MCP servers (design 7 section 7); up to 4 MB. */
 export const NODE_MCP_CATALOG_PATH = "/node/mcp-catalog";
+/** Where an attached PC asks about a press its browser is about to make (the context filter's action rules). */
+export const NODE_FILTER_PATH = "/node/filter";
 export type NodePush = { kind: "capabilities"; capabilities: string[]; version?: string } | { kind: "login_hosts"; domains: string[] };
 
 /** What a PC advertises when it can render pages (an extension is paired or a browser is found). */
@@ -278,6 +280,14 @@ export function parseWireEnvelope(raw: unknown): WireAnswer {
   };
   const ask = count("ask_timeout_s"); if (ask !== undefined) out.ask_timeout_s = ask;
   const more = count("steps_more"); if (more !== undefined) out.steps_more = more;
+  // What a list of commands had done before the one that failed, and what browser_run's code threw.
+  const ran = count("ran"); if (ran !== undefined) out.ran = ran;
+  const at = count("stopped_at"); if (at !== undefined) out.stopped_at = at;
+  const typedN = count("typed"); if (typedN !== undefined) out.typed = typedN;
+  const results = list("results"); if (results !== undefined) out.results = results;
+  const errName = str("error_name", 200); if (errName !== undefined) out.error_name = errName;
+  const stack = str("stack", 100_000); if (stack !== undefined) out.stack = stack;
+  const tail = strs("stderr_tail"); if (tail !== undefined) out.stderr_tail = tail;
   if (x.retry !== undefined) {
     if (typeof x.retry !== "boolean") throw malformed();
     out.retry = x.retry;

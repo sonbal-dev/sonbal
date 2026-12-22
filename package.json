@@ -1,6 +1,6 @@
 {
   "name": "sonbal",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "Lets AI agents call APIs with your own keys, logins and network.",
   "type": "module",
   "license": "Apache-2.0",
@@ -19,7 +19,7 @@
     "live:web": "node scripts/live-web.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@mozilla/readability": "0.6.0",
     "ajv": "8.20.0",
     "fflate": "0.8.4",
@@ -31,7 +31,7 @@
     "turndown": "7.2.5",
     "turndown-plugin-gfm": "1.0.2",
     "unpdf": "3.1.0",
-    "ws": "8.23.3",
+    "ws": "8.23.4",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },
@@ -43,8 +43,8 @@
     "@types/turndown": "5.0.6",
     "@types/ws": "8.18.2",
     "esbuild": "0.28.2",
-    "playwright-core": "1.66.0",
-    "typescript": "7.0.2",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

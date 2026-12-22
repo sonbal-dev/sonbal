@@ -14,6 +14,8 @@ import { withAuditDetail, type EnvelopeImage, type ToolCtx } from "../../toolset
 import { CdpError, INVALID_PARAMS } from "../../../web/control/cdp.js";
 import { probeVisibility, PROBE_MS } from "../../../web/control/diagnose.js";
 import type { DialogPolicy, OpenDialog } from "../../../web/control/dialogs.js";
+import { filterValue } from "../../../filter/value.js";
+import { FILTER_REMOVED } from "../../../core/audit.js";
 import { condense, hintsFor, type ControlEvent } from "../../../web/control/events.js";
 import { callDetail, limitSignal, type RunningCall } from "../../../web/control/queue.js";
 import { findBrowser, type FoundBrowser } from "../../../web/browser/find.js";
@@ -276,6 +278,8 @@ export interface BrowserCallOptions {
   line: boolean;
   /** The call acts on one tab: it is resolved (the session's current tab when none is given) before `fn` runs. */
   needsTab: boolean;
+  /** With needsTab: the call opens a page itself, so a session without a tab gets an empty one. */
+  opensPage?: () => boolean;
   /** The call's whole limit (status shows it); `timeout_ms` when not given. A tool of n commands passes n × timeout_ms. */
   limitMs?: number;
   /** on_dialog "code" is accepted (browser_run, P14); refused with bad_request elsewhere. */
@@ -308,12 +312,13 @@ export function noSessionError(what: string): SonbalError {
  */
 export function callLimitMs(tool: string, args: Record<string, unknown>): number {
   const whole = (v: unknown, min: number, max: number): number | undefined => (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : undefined);
-  const per = whole(args.timeout_ms, 1, COMMAND_TIMEOUT_MAX_MS) ?? COMMAND_TIMEOUT_DEFAULT_MS;
+  const most = (v: unknown, max: number): number | undefined => { const n = whole(v, 1, Number.MAX_SAFE_INTEGER); return n === undefined ? undefined : Math.min(n, max); };
+  const per = most(args.timeout_ms, COMMAND_TIMEOUT_MAX_MS) ?? COMMAND_TIMEOUT_DEFAULT_MS;
   if (tool === "browser") {
     const n = Array.isArray(args.cmds) ? Math.min(Math.max(args.cmds.length, 1), CMDS_MAX) : 1;
     return n * per;
   }
-  if (tool === "browser_run") return (whole(args.timeout_s, 1, RUN_TIMEOUT_MAX_S) ?? RUN_TIMEOUT_DEFAULT_S) * 1000 + RUN_ABORT_GRACE_MS;
+  if (tool === "browser_run") return (most(args.timeout_s, RUN_TIMEOUT_MAX_S) ?? RUN_TIMEOUT_DEFAULT_S) * 1000 + RUN_ABORT_GRACE_MS;
   if (tool === "browser_login") {
     if (args.wait === true) {
       const s = typeof args.timeout_s === "number" && Number.isFinite(args.timeout_s) && args.timeout_s >= 1 && args.timeout_s <= WAIT_MAX_S ? args.timeout_s : WAIT_DEFAULT_S;
@@ -333,7 +338,7 @@ export function auditArgsOf(tool: string, a: Record<string, unknown>): Record<st
 }
 
 /** The common arguments, checked: the name, the tab, the call's dialog policy and the command bound. */
-interface CommonArgs { session?: string; tab?: number; onDialog?: DialogPolicy; onDialogCode?: true; timeoutMs: number }
+interface CommonArgs { session?: string; tab?: number; onDialog?: DialogPolicy; onDialogCode?: true; timeoutMs: number; hint?: string }
 
 const bad = (message: string, next?: string[]): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`, next ? { next_steps: next } : {});
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -362,10 +367,11 @@ function commonArgs(a: Record<string, unknown>, o: BrowserCallOptions): CommonAr
   }
   if (a.timeout_ms !== undefined) {
     const t = a.timeout_ms;
-    if (typeof t !== "number" || !Number.isInteger(t) || t < 1 || t > COMMAND_TIMEOUT_MAX_MS) {
+    if (typeof t !== "number" || !Number.isInteger(t) || t < 1) {
       throw bad(`timeout_ms must be a whole number of ms from 1 to ${COMMAND_TIMEOUT_MAX_MS} (got ${JSON.stringify(t)})`);
     }
-    out.timeoutMs = t;
+    out.timeoutMs = Math.min(t, COMMAND_TIMEOUT_MAX_MS);
+    if (t > COMMAND_TIMEOUT_MAX_MS) out.hint = `timeout_ms ${t} was taken as ${COMMAND_TIMEOUT_MAX_MS}, the most a step gets`;
   }
   return out;
 }
@@ -483,7 +489,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
     if (!tools) throw new SonbalError("no_browser", NO_BROWSER_HERE, { next_steps: [...NO_BROWSER_STEPS] });
     const { key, hint } = sessionKeyOf(t.session, args.session, t.meta, liveUseOf(core), Date.now(), t.browserKey);
     // A session kept from before a daemon restart is not missing: the call opens it, which takes its tabs back (FC-15).
-    if (o.whenMissing !== undefined && tools.get(key) === undefined && !tools.kept(key)) {
+    if (o.whenMissing !== undefined && o.opensPage?.() !== true && tools.get(key) === undefined && !tools.kept(key)) {
       result = o.whenMissing();
       const missing: Envelope = {
         ok: true, data: result.data, hints: [...(result.hints ?? [])],
@@ -504,6 +510,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
     s.touch();
     lead.push(...s.takeNotes());
     if (hint !== undefined) lead.push(hint);
+    if (args.hint !== undefined) lead.push(args.hint);
     startSeq = s.events.last;
     const limitMs = o.limitMs ?? args.timeoutMs;
     // The last guard (Gap 15): what the page autofilled is held before the answer is rendered, within the call's limit.
@@ -517,6 +524,8 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
         // Quiet mode (B4): a tab that is quiet now (an engine's navigation into a quiet site, a changed config) is entered before the call acts.
         await opened.quiet.sweep();
         if (o.needsTab) {
+          // Code that opens its own page needs no tab beforehand.
+          if (o.opensPage?.() === true && args.tab === undefined && s.ownedTabs().length === 0) opened.use((await s.openTab("about:blank")).tabId);
           const r = opened.resolveTab(args.tab);
           tab = r.tab;
           if (r.hint !== undefined) lead.push(r.hint);
@@ -585,11 +594,20 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
   }
   const url = result?.audit?.url ?? (tab !== undefined ? ts?.session.owned().find((x) => x.tabId === tab)?.url : undefined) ?? "";
   if (unpinLater !== undefined) queueMicrotask(unpinLater);
+  const removed = ts?.session.takeFiltered() ?? [];
   return withAuditDetail(env, {
     request: { method: o.label, url },
     sent: result?.audit?.sent ?? a,
-    received: { summary: result?.audit?.received ?? summaryOf(core, env), browser_events: Array.isArray(env.browser_events) ? env.browser_events : [] },
+    received: { summary: result?.audit?.received ?? summaryOf(core, env), browser_events: Array.isArray(env.browser_events) ? env.browser_events : [], ...(removed.length > 0 ? { [FILTER_REMOVED]: removed } : {}) },
   });
+}
+
+/** What a command or script read from the tab's page, without what the user's context filter takes out. */
+export async function filterRead(x: BrowserCallCtx, tab: number | undefined, value: unknown): Promise<{ value: unknown; failed?: string }> {
+  const run = tab === undefined ? undefined : x.ts.session.textFilter(tab, x.running.signal);
+  if (run === undefined) return { value };
+  x.running.step("applying the context filter");
+  return filterValue(value, run);
 }
 
 /** The answer of a call that did its work. */

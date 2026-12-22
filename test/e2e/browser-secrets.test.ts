@@ -6,6 +6,7 @@
 //
 // Only test values are used: a made-up account, a made-up connector key, the RFC 6238 published seed. The user's own Chrome,
 // profile and sign-ins are never touched: Chrome runs on its own temporary profile and is closed in afterAll.
+import { snapshotRefs } from "./snapshot-refs.js";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -147,7 +148,7 @@ describe.skipIf(SKIP !== "")(`secrets and sign-in on a temporary Chrome profile 
   const refsOf = async (session: string, want: string[] = []): Promise<(name: string) => string> => {
     let refs: Record<string, { name: string; role: string }> = {};
     for (let i = 0; i < 20; i++) {
-      refs = ok(await b({ cmd: "snapshot -i", session }), "snapshot").data.output.refs;
+      refs = snapshotRefs(ok(await b({ cmd: "snapshot -i", session }), "snapshot"));
       if (want.every((n) => Object.values(refs).some((r) => r.name === n))) break;
       await sleep(500);
     }

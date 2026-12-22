@@ -10,7 +10,7 @@ Flow: find("<words>") searches connectors, their tools and the providers' API li
 Results:
 - Long answers come in parts: while page.next_offset is set, call again with offset=<next_offset>; never conclude from the first part. fields, where, fmt, max_chars and save narrow, reshape or store an answer; all: true fetches every page (pages.complete false: follow pages.hint); account picks a key profile (help("overview")). Rows sharing keys may come as a table {columns, rows}.
 - Never resend a write to see more of its answer: audit_query has it.
-- Answers carry source, endpoint, retrieved_at (local time), audit_id; in replies cite the endpoint URL and retrieved_at, and put data tables in the reply.
+- Answers carry source, endpoint, retrieved_at (local time), audit_id; in replies cite the endpoint URL and retrieved_at, with data tables.
 
 Failures: ok:false with cause; follow next_steps and alternatives (same-category connectors; say when you switch source). Never silently replace a failed value with one from memory. rate_limited carries retry_in_s. A Sonbal problem you hit: feedback(text, kind), once.
 
@@ -19,7 +19,7 @@ Keys: for a not_configured connector, secret_request(connector) opens a key entr
 Writes: get sends only reads; send(connector, path, method, ...) changes state. Trades (orders, cancels, transfers on a real-money host) wait for the user's approval: on needs_approval do not resend; approval_result(id) reads the outcome (help("approvals")). On still_running, do not send the call again: the result comes with your next call (late_results) or call_result(call_id).
 New APIs: connector_add(id, definition) from a small YAML.
 
-Web: read_url(url) reads a page or document (HTML, PDF, HWPX, DOCX, XLSX) as Markdown from the user's network, in parts (page.next_offset); images: "attach" or read_image(url) for images. Use it, not curl or another HTTP client, for pages, files and JSON endpoints: it paces each site and stops hitting one that blocked this network. One page of a site at a time.
+Web: read_url(url) reads a page or document (HTML, PDF, HWPX, DOCX, XLSX) as Markdown from the user's network; images: "attach" or read_image(url) for images. Use it, not curl or another HTTP client, for pages, files and JSON endpoints: it paces each site and stops hitting one that blocked this network. One page of a site at a time.
 Browser: browser, browser_run, browser_read drive the user's signed-in Chrome; help("browser"). Realtime: realtime_subscribe/realtime_read stream quotes and fills; help("realtime").
 Settings: config(get|set|remove, key, value); its description names the other settings.
 

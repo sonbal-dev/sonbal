@@ -1,0 +1,84 @@
+sonbal: 1
+id: openrouter
+kind: http
+title: "OpenRouter (AI models: chat, decisions, embeddings)"
+category: ai
+docs: https://openrouter.ai/docs/api/reference/overview
+notes: "One key for many providers' AI models. Calls cost credits (1 credit = 1 USD); every answer's usage.cost says how much, and a model id ending in :free costs nothing. Reads: GET /api/v1/models (filters: q, output_modalities text/decisions/embeddings/rerank/image/..., input_modalities, sort, max_price, providers, limit, offset; prices are USD per token, as strings), /api/v1/key (this key's spend and limits), /api/v1/credits (account total, needs an account-level key), /api/v1/generation?id=... (cost and tokens of one past call). POST /api/v1/decisions, /embeddings and /rerank only compute an answer and count as reads (they may be repeated on a network failure). POST /api/v1/chat/completions, /responses, /messages, /images and /videos count as writes: they are sent once and never repeated, since each one is charged. Buying credits (POST /api/v1/credits/purchases) waits for approval. Leave stream out: answers come whole."
+
+hosts:
+  default: https://openrouter.ai
+
+credentials:
+  api_key:
+    label: API key (sk-or-...)
+    required: true
+    help: https://openrouter.ai/settings/keys
+    env: [OPENROUTER_API_KEY]
+
+auth:
+  - { in: header, name: Authorization, value: "Bearer {{secret.api_key}}" }
+
+headers_allowed: [content-type]
+timeout_s: 180
+effects:
+  - { match: { method: POST, path: /api/v1/decisions }, effect: read }
+  - { match: { method: POST, path: /api/v1/embeddings }, effect: read }
+  - { match: { method: POST, path: /api/v1/rerank }, effect: read }
+  - { match: { method: POST, path: "/api/v1/credits/*" }, effect: trade }
+cache: { ttl: 60 }
+limits:
+  enforce: "100/s"
+  back_off_by: model
+  documented: "Paid models: no published requests-per-second limit (a new account has a temporary per-model limit per minute). Models ending in :free: 20 requests/minute, 50/day, or 1,000/day once 10 credits were bought in all. /api/v1/key and /credits: a per-IP limit per minute, not published. Not enough credits answers 402, a spent budget 403. openrouter.ai/docs/api_reference/limits (checked 2026-12-22); Sonbal spaces calls at 100/s."
+errors:
+  - { when: { exists: error.message }, message: "OpenRouter {{error.code}}: {{error.message}}" }
+health: { path: /api/v1/key }
+
+tools:
+  - name: models
+    description: "OpenRouter's AI models with context length and prices (pricing.prompt / pricing.completion: USD per token, as strings; multiply by 1,000,000 for the usual per-million price)."
+    input:
+      query: { type: string, description: "Words in the model's name or id, e.g. claude, jev" }
+      output: { type: string, default: text, description: "What the model returns: text, decisions, embeddings, rerank, image, audio, video, speech, transcription; several separated by commas" }
+      sort: { type: string, enum: [most-popular, newest, top-weekly, pricing-low-to-high, pricing-high-to-low, context-high-to-low, throughput-high-to-low, latency-low-to-high, intelligence-high-to-low] }
+      limit: { type: integer, default: 50, description: "Models per answer, 1-1000" }
+      skip: { type: integer, description: "Models to skip, for the next part" }
+    request:
+      path: /api/v1/models
+      params: { q: "{{query}}", output_modalities: "{{output}}", sort: "{{sort}}", limit: "{{limit}}", offset: "{{skip}}" }
+    result:
+      rows: data
+      fields: [id, name, context_length, pricing, supported_parameters, expiration_date]
+  - name: decide
+    description: "Ask a decision model typed questions about a text and get probabilities instead of prose: fast and very cheap (about 0.01-0.1 USD per million input tokens). answers.<name> has noul (0-1, how likely the statement is true), choice with probabilities, or score with probabilities; usage.cost is the charge in USD. Many questions fit in one call. A refused question has type refusal. Treat an unclear probability as undecided. Models: openrouter_models(output: decisions)."
+    input:
+      state: { type: [string, object, array], required: true, description: "The text (or JSON) to judge" }
+      questions: { type: object, required: true, description: "By name: {spam: {type: 'noul', instructions: 'Is this an advertisement?'}, topic: {type: 'choice', instructions: '...', criteria: {sports: 'what it covers', politics: '...'}}, urgency: {type: 'score', instructions: '...', criteria: ['low', 'medium', 'high']}}" }
+      model: { type: string, default: "~typesafe/jev-latest", description: "Model id; pin a version (e.g. typesafe/jev-1.16) when thresholds were tuned on it" }
+    request:
+      method: POST
+      path: /api/v1/decisions
+      headers: { content-type: application/json }
+      json: { model: "{{model}}", state: "{{state}}", questions: "{{questions}}" }
+  - name: chat
+    description: "Send messages to any AI model and get its answer (choices[0].message.content; usage.cost is the charge in USD). It spends the user's credits and is sent once, never repeated. Model ids and prices: openrouter_models."
+    effect: write
+    input:
+      model: { type: string, required: true, description: "Model id, e.g. from openrouter_models" }
+      messages: { type: array, required: true, description: "[{role: 'system'|'user'|'assistant', content: '...'}]" }
+      max_tokens: { type: integer, description: "Upper bound of the answer's length, reasoning included; it also bounds the charge" }
+      temperature: { type: number }
+      reasoning: { type: object, description: "e.g. {effort: 'low'}, for models that reason" }
+      response_format: { type: object, description: "e.g. {type: 'json_schema', json_schema: {name, strict: true, schema}}" }
+    request:
+      method: POST
+      path: /api/v1/chat/completions
+      headers: { content-type: application/json }
+      json: { model: "{{model}}", messages: "{{messages}}", max_tokens: "{{max_tokens}}", temperature: "{{temperature}}", reasoning: "{{reasoning}}", response_format: "{{response_format}}" }
+    # Encrypted reasoning, thousands of characters no reader can use; it comes even with reasoning.exclude (2026-12-22).
+    result: { drop: [choices.message.reasoning_details] }
+  - name: usage
+    description: "What this OpenRouter key has spent (usage, usage_daily, usage_weekly, usage_monthly in USD) and its own limit and remaining amount."
+    request:
+      path: /api/v1/key

@@ -33,7 +33,7 @@ let tab: number;
 let target: string;
 
 /** What the page shows to the probe (title, text, address); a function of the fake time. */
-let shows: () => { title: string; text: string; url?: string } = () => ({ title: "Next", text: "Hello" });
+let shows: () => { title: string; text: string; url?: string; ready?: boolean } = () => ({ title: "Next", text: "Hello" });
 
 interface Serve {
   contentType?: string;
@@ -138,7 +138,7 @@ beforeEach(async () => {
     const expr = String((params as { expression?: string }).expression ?? "");
     if (expr.includes("devicePixelRatio")) return { result: { type: "number", value: 1 } };
     const p = shows();
-    return { result: { type: "object", value: { title: p.title, text: p.text, length: p.text.length, url: p.url ?? "https://work.example/next" } } };
+    return { result: { type: "object", value: { title: p.title, text: p.text, length: p.text.length, ready: p.ready, url: p.url ?? "https://work.example/next" } } };
   });
   backend.sent.length = 0;
 });
@@ -262,6 +262,17 @@ describe("navigateTab: the load", () => {
     expect(r.kind).toBe("page");
     serve({ oldLoad: true, ends: "commit" });
     await expect(navigateTab(ts, tab, "https://work.example/next", { deadline: deadline() })).rejects.toMatchObject({ cause: "unreachable" });
+  });
+
+  it("a page that can be used is given over after 10 s though its load event hangs; one still being read in is waited for", async () => {
+    serve({ ends: "commit" });
+    shows = () => ({ title: "Map", text: "Cafe ".repeat(60), ready: true });
+    const start = clock.now();
+    expect(await navigateTab(ts, tab, "https://work.example/map", { deadline: deadline() })).toMatchObject({ kind: "page", title: "Map", still_loading: true });
+    expect(clock.now() - start).toBeLessThan(12_000);
+    expect(await navigateTab(ts, tab, "https://work.example/map", { deadline: deadline(5_000) })).toMatchObject({ still_loading: true });
+    shows = () => ({ title: "Map", text: "Cafe ".repeat(60), ready: false });
+    await expect(navigateTab(ts, tab, "https://work.example/map", { deadline: deadline() })).rejects.toMatchObject({ cause: "unreachable" });
   });
 
   it("the deadline counts the server's slow answer", async () => {

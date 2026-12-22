@@ -28,6 +28,10 @@ export const CHALLENGE_WAIT_MS = 30_000;
 export const CHALLENGE_PROBE_MS = 1_000;
 /** The call's step while a bot check is waited for. */
 export const CHALLENGE_STEP = "waiting for the bot check to clear (up to 30 s)";
+/** A page that is read in and shows this much text is given over after this long, though its load event has not come (a map's
+ * tiles, a slow ad: one request that hangs holds the event back for good). */
+export const LOAD_PATIENCE_MS = 10_000;
+const USABLE_TEXT = 200;
 /** After net::ERR_ABORTED, a download of the tab that begins within this long makes the address a file. */
 export const FILE_WAIT_MS = 2_000;
 /** What the answer says of an address that was a file. */
@@ -44,7 +48,7 @@ const PROBE_TEXT = 2_500;
 
 /** The outcome of navigateTab. Each kind carries the words its answer gives (`advice`, `note`, `next_step`). */
 export type NavigateOutcome =
-  | { kind: "page"; url: string; title: string; status: number; challenge: "none" | "waited" }
+  | { kind: "page"; url: string; title: string; status: number; challenge: "none" | "waited"; still_loading?: true }
   | { kind: "file"; download: DownloadDone; note: string }
   | { kind: "pdf"; url: string; advice: string }
   | { kind: "needs_user"; url: string; shot?: ShotResult; shot_note?: string; next_step: string };
@@ -176,8 +180,8 @@ class Heard {
 
 const WATCHED = ["Page.frameNavigated", "Page.loadEventFired", "Page.lifecycleEvent", "Page.downloadWillBegin"] as const;
 
-interface Probe { title: string; url: string; text: string; length: number }
-const PROBE_EXPRESSION = `(() => { const t = (document.body && document.body.innerText) || ""; return { title: document.title, url: location.href, text: t.slice(0, ${PROBE_TEXT}), length: t.length }; })()`;
+interface Probe { title: string; url: string; text: string; length: number; ready: boolean }
+const PROBE_EXPRESSION = `(() => { const t = (document.body && document.body.innerText) || ""; return { title: document.title, url: location.href, text: t.slice(0, ${PROBE_TEXT}), length: t.length, ready: document.readyState !== "loading" }; })()`;
 
 /**
  * A failure of one of Sonbal's own commands that is the answer, as a SonbalError: anything with a cause (a dialog blocking
@@ -200,7 +204,7 @@ async function probe(s: ControlSession, tab: number, ms: number): Promise<Probe 
     const v = r?.result?.value;
     if (r?.exceptionDetails !== undefined || typeof v !== "object" || v === null) return undefined;
     const text = typeof v.text === "string" ? v.text : "";
-    return { title: typeof v.title === "string" ? v.title : "", url: typeof v.url === "string" ? v.url : "", text, length: typeof v.length === "number" ? v.length : text.length };
+    return { title: typeof v.title === "string" ? v.title : "", url: typeof v.url === "string" ? v.url : "", text, length: typeof v.length === "number" ? v.length : text.length, ready: v.ready === true };
   } catch (e) {
     // A dialog, a guard's refusal or the link going down is the answer; only a page that is changing (or busy) is asked again.
     const answer = decisive(e);
@@ -210,6 +214,12 @@ async function probe(s: ControlSession, tab: number, ms: number): Promise<Probe 
 }
 
 const isBotCheck = (p: Probe): boolean => isBotCheckText(p.text, p.title, p.url, p.length);
+
+/** Whether the tab shows a bot check now, asked for at most `ms`. */
+export async function showsBotCheck(s: ControlSession, tab: number, ms: number): Promise<boolean> {
+  const p = await probe(s, tab, ms).catch(() => undefined);
+  return p !== undefined && isBotCheck(p);
+}
 const seconds = (ms: number): number => Math.max(1, Math.round(ms / 1000));
 
 export interface NavigateOptions {
@@ -293,14 +303,22 @@ export async function navigateTab(ts: ToolSession, tab: number, url: string, o: 
       throw new SonbalError("bad_request", `the page did not open: ${r.errorText}`, { next_steps: ["Check the address, then call again."] });
     }
 
+    let stillLoading = false;
     const loaderId = typeof r?.loaderId === "string" && r.loaderId !== "" ? r.loaderId : undefined;
     // No loader: a navigation within the document (an anchor), which has no load of its own.
     if (loaderId !== undefined) {
       const fileInstead = (): boolean => !heard.committed(loaderId) && heard.downloaded(main);
-      if (!await waitFor(() => heard.loaded(loaderId) || fileInstead() || stop!.stopped() !== undefined, o.deadline)) throw late();
+      const ended = (): boolean => heard.loaded(loaderId) || fileInstead() || stop!.stopped() !== undefined;
+      // The last look comes a little before the deadline, so a short time limit gets the page too.
+      const patience = Math.min(clock.now() + LOAD_PATIENCE_MS, o.deadline - Math.min(1_000, left() / 4));
+      if (!await waitFor(ended, patience)) {
+        const p = heard.committed(loaderId) ? await probe(s, tab, Math.min(PROBE_TIMEOUT_MS, Math.max(1, left()))) : undefined;
+        if (!ended() && p?.ready === true && p.length >= USABLE_TEXT) stillLoading = true;
+        else if (!await waitFor(ended, o.deadline)) throw late();
+      }
       const after = pdf();
       if (after) return after;
-      if (!heard.loaded(loaderId) && fileInstead()) return await asFile();
+      if (!stillLoading && !heard.loaded(loaderId) && fileInstead()) return await asFile();
     }
 
     // The bot check (6.9): waited for, never clicked.
@@ -343,7 +361,7 @@ export async function navigateTab(ts: ToolSession, tab: number, url: string, o: 
     }
     const info = s.owned().find((t) => t.tabId === tab);
     return {
-      kind: "page", url: page?.url || info?.url || url, title: page ? page.title : info?.title ?? "", status: stop.status() ?? 0, challenge,
+      kind: "page", url: page?.url || info?.url || url, title: page ? page.title : info?.title ?? "", status: stop.status() ?? 0, challenge, ...(stillLoading ? { still_loading: true as const } : {}),
     };
   } finally {
     unlisten();

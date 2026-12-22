@@ -85,6 +85,17 @@ export function fitImage(bytes: Uint8Array, mime: string): Fitted {
   }
 }
 
+/** A PNG drawn at `by` (below 1) of its size, every pixel counted (a browser's own scaled capture drops thin lines), as a PNG or a JPEG. */
+export function shrinkPng(bytes: Uint8Array, by: number, jpegQuality?: number): Fitted {
+  const d = PNG.sync.read(Buffer.from(bytes));
+  const tw = Math.max(1, Math.round(d.width * by)), th = Math.max(1, Math.round(d.height * by));
+  const data = Buffer.from(shrink(d.data, d.width, d.height, tw, th));
+  if (jpegQuality !== undefined) return { bytes: new Uint8Array(jpeg.encode({ data, width: tw, height: th }, jpegQuality).data), mime: "image/jpeg" };
+  const png = new PNG({ width: tw, height: th });
+  png.data = data;
+  return { bytes: new Uint8Array(PNG.sync.write(png, { deflateLevel: 3 })), mime: "image/png" };
+}
+
 class CannotShrink extends Error {}
 
 function shrinkTo(bytes: Uint8Array, mime: string, tw: number, th: number, was: string): Fitted {

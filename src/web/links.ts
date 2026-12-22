@@ -17,13 +17,34 @@ const LINKED_IMAGE = /\[(!\[[^\]\n]*\]\((?:<[^>\n]*>|[^)\s]+)(?:\s+"[^"\n]*")?\)
 /** A plain link (not an image): `[text](url)`. */
 const LINK = /(?<!!)\[([^\]\n]*)\]\((?:<[^>\n]*>|[^)\s]+)(?:\s+"[^"\n]*")?\)/g;
 
+/** A link that leads nowhere (javascript:void(0), #none): only its text says something. One with an argument is kept. */
+const NOWHERE = /(?<![!\\])\[((?:\\.|[^\[\]\\\n])+)\]\(<?(?:javascript:\s*(?:void\s*\\?\(\s*0?\s*\\?\)|return false|false)?\s*;*|#(?:none)?;?)>?(?:\s+"[^"\n]*")?\)/gi;
+
 /** The parts of `md` outside code fences and code spans, which are left as written. */
 function outsideCode(md: string, f: (text: string) => string): string {
   return md.split(/(```[\s\S]*?```|`[^`\n]*`)/g).map((part, i) => (i % 2 === 1 ? part : f(part))).join("");
 }
 
+/** Addresses that only pass a visitor on, and the parameter that holds where to. */
+const PASSES_ON: { host: RegExp; path: string; to: string[] }[] = [
+  { host: /^(?:www\.|m\.)?youtube\.com$/, path: "/redirect", to: ["q"] },
+  { host: /^(?:www\.)?google\.[a-z.]{2,6}$/, path: "/url", to: ["q", "url"] },
+  { host: /^lm?\.(?:facebook|instagram)\.com$/, path: "/", to: ["u"] },
+  { host: /^lm?\.facebook\.com$/, path: "/l.php", to: ["u"] },
+];
+
+/** Where a link goes in the end, when its own address says so. */
+function passedOn(url: string): string {
+  try {
+    const u = new URL(url);
+    const p = PASSES_ON.find((x) => x.host.test(u.hostname) && u.pathname === x.path);
+    const to = p?.to.map((k) => u.searchParams.get(k)).find((v) => v !== null && /^https?:\/\//i.test(v));
+    return to ?? url;
+  } catch { return url; }
+}
+
 function shortUrl(raw: string): string {
-  const url = raw.startsWith("<") ? raw.slice(1, -1) : raw;
+  const url = passedOn(raw.startsWith("<") ? raw.slice(1, -1) : raw);
   let u: URL;
   try { u = new URL(url); } catch { return raw; }
   if (u.protocol !== "http:" && u.protocol !== "https:") return raw;
@@ -39,7 +60,7 @@ export function shortenLinks(md: string, mode: LinksMode): { markdown: string; c
   if (mode === "full") return { markdown: md, changed: false };
   const out = outsideCode(md, (text) => {
     if (mode === "none") return text.replace(LINKED_IMAGE, "$1").replace(LINK, "$1");
-    return text.replace(TARGET, (_m, target: string) => `](${shortUrl(target)})`);
+    return text.replace(NOWHERE, "$1").replace(TARGET, (_m, target: string) => `](${shortUrl(target)})`);
   });
   return { markdown: out, changed: out !== md };
 }

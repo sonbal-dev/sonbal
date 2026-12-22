@@ -69,6 +69,13 @@ describe("resolveText", () => {
     expect(e.message).toContain("malformed secret placeholder");
     expect(err(() => resolveText("{{secret:demo.password", deps)).cause).toBe("bad_request");
   });
+  it("an address where a site's name belongs is answered with the stored name", () => {
+    const v = { ...vault(), state: "open", profiles: () => ["demo", "panel"], resolveField: (_c: string, p: string, f: string) => (f === "origins" && p === "panel" ? { id: "x", value: "https://www.panel.co.kr", secret: false } : undefined) } as never;
+    for (const n of ["site.panel.co.kr", "panel.co.kr", "www.panel.co.kr"]) {
+      expect(err(() => resolveText(`{{secret:${n}.password}}`, { vault: v, now: 0 })).message, n).toContain("write {{secret:panel.password}}");
+    }
+    expect(err(() => resolveText("{{secret:other.co.kr.password}}", { vault: v, now: 0 })).message).toContain("malformed");
+  });
   it("names the near miss and the form it needs (a one-part name is the usual one)", () => {
     const m = err(() => resolveText("id {{secret:naver}} pw", deps)).message;
     expect(m).toContain('"{{secret:naver}}"');

@@ -190,3 +190,17 @@ describe("a ~ path and what to do next", () => {
     expect(steps("D:\\other\\a.txt", dirs).join(" ")).toMatch(/only the user changes browser\.upload_dirs/);
   });
 });
+
+describe("uploads from a network folder", () => {
+  const home = "C:\\Users\\u\\.sonbal";
+  const rule = { home, workspace: `${home}\\workspace`, fileUrls: "allow" as const, platform: "win32" as const, purpose: "upload" as const, networkFiles: "private" as const, ownHosts: () => ["main"],
+    // A server is never asked: a call here would hold the daemon up while it is off.
+    fs: { realpath: (): string => { throw new Error("asked"); }, identity: () => { throw new Error("asked"); }, entry: () => { throw new Error("asked"); } } };
+  it("goes by the words of the path only, and by browser.upload_dirs", () => {
+    expect(localPathRefusal("\\\\nas\\share\\a.txt", rule)).toBeUndefined();
+    expect(localPathRefusal("\\\\files.example.com\\x\\a.txt", rule)).toContain("browser.network_files");
+    expect(localPathRefusal("\\\\main\\C$\\a.txt", rule)).toContain("this computer");
+    expect(localPathRefusal("\\\\nas\\share\\a.txt", { ...rule, uploadDirs: ["\\\\nas\\share"] })).toBeUndefined();
+    expect(localPathRefusal("\\\\nas\\other\\a.txt", { ...rule, uploadDirs: ["\\\\nas\\share"] })).toContain("browser.upload_dirs");
+  });
+});

@@ -16,6 +16,7 @@
 #   ex-massive, ex-idx      massive.com/docs/llms.txt and its REST reference pages (Markdown)
 #   dl-finnhub-python       github.com/Finnhub-Stock-API/finnhub-python (Apache-2.0) finnhub/client.py
 #   data/cmc.json           coinmarketcap.com/api/documentation/openapi.json (CoinMarketCap's OpenAPI file)
+#   data/openrouter.json    openrouter.ai/openapi.json (OpenRouter's OpenAPI file)
 #   data/tiingo-docs.js     the documentation module of www.tiingo.com/documentation (its pages' text)
 # A provider whose source is missing or changed its format fails alone: the others are still written, and the exit
 # code is 1. scripts/update-catalogs.py keeps a list whose generator failed.
@@ -90,6 +91,8 @@ def openapi(file, prefix=None, group_of=None, doc_of=None, fields_from_body=Fals
             if fields_from_body:
                 body = op.get("requestBody", {}).get("content", {})
                 schema = next(iter(body.values()), {}).get("schema", {}) if body else {}
+                if "$ref" in schema:
+                    schema = spec.get("components", {}).get("schemas", {}).get(schema["$ref"].split("/")[-1], {})
                 for k, v in schema.get("properties", {}).items():
                     fields[k] = short(v.get("description", "") if isinstance(v, dict) else "", 30) + ("*" if k in schema.get("required", []) else "")
             name = op.get("summary") or op.get("description") or op.get("operationId") or path
@@ -292,6 +295,13 @@ def cmc():
         if r["group"] == "Deprecated":
             r["name"] = short("(deprecated) " + r["name"])
     save("cmc.json", rows, f"coinmarketcap.com/api/documentation/openapi.json (read {TODAY})")
+
+
+@provider
+def openrouter():
+    # Paths under /api/alpha/ are listed with their whole address and repeat a released endpoint: left out.
+    rows = [r for r in openapi("data/openrouter.json", fields_from_body=True) if not r["path"].startswith("/api/v1/api/")]
+    save("openrouter.json", rows, f"openrouter.ai/openapi.json (read {TODAY})")
 
 
 # Tiingo's documentation pages, by the address's first part (after /tiingo/ where it has one).

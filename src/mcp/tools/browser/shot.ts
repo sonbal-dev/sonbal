@@ -44,7 +44,7 @@ export function shotSpec(core: Core): ToolSpec {
     description: "Screenshot a tab of the browser session, as an image. By default the visible part; full_page captures "
       + `the whole page when its long side is at most ${SHOT_MAX_SIDE} px (else the visible part, with a note). `
       + "The long side is kept to " + `${SHOT_MAX_SIDE} px and a PNG over 5 MB is sent as a JPEG; the answer says what was changed. `
-      + "css_px in the answer tells how to turn image px into CSS px for clicks.",
+      + "To click a point of it: browser_input mouse {x, y, in: \"image\"}; css_px tells how to turn image px into CSS px.",
     readOnly: true,
     input: {
       ...BROWSER_COMMON_INPUT,

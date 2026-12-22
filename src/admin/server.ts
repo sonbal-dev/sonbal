@@ -21,6 +21,7 @@
 // connected apps with "disconnect", and the server.* settings, which it shows but does not change (config.yaml does).
 // It also has POST /logout (the nav's Sign out): ends this browser's owner session. Local mode has none (its sessions
 // come from links the daemon opens on this computer).
+import { AllowError, allowPage, allowView, saveAllow } from "./allow.js";
 import { keyIdOf, PLUGIN_ID_PATTERN } from "../plugins/manifest.js";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -62,6 +63,7 @@ const CONNECT_CALLBACK = "/connect/callback";
 import { clientLabel, type OAuthStore } from "../server/oauth/store.js";
 import { SealError, sealContext, TransportKey } from "../server/transport-key.js";
 import { AdminAuth, COOKIE_NAME, SERVER_SESSION_TTL_MS } from "./auth.js";
+import { FilterError, filterPage, filterView, saveFilter, type KnownApp } from "./filter.js";
 import { BROWSER_CONTROL_SCRIPT, BrowserControlError, browserControlPage, browserControlSection, browserControlView, changeBrowserControl } from "./browser-control.js";
 import { openUrl } from "./open.js";
 import {
@@ -264,6 +266,7 @@ export function createAdmin(
     },
     open: o.open ?? openUrl,
     adminUrl: () => `${base()}/?t=${auth.oneTime("/", "full")}`,
+    allowUrl: () => `${base()}/?t=${auth.oneTime("/allow", "full")}`,
     approvalUrl: (id) => `${base()}/?t=${auth.oneTime(approvalsPath(id), "full")}`,
   };
 
@@ -867,6 +870,38 @@ export function createAdmin(
     return { ok: true, done };
   }
 
+  /** The apps connected to this hub, as the context filter names them: attached PCs, then the apps with a grant. */
+  function connectedApps(): KnownApp[] {
+    const pcs = (o.server?.nodes?.store?.list() ?? []).map((n): KnownApp => ({ name: n.name, pc: true }));
+    const store = o.server?.oauth?.store;
+    const apps = (store?.grants() ?? []).flatMap((g): KnownApp[] => { const name = g.client_name ?? store?.client(g.client_id)?.client_name; return name === undefined ? [] : [{ name }]; });
+    return [...pcs, ...apps];
+  }
+
+  /** POST /api/filter: the context filter's settings, audited as admin_filter (without what the rules say). */
+  async function changeFilter(body: string): Promise<{ ok: true; done: string }> {
+    let done: string;
+    try { done = saveFilter(core, parseJson(body)); } catch (e) {
+      if (e instanceof FilterError) throw new HttpError(e.status, e.message);
+      throw e;
+    }
+    core.log.info(`admin page: ${done}`);
+    await core.audit.write({ session: ADMIN_SESSION, tool: "admin_filter", effect: "admin", note: done }).catch((e: unknown) => core.log.error(`audit write for admin_filter failed: ${errorText(e)}`));
+    return { ok: true, done };
+  }
+
+  /** POST /api/allow: what the user allows, audited as admin_allow. */
+  async function changeAllow(body: string): Promise<{ ok: true; done: string }> {
+    let done: string;
+    try { done = saveAllow(core, o.server !== undefined, parseJson(body)); } catch (e) {
+      if (e instanceof AllowError) throw new HttpError(e.status, e.message);
+      throw e;
+    }
+    core.log.info(`admin page: ${done}`);
+    await core.audit.write({ session: ADMIN_SESSION, tool: "admin_allow", effect: "admin", note: done }).catch((e: unknown) => core.log.error(`audit write for admin_allow failed: ${errorText(e)}`));
+    return { ok: true, done };
+  }
+
   /** POST /api/browser-control: one change of the Browser control panel, audited as admin_browser_control. */
   async function changeControl(body: string): Promise<{ ok: true; done: string }> {
     let done: string;
@@ -1199,6 +1234,24 @@ export function createAdmin(
     // A hub's /browser is the browser control page (its sessions' bindings); a PC's carries the same panel under the extension.
     if (o.server && method === "GET" && path === "/browser") {
       return safeHtml(res, 200, (n) => browserControlPage(lang, browserControlView(core, true), n, { pending: core.approvals.pending().length, full }));
+    }
+    if (method === "GET" && path === "/allow") {
+      return safeHtml(res, 200, (n) => allowPage(lang, allowView(core, o.server !== undefined), n, { pending: core.approvals.pending().length, full }));
+    }
+    if (method === "POST" && path === "/api/allow") {
+      needFull();
+      needJson(req);
+      return readBody(req).then((b) => changeAllow(b)).then((r) => safeJson(res, 200, r));
+    }
+    if (method === "GET" && path === "/filter") {
+      return safeHtml(res, 200, (n) => filterPage(lang, filterView(core, connectedApps()), n, { pending: core.approvals.pending().length, full, hub: o.server !== undefined }));
+    }
+    // The decision models there are, with their prices, for the page's lists.
+    if (method === "GET" && path === "/api/filter/models") return core.filter.judge.choices({ ...ADMIN_SESSION, capabilities: {} }).then((models) => safeJson(res, 200, { models }));
+    if (method === "POST" && path === "/api/filter") {
+      needFull();
+      needJson(req);
+      return readBody(req).then((b) => changeFilter(b)).then((r) => safeJson(res, 200, r));
     }
     if (method === "GET" && path === "/api/browser-control") return safeJson(res, 200, browserControlView(core, o.server !== undefined));
     if (method === "POST" && path === "/api/browser-control") {

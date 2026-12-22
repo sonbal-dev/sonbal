@@ -24,6 +24,12 @@ describe("metaRefresh", () => {
 });
 
 describe("visibleText", () => {
+  it("a tag before the head, between head and body, or after the body does not lose the page's text", () => {
+    expect(visibleText('<!DOCTYPE html><html><meta name="b"><head><title>t</title></head><body><p>The text</p></body></html>')).toBe("The text");
+    expect(visibleText("<html><head></head><script>x()</script><body><p>The text</p></body><div>after</div></html>")).toBe("The textafter");
+    expect(visibleText("<html><script>x()</script><body><p>The text</p></body></html>")).toBe("The text");
+  });
+
   it("drops scripts, styles, noscript and collapses whitespace", () => {
     expect(visibleText("<html><head><style>a{}</style></head><body><p>one \n two</p><script>bad()</script><noscript>no</noscript><template>tpl</template></body></html>")).toBe("one two");
   });

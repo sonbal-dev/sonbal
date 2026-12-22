@@ -36,6 +36,11 @@ describe("jobFailureExtra: final", () => {
 });
 
 describe("parseWireEnvelope", () => {
+  it("keeps what a list of commands had done before its failure, and what code threw", () => {
+    const failed = { ok: false, cause: "upstream_error", error: "command 2 of 3 failed", ran: 1, stopped_at: 1, results: [{ i: 0, cmd: "get url", ok: true, output: { url: "u" } }], error_name: "TypeError", stack: "at x", stderr_tail: ["l"] };
+    expect(parseWireEnvelope(failed)).toEqual(failed);
+    expect(() => parseWireEnvelope({ ...failed, results: "no" })).toThrow();
+  });
   const good = { ok: true, data: { a: 1 }, hints: ["h"], note: "n", browser: "Chrome 157 on e2e-pc (your browser)", browser_events: [{ x: 1 }], open_dialogs: [], steps_started: ["s"], images: [{ mime: "image/png", base64: "aGk=" }], audit_id: "a1", next_steps: ["do"] };
   it("keeps listed keys and drops others", () => {
     const out = parseWireEnvelope({ ...good, extra: "no", _images: [] });

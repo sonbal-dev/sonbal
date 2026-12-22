@@ -9,6 +9,7 @@
 //
 // The user's own Chrome, its profile and its tabs are never touched: this Chrome runs on its own temporary profile, with
 // its own temporary Downloads folder, is started here, and is closed in afterAll.
+import { snapshotRefs } from "./snapshot-refs.js";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -196,7 +197,7 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     const opened = ok(await b({ cmd: `open ${A}/tform`, ...S }), "open");
     expect(opened.browser).toMatch(/your browser/);
     const snap = ok(await b({ cmd: "snapshot -i", ...S }), "snapshot");
-    const refs = snap.data.output.refs as Record<string, { name: string; role: string }>;
+    const refs = snapshotRefs(snap);
     const ref = (name: string): string => `@${Object.entries(refs).find(([, r]) => r.name === name)![0]}`;
     const korean = "홍길동 \"따옴표\" 테스트";
     ok(await b({ cmd: `fill ${ref("Name")} "${korean.replace(/"/g, '\\"')}"`, ...S }), "fill");
@@ -215,6 +216,61 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
       expect(a.text).not.toContain(VAULT_VALUE);
       expect(a.text).not.toMatch(/\/cdp\/[A-Za-z0-9_-]{16,}/);   // no gate address with its secret
     }
+  }, 120_000);
+
+  it("find acts on the element meant: the same words before more words, shown before hidden, a control before a sentence; type sends keys", async () => {
+    const S = { session: "find" };
+    ok(await b({ cmd: `open ${A}/find`, ...S }), "open");
+    const hit = async (cmd: string): Promise<{ id: string; found?: string }> => {
+      const a = ok(await b({ cmd, ...S }), cmd);
+      return { id: ok(await b({ cmd: "get text #out", ...S }), "out").data.output.text, found: a.data.output.found };
+    };
+    expect(await hit('find text "Submit" click')).toEqual({ id: "b3", found: 'button "Submit"' });
+    expect(await hit('find text "Save" click')).toEqual({ id: "b1", found: 'button "Save"' });
+    expect(await hit('find text "Menu" click')).toEqual({ id: "b5", found: 'link "Menu"' });
+    expect(await hit('find text "next" click')).toEqual({ id: "b6", found: 'button "Next"' });
+    expect(await hit('find role button click --name "Save"')).toEqual({ id: "b1", found: 'button "Save"' });
+    expect(await hit('find role button click --name "submit"')).toEqual({ id: "b3", found: 'button "Submit"' });
+    const part = ok(await b({ cmd: 'find role button click --name "Sub"', ...S }), "part");
+    expect(part.hints.join()).toContain('Others: "Submit"');
+    ok(await b({ cmds: ['type #plain "한a"', 'find label "State" fill "ca"', 'fill #plain "zz"'], ...S }), "typing");
+    expect(ok(await b({ cmd: "get text #keys", ...S }), "keys").data.output.text).toBe("한aca");
+    expect(ok(await b({ cmd: "get value #state", ...S }), "state").data.output.value).toBe("ca");
+    // A hidden twin of a field, a shadow tree, and a frame.
+    const more = ok(await b({ cmds: ['find placeholder "Search" fill "tea"', "get value #q", 'find text "Shadow go" click', 'find role button click --name "Pay"'], ...S }), "more").data.results;
+    expect(more[0].output).toEqual({ filled: "#q", found: 'field "Search"' });
+    expect(more[1].output.value).toBe("tea");
+    expect(more[2].output.found).toBe('button "Shadow go"');
+    expect(more[3].output.in_frame).toBe("#fr");
+    expect(ok(await b({ cmd: "eval \"[...fr.contentDocument.querySelectorAll('button')].map((x) => x.textContent).join() + document.querySelector('shadow-box').shadowRoot.textContent\"", ...S }), "frame").data.output.result).toBe("Pay later,2went");
+    const none = await b({ cmd: 'find placeholder "Suche" fill "x"', ...S });
+    expect(none.env.next_steps[0]).toContain('placeholder "Search"');
+    // A number is a whole one, and nothing is clicked when there is none.
+    expect((await hit('find text "2" click')).id).toBe("n2");
+    expect((await hit('find role link click --name "2"')).id).toBe("n2");
+    expect((await b({ cmd: 'find role link click --name "5"', ...S })).env.ok).toBe(false);
+    expect((await b({ cmd: 'find text "5" click', ...S })).env.ok).toBe(false);
+    // An icon button whose words are off the page.
+    expect(await hit('find text "Get the file" click')).toEqual({ id: "ic", found: 'link "Get the file"' });
+    // An item of a closed menu or panel: what opens it is named, and that works.
+    const item = await b({ cmd: 'find role link click --name "Laptops"', ...S });
+    expect(item.env.next_steps[0]).toBe('"Laptops" is on the page but not shown now: hover "#mt" first ("Products", which seems to open it), then find it again in the same cmds.');
+    ok(await b({ cmds: ["hover #mt", 'find role link click --name "Laptops"'], ...S }), "menu");
+    const panel = await b({ cmd: 'find text "Wool only" click', ...S });
+    expect(panel.env.next_steps[0]).toContain('click "#ex" first ("More filters"');
+  }, 120_000);
+
+  it("a click waits for a folding panel to stop; a fill says what the field made of it; a missing option names the others", async () => {
+    const S = { session: "find" };
+    const r = ok(await b({ cmds: [`open ${A}/moves`, "click #tog", "click #below", "click #tog", "click #below", "get text #out", "fill #max 123456", "fill #date 2026-12-25", "fill #max 12"], ...S }), "moves").data.results;
+    expect(r[5].output.text.trim()).toBe("tog below tog below");
+    expect(r[6].output).toEqual({ filled: "#max", value_now: "1234" });
+    expect(r[7].output).toEqual({ filled: "#date" });
+    expect(r[8].output).toEqual({ filled: "#max" });
+    const miss = await b({ cmd: "select #pick Kiwi", ...S });
+    expect(miss.env.next_steps).toEqual(['Its options: "Apple & pear", "Fig".']);
+    expect(ok(await b({ cmds: ["drag #src #dst", "get text #dst"], ...S }), "drag").data.results[1].output.text).toBe("Dropped");
+    expect((await b({ cmd: "click #off", ...S })).env.next_steps[0]).toContain("wait --fn \"!document.querySelector('#off').disabled\"");
   }, 120_000);
 
   it("cmds with a failing second command stop there and say stopped_at 1", async () => {
@@ -242,7 +298,7 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     const calls: Answer[] = [];
     const run = async (args: Record<string, unknown>): Promise<any> => { const a = await b({ ...args, ...S }); calls.push(a); return ok(a, String(args.cmd)); };
     const answeredMs: number[] = [];
-    // s1: the button posts to a cross-site iframe, which raises alert(): nobody answers it, so the gate does at 3 s.
+    // s1: the button posts to a cross-site iframe, which raises alert(): nobody answers it, so the gate does.
     await run({ cmd: `open ${A}/s1` });
     let t0 = Date.now();
     await run({ cmd: "click #pay" });
@@ -266,11 +322,10 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     return { longest: Math.max(...calls.map((a) => a.ms)), answeredMs };
   }
 
-  it("spike 3's s1, s2l and s3 through browser: the gate answers the dialogs in 3.0 s, the pop-ups are adopted, and no call goes over 4 s", async () => {
+  it("spike 3's s1, s2l and s3 through browser: the gate answers the dialogs without keeping the call waiting, the pop-ups are adopted, and no call goes over 4 s", async () => {
     const r = await spike3("spike3");
     for (const ms of r.answeredMs) {
-      expect(ms).toBeGreaterThanOrEqual(2_900);
-      expect(ms).toBeLessThan(4_500);   // 3 s, plus the pop-up's load and the event poll
+      expect(ms).toBeLessThan(4_500);   // at once during a call, 3 s after it, plus the pop-up's load and the event poll
     }
     expect(r.longest).toBeLessThan(4_000);
   }, 120_000);
@@ -288,10 +343,10 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
   it("a two-level cross-origin iframe input: browser sees and fills it by ref (agent-browser 0.45.1), and browser_run fills it too (both engines on one tab)", async () => {
     const S = { session: "frames" };
     ok(await tabs({ action: "new", url: `${A}/xframe`, ...S }), "new");
-    const snap = ok(await b({ cmd: "snapshot -i", ...S }), "snapshot") as { data: { output: { refs: Record<string, { name: string; role: string }> } } };
-    const ref = Object.entries(snap.data.output.refs).find(([, r]) => r.name === "Card number")?.[0];
+    const snap = ok(await b({ cmd: "snapshot -i", ...S }), "snapshot");
+    const ref = Object.entries(snapshotRefs(snap)).find(([, r]) => r.name === "Card number")?.[0];
     expect(ref, "the nested card field is in the snapshot").toBeDefined();
-    const pay = Object.entries(snap.data.output.refs).find(([, r]) => r.name === "Pay")?.[0];
+    const pay = Object.entries(snapshotRefs(snap)).find(([, r]) => r.name === "Pay")?.[0];
     ok(await b({ cmds: [`fill @${ref} "4111 2222"`, `click @${pay}`], ...S }), "fill by ref");
     ok(await b({ cmd: "wait --fn \"document.getElementById('status').textContent.startsWith('card:')\"", ...S }), "wait");
     expect(JSON.stringify(ok(await b({ cmd: "get text #status", ...S }), "get text").data.output)).toContain("card:4111 2222");
@@ -337,7 +392,7 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     const S = { session: "files" };
     ok(await b({ cmd: `open ${A}/attach`, ...S }), "open");
     const snap = ok(await b({ cmd: "snapshot -i", ...S }), "snapshot");
-    const link = Object.entries(snap.data.output.refs as Record<string, { name: string }>).find(([, r]) => r.name === "Download the report")![0];
+    const link = Object.entries(snapshotRefs(snap)).find(([, r]) => r.name === "Download the report")![0];
     const dl = ok(await b({ cmd: `download @${link}`, ...S }), "download").data.output.downloaded;
     expect(dl).toMatchObject({ name: PAGE.attachmentName, size: Buffer.byteLength(PAGE.attachment) });
     const saved = dl.path as string;
@@ -345,7 +400,7 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     expect(resolve(saved).startsWith(resolve(paths(home).workspace))).toBe(true);
     ok(await b({ cmd: `open ${A}/upload`, ...S }), "open upload");
     const up = ok(await b({ cmd: "snapshot -i", ...S }), "snapshot upload");
-    const input = Object.entries(up.data.output.refs as Record<string, { name: string; role: string }>).find(([, r]) => r.name === "File")?.[0];
+    const input = Object.entries(snapshotRefs(up)).find(([, r]) => r.name === "File")?.[0];
     ok(await b({ cmd: `upload ${input ? `@${input}` : "#file"} "${saved}"`, ...S }), "upload");
     ok(await b({ cmd: "wait --fn \"document.getElementById('status').textContent.startsWith('files:')\"", ...S }), "wait");
     expect(JSON.stringify(ok(await b({ cmd: "get text #status", ...S }), "status").data.output)).toContain(`files:${PAGE.attachmentName}:${PAGE.attachment.length}`);
@@ -364,9 +419,11 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     expect(JSON.stringify(ok(await b({ cmd: "get text #status", ...S }), "status").data.output)).toContain("idle");
   }, 60_000);
 
-  it("extension backend with file-URL access on: a session tab sent to a file: page under the temp Sonbal home is blanked with local_file_blocked; another file: page opens", async () => {
+  it("extension backend with file-URL access on: a session tab sent to a file: page under the temp Sonbal home is blanked with local_file_blocked; its workspace folder and another file: page open", async () => {
     const S = { session: "local" };
-    const inside = join(paths(home).workspace, "inside.html");
+    const inside = join(home, "inside.html");
+    const shown = join(paths(home).workspace, "shown.html");
+    writeFileSync(shown, "<!doctype html><title>In the workspace</title><p>made here</p>");
     writeFileSync(inside, "<!doctype html><title>Inside the home</title><p>home file</p>");
     const outsideDir = tmpDir(`${BRAND.cli}-e2e-outside-`);
     const outside = join(outsideDir, "outside.html");
@@ -377,6 +434,8 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     // The open is refused before the tab goes there.
     expect(JSON.stringify(ok(await b({ cmd: "get url", ...S }), "url").data.output)).toContain(`${A}/blank`);
     expect(JSON.stringify(blocked.env)).not.toContain("home file");
+    ok(await b({ cmd: `open ${pathToFileURL(shown).href}`, ...S }), "open workspace");
+    expect(JSON.stringify(ok(await b({ cmd: "get title", ...S }), "title").data.output)).toContain("In the workspace");
     ok(await b({ cmd: `open ${pathToFileURL(outside).href}`, ...S }), "open outside");
     expect(JSON.stringify(ok(await b({ cmd: "get title", ...S }), "title").data.output)).toContain("Outside the home");
     // A link from that page into the home: the tab lands there and is blanked, with local_file_blocked.
@@ -445,6 +504,24 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     expect(never.images.length).toBeGreaterThanOrEqual(1);
     expect(never.env.next_steps.join(" ")).toMatch(/passes the check/);
   }, 120_000);
+
+  it("a page whose picture never comes is given over after 10 s and can be used", async () => {
+    const S = { session: "hang" };
+    const opened = await tabs({ action: "new", url: `${A}/hanging`, ...S });
+    expect(ok(opened, "new").data).toMatchObject({ title: "Hanging", still_loading: true });
+    expect(opened.ms).toBeLessThan(20_000);
+    expect(JSON.stringify(ok(await b({ cmd: "get text h1", ...S }), "text").data)).toContain("Shops");
+  }, 60_000);
+
+  it("find waits for a control that comes a moment after the page; a nameless find role says how many there were", async () => {
+    const S = { session: "late" };
+    ok(await b({ cmds: [`open ${A}/late`, 'find text "Rating" click'], ...S }), "late");
+    expect(JSON.stringify(ok(await b({ cmd: "get title", ...S }), "title").data)).toContain('"1"');
+    expect(JSON.stringify(ok(await b({ cmd: "find role button hover", ...S }), "role").hints)).toMatch(/2 of this role.*Rating.*Price/);
+    const gone = await b({ cmds: ["get title", 'find text "Nowhere" click'], ...S });
+    expect(gone.env.ok).toBe(false);
+    expect(gone.ms).toBeLessThan(9_000);
+  }, 60_000);
 
   it("on_dialog ask: needs_decision, then browser_dialog answer, then the late result", async () => {
     const S = { session: "ask" };
@@ -686,7 +763,7 @@ web:
     const S = { session: "form" };
     const opened = ok(await call(x, "browser", { cmd: `open ${pages.A}/tform`, ...S }), "open");
     expect(opened.browser).not.toMatch(/your browser/);
-    const refs = ok(await call(x, "browser", { cmd: "snapshot -i", ...S }), "snapshot").data.output.refs as Record<string, { name: string }>;
+    const refs = snapshotRefs(ok(await call(x, "browser", { cmd: "snapshot -i", ...S }), "snapshot"));
     const ref = (name: string): string => `@${Object.entries(refs).find(([, r]) => r.name === name)![0]}`;
     const korean = "김철수 테스트";
     ok(await call(x, "browser", { cmd: `fill ${ref("Name")} "${korean}"`, ...S }), "fill");

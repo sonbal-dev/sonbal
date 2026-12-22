@@ -26,6 +26,9 @@ export const PROBE_GAP_MS = 300;
 export const RETRY_MS: readonly number[] = [500, 1_000, 2_000];
 /** After this many failed gate answers the tab is blocked, so its commands fail at once instead of hanging. */
 export const ANSWER_TRIES_BEFORE_BLOCK = 3;
+/** browser.dialogs.timeout_ms as it is by default, and the wait instead of it when the call has no client that could answer. */
+export const DIALOG_TIMEOUT_DEFAULT_MS = 3_000;
+export const NO_CLIENT_MS = 150;
 /** After a client answers, the dialog has this long to close before the gate answers it itself. */
 export const CLIENT_GRACE_MS = 1_000;
 /** A blocked tab is checked again (attached afresh) at most this often, when a command to it is refused. */
@@ -136,6 +139,13 @@ export class DialogTracker {
   private sessionPolicy: Partial<Record<DialogType, DialogPolicy>> = {};
   /** The running call's `onDialog` (one call runs per session at a time: the session's line). */
   private callPolicy: DialogPolicy | undefined;
+  private atOnce = false;
+
+  /** Runs a call that has nothing to answer a dialog with: one that opens meanwhile gets its policy's answer almost at once. */
+  async prompt<T>(fn: () => Promise<T>): Promise<T> {
+    this.atOnce = true;
+    try { return await fn(); } finally { this.atOnce = false; }
+  }
   private readonly askListeners = new Set<AskListener>();
   private readonly blocks = new Map<number, TabBlock>();
   private readonly blockVia = new Map<number, BlockVia>();
@@ -572,7 +582,9 @@ export class DialogTracker {
       }
       return;
     }
-    this.schedule(r, this.cfg().timeout_ms);
+    // A time the user set is kept; the default only leaves room for a client, and a call that has none does without it.
+    const ms = this.cfg().timeout_ms;
+    this.schedule(r, this.atOnce && ms === DIALOG_TIMEOUT_DEFAULT_MS ? NO_CLIENT_MS : ms);
   }
 
   /** Counts the opening; true when the tab is in a dialog loop (now or already): its dialogs are not answered automatically. */

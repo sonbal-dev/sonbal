@@ -5,7 +5,7 @@
 // QUEUE_MS for a worker fails as busy (its bytes are let go). A worker is terminated and replaced on
 // timeout, crash or out-of-memory, and exits by itself after 5 minutes idle. Its old-space heap is capped so
 // a hostile document cannot eat the daemon's memory budget.
-import { fitImage, type Fitted } from "../image-fit.js";
+import { fitImage, shrinkPng, type Fitted } from "../image-fit.js";
 import { Worker } from "node:worker_threads";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,8 @@ export interface PageSignals {
   bodyChars?: number;
   /** The first MEMBERS_ONLY_MAX_CHARS characters of that text (the members-only notice is looked for here). */
   bodyHead?: string;
+  /** What the page's scripts are still to fill in (HtmlResult.toFill). */
+  toFill?: string;
   /** A main selector was given and matched nothing. */
   mainMissed: boolean;
   botCheck: boolean;
@@ -92,6 +94,8 @@ interface Job {
   format: WebFormat; bytes: Uint8Array; options: ConvertOptions; ms: number; queueMs: number;
   /** An image to shrink (image-fit.ts) instead of a document to convert: its MIME type. The result is then a Fitted. */
   fit?: string;
+  /** With fit: a PNG drawn at this part of its size (shrinkPng), as a JPEG of this quality when `jpeg` is given. */
+  by?: number; jpeg?: number;
   resolve(c: Converted): void; reject(e: unknown): void;
   /** The queue deadline, while the job waits. */
   wait?: ReturnType<typeof setTimeout>;
@@ -179,7 +183,7 @@ class WorkerSlot {
       // The caller keeps its bytes; a copy of its own is transferred. Not bytes.slice(): on a Node Buffer that is a view
       // of the same memory, which for a small Buffer is Node's shared pool and cannot be transferred.
       const copy = new Uint8Array(job.bytes);
-      worker.postMessage({ format: job.format, bytes: copy, options: job.options, ...(job.fit ? { fit: job.fit } : {}) }, [copy.buffer]);
+      worker.postMessage({ format: job.format, bytes: copy, options: job.options, ...(job.fit ? { fit: job.fit } : {}), ...(job.by !== undefined ? { by: job.by } : {}), ...(job.jpeg !== undefined ? { jpeg: job.jpeg } : {}) }, [copy.buffer]);
     });
   }
 
@@ -217,16 +221,16 @@ function bundledWorker(): { file: string } | { source: true } {
  * more (a 4000x3000 JPEG about 1.5 s), which would hold up every other call of the daemon. From source (tests) it runs in
  * this thread.
  */
-export async function fitImageInWorker(bytes: Uint8Array, mime: string, limits: ConvertLimits = {}): Promise<Fitted> {
+export async function fitImageInWorker(bytes: Uint8Array, mime: string, limits: ConvertLimits = {}, shot?: { by: number; jpeg?: number }): Promise<Fitted> {
   let file = limits.workerFile;
   if (!file && !limits.inThread) {
     const found = bundledWorker();
     if ("file" in found) file = found.file;
   }
-  if (!file) return fitImage(bytes, mime);
+  if (!file) return shot !== undefined ? shrinkPng(bytes, shot.by, shot.jpeg) : fitImage(bytes, mime);
   let pool = pools.get(file);
   if (!pool) pools.set(file, (pool = new WorkerPool(file)));
-  return await pool.run({ format: "image", bytes, options: {} as ConvertOptions, fit: mime, ms: limits.documentMs ?? DOCUMENT_MS, queueMs: limits.queueMs ?? QUEUE_MS }) as unknown as Fitted;
+  return await pool.run({ format: "image", bytes, options: {} as ConvertOptions, fit: mime, ...(shot ?? {}), ms: limits.documentMs ?? DOCUMENT_MS, queueMs: limits.queueMs ?? QUEUE_MS }) as unknown as Fitted;
 }
 
 export async function convert(format: WebFormat, bytes: Uint8Array, o: ConvertOptions, limits: ConvertLimits = {}): Promise<Converted> {

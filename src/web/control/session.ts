@@ -2,6 +2,9 @@
 // started (10.1), and the tabs it holds. It is the GateTarget the CDP gate hands a connection to and the BrowserScope the
 // emulation and the relay work in. Ownership is written to core.kv on every change (ControlSessions does the writing),
 // so the next daemon can give the same key its tabs back.
+import { describeExpression, pressOf, refusalText } from "../../filter/actions.js";
+import type { ContextFilter, PiecesAnswer } from "../../filter/filter.js";
+import type { Removed } from "../../filter/remove.js";
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { WebSocket } from "ws";
@@ -19,7 +22,7 @@ import { tabAppeared, type BrowserScope, type ClientState, type PermissionGrant 
 import { dropGateSecret, gateVersion, newGateSecret, type GateTarget } from "./gate.js";
 import { QUIET_ENABLE_REFUSED } from "./quiet.js";
 import { pasteKeyRefused, pasteShapedEvent, SECRET_PASTE_BUSY } from "./clipboard-state.js";
-import { NO_WARNING_PASS, REAL_FS, TabGuards, type WarningPassHook } from "./guards.js";
+import { NO_WARNING_PASS, ownHosts, REAL_FS, TabGuards, type WarningPassHook } from "./guards.js";
 import { PopupSites, siteOf } from "./popups.js";
 import {
   ClientConn, emulateBrowser, endRelay, forgetTab, pageCommand, relayOf, SendPipeline, tabReattached, type PageSender, type RelayHooks, type SendContext, type TraceInput,
@@ -31,6 +34,8 @@ import { isWarningError } from "../warning-kind.js";
 import { NoAnswerError } from "../extension/hub.js";
 import { DEDICATED_GONE, isDedicatedBrowserId } from "./pipe-backend.js";
 
+/** How long a page may take to say what is under a press the user's action rules are asked about. */
+const PRESS_LOOK_MS = 2_000;
 /** A session with no work for this long ends (design 5 6.3). */
 export const SESSION_IDLE_MS = 30 * 60_000;
 export { KV_NS } from "./types.js";
@@ -89,7 +94,7 @@ export function grantOf(g: PermissionGrant, browserId: string): boolean {
 }
 
 /** What the sessions use of the core. */
-export type ControlCore = Pick<Core, "kv" | "redactor" | "log" | "clock" | "config" | "paths" | "queue" | "selfOrigins" | "webRules">;
+export type ControlCore = Partial<Pick<Core, "filter">> & Pick<Core, "kv" | "redactor" | "log" | "clock" | "config" | "paths" | "queue" | "selfOrigins" | "webRules">;
 
 /** What a session needs of the others (ControlSessions). */
 export interface SessionHost {
@@ -142,6 +147,9 @@ export const SONBAL_CLIENT = "sonbal";
 
 /** A CDP event of an owned tab as a Sonbal listener hears it (`child`: the child session it came on; none for the root). */
 export type TabEventListener = (method: string, params: Record<string, unknown>, child?: string) => void;
+
+/** An address in an event is cut at this length. */
+const EVENT_URL_MAX = 400;
 
 /** The display part of a client key ("route|client" -> "client"). */
 const clientName = (client: string): string => { const i = client.indexOf("|"); return i < 0 ? client : client.slice(i + 1); };
@@ -282,7 +290,7 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
       browser: () => host.core.config.get().browser,
       fileRule: () => ({
         home: host.core.paths.home, workspace: host.core.paths.workspace, uploadDirs: host.core.config.get().browser.upload_dirs,
-        fileUrls: host.core.config.get().browser.file_urls, platform: process.platform, fs: REAL_FS,
+        fileUrls: host.core.config.get().browser.file_urls, networkFiles: host.core.config.get().browser.network_files, ownHosts, platform: process.platform, fs: REAL_FS,
         ...(masterKeyFile ? { masterKeyFile } : {}),
       }),
       adminOrigins: () => blockedAdminOrigins(host.core),
@@ -318,6 +326,8 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
     this.pipeline.add("steps", (c) => {
       if (c.method === "Page.navigate" && c.tabId !== undefined && c.child === undefined && typeof c.params.url === "string") this.warningPass.navigated?.(c.tabId, c.params.url);
     });
+    // The user's action rules (design 2026-12-22): a press that fits one is held back before it reaches the page.
+    this.pipeline.add("steps", (c) => this.checkPress(c));
     // A client's mouse press may have revealed an autofilled value (F2): the tool session probes shortly after.
     this.pipeline.add("steps", (c) => {
       if (c.method === "Input.dispatchMouseEvent" && c.params.type === "mousePressed" && c.tabId !== undefined) this.mousePressed?.(c.tabId);
@@ -610,6 +620,56 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
     this.host.core.log.info(`browser session ${this.id}: ${kind}${tab !== undefined ? ` (tab ${tab})` : ""}`);
   }
 
+  /** Judges what a mouse press or an Enter/Space would activate; throws when the user's filter rules hold it back. */
+  private checkPress(c: SendContext): void | Promise<void> {
+    const filter = this.host.core.filter;
+    if (filter === undefined || c.tabId === undefined) return;
+    const p = c.params;
+    let at: { x: number; y: number } | "focus";
+    if (c.method === "Input.dispatchMouseEvent" && p.type === "mousePressed" && (p.button === undefined || p.button === "left") && typeof p.x === "number" && typeof p.y === "number") at = { x: p.x, y: p.y };
+    else if (c.method === "Input.dispatchKeyEvent" && (p.type === "keyDown" || p.type === "rawKeyDown") && (p.key === "Enter" || p.key === " ")) at = "focus";
+    else return;
+    if (!filter.guards) return;
+    return this.judgePress(filter, c, c.tabId, at);
+  }
+
+  private async judgePress(filter: ContextFilter, c: SendContext, tab: number, at: { x: number; y: number } | "focus"): Promise<void> {
+    let seen: unknown;
+    try {
+      const r = await this.backend.send(tab, c.child, "Runtime.evaluate", { expression: describeExpression(at), returnByValue: true }, { timeoutMs: PRESS_LOOK_MS }) as { result?: { value?: unknown } } | undefined;
+      seen = r?.result?.value;
+    } catch { return; }   // a page that does not answer cannot be looked at: the press meets the same trouble
+    const press = pressOf(seen);
+    if (press === undefined) return;
+    const v = await filter.press(press, { id: this.id, client: this.key.client, route: "local", capabilities: {} });
+    if (v.verdict === "pass") return;
+    const message = refusalText(v);
+    this.report("press.held", { tabId: tab, message });
+    throw new CdpError(SERVER_ERROR, message, { cause: v.verdict === "deny" ? "blocked_by_policy" : "needs_approval" });
+  }
+
+  /** Whether what the context filter cannot judge is kept from the AI. */
+  get filterHides(): boolean { return this.host.core.config.get().filters.on_error === "hide"; }
+
+  private filtered: Removed[] = [];
+  /** What the context filter took out of this session's screens since the last call, for the audit record. */
+  takeFiltered(): Removed[] { const r = this.filtered; this.filtered = []; return r; }
+
+  /** Judges texts of the tab's page by the user's context filter; undefined where no text rule holds. */
+  textFilter(tabId: number, signal?: AbortSignal): ((texts: string[]) => Promise<PiecesAnswer>) | undefined {
+    const filter = this.host.core.filter;
+    const url = this.owned().find((t) => t.tabId === tabId)?.url ?? "";
+    if (filter === undefined || filter.textRules(url).length === 0) return undefined;
+    return async (texts) => {
+      // A text with a stored secret in it never leaves for a model; the answer masks it anyway.
+      const ask = texts.filter((t) => this.host.core.redactor.redact(t) === t);
+      const r = ask.length === 0 ? { cuts: [] } : await filter.pieces({ texts: ask, url, session: { id: this.id, client: this.key.client, route: "local", capabilities: {} }, ...(signal ? { signal } : {}) });
+      const by = new Map(ask.map((t, i) => [t, r.cuts[i] ?? []]));
+      for (const [t, cuts] of by) for (const c of cuts) if (c.rule !== "" && this.filtered.length < 200) this.filtered.push({ rule: c.rule, text: t.slice(c.start, c.end).trim(), ...(c.p !== undefined ? { p: c.p } : {}) });
+      return { ...r, cuts: texts.map((t) => by.get(t) ?? []) };
+    };
+  }
+
   // RelayHooks
 
   beforeSend(c: SendContext): void | Promise<void> {
@@ -761,7 +821,14 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
         return;
       case "cdp": {
         // The address of an owned tab follows its main frame (origins for permissions and cookies come from it).
-        if (e.method !== "Page.frameNavigated" || e.sessionId !== undefined || !isObj(e.params)) return;
+        if (e.sessionId !== undefined || !isObj(e.params)) return;
+        // A page that changes its own address without a navigation (a shop's or an editor's app) is at the new one.
+        if (e.method === "Page.navigatedWithinDocument") {
+          const t = this.held.get(e.tabId);
+          if (t && typeof e.params.url === "string" && e.params.frameId === t.own.targetId) t.info = { ...t.info, url: e.params.url };
+          return;
+        }
+        if (e.method !== "Page.frameNavigated") return;
         const frame = e.params.frame;
         const t = this.held.get(e.tabId);
         if (t && isObj(frame) && frame.parentId === undefined && typeof frame.url === "string") {
@@ -785,7 +852,9 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
         // A main frame's warning error is the guards' (an interstitial event once its page is told apart).
         if (e.frameId === 0 && isWarningError(e.error)) return;
         if (e.error === AUTH_CANCELLED) this.report("auth.cancelled", { tabId: e.tabId, url: e.url });
-        else this.report("navigation", { tabId: e.tabId, url: e.url, error: e.error });
+        // A page that clears an empty frame of its own (an advert's) "aborts" about:blank: nobody asked for that.
+        // Nor is a frame's address that its own page took back for another; an address can be a whole script (jsSrcBase64=...).
+        else if (!(e.error === "net::ERR_ABORTED" && (e.frameId !== 0 || e.url.startsWith("about:")))) this.report("navigation", { tabId: e.tabId, url: e.url.length > EVENT_URL_MAX ? `${e.url.slice(0, EVENT_URL_MAX)}...` : e.url, error: e.error });
         return;
       }
       case "warning":
@@ -1066,6 +1135,13 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
   }
 
   /** Every tab of the browser with the session holding it (none: the user's), or only this session's. */
+  /** The address and title of an owned tab as the browser has them now (a title changes without any event). */
+  async refreshed(tabId: number): Promise<TabInfo | undefined> {
+    const now = await this.backend.tabs({ all: true }).then((all) => all.find((t) => t.tabId === tabId), () => undefined);
+    const t = this.held.get(tabId);
+    if (t && now) t.info = { ...t.info, url: now.url, title: now.title };
+    return t?.info;
+  }
   async tabs(o: { all?: boolean } = {}): Promise<ListedTab[]> {
     if (!o.all) return this.owned().map((t) => ({ ...t, owner: { sessionId: this.id, label: this.label } }));
     return (await this.backend.tabs({ all: true })).map((t) => {

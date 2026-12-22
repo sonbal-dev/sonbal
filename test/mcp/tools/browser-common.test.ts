@@ -254,7 +254,7 @@ describe("runBrowserCall: the envelope", () => {
     expect(await call("bt_line", { session: "no spaces" })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("session must be") });
     expect(await call("bt_line", { on_dialog: "code" })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("browser_run only") });
     expect(await call("bt_line", { on_dialog: { txt: "x" } })).toMatchObject({ ok: false, cause: "bad_request" });
-    expect(await call("bt_line", { timeout_ms: 300_001 })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("timeout_ms") });
+    expect(await call("bt_line", { timeout_ms: 0 })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("timeout_ms") });
     expect(ran.bt_line).toBeUndefined();
   });
 });

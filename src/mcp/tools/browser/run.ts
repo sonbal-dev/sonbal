@@ -20,7 +20,7 @@ import { enterSecret, type EntryMode } from "../../../web/control/secret-input.j
 import { captureTab } from "../../../web/control/shot.js";
 import { quietRefusal } from "../../../web/control/quiet.js";
 import { runInput } from "./input.js";
-import { BROWSER_COMMON_INPUT, noSessionError, runBrowserCall, toolError, type BrowserCallCtx, type BrowserCallOptions } from "./common.js";
+import { BROWSER_COMMON_INPUT, filterRead, noSessionError, runBrowserCall, toolError, type BrowserCallCtx, type BrowserCallOptions } from "./common.js";
 import { parsePolicy } from "./dialog.js";
 import { shotOptions } from "./shot.js";
 import { navigationResult } from "./tabs.js";
@@ -107,6 +107,9 @@ export function sessionHelpers(core: Core, x: BrowserCallCtx, tab: number, start
   };
 }
 
+/** Code that opens a page: it needs no tab before it. */
+const OPENS_PAGE = /\b(?:page|sonbal)\s*\.\s*goto\s*\(/;
+
 export function runSpec(core: Core): ToolSpec {
   return {
     name: "browser_run",
@@ -142,14 +145,15 @@ export function runSpec(core: Core): ToolSpec {
           if (typeof a.code !== "string" || a.code.trim() === "") throw bad("code must be the body of an async function (a non-empty string)");
           if (a.timeout_s !== undefined) {
             const s = a.timeout_s;
-            if (typeof s !== "number" || !Number.isInteger(s) || s < 1 || s > RUN_TIMEOUT_MAX_S) throw bad(`timeout_s must be a whole number of seconds from 1 to ${RUN_TIMEOUT_MAX_S} (got ${JSON.stringify(s)})`);
-            timeoutS = s;
+            if (typeof s !== "number" || !Number.isInteger(s) || s < 1) throw bad(`timeout_s must be a whole number of seconds from 1 to ${RUN_TIMEOUT_MAX_S} (got ${JSON.stringify(s)})`);
+            timeoutS = Math.min(s, RUN_TIMEOUT_MAX_S);
           }
           // P24: the line's limit covers the abort's grace, so the line ends the call only after the host did.
           o.limitMs = timeoutS * 1000 + RUN_ABORT_GRACE_MS;
           // Read before anything is opened: a refused or too large file means nothing was started.
           files = readRunFiles(core, a.files);
         },
+        opensPage: () => typeof a.code === "string" && OPENS_PAGE.test(a.code),
         whenMissing: () => { throw noSessionError("browser_run"); },
       };
       return runBrowserCall(core, t, a, o, async (x) => {
@@ -164,11 +168,16 @@ export function runSpec(core: Core): ToolSpec {
           ...(typeof a.timeout_ms === "number" ? { actionTimeoutMs: a.timeout_ms } : {}),
           onDialogCode: x.onDialogCode === true, targetId, running: x.running, helpers: sessionHelpers(core, x, tab, startSeq),
         });
+        // What the script read is the page's text too: the user's context filter holds for it.
+        const raw = JSON.parse(r.value) as unknown;
+        const f = await filterRead(x, x.ts.current() ?? tab, raw);
         return {
-          data: JSON.parse(r.value) as unknown,
+          data: f.value,
           ...(r.images.length > 0 ? { images: r.images } : {}),
+          ...(f.failed === undefined && typeof a.timeout_s === "number" && a.timeout_s > timeoutS ? { hints: [`timeout_s ${a.timeout_s} was taken as ${timeoutS}, the most a call gets`] } : {}),
           ...(r.notes.length > 0 ? { note: r.notes.join(" ") } : {}),
-          audit: { received: r.value.slice(0, 300) },
+          ...(f.failed !== undefined ? { hints: [f.failed] } : {}),
+          audit: { received: (f.value === raw ? r.value : JSON.stringify(f.value)).slice(0, 300) },
         };
       });
     },

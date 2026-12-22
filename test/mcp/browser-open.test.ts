@@ -170,7 +170,10 @@ describe("browser_open on a hub, from an attached or remote session", () => {
     expect(r.next_steps).toBeUndefined();
     const { r: r2 } = await hubCall("remote", jobs, { url: "file:///C:/a/b.pdf#page=5" });
     expect(r2).toMatchObject({ ok: true, data: { where: "file", opened: "file:///C:/a/b.pdf#page=5" } });
-    expect(pc.jobs.map((j) => j.args)).toEqual([{ url: "C:\\회계\\보고서.pdf" }, { url: "file:///C:/a/b.pdf#page=5" }]);
+    // A network folder's file is for the PC to judge (browser.network_files is its setting).
+    const { r: r3 } = await hubCall("remote", jobs, { url: "file://nas/share/a.pdf" });
+    expect(r3).toMatchObject({ ok: true });
+    expect(pc.jobs.map((j) => j.args)).toEqual([{ url: "C:\\회계\\보고서.pdf" }, { url: "file:///C:/a/b.pdf#page=5" }, { url: "file://nas/share/a.pdf" }]);
   });
 
   it("a remote session opens the page on the PC used most recently", async () => {
@@ -227,7 +230,6 @@ describe("browser_open on a hub, from an attached or remote session", () => {
     cleanups.push(() => c.core.close());
     expect(parse(await c.call("browser_open", { url: "http://127.0.0.1:7662/approvals" }))).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "admin_page" });
     expect(parse(await c.call("browser_open", { url: "ftp://example.com/a" }))).toMatchObject({ ok: false, cause: "bad_request" });
-    expect(parse(await c.call("browser_open", { url: "file://server/share/a.pdf" }))).toMatchObject({ ok: false, cause: "bad_request" });
     expect(pc.jobs).toEqual([]);
   });
 });

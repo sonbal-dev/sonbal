@@ -8,6 +8,8 @@ import { HIDDEN_ATTR } from "../page-snapshot.js";
 /** The elements a browser snapshot marked as not rendered (see HIDDEN_ATTR). */
 const HIDDEN_SELECTOR_MARKED = `[${HIDDEN_ATTR}]`;
 
+import { creditLine, headMatter, readCredits } from "./credits.js";
+import { putBack, putBackSections, unfilled } from "./lost.js";
 import { isFrameset, type HtmlFrame, type HtmlSelect } from "./html-types.js";
 export { isFrameset, type HtmlFrame, type HtmlSelect };
 export interface HtmlOptions {
@@ -40,6 +42,8 @@ export interface HtmlResult {
    * a page its scripts fill in can carry a long footer and menus and nothing else (a shop's search page read directly).
    */
   bodyChars: number;
+  /** What the page's scripts are still to fill in (a table with no rows), when something is. */
+  toFill?: string;
   /** The visible text outside the header, menus and footer (bodyChars is its length). */
   bodyText: string;
   /** True when a main selector was given and matched nothing. */
@@ -234,6 +238,69 @@ function readTitle(document: Doc, spec: string | undefined, fallback: string | u
 }
 
 function queryAll(root: El | Doc, css: string): El[] { try { return Array.from(root.querySelectorAll(css)); } catch { return []; } }
+/** Messages a page keeps ready and does not show ("You signed out in another tab"). Only these: hidden text can be content. */
+const UNSHOWN_MESSAGE = ["[role=alert]", "[role=tooltip]", "[class*=flash]", "[class*=toast]", "[class*=snackbar]"].map((s) => `${s}[hidden]`).join(", ");
+
+/** A heading with blocks inside came out as an empty "#" and a line of its own. */
+function oneLineHeadings(document: Doc): void {
+  for (const h of queryAll(document, "h1, h2, h3, h4, h5, h6")) {
+    for (const b of queryAll(h, "div, p, section, header")) {
+      const s = document.createElement("span");
+      s.innerHTML = ` ${b.innerHTML} `;
+      b.replaceWith(s);
+    }
+  }
+}
+
+const COMMENTS = "ytd-comments, #comments, #disqus_thread, [class~=comments], [class*=comment-list], [class*=comment_list], [class*=commentList], [id*=comment_list], [id*=commentList], [class*=reply_list]";
+const COMMENTS_MIN = 200;
+
+/** How long the page's comments are when the extract is without them; 0 when it has none or holds them. */
+function commentsLeftOut(document: Doc, body: string): number {
+  let most = "";
+  for (const el of queryAll(document, COMMENTS)) { const t = collapseSpace(el.textContent ?? ""); if (t.length > most.length) most = t; }
+  if (most.length < COMMENTS_MIN) return 0;
+  const middle = dense(most).slice(Math.floor(dense(most).length / 2)).slice(0, 40);
+  return dense(body).includes(middle) ? 0 : most.length;
+}
+
+/** What a block of code never holds: such a <pre> is a page's own text in fixed width and is converted as before. */
+const NOT_CODE = "img, table, p, ul, ol, h1, h2, h3, h4, h5, h6, input, textarea, button, iframe";
+const LINE = "div, li, span[class~=line], span[class~=token-line]";
+
+/**
+ * Code as its plain text in <pre><code>, the one shape that becomes a fenced block: a <pre> without <code>, or with its
+ * lines in elements of their own, came out as escaped text (a manual's SQL as "\\[ WHERE \\]") or on a single line.
+ */
+function plainCode(document: Doc): void {
+  for (const pre of queryAll(document, "pre")) {
+    if (pre.querySelector(NOT_CODE) !== null) continue;
+    const only = pre.children.length === 1 && pre.children[0]!.tagName === "CODE" ? pre.children[0]! as El : undefined;
+    for (const br of queryAll(pre, "br")) br.replaceWith(document.createTextNode("\n"));
+    const lines = queryAll(pre, LINE).filter((l) => l.querySelector(LINE) === null);
+    const whole = pre.textContent ?? "";
+    const broken = lines.length > 1 && !whole.trim().includes("\n");
+    if (only !== undefined && !broken) continue;
+    const text = broken ? lines.map((l) => l.textContent ?? "").join("\n") : whole;
+    if (text.trim() === "") continue;
+    const code = document.createElement("code");
+    const lang = /(?:^|\s)(?:language|lang|brush:?|highlight-source)-?\s?([a-z][\w+#-]*)/i.exec(`${pre.getAttribute("class") ?? ""} ${only?.getAttribute("class") ?? pre.querySelector("code")?.getAttribute("class") ?? ""}`)?.[1];
+    if (lang !== undefined) code.setAttribute("class", `language-${lang}`);
+    code.textContent = text;
+    pre.innerHTML = "";
+    pre.appendChild(code);
+  }
+}
+
+/** A link's tooltip that repeats its text, or is a text of its own (a whole commit message), is not carried along. */
+const LINK_TITLE_MAX = 120;
+function dropLinkTitles(document: Doc): void {
+  for (const a of queryAll(document, "a[title]")) {
+    const title = a.getAttribute("title") ?? "", t = dense(title), text = dense(a.textContent ?? "");
+    if (title.length > LINK_TITLE_MAX || t === "" || (text !== "" && (text.includes(t) || t === text))) a.removeAttribute("title");
+  }
+}
+
 function removeAll(root: El | Doc, selectors: string[]): void { for (const s of selectors) for (const el of queryAll(root, s)) el.remove(); }
 
 /**
@@ -243,6 +310,8 @@ function removeAll(root: El | Doc, selectors: string[]): void { for (const s of 
  * spans the whole table, leave the cells beside it empty (an infobox's "Area | Area | 605 km² | 605 km²").
  */
 function normalizeTables(document: Doc): void {
+  // What a cell holds for sorting only, never shown (0000000019480724 before a date).
+  for (const e of queryAll(document, 'td span[style*="display:none"], td span[style*="display: none"], th span[style*="display:none"], td .sortkey')) e.remove();
   const tables = Array.from(document.querySelectorAll("table"));
   for (const t of tables.reverse()) { // innermost first, so an outer nested table already holds plain text
     if (!t.parentElement?.closest("td, th")) continue;
@@ -306,10 +375,33 @@ function rebuildTable(document: Doc, table: El): void {
   table.replaceChildren(thead, tbody);
 }
 
+/** A link longer than this is a whole passage, not a card: it stays as it is. */
+const CARD_LINK_MAX = 2_000;
+
 function newTurndown(): Td {
   const td = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
   td.use(gfm);
   td.remove(["script", "style", "noscript", "template"]);
+  // A cell with blocks in it (a paragraph) broke the row over several lines: a GFM row is one line.
+  td.addRule("oneLineCell", {
+    filter: ["th", "td"],
+    replacement: (content: string, n: { previousSibling: unknown }) => `${n.previousSibling ? " " : "| "}${content.trim().replace(/\s*\n\s*/g, " ")} |`,
+  });
+  // A link around a card (a picture, a name, a price, each a block of its own) came out as a link broken over a dozen
+  // lines, which is no Markdown link at all: its text is put on one line.
+  td.addRule("cardLink", {
+    filter: (n: { nodeName: string; getAttribute(a: string): string | null }) => n.nodeName === "A" && !!n.getAttribute("href"),
+    replacement: (content: string, n: { getAttribute(a: string): string | null }) => {
+      const href = (n.getAttribute("href") ?? "").replace(/([()])/g, "\\$1");
+      const t = n.getAttribute("title")?.replace(/\s*\n\s*/g, " ").replace(/"/g, '\\"');
+      const plainLink = (c: string): string => `[${c}](${href}${t ? ` "${t}"` : ""})`;
+      if (!content.includes("\n") || content.length > CARD_LINK_MAX || /^\s*(?:```|\|)/m.test(content)) return plainLink(content);
+      const lines = content.split("\n").map((l) => l.replace(/^\s*(?:#{1,6}|-|\*|>)\s+/, "").trim()).filter((l) => l !== "" && l !== "* * *");
+      const heading = /^\s*(#{1,6})\s+\S/m.exec(content)?.[1];
+      const one = plainLink(lines.join(" "));
+      return heading !== undefined ? `\n\n${heading} ${one}\n\n` : /^\s*\n|\n\s*$/.test(content) ? `\n\n${one}\n\n` : one;
+    },
+  });
   return td;
 }
 
@@ -325,12 +417,117 @@ function toMarkdown(td: Td, root: El): string {
  */
 const CONTAINER_EXTRA_CHARS = 1000;
 const CONTAINER_EXTRA_SHARE = 0.25;
+/** The same when the article came without its first paragraphs. */
+const LOST_LEAD_EXTRA_SHARE = 0.6;
 const PROBE_CHARS = 60;
 
 // Compared without any whitespace: Readability rebuilds the blocks, so the spaces between them differ.
 const dense = (s: string): string => s.replace(/\s+/g, "");
 
-function semanticContainer(document: Doc, articleText: string): El | undefined {
+/** A block this long is prose. */
+const PROSE_BLOCK_CHARS = 80;
+/** Such an extract that holds less than this share of the page is said to be one. */
+const LOSSY_SHARE = 0.7;
+/** An extract with less than this share of prose is a list, a form or an app's page, not an article. */
+const PROSE_SHARE = 0.3;
+/** The page's main part is shown in place of such an extract only when it says at least this much. */
+const MAIN_MIN_CHARS = 40;
+
+/** The share of `root`'s text in blocks of prose: text of its own, long, and not a link's. */
+function proseShare(root: El): number {
+  const all = dense(root.textContent ?? "").length;
+  if (all === 0) return 0;
+  let prose = 0;
+  for (const el of queryAll(root, "p, li, blockquote, pre, dd, td, div, section")) {
+    if (queryAll(el, "p, li, blockquote, pre, dd, td, div, section, ul, ol, table").length > 0) continue;
+    const t = dense(el.textContent ?? "").length;
+    if (t < PROSE_BLOCK_CHARS) continue;
+    const links = queryAll(el, "a[href]").reduce((n, a) => n + dense(a.textContent ?? "").length, 0);
+    if (links < t / 2 && !el.closest?.("a[href]")) prose += t;
+  }
+  return prose / all;
+}
+
+const SKIP_TO_MAIN = /본문|주요\s*내용|main content|skip to (?:the )?(?:main|content)/i;
+
+/** An extract with less of the page's main part than this is dropped for the main part itself. */
+const MAIN_SHARE_SHOWN = 0.2;
+/** One with less than this is shown, and what it leaves out is said. */
+const MAIN_SHARE_SAID = 0.6;
+/** The same for all its text: a shop's goods and prices are no prose. */
+const MAIN_SHARE_SAID_ALL = 0.5;
+const proseChars = (el: El): number => proseShare(el) * dense(el.textContent ?? "").length;
+
+function largestMain(document: Doc): El | undefined {
+  const all = queryAll(document, "main, [role=main]").map((el) => ({ el, n: dense(el.textContent ?? "").length })).sort((a, b) => b.n - a.n);
+  return all[0]?.el ?? skipTarget(document);
+}
+
+const SKIP_LINK = /^(?:[^\n]{0,12}(?:본문|메뉴|콘텐츠|컨텐츠)[^\n]{0,8}(?:바로\s*가기|건너뛰기)|skip (?:to|navigation)\b[^\n]{0,40})$/i;
+const COOKIE_BAR = ["cookie-banner", "cookie-consent", "cookie-notice", "cookie-bar", "cookiebanner", "cookieconsent", "onetrust-banner"].flatMap((s) => [`[class*="${s}"]`, `[id*="${s}"]`]).join(", ");
+const COOKIE_BAR_MAX = 2_000;
+/** The same words at the top of every public site of a country: that this is one. */
+const GOV_NOTICE = /^.{0,60}(?:official website(?:s)? (?:of the united states government|use \.gov)|대한민국 공식 전자정부 누리집)/i;
+const GOV_NOTICE_MAX = 900;
+
+/** What stands around a page's text for its use and says nothing about it: links that skip to a part, a cookie notice. */
+function dropAround(root: El): void {
+  for (const a of queryAll(root, 'a[href^="#"]')) if (SKIP_LINK.test(collapseSpace(a.textContent ?? ""))) a.remove();
+  for (const e of queryAll(root, "div, section, aside, header")) {
+    const t = collapseSpace(e.textContent ?? "");
+    if (t.length <= GOV_NOTICE_MAX && GOV_NOTICE.test(t) && queryAll(e, "main, article, h1").length === 0) e.remove();
+  }
+  for (const e of queryAll(root, COOKIE_BAR)) if (e !== root && dense(e.textContent ?? "").length <= COOKIE_BAR_MAX && queryAll(e, "main, article, h1").length === 0) e.remove();
+}
+
+/** The part a page's own "skip to the main content" link leads to (public sites in Korea have one, and often no <main>). */
+function skipTarget(document: Doc): El | undefined {
+  for (const a of queryAll(document, 'a[href^="#"]').slice(0, 20)) {
+    if (!SKIP_TO_MAIN.test(`${a.textContent ?? ""} ${a.getAttribute("title") ?? ""}`)) continue;
+    const id = (a.getAttribute("href") ?? "").slice(1);
+    const el = id === "" ? null : document.getElementById(id) as El | null;
+    if (el === null || el.localName === "body" || el.closest(PAGE_CHROME) !== null) continue;
+    if (dense(el.textContent ?? "").length >= MAIN_MIN_CHARS) return el;
+  }
+  return undefined;
+}
+
+const PAGE_CHROME = "nav, [role=navigation], header, [role=banner], footer, [role=contentinfo]";
+
+/**
+ * A page that marks its main part, without its menus, header and footer. Not the main part alone: a shop may keep the
+ * goods in the cart beside it, in an <aside>. Undefined where the page marks none, or little is left.
+ */
+function withoutChrome(document: Doc): El | undefined {
+  const MAIN = "main, [role=main]";
+  if (queryAll(document, MAIN).length === 0) return skipTarget(document)?.cloneNode(true) as El | undefined;
+  const body = document.body!.cloneNode(true) as El;
+  for (const el of queryAll(body, PAGE_CHROME)) if (!el.closest?.(MAIN) && queryAll(el, MAIN).length === 0) el.remove();
+  return dense(body.textContent ?? "").length >= MAIN_MIN_CHARS ? body : undefined;
+}
+
+/** Pictures a page of cards may show before they are left out of the text. */
+const CARD_PICTURES_MAX = 30;
+
+/**
+ * On a page of cards (a shop's list) the addresses of the pictures were most of the text. Past CARD_PICTURES_MAX
+ * pictures, those inside a link that says something itself are left out; answers how many.
+ */
+function dropCardPictures(root: El): number {
+  const imgs = queryAll(root, "img[src]");
+  if (imgs.length <= CARD_PICTURES_MAX) return 0;
+  let n = 0;
+  for (const img of imgs) {
+    const link = img.closest?.("a[href]") as El | null | undefined;
+    if (!link || dense(link.textContent ?? "").length < 2) continue;
+    img.remove();
+    n++;
+  }
+  return n;
+}
+
+/** `extraShare`: how much more than the article the container may hold. */
+function semanticContainer(document: Doc, articleText: string, extraShare?: number): El | undefined {
   const a = dense(articleText);
   const n = a.length;
   if (n < PROBE_CHARS * 2) return undefined;
@@ -339,7 +536,7 @@ function semanticContainer(document: Doc, articleText: string): El | undefined {
   for (const el of queryAll(document, "main, article, [role=main]")) {
     const t = dense(el.textContent ?? "");
     const extra = t.length - n;
-    if (extra < 0 || extra > CONTAINER_EXTRA_CHARS || extra > CONTAINER_EXTRA_SHARE * n) continue;
+    if (extra < 0 || (extraShare === undefined && extra > CONTAINER_EXTRA_CHARS) || extra > (extraShare ?? CONTAINER_EXTRA_SHARE) * n) continue;
     if (!probes.every((p) => t.includes(p))) continue;
     if (!best || t.length < best.chars) best = { el, chars: t.length };
   }
@@ -422,12 +619,14 @@ const TITLES_MAX = 200;
 // A map page draws its map from tile images, dozens of them (hogangnono.com, Naver and Kakao maps): pictures of streets
 // with no text, which crowded out the markers' prices and the page's own text. A tile's address ends in its zoom and
 // grid position (".../18/224785/103937@2x.png", Kakao's ".../L3/1234/567.png") or carries them as x, y and z.
-const TILE_PATH = /\/(?:L?\d{1,2})\/\d+\/\d+(?:@\dx)?\.(?:png|jpe?g|webp)$/i;
+const TILE_PATH = /\/(L?)(\d{1,2})\/(\d+)\/(\d+)(?:@\dx)?\.(?:png|jpe?g|webp)$/i;
 
 function isMapTile(src: string): boolean {
   try {
     const u = new URL(src);
-    if (TILE_PATH.test(u.pathname)) return true;
+    const p = TILE_PATH.exec(u.pathname);
+    // At zoom z the grid is 2^z wide: a news photo's ".../2026/12/22/5781524.jpg" is no tile.
+    if (p) return p[1] !== "" || (Number(p[3]) < 2 ** Number(p[2]) && Number(p[4]) < 2 ** Number(p[2]));
     const q = u.searchParams;
     return ["x", "y", "z"].every((k) => /^\d+$/.test(q.get(k) ?? ""));
   } catch { return false; }
@@ -472,7 +671,7 @@ function tocContainer(document: Doc, picked: string): El | undefined {
   return dense(box.textContent ?? "").length > picked.length ? box : undefined;
 }
 
-type Article = { title?: string | null; content?: string | null; textContent?: string | null } | null;
+type Article = { title?: string | null; byline?: string | null; content?: string | null; textContent?: string | null } | null;
 type ReadabilityFlags = { _flags?: number; FLAG_STRIP_UNLIKELYS?: number; FLAG_WEIGHT_CLASSES?: number };
 
 function readArticle(document: Doc, clean: boolean): Article {
@@ -485,6 +684,19 @@ function readArticle(document: Doc, clean: boolean): Article {
     }
     return reader.parse();
   } catch { return null; }
+}
+
+/** Rows without their table: the extraction took a table's body for the article, and its cells would run together. */
+const ROWS_ALONE = /<(?:div|section|article|p)\b[^>]*>\s*(?:<!--[^>]*-->\s*)*<tr\b/i;
+
+/** The page's own table that holds the text of such an extract. */
+function tableHolding(document: Doc, articleText: string): El | undefined {
+  const a = dense(articleText), middle = a.slice(Math.floor(a.length / 2), Math.floor(a.length / 2) + PROBE_CHARS);
+  const table = queryAll(document, "table").filter((t) => dense(t.textContent ?? "").includes(middle)).at(-1);
+  if (table === undefined) return undefined;
+  const box = document.createElement("div");   // what is converted is an element's inside
+  box.appendChild(table.cloneNode(true));
+  return box;
 }
 
 /** The longest text inside `item` but outside `skip`, whitespace collapsed. */
@@ -555,6 +767,8 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   const notes: string[] = [];
   const document = parsePage(html);
   framesetBody(document);
+  const credits = readCredits(document);
+  const toFill = unfilled(document);
   const imageAttrs = sel.imageAttr ?? DEFAULT_IMAGE_ATTRS;
   const ownText = documentText(document); // also removes scripts, styles, noscript and template
   let text = ownText;
@@ -570,12 +784,19 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   absolutize(document, o.baseUrl, imageAttrs);
   if (sel.drop?.length) removeAll(document, sel.drop);
   normalizeTables(document);
+  dropLinkTitles(document);
+  plainCode(document);
+  oneLineHeadings(document);
+  for (const e of queryAll(document, UNSHOWN_MESSAGE)) e.remove();
 
   let title = readTitle(document, sel.title, undefined);
   const body = (document.body ?? document.documentElement) as El;
   let root = body;
   /** The part shown came from article extraction. */
   let articleRoot = false;
+  /** What the extraction took for the byline (and out of the text); set when the part shown is an article's. */
+  let byline: string | undefined;
+  let head: ReturnType<typeof headMatter> | undefined;
   const main = sel.main ? queryAll(document, sel.main)[0] : undefined;
   if (sel.main && !main) notes.push(`main selector "${sel.main}" matched nothing; whole page shown`);
   if (main) {
@@ -594,7 +815,15 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
     const parsed = article?.content ? parsePage(article.content).body as El : null;
     const kept = parsed ? collapseSpace(parsed.textContent ?? "").length : 0;
     const toc = tocContainer(document, dense(parsed?.textContent ?? ""));
-    if (toc) {
+    // Article extraction is made for prose. On a cart, a list of goods or an app's page it drops what looks like clutter
+    // (the goods in the cart) and says nothing: there the page is shown without its menus.
+    const own = toc || (parsed && inFooter(document, collapseSpace(parsed.textContent ?? ""))) || (parsed && proseShare(parsed) >= PROSE_SHARE
+      && !(kept < ARTICLE_MIN_SHARE * text.length && kept < ARTICLE_MIN_CHARS)) ? undefined : withoutChrome(document);
+    if (own) {
+      root = own;
+      articleRoot = true;
+      notes.push("not an article: the page is shown without its menus, header and footer (mode full keeps them)");
+    } else if (toc) {
       root = toc;
       if (!sel.title && article?.title) title = readTitle(document, undefined, collapseSpace(article.title));
       articleRoot = true;
@@ -602,13 +831,48 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
     } else if (parsed && kept > 0) {
       // Only the part shown is converted: the whole page is converted (below) only when it is the one shown.
       if (kept < ARTICLE_MIN_SHARE * text.length && kept < ARTICLE_MIN_CHARS) {
-        notes.push(`article extraction kept ${kept} of ${text.length} characters; whole page shown`);
+        const mainPart = withoutChrome(document);
+        if (mainPart) {
+          root = mainPart;
+          articleRoot = true;
+          notes.push("not an article: the page is shown without its menus, header and footer (mode full keeps them)");
+        } else notes.push(`article extraction kept ${kept} of ${text.length} characters; whole page shown`);
       } else if (inFooter(document, collapseSpace(parsed.textContent ?? ""))) {
         notes.push("article extraction picked the page footer; whole page shown");
       } else {
-        root = semanticContainer(document, collapseSpace(parsed.textContent ?? "")) ?? parsed;
+        root = (ROWS_ALONE.test(article!.content ?? "") ? tableHolding(document, parsed.textContent ?? "") : undefined) ?? semanticContainer(document, collapseSpace(parsed.textContent ?? "")) ?? parsed;
+        if (root === parsed && kept < LOSSY_SHARE * text.length && proseShare(parsed) < PROSE_SHARE) notes.push(`this page is no article: the extract holds ${kept} of ${text.length} characters and may miss parts (mode full: the whole page)`);
         if (!sel.title) title = readTitle(document, undefined, collapseSpace(article!.title ?? ""));
         articleRoot = true;
+        byline = collapseSpace(article!.byline ?? "");
+        head = headMatter(document, title ?? "", collapseSpace(root.textContent ?? ""));
+        // The text's first paragraphs were dropped: the page's own container has them, and what stands between them.
+        const whole = head.paragraphs.length > 0 && root === parsed ? semanticContainer(document, collapseSpace(parsed.textContent ?? ""), LOST_LEAD_EXTRA_SHARE) : undefined;
+        if (whole) {
+          root = whole;
+          head = undefined;
+          notes.push("article extraction dropped the first paragraphs; the page's main part is shown");
+        }
+        // Of a page of many parts (a question with its answers, a shop's page with its FAQ) the extraction takes one and says nothing.
+        const part = largestMain(document);
+        // Counted in prose: a page's lists (every release of a package) are not what an article lacks.
+        const holds = part === undefined ? 1 : proseChars(root) / Math.max(1, proseChars(part));
+        if (part !== undefined && holds < MAIN_SHARE_SHOWN) {
+          root = part;
+          head = undefined;
+          byline = undefined;
+          notes.push(`article extraction kept ${Math.round(holds * 100)}% of the prose in the page's main part; the main part is shown`);
+        }
+        const comments = commentsLeftOut(document, root.textContent ?? "");
+        if (comments > 0) notes.push(`the page's comments (${comments} characters) are left out; mode full has them`);
+        const sections = putBackSections(document, root);
+        if (sections > 0) notes.push(`article extraction had dropped ${sections} section${sections === 1 ? "" : "s"}; put back between those beside ${sections === 1 ? "it" : "them"}`);
+        const back = putBack(document, root);
+        if (back.tables + back.code > 0) notes.push(`article extraction had dropped ${[...(back.tables > 0 ? [`${back.tables} table${back.tables === 1 ? "" : "s"}`] : []), ...(back.code > 0 ? [`${back.code} code block${back.code === 1 ? "" : "s"}`] : [])].join(" and ")}; put back under their headings`);
+        if (part !== undefined && root !== part) {
+          const prose = proseChars(root) / Math.max(1, proseChars(part)), all = dense(root.textContent ?? "").length / Math.max(1, dense(part.textContent ?? "").length);
+          if (prose < MAIN_SHARE_SAID || all < MAIN_SHARE_SAID_ALL) notes.push(`the extract holds ${Math.round(all * 100)}% of the text in the page's main part (mode full: the whole page)`);
+        }
       }
     } else {
       notes.push("article extraction found nothing; whole page shown");
@@ -616,17 +880,26 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   }
 
   for (const s of sel.last ?? []) for (const el of queryAll(root, s)) root.appendChild(el);
+  if (o.mode === "article") dropAround(root);
   const tiles = dropMapTiles(root);
   if (tiles > 0) notes.push(`${tiles} map tile image${tiles === 1 ? "" : "s"} left out`);
   const images: string[] = [];
+  const cardPictures = (): void => {
+    const n = o.mode === "article" ? dropCardPictures(root) : 0;
+    if (n > 0) notes.push(`${n} pictures inside links left out (mode full keeps them)`);
+  };
   for (const img of Array.from(root.querySelectorAll("img[src]"))) {
     const src = img.getAttribute("src");
     if (src && !images.includes(src)) images.push(src);
   }
+  cardPictures();
   let markdown = toMarkdown(newTurndown(), root);
   // Readability takes the headline out of the article (it becomes the title): put it back on top, unless the text
   // already starts with it or with the part's own <h1>.
   if (articleRoot && title && !startsWithHeadline(markdown, title, root)) markdown = `# ${title}\n\n${markdown}`;
+  const under = head === undefined ? "" : [head.line, ...head.paragraphs].filter((s) => s !== "").join("\n\n");
+  const credit = byline === undefined ? "" : [under, creditLine(credits, byline || undefined, `${under}\n${markdown}`)].filter((s) => s !== "").join("\n\n");
+  if (credit !== "") markdown = /^# .*\n/.test(markdown) ? markdown.replace(/^# .*\n/, (h) => `${h}\n${credit}\n`) : `${credit}\n\n${markdown}`;
   const contentChars = root === body ? text.length : collapseSpace(root.textContent ?? "").length;
-  return { markdown, title, images, visibleChars: text.length, meaningfulImages: meaningful, text, ownText, contentChars, bodyChars, bodyText, mainMissed: !!sel.main && !main, notes };
+  return { markdown, title, images, visibleChars: text.length, meaningfulImages: meaningful, text, ownText, contentChars, bodyChars, bodyText, ...(toFill !== undefined ? { toFill } : {}), mainMissed: !!sel.main && !main, notes };
 }

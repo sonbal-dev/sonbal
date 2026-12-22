@@ -1,8 +1,17 @@
 // audit_query: reads the audit log (newest first). Values are already masked there.
 import type { Core } from "../../core/index.js";
+import { FILTER_REMOVED, type AuditRecord } from "../../core/audit.js";
 import type { ToolSpec } from "../toolset.js";
 import { issueReport } from "../../core/issues.js";
 import { fail } from "./common.js";
+
+/** The record without the sentences the user's context filter took out: only how many there were. */
+function withoutRemoved(rec: AuditRecord): AuditRecord {
+  const got = rec.body?.received;
+  if (typeof got !== "object" || got === null || !Object.hasOwn(got, FILTER_REMOVED)) return rec;
+  const list = (got as Record<string, unknown>)[FILTER_REMOVED];
+  return { ...rec, body: { ...rec.body, received: { ...got, [FILTER_REMOVED]: `${Array.isArray(list) ? list.length : "some"} removed (shown to the user on the admin page only)` } } };
+}
 
 export function auditQueryTool(core: Core): ToolSpec {
   return {
@@ -26,7 +35,7 @@ export function auditQueryTool(core: Core): ToolSpec {
     async handler(a) {
       if (typeof a.id === "string") {
         const rec = await core.audit.get(a.id);
-        return rec ? { ok: true, data: rec } : fail(`No audit record "${a.id}" (it may be older than the retention period).`, "bad_request");
+        return rec ? { ok: true, data: withoutRemoved(rec) } : fail(`No audit record "${a.id}" (it may be older than the retention period).`, "bad_request");
       }
       const when: Record<string, string> = {};
       for (const k of ["since", "until"] as const) {
@@ -49,7 +58,7 @@ export function auditQueryTool(core: Core): ToolSpec {
         ...(typeof a.text === "string" ? { text: a.text } : {}),
         ...(typeof a.limit === "number" ? { limit: Math.max(1, Math.floor(a.limit)) } : {}),
       };
-      return { ok: true, data: await core.audit.query(q) };
+      return { ok: true, data: (await core.audit.query(q)).map(withoutRemoved) };
     },
   };
 }

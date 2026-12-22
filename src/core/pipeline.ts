@@ -69,6 +69,14 @@ const READ_RETRIES = 2;
 const SHORT_RETRY_AFTER_S = 5;        // a 429 asking for longer is reported, not retried
 const MAX_RETRY_WAIT_MS = 8_000;
 
+/** The value of a connector's `limits.back_off_by` field in a JSON body: a short text or number; anything else counts as none. */
+function backOffValue(field: string | undefined, body: string | undefined): string | undefined {
+  if (field === undefined || body === undefined) return undefined;
+  let v = parseMaybeJson(body);
+  for (const k of field.split(".")) v = v !== null && typeof v === "object" && Object.hasOwn(v, k) ? (v as Record<string, unknown>)[k] : undefined;
+  return (typeof v === "string" && v !== "" && v.length <= 100) || typeof v === "number" ? String(v) : undefined;
+}
+
 /** A finished failure envelope thrown from deep inside a step. */
 class Stop extends Error {
   constructor(readonly env: Envelope) { super(String(env.error)); }
@@ -654,6 +662,9 @@ export class Pipeline {
       if (api) {
         parts.push(this.core.limiters.for(id, name, effectiveSpec(api.limit, c.def, standalone), { key: `api:${api.id}`, label: `${id} API ${api.id}` }));
       }
+      // A 429 of one value (an AI model) holds that value only: the last part of the chain, without a limit of its own.
+      const value = backOffValue(c.def.limits?.back_off_by, p.body);
+      if (value !== undefined) parts.push(this.core.limiters.for(id, name, "", { key: `by:${value}`, label: `${id} ${value}` }));
       return parts.length === 1 ? main : new LimiterChain(parts);
     } catch (e) {
       throw new SonbalError("bad_request", `Invalid rate limit for ${id}: ${errorText(e)}`, {
@@ -1059,7 +1070,8 @@ export class Pipeline {
       let res: SendResult;
       try {
         // A trade never follows a redirect: it would re-send the approved order to a path nobody approved.
-        res = await http.send(url, init, f.effect === "trade" ? "none" : c.def.redirects ?? "none", follow, f.o.signal);
+        res = await http.send(url, init, f.effect === "trade" ? "none" : c.def.redirects ?? "none", follow, f.o.signal,
+          c.def.timeout_s !== undefined ? { timeoutMs: c.def.timeout_s * 1000 } : {});
       } catch (e) {
         if (f.o.signal?.aborted || attempt >= retries || !(e instanceof SonbalError && e.cause === "unreachable")) throw e;
         await clock.sleep(500 * 2 ** (attempt + 1));

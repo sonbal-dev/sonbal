@@ -154,7 +154,7 @@ describe("config tool", () => {
     for (const [key, extra] of direct) {
       const r = await set(key, extra);
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "config.yaml" });
-      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.upload_dirs in config\.yaml yourself/);
+      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.upload_dirs on the settings page, Allowed \(sonbal open allow\), or in config\.yaml yourself/);
     }
     expect(file()).toBe(before);
     expect(parse(await s.call("config", { action: "get", key: "browser.upload_dirs" })).data).toEqual([]);
@@ -169,7 +169,7 @@ describe("config tool", () => {
     for (const [key, extra] of direct) {
       const r = await set(key, extra);
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "config.yaml" });
-      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.file_urls in config\.yaml yourself/);
+      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.file_urls on the settings page, Allowed \(sonbal open allow\), or in config\.yaml yourself/);
     }
     expect(file()).toBe(before);
     expect(parse(await s.call("config", { action: "get", key: "browser.file_urls" })).data).toBe("allow");
@@ -187,7 +187,7 @@ describe("config tool", () => {
     for (const [key, extra] of direct) {
       const r = await set(key, extra);
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "config.yaml" });
-      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.block_admin in config\.yaml yourself/);
+      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.block_admin on the settings page, Allowed \(sonbal open allow\), or in config\.yaml yourself/);
     }
     expect(file()).toBe(before);
     expect(parse(await s.call("config", { action: "get", key: "browser.block_admin" })).data).toBe(false);
@@ -198,7 +198,7 @@ describe("config tool", () => {
     for (const [key, extra] of [["admin.block_requests", { value: true }], ["admin", { value: { block_requests: true } }]] as Array<[string, Record<string, unknown>]>) {
       const r = await set(key, extra);
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "config.yaml" });
-      expect(r.next_steps[0], key).toMatch(/^Tell the user: set admin\.block_requests in config\.yaml yourself/);
+      expect(r.next_steps[0], key).toMatch(/^Tell the user: set admin\.block_requests on the settings page, Allowed \(sonbal open allow\), or in config\.yaml yourself/);
     }
     expect(file()).toBe(before);
     expect(parse(await s.call("config", { action: "get", key: "admin.block_requests" })).data).toBe(false);
@@ -213,7 +213,7 @@ describe("config tool", () => {
     for (const [key, extra] of direct) {
       const r = await set(key, extra);
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "config.yaml" });
-      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.cert_pass in config\.yaml yourself/);
+      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.cert_pass on the settings page, Allowed \(sonbal open allow\), or in config\.yaml yourself/);
     }
     expect(file()).toBe(before);
     expect(parse(await s.call("config", { action: "get", key: "browser.cert_pass" })).data).toBe("normal");
@@ -228,7 +228,7 @@ describe("config tool", () => {
     for (const [key, extra] of direct) {
       const r = await set(key, extra);
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "config.yaml" });
-      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.run\.permissions in config\.yaml yourself/);
+      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser\.run\.permissions on the settings page, Allowed \(sonbal open allow\), or in config\.yaml yourself/);
     }
     expect(file()).toBe(before);
     expect(parse(await s.call("config", { action: "get", key: "browser.run.permissions" })).data).toBe("full");
@@ -243,7 +243,7 @@ describe("config tool", () => {
     for (const [key, extra] of direct) {
       const r = await set(key, extra);
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "config.yaml" });
-      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser[.]secrets[.]check_origin in config[.]yaml yourself/);
+      expect(r.next_steps[0], key).toMatch(/^Tell the user: set browser[.]secrets[.]check_origin on the settings page, Allowed [(]sonbal open allow[)], or in config[.]yaml yourself/);
     }
     expect(file()).toBe(before);
     expect(parse(await s.call("config", { action: "get", key: "browser.secrets.check_origin" })).data).toBe(false);
@@ -260,8 +260,8 @@ describe("config tool", () => {
     for (const [key, extra] of direct) {
       const r = await set(key, extra);
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "config.yaml" });
-      expect(r.error, key).toContain("the user sets it in config.yaml on the computer where");
-      expect(r.next_steps[0], key).toMatch(/^Tell the user: set web\.browser\.(use|exclude) in config\.yaml yourself/);
+      expect(r.error, key).toContain("the user sets it on the settings page (Allowed) or in config.yaml on the computer where");
+      expect(r.next_steps[0], key).toMatch(/^Tell the user: set web\.browser\.(use|exclude) on the settings page, Allowed \(sonbal open allow\), or in config\.yaml yourself/);
     }
     expect(file()).toBe(before);
     expect(parse(await s.call("config", { action: "get", key: "web.browser.use" })).data).toBe("auto");
@@ -275,7 +275,7 @@ describe("config tool", () => {
     for (const [key, extra] of [["web.block_rest_minutes", { value: 0 }], ["web.block_rest_minutes", { remove: true }], ["web", { value: { block_rest_minutes: 0 } }]] as Array<[string, Record<string, unknown>]>) {
       const r = await set(key, extra);
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "config.yaml" });
-      expect(r.next_steps[0], key).toMatch(/^Tell the user: set web\.block_rest_minutes in config\.yaml yourself/);
+      expect(r.next_steps[0], key).toMatch(/^Tell the user: set web\.block_rest_minutes on the settings page, Allowed \(sonbal open allow\), or in config\.yaml yourself/);
     }
     expect(file()).toBe(before);
     expect(parse(await s.call("config", { action: "get", key: "web.block_rest_minutes" })).data).toBe(30);

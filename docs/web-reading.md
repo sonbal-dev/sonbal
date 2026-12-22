@@ -333,6 +333,39 @@ again with the same arguments and `offset=next_offset`; the parts join to the wh
   `web.fetch`), or when a page the hub reads on its own network redirects there, the read is refused with `bad_request`.
   Read them with Sonbal on that PC directly.
 
+## The context filter
+
+You can say in your own words what the AI should not be given ("politics: parties, elections, politicians; office politics is not") and `read_url` and `browser_read` leave those sentences out. Write the rules on the admin page's **Filter** tab (`sonbal open`), or tell the AI in a chat. They hold from the next page on; with no rule nothing changes and no model is called.
+
+How it works: the page's Markdown is cut into sentences, list items and table rows; a decision model at OpenRouter says for each how likely it is mainly about a rule; from 0.8 on it is removed. A sentence that only continues a removed one ("He then ...") goes with it, a heading goes with its emptied section, and a table keeps its header. Nothing is left in place of what went, and the answer does not mention it, so the AI may tell you that a page says nothing about such a topic. The filter, or one rule, can hold for some apps only: an attached PC (all its programs), an app connected to the hub, or on a PC without a hub one program. Only a page with nothing left at all says that your settings left nothing. What stays is exactly the page's text. The removed sentences are shown to you on the Filter tab and kept in the audit log, not given to the AI.
+
+In the browser the same rules hold for what the AI sees of a page: snapshots, get text, what browser_run returns, and screenshots, where the words are blank while the picture is taken (the page itself is not changed, and places stay where they are). Words inside pictures and videos cannot be judged, and a script that writes the page to a file itself is not caught.
+
+A rule can also be about buttons: a click, Enter or Space in the browser on a button that "spends money or cancels a subscription" is held back, and either refused or put on the approvals page. That is a guard against mistakes, not a lock: a script inside the page can still click.
+
+```yaml
+filters:
+  enabled: true               # false: no rule is applied, the rules stay
+  apps: ["!Muse"]             # not for this app; names alone: only for those; none: every app
+  rules:
+    - name: politics
+      enabled: true           # false: this rule is paused
+      text: "About parties, elections or politicians. Office politics is not."
+      do: remove              # or mark: keep it, with a note
+      sites: ["!mail.example.com"]   # none: every site
+      apps: [Main]            # only for the programs of the PC attached as "Main"
+    - name: payments
+      action: "Pressing the button spends money or cancels a subscription."
+      do: ask                 # deny, ask, allow (an exception)
+  on_error: show              # hide: give no text when no model answers
+  monthly_usd: 1              # limit for the paid model
+  edit: chat                  # owner: the config tool may not change the filter
+```
+
+It needs an OpenRouter key. Four models are tried in order, three free ones and then a cheap paid one (about 0.13 USD per 1,000 pages of 400 sentences, measured 2026-12-22); a free one is used only while the price list says it is free. Choose others on the Filter tab, from OpenRouter's current list with prices, or under `filters.models`. The tab also shows this month's calls, failures, average time and cost per model.
+
+Time (measured 2026-12-22 on seven real pages of 80 to 470 sentences, one rule, the first free model): 0.7 to 2.7 s more per page with parts of 200 sentences; since then a page is asked about in parts of 50 side by side, and 416 sentences take about 0.6 s instead of 3. What was judged is kept per sentence for a day, for reading and screenshots together: a page read again takes none, and one that changed a little asks only about what is new. OpenRouter allows 20 calls a minute to models ending in `:free` (one call per 50 sentences and rule pair); beyond that the next model takes over for a minute. With the filter off nothing is asked. The text of the pages a rule applies to goes to OpenRouter and the model's provider, signed-in pages too. Not filtered: browser snapshots and `get text`, screenshots, what `browser_run` returns, saved original files and connector answers.
+
 ## Reading with your own browser (the Sonbal extension)
 
 The Sonbal extension (Manifest V3, the same one for Chrome and Edge on the desktop) lets reads use the browser you use
@@ -510,7 +543,7 @@ them (also through `web` or `web.browser` as a whole), so a prompt cannot undo a
 | `web.browser.exclude` | host names never read in your own browser, each with its subdomains (for example `[mail.example.com, bank.example]`); they go to the dedicated browser | `[]` |
 | `web.browser.launch` | `true`: when the paired browser's extension is not connected, Sonbal starts that browser without a window (`--no-startup-window`, in the profile recorded when it paired: the browser's last used profile then, which the admin page can change), and the read waits for the extension. A running browser gets the start handed to it and opens no window. The browser stays running only while its "continue running background apps" setting is on (see the permissions above). `false`: the browser is never started, and a read does not wait for it when it is not running | `true` |
 
-`admin.block_requests` (default `false`, set by you in `config.yaml` only): `true` makes reads, `browser_open` and
+`admin.block_requests` (default `false`, set by you on the admin page's Allowed tab or in `config.yaml`): `true` makes reads, `browser_open` and
 connector requests refuse this daemon's admin page (approvals, trade settings, one-time links), and a page that goes there
 stops the read. Off, an assistant may read or open the admin page like any page.
 
@@ -749,8 +782,8 @@ browser" in the `render` step), fails with `upstream_error` "the page asks to si
 `next_steps` "sign in with `browser_open(<url>)` (choose "keep me signed in" or similar), then read again": the
 sign-in is missing or has ended, so sign in again in the dedicated window.
 
-**The module download.** `playwright-core` (version 1.66.0) is not part of the Sonbal download. The first browser read
-downloads it (about 3 MB, 14 MB unpacked) from the npm registry into `<home>/modules/playwright-core@1.66.0/`,
+**The module download.** `playwright-core` (version 1.66.1) is not part of the Sonbal download. The first browser read
+downloads it (about 3 MB, 14 MB unpacked) from the npm registry into `<home>/modules/playwright-core@1.66.1/`,
 checks it against the integrity hash pinned in Sonbal, and unpacks it; nothing else is installed and no `npm` command
 runs. Meanwhile a read that asked for progress reports "preparing the browser module (3 MB to download)". A first read
 that takes longer than 90 s comes back as its server HTML with "the browser (or its module) is still being prepared;

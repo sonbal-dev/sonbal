@@ -62,6 +62,8 @@ export interface CallRecord {
   delivered: boolean;
   /** The call answered still_running, or early with answerWith. */
   answered: boolean;
+  /** It answered early with answerWith and goes on, often waiting for the client's next call. */
+  early?: true;
   step?: string;
   extras?: () => Record<string, unknown>;
 }
@@ -230,6 +232,7 @@ export class CallTracker {
         settled = true;
         clearTimeout(timer);
         if (heartbeat) clearInterval(heartbeat);
+        rec.early = true;
         this.markAnswered(rec);
         this.o.log.info(`call ${rec.id} (${rec.tool}) answered early after ${Math.round((Date.now() - rec.startedAt) / 1000)} s; it goes on`);
         resolve(result);
@@ -243,6 +246,7 @@ export class CallTracker {
         // and call_result renders this envelope again (offset, fields, save) up to KEEP_MS later.
         rec.finished = { ...fin, env: this.maskedNow(fin.env) };
         rec.endedAt = Date.now();
+        for (const tell of this.waiting.get(rec.id) ?? []) tell();
         const text = textOf(fin.result);
         rec.ok = fin.env.ok;
         rec.size = text.length;
@@ -272,6 +276,25 @@ export class CallTracker {
 
   get(id: string): CallRecord | undefined {
     return this.calls.get(id)?.rec;
+  }
+
+  private readonly waiting = new Map<string, Set<() => void>>();
+
+  /** Resolves when the call ended, or after `ms`. A call that answered early waits for the client itself: not waited for. */
+  async settled(rec: CallRecord, ms: number): Promise<void> {
+    if (rec.finished !== undefined || rec.early === true || ms <= 0) return;
+    const set = this.waiting.get(rec.id) ?? new Set<() => void>();
+    this.waiting.set(rec.id, set);
+    await new Promise<void>((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        set.delete(done);
+        if (set.size === 0) this.waiting.delete(rec.id);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      set.add(done);
+    });
   }
 
   /** The server tells when an MCP session ended: its undelivered late results may then go to the client's next session. */
@@ -326,7 +349,7 @@ export class CallTracker {
     if (best === undefined) return undefined;
     const hint = best.endedAt === undefined
       ? `The same call is running (call_id ${best.id})`
-      : `The same call ended ${Math.round((now - best.endedAt) / 1000)} s ago (call_id ${best.id})`;
+      : `The same call ${best.ok === false ? "failed" : "ended"} ${Math.round((now - best.endedAt) / 1000)} s ago (call_id ${best.id})`;
     return { id: best.id, hint };
   }
 

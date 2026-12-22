@@ -31,7 +31,7 @@ export interface KeysInput { text?: string; combo?: string | string[]; mode: "te
 export interface SonbalHelpers {
   fill(locator: Pw, text: string, o?: { mode?: EntryMode }): Promise<FillResult>;
   setEditorText(text: string, o?: { selector?: string }): Promise<EditorTextResult>;
-  collectScroll(selector: string, o: CollectOptions): Promise<CollectedItem[]>;
+  collectScroll(selector: string, o?: CollectOptions): Promise<CollectedItem[]>;
   keys(o: KeysInput): Promise<unknown>;
   paste(text: string): Promise<unknown>;
   holdClick(x: number, y: number, ms?: number): Promise<unknown>;
@@ -173,7 +173,8 @@ export function makeSonbal(d: SonbalDeps): SonbalHelpers {
 
     async collectScroll(selector, o) {
       if (typeof selector !== "string" || selector === "") throw bad("sonbal.collectScroll needs a selector (a string)");
-      if (!isPlain(o) || typeof o.key !== "string" || o.key === "") throw bad('sonbal.collectScroll needs {key}: an attribute name, or "text"');
+      o = { key: "text", ...(isPlain(o) ? o : {}) };
+      if (typeof o.key !== "string" || o.key === "") throw bad('sonbal.collectScroll\'s key is an attribute name, or "text" (the default); each item comes as {key, text}');
       const max = o.max ?? COLLECT_MAX;
       if (typeof max !== "number" || !Number.isInteger(max) || max < 1) throw bad("collectScroll's max must be a whole number above 0");
       const step = o.step ?? COLLECT_STEP;

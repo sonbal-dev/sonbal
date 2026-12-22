@@ -15,27 +15,35 @@
 //   POST /node/detach       {} -> {ok:true}: the calling PC leaves (its token is revoked and its stream closed; audited)
 //   POST /node/push         {kind:"capabilities", capabilities, version?} replaces this PC's capability list (and version); {kind:"login_hosts", domains}
 //                           records the sites it signed in to (audited as node_push) -> {ok:true}
+//                           {kind:"home_link", sealed} hands over the PC's key for the home link -> {ok:true, hosts: [host:port]}
+//   POST /node/filter      {press, client}: whether the hub's action filter rules let that PC's browser press a button -> Verdict
+//                         or {texts, url, client}: what its text rules take out of a screen\'s texts -> {cuts, failed?}
 // Any other `/node/*` path answers 404 once the token is checked.
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { BRAND } from "../brand.js";
+import { pressOf } from "../filter/actions.js";
 import type { Core } from "../core/index.js";
 import { SonbalError } from "../core/types.js";
 import { Session } from "../mcp/session.js";
 import type { CliCall, CliResult } from "../daemon/wire.js";
 import { BUILD, compatibleVersions, NODE_PROTOCOL, VERSION } from "../version.js";
 import type { JobHub } from "./jobs.js";
-import { AUDIT_UPLOAD_BYTES, AUDIT_UPLOAD_RECORDS, JOB_RESULT_MAX_BYTES, NODE_AUDIT_PATH, NODE_MCP_CATALOG_PATH, NODE_MCP_PATH, NODE_PREFIX, NODE_PUSH_PATH, PUSH_BODY_MAX_BYTES, PUSH_DOMAINS_MAX } from "../node-link.js";
+import { AUDIT_UPLOAD_BYTES, AUDIT_UPLOAD_RECORDS, JOB_RESULT_MAX_BYTES, NODE_AUDIT_PATH, NODE_FILTER_PATH, NODE_MCP_CATALOG_PATH, NODE_MCP_PATH, NODE_PREFIX, NODE_PUSH_PATH, PUSH_BODY_MAX_BYTES, PUSH_DOMAINS_MAX } from "../node-link.js";
 import { MCP_CATALOG_MAX_BYTES } from "../attach/mcp-jobs.js";
 import type { NodeRecord, NodeStore } from "./nodes.js";
 import { Bucket } from "./oauth/routes.js";
-import type { TransportKey } from "./transport-key.js";
+import { HOME_KEY_BYTES, HOME_SEAL_SLOT } from "../home-tls.js";
+import type { HomeKeys } from "./home-link.js";
+import { SealError, sealContext, type TransportKey } from "./transport-key.js";
 
 export { NODE_PREFIX };
 export const PAIR_PER_MIN = 30;
 const BODY_MAX = 4 * 1024 * 1024;
 /** hello and pair take no token, so their bodies are small. */
 const OPEN_BODY_MAX = 16 * 1024;
+/** The texts of one screen (400,000 characters, up to 3 bytes each). */
+const FILTER_BODY_MAX = 2 * 1024 * 1024;
 const NAME_MAX = 64;
 const CAPABILITIES_MAX = 32;
 const CAPABILITY_MAX = 64;
@@ -100,6 +108,8 @@ export interface NodeRoutesOptions {
   /** True once the daemon is stopping: requests then get 503. */
   stopping?: () => boolean;
   hubVersion?: string;
+  /** The encrypted home link: where the PCs' keys go, and the hub's addresses on its own network (server.lan_hosts). */
+  home?: { keys: HomeKeys; hosts: () => string[] };
   /** server.public_url's origin, told to PCs in /node/hello (a PC opens hub pages on it as well as on its hub.url). */
   publicBase?: string;
 }
@@ -295,7 +305,16 @@ export function createNodeRoutes(o: NodeRoutesOptions): NodeRoutes {
       await audit(node, "node_push", `this PC reported ${d.length} signed-in site(s)${d.length <= AUDIT_DOMAINS_MAX ? `: ${(d as string[]).join(", ")}` : ""}`);
       return { ok: true };
     }
-    throw new Refused(400, 'kind must be "capabilities" or "login_hosts".');
+    if (body.kind === "home_link" && o.home) {
+      // The PC's key for the encrypted home link, sealed to this hub's transport key and bound to this PC.
+      let key: Buffer;
+      try { key = Buffer.from((await o.transportKey()).open(body.sealed, sealContext(HOME_SEAL_SLOT, node.id)), "base64url"); }
+      catch (e) { if (e instanceof SealError) throw new Refused(422, `The home link key was not taken: ${e.message}.`); throw e; }
+      if (key.length !== HOME_KEY_BYTES) throw new Refused(422, `The home link key was not taken: it is not ${HOME_KEY_BYTES} bytes.`);
+      o.home.keys.set(node.id, key);
+      return { ok: true, hosts: o.home.hosts() };
+    }
+    throw new Refused(400, 'kind must be "capabilities", "login_hosts" or "home_link".');
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
@@ -333,6 +352,20 @@ export function createNodeRoutes(o: NodeRoutesOptions): NodeRoutes {
     if (path === `${NODE_PREFIX}cli` && method === "POST") return json(res, 200, await runCli(node, await readJson(req)));
     if (path === NODE_AUDIT_PATH && method === "POST") return json(res, 200, await importAudit(node, req));
     if (path === `${NODE_PREFIX}detach` && method === "POST") return json(res, 200, await detach(store, node, req));
+    if (path === NODE_FILTER_PATH && method === "POST") {
+      const body = await readJson(req, FILTER_BODY_MAX);
+      const client = typeof body.client === "string" && body.client !== "" ? body.client.slice(0, 300) : node.name;
+      if (Array.isArray(body.texts)) {
+        if (typeof body.url !== "string" || !body.texts.every((x): x is string => typeof x === "string")) throw new Refused(400, "texts (strings) and url are required.");
+        const gone = new AbortController();
+        res.once("close", () => { if (!res.writableEnded) gone.abort(); });
+        return json(res, 200, { ...await o.core.filter.pieces({ texts: body.texts, url: body.url, session: { id: node.id, client, route: "attached", capabilities: {}, pc: node.name }, signal: gone.signal }) });
+      }
+      const press = pressOf(body.press);
+      if (press === undefined) throw new Refused(400, "press is required.");
+      // Always this hub's own decision: a hub has no `remote`.
+      return json(res, 200, await o.core.filter.press(press, { id: node.id, client, route: "attached", capabilities: {}, pc: node.name }));
+    }
     if (path === NODE_PUSH_PATH && method === "POST") return json(res, 200, await push(store, node, req));
     if (path === NODE_MCP_CATALOG_PATH && method === "POST") {
       if (!o.core.hubMcp) throw new Refused(503, "This hub does not take MCP server lists right now.");

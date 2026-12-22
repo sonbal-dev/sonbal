@@ -79,7 +79,7 @@ to retry and which other source to try. `help()` lists the topics.
   (`audit.fsync: always` makes every record wait). Workspace files untouched for 30 days are removed
   (`files.workspace_keep_days`, 0 keeps them).
 - Sonbal allows by default and lets you restrict: writes, extensions, private addresses, saving files and more can be
-  set and locked on the admin page (`sonbal open`).
+  chosen on the admin page's Allowed tab (`sonbal open allow`), and some can be locked on its Locks tab.
 - Trade approval guards against the assistant acting on its own. It does not guard against other programs running with
   your user rights, which could click Approve. For real money keep the approval mode on "confirm" and watch the
   approval page yourself (`help("approvals")`).

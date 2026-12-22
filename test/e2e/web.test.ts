@@ -129,7 +129,7 @@ describe("read_url through the shim and the bundled daemon", () => {
       const e = await c.tool("read_url", { url: `${base}/long.txt`, offset });
       expect(e.ok).toBe(true);
       expect(e.page.total_chars).toBe(LONG.length);
-      expect(e.cached).toBe(offset > 0);
+      expect(e.cached ?? false).toBe(offset > 0);
       joined += e.data;
       parts.push(e.data.length);
       if (e.page.next_offset === undefined) break;

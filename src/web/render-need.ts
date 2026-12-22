@@ -71,6 +71,8 @@ export interface RenderSignals {
   bodyText?: string;
   /** The page's visible text (its first MEMBERS_ONLY_MAX_CHARS characters are enough). */
   text: string;
+  /** What the page's scripts are still to fill in: "a table with no rows". */
+  toFill?: string;
   botCheck: boolean;
   login: boolean;
   loginHost: boolean;
@@ -100,5 +102,6 @@ export function renderNeed(o: RenderSignals): { needed: boolean; reason?: string
   if (o.visibleChars < MIN_VISIBLE_CHARS) return { needed: true, reason: `little text (${o.visibleChars} chars)` };
   if (o.bodyChars !== undefined && o.bodyChars < MIN_BODY_CHARS) return { needed: true, reason: `only menus and a footer (${o.bodyChars} chars besides them)` };
   if (isJsPlaceholder(o.text)) return { needed: true, reason: "JavaScript placeholder" };
+  if (o.toFill !== undefined) return { needed: true, reason: `${o.toFill}: the page's scripts fill it in` };
   return { needed: false };
 }

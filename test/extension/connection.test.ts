@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  browserInfo, DaemonLink, RECONNECT_ALARM, RECONNECT_PERIOD_MINUTES, REFUSED_KEY, TOKEN_KEY, type DaemonRequest,
+  browserInfo, DaemonLink, QUICK_RETRY_MS, RECONNECT_ALARM, RECONNECT_PERIOD_MINUTES, REFUSED_KEY, TOKEN_KEY, type DaemonRequest,
 } from "../../extension/src/connection.js";
 import { CLOSE, DAEMON_FILE, EVENT_BATCH_MAX_ITEMS, PING_INTERVAL_MS } from "../../src/web/extension/protocol.js";
 import { EXTENSION_BASE, FakeWebSocket, installFakeBrowser, settle, TEST_SECRET, type FakeBrowser } from "./fake-browser.js";
@@ -204,6 +204,26 @@ describe("DaemonLink", () => {
     await settle();
     expect(link.state).toBe("connected");
     expect(b.local.get(TOKEN_KEY)).toBe("t");
+  });
+
+  it("a lost link is tried again within a second, more slowly after that, and by the alarm alone in the end; one that never opened is not", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const link = newLink();
+      const ws = await started(link);
+      ws.receive(WELCOME);
+      await settle();
+      ws.closeFromServer(CLOSE.stopping);
+      await settle();
+      let n = 1;
+      for (const ms of QUICK_RETRY_MS) {
+        await vi.advanceTimersByTimeAsync(ms); await settle();
+        expect(FakeWebSocket.all).toHaveLength(++n);
+        FakeWebSocket.all.at(-1)!.closeFromServer(1006); await settle();
+      }
+      await vi.advanceTimersByTimeAsync(60_000); await settle();
+      expect(FakeWebSocket.all).toHaveLength(n);
+    } finally { vi.useRealTimers(); }
   });
 
   it("close: the reconnect alarm is registered every 30 s and opens a new socket", async () => {

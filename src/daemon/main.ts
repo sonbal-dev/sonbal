@@ -1,16 +1,17 @@
 // The daemon: one per OS user and home folder. Takes the single-instance lock, builds the core, serves MCP
 // to shims over the pipe and the local HTTP server, announces itself in state/daemon.json, and exits when idle
 // or asked to stop (finishing work in flight first).
+import { hostname } from "node:os";
 import { HubMcp } from "../server/mcp-remote.js";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { urlOpener } from "../admin/open.js";
 import { createAdmin } from "../admin/server.js";
-import { attachedLink, HUB_NS, linkCheck, pcCapabilities, pushLoginHosts, pushMcpCatalog, pushToHub, syncLoginHosts } from "../attach/attach.js";
+import { askFilter, askPieces, attachedLink, checkedKey, HUB_NS, linkCheck, pcCapabilities, pushLoginHosts, pushMcpCatalog, pushToHub, syncLoginHosts } from "../attach/attach.js";
 import { createMcpJobHandlers, hubCatalog } from "../attach/mcp-jobs.js";
 import { notSentToHub } from "../mcp-ext/summary.js";
-import { auditUploader, Fallback, STANDALONE_RETRY_S } from "../attach/fallback.js";
+import { auditUploader, Fallback } from "../attach/fallback.js";
 import { createJobHandlers, ReadGrants } from "../attach/handlers.js";
 import { createBrowserJobHandlers } from "../attach/browser-jobs.js";
 import { createWebJobHandlers } from "../attach/web-jobs.js";
@@ -29,6 +30,8 @@ import { CORE_TOOL_NAMES, Toolset } from "../mcp/toolset.js";
 import { JobHub } from "../server/jobs.js";
 import { sendMirrorTo, startMirrorBroadcast } from "../server/mirror.js";
 import { applyMirror } from "../attach/mirror.js";
+import { HomeKeys, serveHomeLink } from "../server/home-link.js";
+import { HomeLink } from "../attach/home-link.js";
 import { createNodeRoutes, type NodeRoutes } from "../server/node-routes.js";
 import { NodeStore } from "../server/nodes.js";
 import { TransportKey } from "../server/transport-key.js";
@@ -236,10 +239,13 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     transport ??= TransportKey.open(core.vault, core.redactor, (m) => core.log.warn(m)).catch((e: unknown) => { transport = undefined; throw e; });
     return transport;
   };
+  // PCs on this hub's network reach it straight and encrypted, on the same port (design 2026-12-22-home-link).
+  const homeKeys = new HomeKeys((id) => nodeStore?.list().some((n) => n.id === id) ?? false);
   const nodeRoutes: NodeRoutes | undefined = hubMode ? createNodeRoutes({
     core, jobs, ...(nodeStore ? { store: nodeStore } : {}), ...(nodeUnavailable ? { unavailable: nodeUnavailable } : {}),
     transportKey, ...(hubBase !== undefined ? { publicBase: hubBase } : {}),
     cli: (c, s) => cliRun!(c, s),
+    home: { keys: homeKeys, hosts: () => core.config.get().server.lan_hosts },
     ...(mcpPool && nodeStore ? { mcp: nodeMcp(mcpPool, (id) => nodeStore.list().some((n) => n.id === id)) } : {}),
     track: (w) => lifecycle.track(w), stopping: () => stopping,
   }) : undefined;
@@ -289,9 +295,31 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   const deviceToken = (): string => core.vault.kvGet(HUB_NS, "device_token")?.value ?? "";
   // Internal kv values are not redaction patterns by themselves; the device token must never reach a log or an answer.
   if (attached) core.redactor.register(deviceToken());
+  // A press in this PC's browser is judged on the hub: it has the models' key, and its approvals page is the one the user sees.
+  /** The encrypted way over the home network; its fetch falls back to hub.url (design 2026-12-22-home-link). */
+  const home = attachedHub === undefined ? undefined : new HomeLink({
+    base: attachedHub, token: deviceToken, nodeId: () => core.vault.kvGet(HUB_NS, "node_id")?.value,
+    enabled: () => core.config.get().hub.home_link, hubKey: () => checkedKey(core, { base: attachedHub, fetch }),
+    onChange: () => { moveStream(); }, log: (m) => core.log.info(m),
+  });
+  const hubFetch: typeof fetch = home?.fetch ?? fetch;
+  /** The job stream moves to the home network once that is up, between two jobs. */
+  let streamAtHome = false;
+  let moving: NodeJS.Timeout | undefined;
+  const moveStream = (): void => {
+    clearTimeout(moving);
+    if (home?.state !== "up" || streamAtHome || jobClient?.state !== "up") return;
+    if (jobClient.running === 0) { jobClient.reconnect(); return; }
+    moving = setTimeout(moveStream, 2_000);
+    moving.unref();
+  };
+  if (attached) core.filter.pc = hostname();   // the name a PC pairs with unless another was given
+  if (attached) core.filter.remote = (press, client) => askFilter({ base: hubUrl(core.config.get())!, fetch: hubFetch, token: deviceToken() }, press, client);
+  if (attached) core.filter.remotePieces = (texts, url, client, signal) => askPieces({ base: hubUrl(core.config.get())!, fetch: hubFetch, token: deviceToken() }, texts, url, client, signal);
+  void core.filter.warm({ id: "filter", client: "daemon", route: "local", capabilities: {} }).catch((e: unknown) => core.log.warn(`filter: not ready ahead: ${String(e)}`));
   const fallback = attached ? new Fallback({
     paths: p, clock: core.clock, audit: core.audit,
-    upload: auditUploader({ hubBase: hubUrl(core.config.get())!, token: deviceToken }),
+    upload: auditUploader({ hubBase: hubUrl(core.config.get())!, token: deviceToken, fetch: hubFetch }),
     log: (m) => core.log.info(m), onRepair: core.repairs.report,
   }) : undefined;
 
@@ -317,6 +345,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     while (lifecycle.inflight() > 0 && Date.now() < until) await sleep(50);
     if (lifecycle.inflight() > 0) core.log.warn(`daemon stopped with ${lifecycle.inflight()} request(s) still running`);
     jobClient?.stop();
+    home?.stop();
     stopCapabilityRefresh?.();
     fallback?.stop();
     stopMirror?.();
@@ -359,7 +388,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
       hubMode, server: serverTable,
       // `attach` replaces the device token: the link to the earlier hub ends first (the CLI restarts the daemon after).
       beforeSwitch: () => { jobClient?.stop(); jobClient = undefined; fallback?.stop(); },
-      status: () => hubStatus({ core, attached, jobs: () => jobClient, ...(fallback ? { fallback } : {}), relayed: () => relayed }),
+      status: () => hubStatus({ core, attached, jobs: () => jobClient, ...(fallback ? { fallback } : {}), relayed: () => relayed, home: () => home, fetch: hubFetch }),
     }),
     ...extensionCommands({ hubMode, port: () => httpPort }),
   });
@@ -375,7 +404,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
         const config = core.config.get();
         if (hubMode || !attachedMode(config, core.vault)) return undefined;
         return {
-          base: hubUrl(config)!, token: deviceToken,
+          base: hubUrl(config)!, token: deviceToken, fetch: hubFetch,
           ...(fallback ? { fallback } : {}),
           onRelayed: () => { relayed++; },
           onReadPath: (path) => readGrants.grant(path),
@@ -398,6 +427,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     admin.handler,
   );   // before the pipe: tools need the port for links
   httpPort = http.port;
+  if (hubMode) serveHomeLink(http.server, homeKeys, admin.handler);
   // The browser extension's WebSocket path, on a PC only: a hub has no /extension (a tunnel there arrives over loopback)
   // and answers every upgrade 404.
   serveExtension(http.server, core.extension, { hubMode });
@@ -456,7 +486,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     // the capabilities go again at the next connect or change. Every connect sends all the sites this PC signed in to
     // (the hub keeps the ones it has), so one recorded before attaching, or whose push failed, reaches it too.
     let sentCapabilities: string | undefined;
-    const link = (): ReturnType<typeof attachedLink> => attachedLink(core);
+    const link = (): ReturnType<typeof attachedLink> => attachedLink(core, hubFetch);
     const pushCapabilities = (): void => {
       const l = link();
       if (!l) return;
@@ -505,7 +535,11 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     }, 60_000);
     refresh.unref();
     stopCapabilityRefresh = () => clearInterval(refresh);
+    // The home way first, so the stream opens on it at once; a slow hub address does not hold the start for long.
+    if (home) await Promise.race([home.start(), sleep(3_000)]);
+    if (stopping) return;
     jobClient = startJobClient({
+      fetch: hubFetch,
       onConnected: () => { pushCapabilities(); pushAllSites(); pushMcp(); },
       hubBase: base,
       token: deviceToken,
@@ -529,17 +563,19 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
       },
       // Design 6.10 at run time: every (re)connection greets the hub again; another minor version or a changed key refuses it.
       check: async () => {
-        const r = await linkCheck(core, base);
+        const r = await linkCheck(core, base, hubFetch);
         if (r.publicUrl !== undefined) hubPublic = r.publicUrl;
         return r.refusal;
       },
       // The job stream is the hub-health signal: down enters standalone mode, up ends it (and uploads the audit records).
       onState: (state, cause, refused) => {
         core.log.info(`hub job stream ${state}${cause ? ` (${cause})` : ""}`);
+        streamAtHome = state === "up" && home?.state === "up";
+        if (state === "up" && !streamAtHome) void home?.check();   // the hub may just have restarted: it needs a new key
         if (state === "down") fallback?.enter(cause ?? "the job stream to the hub is down", refused === true);
         else void fallback?.leave().catch((e: unknown) => core.log.warn(`uploading this PC's audit records to the hub failed (tried again on the next return): ${e instanceof Error ? e.message : String(e)}`));
       },
-      retryCapS: () => (fallback?.active ? STANDALONE_RETRY_S : undefined),
+      retryCapS: () => fallback?.retryCapS(),
       log: (m) => core.log.info(m),
     });
   }

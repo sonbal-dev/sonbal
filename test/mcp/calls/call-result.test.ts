@@ -66,8 +66,20 @@ describe("call_result", () => {
     await tick(50_000);
     const first = parsed(await call);
     const id = first.call_id as string;
-    const again = parsed(await r.toolset.call("call_result", { call_id: id }, r.ctx(s)));
-    expect(again).toMatchObject({ ok: false, cause: "still_running", call_id: id, tool: "slow" });
+    const asked = r.toolset.call("call_result", { call_id: id }, r.ctx(s));
+    await tick(20_000);
+    expect(parsed(await asked)).toMatchObject({ ok: false, cause: "still_running", call_id: id, tool: "slow" });
+  });
+
+  it("waits for a call that is about to end instead of answering still_running at once", async () => {
+    const r = await rig();
+    const s = session("c");
+    const call = r.toolset.call("slow", { ms: 60_000 }, r.ctx(s));
+    await tick(50_000);
+    const id = parsed(await call).call_id as string;
+    const asked = r.toolset.call("call_result", { call_id: id }, r.ctx(s));
+    await tick(11_000);
+    expect(parsed(await asked).ok).toBe(true);
   });
 
   it("returns the finished result as the call would have answered, and marks it delivered", async () => {

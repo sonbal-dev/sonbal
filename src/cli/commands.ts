@@ -415,7 +415,7 @@ const COMMANDS: Record<string, Command> = {
   },
 
   open: {
-    usage: "open [connector] [--account <profile>] [--no-open]", flags: { account: "value", "no-open": "bool" }, args: [0, 1],
+    usage: "open [connector | allow] [--account <profile>] [--no-open]", flags: { account: "value", "no-open": "bool" }, args: [0, 1],
     async run(p, io) {
       const r = (await viaDaemon(io, "admin-link", { ...(p.args[0] ? { connector: p.args[0] } : {}), ...(flag(p, "account") ? { account: flag(p, "account") } : {}) })) as { url: string };
       if (p.flags.has("json") || p.flags.has("no-open")) {
@@ -1313,6 +1313,8 @@ function hubStatusText(r: HubStatus): string {
     `Hub: ${r.hub}${r.hub_version ? ` (version ${r.hub_version}${r.hub_build ? `, build ${r.hub_build}` : ""})` : r.hub_version_note ? ` (version unknown: ${r.hub_version_note})` : ""}`,
     ...(r.node_id ? [`Node: ${r.node_id}`] : []),
     `Link: ${r.link ?? "unknown"}; last signal ${r.last_signal ? when(r.last_signal) : "none yet"}`,
+    ...(r.way === undefined || r.way === "off" ? [] : [r.way === "up" ? `Way: home network, encrypted (${r.home_address})`
+      : `Way: the hub's address${r.way === "no address" ? " (the hub names no home address in server.lan_hosts, or it is older than this PC)" : " (the home network does not reach it now)"}`]),
     `Tool calls relayed to the hub since this daemon started: ${r.relayed}`,
   ];
   if (r.state === "standalone") lines.push(`Standalone since ${r.standalone_since ? when(r.standalone_since) : "unknown"}; cause: ${r.cause ?? "unknown"}`);

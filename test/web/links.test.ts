@@ -34,6 +34,16 @@ describe("shortenLinks", () => {
     expect(shortenLinks(code, "short").markdown).toBe(code);
   });
 
+  it("short: a link that leads nowhere is its text; one that says what it opens, or a place in the page, stays", () => {
+    const md = '-   [공유하기](javascript:void\\(0\\); "새창열기")\n[1개월](#none) [위로](#) [끝](javascript:;)\n[보기](javascript:fnView\\(123\\)) [절](#s1) ![그림](#)';
+    expect(shortenLinks(md, "short").markdown).toBe("-   공유하기\n1개월 위로 끝\n[보기](javascript:fnView\\(123\\)) [절](#s1) ![그림](#)");
+  });
+
+  it("short: an address that only passes a visitor on is where it goes", () => {
+    const md = "[a](https://www.youtube.com/redirect?event=v&redir_token=QVB&q=https%3A%2F%2Fex.test%2Fa%3Fb%3D1&v=x) [b](https://www.google.com/url?q=https://ex.test/b&sa=D) [c](https://www.youtube.com/redirect?q=nothing) [d](https://ex.test/redirect?q=https%3A%2F%2Fother.test)";
+    expect(shortenLinks(md, "short").markdown).toBe("[a](https://ex.test/a?b=1) [b](https://ex.test/b) [c](https://www.youtube.com/redirect?q=nothing) [d](https://ex.test/redirect?q=https%3A%2F%2Fother.test)");
+  });
+
   it("an address that does not decode cleanly, or a non-http link, is kept as written", () => {
     const md = "[x](https://ex.test/%E0%A4%A) [m](mailto:a@b.test) [h](#section)";
     expect(shortenLinks(md, "short").markdown).toBe(md);

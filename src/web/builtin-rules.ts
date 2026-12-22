@@ -39,7 +39,7 @@ match:
   hosts: [docs.google.com]
   paths: ["/spreadsheets/**"]
 browser:
-  recipes: 'Read a sheet as CSV with sonbal.fetchFile(".../export?format=csv&gid=<gid>") in browser_run on the signed-in tab (a fetch() in the page fails: the export redirects to another host), not the gviz address (gviz guesses column types and can leave cells empty).'
+  recipes: 'browser_read gives the open sheet as CSV. In browser_run type into cells with sonbal.keys({text, mode: "text"}): page.keyboard.type loses Hangul there. Another sheet, or as a file: sonbal.fetchFile(".../export?format=csv&gid=<gid>") in browser_run on the signed-in tab (a fetch() in the page fails: the export redirects to another host), not the gviz address (gviz guesses column types and can leave cells empty).'
 `,
   naver_finance: `id: naver_finance
 match:

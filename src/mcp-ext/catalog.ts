@@ -35,10 +35,16 @@ export function fingerprintOf(def: ConnectorDef): string {
   return createHash("sha256").update(JSON.stringify(canon(def))).digest("hex");
 }
 
+/** How often a server's own tools/list_changed may start a fetch. */
+export const NOTIFY_PACE_MS = 10_000;
+const sameList = (a: CatalogEntry, b: CatalogEntry): boolean =>
+  a.fingerprint === b.fingerprint && a.error === b.error && JSON.stringify(a.tools) === JSON.stringify(b.tools);
+
 export class McpCatalog extends EventEmitter {
   private entries: Record<string, CatalogEntry>;
   private confirmed: Record<string, string>;   // id -> the fingerprint the owner confirmed
   private readonly inflight = new Map<string, Promise<CatalogEntry>>();
+  private readonly queued = new Map<string, Promise<CatalogEntry>>();
   private readonly file: string;
   private readonly confirmFile: string;
 
@@ -49,7 +55,7 @@ export class McpCatalog extends EventEmitter {
     this.entries = readJson(this.file);
     this.confirmed = readJson(this.confirmFile);
     core.registry.on("changed", () => this.sync());
-    core.mcp.on("tools_changed", (id: string) => { void this.refresh(id); });
+    core.mcp.on("tools_changed", (id: string) => this.serverChanged(id));
     // A list that failed (a key not registered yet, a server that would not start) is fetched again when keys change
     // or the confirm policy does.
     const retry = (): void => {
@@ -78,7 +84,25 @@ export class McpCatalog extends EventEmitter {
     }
   }
 
-  stop(): void { clearInterval(this.timer); }
+  stop(): void {
+    clearInterval(this.timer);
+    for (const t of this.paced.values()) clearTimeout(t);
+    this.paced.clear();
+  }
+
+  /** A server's own "my tools changed": at most one fetch per NOTIFY_PACE_MS, so one that says it at every list does not loop. */
+  private serverChanged(id: string): void {
+    if (this.paced.has(id)) { this.again.add(id); return; }
+    void this.refresh(id).catch(() => undefined);
+    const t = setTimeout(() => {
+      this.paced.delete(id);
+      if (this.again.delete(id)) this.serverChanged(id);
+    }, NOTIFY_PACE_MS);
+    t.unref?.();
+    this.paced.set(id, t);
+  }
+  private readonly paced = new Map<string, NodeJS.Timeout>();
+  private readonly again = new Set<string>();
 
   get(id: string): CatalogEntry | undefined { return this.entries[id]; }
   all(): CatalogEntry[] { return Object.values(this.entries); }
@@ -99,7 +123,14 @@ export class McpCatalog extends EventEmitter {
   /** Fetches `id`'s tool list (starting the server when it is not running) and stores it; a failure is stored as the entry's error. */
   refresh(id: string): Promise<CatalogEntry> {
     const running = this.inflight.get(id);
-    if (running) return running.then(() => this.refresh(id));   // a change during a fetch gets its own fetch after it
+    if (running) {   // a change during a fetch gets its own fetch after it; one is enough for every change until it starts
+      let next = this.queued.get(id);
+      if (next === undefined) {
+        const go = (): Promise<CatalogEntry> => { this.queued.delete(id); return this.refresh(id); };
+        this.queued.set(id, next = running.then(go, go));
+      }
+      return next;
+    }
     const job = this.fetch(id).finally(() => this.inflight.delete(id));
     this.inflight.set(id, job);
     return job;
@@ -125,6 +156,14 @@ export class McpCatalog extends EventEmitter {
       }
     }
     if (this.def(id) === undefined) return entry;   // removed while fetching
+    // The same list again (or the same failure) is no change: telling it would rebuild every session's tool list.
+    const had = this.entries[id];
+    if (had !== undefined && sameList(had, entry)) {
+      had.fetched_at = entry.fetched_at;
+      if (entry.failures !== undefined) had.failures = entry.failures;
+      this.save();
+      return had;
+    }
     this.entries[id] = entry;
     this.save();
     this.emit("changed", id);

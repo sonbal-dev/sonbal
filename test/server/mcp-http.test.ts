@@ -503,6 +503,29 @@ describe("remote MCP endpoint: trade approvals (decision 20)", () => {
     await plain.client.close();
   });
 
+  // Through a tunnel that holds the headers until the body starts, an attached PC's standalone stream never opened: it
+  // gave up after 5 s, and no tools/list_changed reached it (2026-12-22).
+  it("the standalone GET stream starts with a comment at once", async () => {
+    const h = await hub();
+    const t = h.token("PC");
+    const s = await h.raw("POST", {
+      headers: { authorization: `Bearer ${t.access}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "raw", version: "0" } } }),
+    });
+    const id = String(s.headers["mcp-session-id"]);
+    await onSession(h, t.access, id, { jsonrpc: "2.0", method: "notifications/initialized" });
+    const first = await new Promise<string>((resolve, reject) => {
+      const q = request({
+        host: "127.0.0.1", port: h.port, method: "GET", path: "/mcp",
+        headers: { host: `127.0.0.1:${h.port}`, authorization: `Bearer ${t.access}`, accept: "text/event-stream", "mcp-session-id": id, "mcp-protocol-version": LATEST_PROTOCOL_VERSION },
+      }, (res) => { res.once("data", (c: Buffer) => { resolve(c.toString("utf8")); q.destroy(); }); });
+      q.on("error", reject);
+      q.setTimeout(3000, () => reject(new Error("nothing came within 3 s")));
+      q.end();
+    });
+    expect(first).toBe(": open\n\n");
+  });
+
   it("the in-chat question travels on the tool call's own response stream, so a client without a GET stream hears it", async () => {
     const h = await hub({ core: trading });
     const t = h.token("Claude Code");

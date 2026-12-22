@@ -7,13 +7,24 @@ export interface CatalogHit { entry: CatalogEntry; score: number }
 
 const norm = (s: string): string => s.toLowerCase();
 
+/** An entry's texts in lower case, kept with it: a search goes over thousands of entries that do not change. */
+interface Lowered { name: string; id: string; path: string; group: string; fields: string }
+const lower = new WeakMap<CatalogEntry, Lowered>();
+function lowered(e: CatalogEntry): Lowered {
+  let l = lower.get(e);
+  if (l === undefined) {
+    l = { name: norm(e.name), id: norm(e.id), path: norm(e.path), group: norm(e.group), fields: norm(Object.entries(e.fields).map(([k, v]) => `${k} ${v}`).join(" ")) };
+    lower.set(e, l);
+  }
+  return l;
+}
+
 export function searchCatalog(entries: readonly CatalogEntry[], query: string): CatalogHit[] {
   const qs = norm(query).split(/[\s,]+/).filter(Boolean);
   if (qs.length === 0) return [];
   const hits: CatalogHit[] = [];
   for (const e of entries) {
-    const name = norm(e.name), id = norm(e.id), path = norm(e.path), group = norm(e.group);
-    const fields = norm(Object.entries(e.fields).map(([k, v]) => `${k} ${v}`).join(" "));
+    const { name, id, path, group, fields } = lowered(e);
     let score = 0;
     let all = true;
     for (const q of qs) {

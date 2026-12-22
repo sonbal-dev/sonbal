@@ -377,7 +377,14 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
     return out;
   };
 
-  const most = (table: boolean): number => largest(rest.length, (n) => dumps(build(n, table)).length <= limit);
+  // No answer holds more items than fit by their values alone: without this bound each try serialized the whole rest.
+  let room = 0;
+  for (let used = 0; room < rest.length; room++) {
+    const item = isDict ? (rest[room] as [string, unknown])[1] : rest[room];
+    used += item === undefined ? 0 : tabular ? dumps(Object.values(item as Obj)).length : dumps(item).length;
+    if (used > limit) break;
+  }
+  const most = (table: boolean): number => largest(room, (n) => dumps(build(n, table)).length <= limit);
 
   let useTable = tabular && fmt === "table";
   let n = most(useTable);
@@ -443,7 +450,7 @@ function renderText(env: Envelope, text: string, limit: number, offset: number, 
       };
     return out;
   };
-  return dumps(build(largest(text.length, (k) => dumps(build(k)).length <= limit)));
+  return dumps(build(largest(Math.min(text.length, limit), (k) => dumps(build(k)).length <= limit)));
 }
 
 /**
@@ -493,11 +500,11 @@ function renderChars(env: Envelope, text: string, limit: number, offset: number)
   const fits = (start: number, end: number): boolean => dumps(build(start, end)).length <= limit;
 
   if (past) {
-    let start = total - largest(total, (n) => fits(total - n, total));
+    let start = total - largest(Math.min(total, limit), (n) => fits(total - n, total));
     if (start > 0 && start < total && isLow(text.charCodeAt(start))) start++;
     return dumps(build(start, total));
   }
-  const room = total - offset;
+  const room = Math.min(total - offset, limit);   // a character takes at least one of the answer's
   let end = offset + largest(room, (n) => fits(offset, offset + n));
   if (end < total && end > offset && isHigh(text.charCodeAt(end - 1))) end--;
   if (end === offset && offset < total) end = Math.min(total, offset + (isHigh(text.charCodeAt(offset)) ? 2 : 1));   // always move on

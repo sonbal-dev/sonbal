@@ -38,6 +38,15 @@ export function loadMap(dir = mapDir()): MapSource[] {
 
 const norm = (s: string): string => s.toLowerCase();
 
+/** An entry's texts in lower case, kept with it (the map is loaded once). */
+interface Lowered { name: string; id: string; provider: string; cats: string; about: string }
+const lower = new WeakMap<MapEntry, Lowered>();
+function lowered(e: MapEntry): Lowered {
+  let l = lower.get(e);
+  if (l === undefined) lower.set(e, l = { name: norm(e.name), id: norm(e.id), provider: norm(e.provider), cats: norm(e.categories.join(" ")), about: norm(e.about) });
+  return l;
+}
+
 /**
  * Map entries where every query word appears (name, id, provider, categories, about); `skip` drops providers that
  * already have a connector (their registrable domains).
@@ -49,7 +58,7 @@ export function searchMap(query: string, skip: ReadonlySet<string> = new Set(), 
   for (const source of sources) {
     for (const e of source.apis) {
       if (skip.has(norm(e.provider))) continue;
-      const name = norm(e.name), id = norm(e.id), provider = norm(e.provider), cats = norm(e.categories.join(" ")), about = norm(e.about);
+      const { name, id, provider, cats, about } = lowered(e);
       let score = 0;
       let all = true;
       for (const q of qs) {

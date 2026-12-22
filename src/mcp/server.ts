@@ -1,6 +1,7 @@
 // One low-level MCP Server per session: tools/list and tools/call go to the toolset, and the client hears
 // tools/list_changed only when the tools it can see (names or definitions) really changed.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { BRAND } from "../brand.js";
@@ -20,6 +21,14 @@ function stable(v: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(v).sort()) out[k] = stable((v as Record<string, unknown>)[k]);
   return out;
+}
+
+/** A short digest of one definition, kept with the object: sessions share definitions, and each keeps its own fingerprint. */
+const digests = new WeakMap<object, string>();
+function digestOf(tool: object): string {
+  let d = digests.get(tool);
+  if (d === undefined) digests.set(tool, d = createHash("sha256").update(JSON.stringify(stable(tool))).digest("base64"));
+  return d;
 }
 
 /**
@@ -108,7 +117,7 @@ export function createMcpServer(core: Core, toolset: Toolset, session: Session, 
   // What the client sees of the tools: names and whole definitions (a tool that gains arguments under the same name,
   // e.g. all and max_pages after connector_add adds paginate, must be listed again too).
   const fingerprint = (tools: ReturnType<Toolset["list"]>): string =>
-    JSON.stringify([...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map(stable));
+    [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map(digestOf).join();
   const current = (): string => fingerprint(toolset.list(session));
   let shown = current();         // the tools the client last saw (or would see on its first list)
   let initialized = false;

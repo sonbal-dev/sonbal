@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.14 (2026-12-22)
+
+- A hub with many open sessions no longer stops for seconds to minutes when something changes (a PC connects, a token is renewed). Every session built the whole tool list again, and an external MCP server's tools were built again for each of its tools. While it was stopped, attached PCs timed out and reconnected, which was a change again. The definitions are now built once per change and shared (64 sessions, 265 tools: 12 s to 0.04 s).
+- Signals that repeat themselves no longer cost work: a PC that sends the MCP list the hub already has, an external MCP server whose list comes back the same, and settings that did not change are not announced again. A server that keeps saying its tools changed is asked at most once every 10 seconds.
+- Faster: connector lookups, `find` with words, large answers (only the part that fits is serialized), opening a session, and audit searches by connector, effect or date.
+- Attached PCs hear the hub's own messages again (a changed tool list). Their notification stream never opened through a tunnel that waits for the first bytes: each session gave up on it after 5 seconds.
+
 ## 0.1.13 (2026-12-21)
 
 - New version notice: a hub or a standalone PC asks GitHub for the latest public release when it is used, at most once a day, and a tool answer carries one line a day when a newer release is out (and, on a hub, names attached PCs older than it). `status` shows it. `updates.check: false` turns the request off. An attached PC reports its version to the hub.

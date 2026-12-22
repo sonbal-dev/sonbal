@@ -37,6 +37,18 @@ export function normalizePath(path: string): string {
 
 // Compile a wildcard pattern (star matches any characters, slash included) into an anchored matcher.
 export function wildcard(pattern: string): RegExp {
+  let re = compiled.get(pattern);
+  if (re === undefined) {
+    if (compiled.size >= COMPILED_MAX) compiled.clear();
+    compiled.set(pattern, re = compileWildcard(pattern));
+  }
+  return re;
+}
+/** Patterns come from definitions and are matched many times a call; a matcher without the g flag keeps no state. */
+const compiled = new Map<string, RegExp>();
+const COMPILED_MAX = 2000;
+
+function compileWildcard(pattern: string): RegExp {
   const esc = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp("^" + pattern.split("*").map(esc).join(".*") + "$", "s");
 }

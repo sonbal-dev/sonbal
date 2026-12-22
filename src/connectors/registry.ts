@@ -101,6 +101,7 @@ export class Registry extends EventEmitter {
   private signature?: string;
   private watcher?: FSWatcher;
   private timer?: NodeJS.Timeout;
+  private active?: { builtins: unknown; users: unknown; disabled: unknown; list: LoadedConnector[]; byId: Map<string, LoadedConnector> };
   private exposure: Array<{ name: string; id: string; tool: string }> = [];
   private clashes: LoadError[] = [];
   private watchErr?: LoadError;
@@ -200,7 +201,7 @@ export class Registry extends EventEmitter {
   }
 
   get(id: string): LoadedConnector | undefined {
-    return this.list().find((c) => c.def.id === id);
+    return this.activeNow().byId.get(id);
   }
 
   /** The user's own definitions that loaded (including an override of a built-in one), with the file each came from. */
@@ -210,9 +211,21 @@ export class Registry extends EventEmitter {
 
   /** Active connectors: the user definition wins over the built-in one; disabled ids are left out. */
   list(): LoadedConnector[] {
-    const off = new Set(this.o.config.get().connectors.disabled);
+    return [...this.activeNow().list];   // a copy: callers sort it
+  }
+
+  /** list() and get(), worked out again only when the definitions or connectors.disabled changed (get runs many times a call). */
+  private activeNow(): { list: LoadedConnector[]; byId: Map<string, LoadedConnector> } {
+    const disabled = this.o.config.get().connectors.disabled;
+    const a = this.active;
+    if (a !== undefined && a.builtins === this.builtins && a.users === this.users && a.disabled === disabled) return a;
+    const off = new Set(disabled);
     const all = new Map<string, LoadedConnector>([...this.builtins, ...this.users]);
-    return [...all.values()].filter((c) => !off.has(c.def.id)).sort((a, b) => a.def.id.localeCompare(b.def.id));
+    const list = [...all.values()].filter((c) => !off.has(c.def.id)).sort((x, y) => x.def.id.localeCompare(y.def.id));
+    const byId = new Map<string, LoadedConnector>();
+    for (const c of list) if (!byId.has(c.def.id)) byId.set(c.def.id, c);
+    this.active = { builtins: this.builtins, users: this.users, disabled, list, byId };
+    return this.active;
   }
 
   /** Connectors switched off in the config (connectors.disabled) that exist, so an agent can still be told about them. */
@@ -336,6 +349,7 @@ export class Registry extends EventEmitter {
     if (hasFile) { rmSync(file, { force: true }); rmSync(catalogFileOf(file), { force: true }); }
     if (hasDir) rmSync(dir, { recursive: true, force: true });
     this.users.delete(id);
+    this.active = undefined;
     this.load();
     const back = this.builtins.has(id) ? ` The built-in ${id} is active again.` : "";
     return { ok: true, message: `Removed connector ${id}.${back}` };

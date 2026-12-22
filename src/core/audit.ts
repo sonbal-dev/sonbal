@@ -483,12 +483,17 @@ export class AuditLog {
     const limit = q.limit ?? 50;
     const text = q.text?.toLowerCase();
     const out: AuditRecord[] = [];
+    // Two days of room for time zones: a file is named by its local day.
+    const from = q.since !== undefined && Number.isFinite(Date.parse(q.since)) ? new Date(Date.parse(q.since) - 2 * DAY_MS).toISOString().slice(0, 10) : undefined;
+    // Parsing is most of the cost: a line without the connector's or the effect's own field text is not parsed.
+    const needs = [...(q.connector ? [`"connector":${JSON.stringify(q.connector)}`] : []), ...(q.effect ? [`"effect":${JSON.stringify(q.effect)}`] : [])];
     for (const name of await this.dayFiles()) {
-      if (out.length >= limit) break;
+      if (out.length >= limit || (from !== undefined && name.slice(0, 10) < from)) break;
       // A day file is in write order, and records a PC uploaded come later than their time: newest first by ts.
       const day: AuditRecord[] = [];
       for (const line of (await readFile(join(this.p.audit, name), "utf8")).split("\n")) {
         if (!line) continue;
+        if (needs.some((n) => !line.includes(n))) continue;
         if (text && !line.toLowerCase().includes(text)) continue;
         let rec: AuditRecord;
         try {

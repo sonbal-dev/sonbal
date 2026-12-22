@@ -277,7 +277,7 @@ export function createMcpSessions(o: McpSessionsOptions): McpSessions {
       });
     });
     if (counted) void o.track(done).catch(() => {});
-    if (counted) openStreamAtOnce(res);
+    openStreamAtOnce(res);   // the standalone GET stream too: it may have nothing to say for minutes
     await e.transport.handleRequest(req, res, body);
   }
 

@@ -93,6 +93,27 @@ describe("McpCatalog", () => {
     expect(changed).toBeGreaterThan(0);
   }, 40_000);
 
+  it("the same list again is no change, and a burst of list_changed starts one fetch", async () => {
+    const c = await core();
+    c.registry.add("fx", fixtureDef("fx"));
+    await waitFor(() => (c.mcpCatalog.get("fx")?.tools.length ?? 0) > 0, 20_000);
+    let changed = 0; c.registry.on("changed", () => changed++);
+    const entry = c.mcpCatalog.get("fx");
+    await c.mcpCatalog.refresh("fx");
+    expect(changed).toBe(0);
+    expect(c.mcpCatalog.get("fx")).toBe(entry);
+
+    let fetches = 0;
+    const list = c.mcp.listTools.bind(c.mcp);
+    c.mcp.listTools = (async (...a: Parameters<typeof list>) => { fetches++; return list(...a); }) as typeof c.mcp.listTools;
+    for (let i = 0; i < 20; i++) c.mcp.emit("tools_changed", "fx");
+    await c.mcpCatalog.refresh("fx");   // waits for the fetch above, then asks once more
+    expect(fetches).toBe(2);
+    const all = [c.mcpCatalog.refresh("fx"), ...Array.from({ length: 10 }, () => c.mcpCatalog.refresh("fx"))];
+    await Promise.all(all);
+    expect(fetches).toBe(4);   // the running one, and one for the ten that came during it
+  }, 40_000);
+
   it("drops the entry of a removed connector", async () => {
     const c = await core();
     c.registry.add("fx", fixtureDef("fx"));

@@ -76,6 +76,9 @@ export class HubMcp {
   /** Stores a PC's catalog (the route checks its size); the hub's tool list follows. */
   setCatalog(nodeId: string, raw: unknown): HubCatalog {
     const c = parseCatalog(raw);
+    const had = Object.hasOwn(this.catalogs, nodeId) ? this.catalogs[nodeId] : undefined;
+    // A PC sends its list at every connect: the same one again is no change (it would rebuild every session's tool list).
+    if (had !== undefined && JSON.stringify(had) === JSON.stringify(c)) return had;
     this.catalogs[nodeId] = c;
     this.save();
     this.core.registry.exposureChanged();

@@ -65,6 +65,15 @@ describe("hub: external MCP servers of attached PCs", () => {
     expect(again.tools().map((t) => t.name).sort()).toEqual(["notes_search", "notes_send_order"]);
   }, 30_000);
 
+  it("a PC that sends the same catalog again (every connect does) changes nothing", async () => {
+    const w = await world([{ id: "a", name: "Desk", online: true }]);
+    let changed = 0; w.c.core.registry.on("changed", () => changed++);
+    w.hub.setCatalog("a", catalog());
+    expect(changed).toBe(0);
+    w.hub.setCatalog("a", { ...(catalog() as object), servers: [] });
+    expect(changed).toBe(1);
+  }, 30_000);
+
   it("runs on the PC; find names the PC; describe shows the schema", async () => {
     const w = await world([{ id: "a", name: "Desk", online: true }]);
     expect(env(await w.c.call("notes_search", { q: "x" }))).toMatchObject({ ok: true, data: "answer from Desk", source: "mcp:notes@Desk" });

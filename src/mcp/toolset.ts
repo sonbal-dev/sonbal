@@ -402,6 +402,10 @@ export class Toolset extends EventEmitter {
   private readonly specs = new Map<string, ToolSpec>();
   /** Calls a minute of scoped personal tokens (design 2026-12-20-token-scope). */
   private readonly scopeCalls = new CallCounter();
+  /** The tool definitions that are the same for every session, by exposure; built once per "changed" (see emit). */
+  private readonly built = new Map<Config["tools"]["exposure"], { specs: Map<string, Tool>; connectors: Tool[] }>();
+  /** The same for attached PCs' MCP tools, by name and description (which names the PC). */
+  private readonly builtRemote = new Map<string, Tool>();
   private readonly viewKeys = new Map<string, string[]>();   // view option names each registered tool accepts
   /** Every top-level call goes through it: the answer budget, still_running, late results and progress. */
   readonly calls: CallTracker;
@@ -455,6 +459,12 @@ export class Toolset extends EventEmitter {
   }
 
   /** Core tools, then the connector tools that config.tools.exposure shows. Hidden tools still run via call/run. */
+  /** The shared definitions are dropped before any session hears of the change, so each lists afresh. */
+  override emit(event: string | symbol, ...args: unknown[]): boolean {
+    if (event === "changed") { this.built.clear(); this.builtRemote.clear(); }
+    return super.emit(event, ...args);
+  }
+
   list(session: Session): Tool[] {
     // A scoped token sees the tools it may call (and batch, use, sequence), whatever tools.exposure hides.
     const scope = session.scope?.get();
@@ -465,15 +475,20 @@ export class Toolset extends EventEmitter {
     return this.listAs(session, this.core.config.get().tools.exposure);
   }
 
-  private listAs(session: Session, exposure: Config["tools"]["exposure"]): Tool[] {
-    const tools: Tool[] = [...this.specs.values()].filter((s) => exposure === "all" || s.listed === undefined || s.listed(this.core, session))
-      .map((s) => {
-        const tool = this.describe(s.name, s.describeMore ? `${s.description}${s.describeMore(this.core)}` : s.description, s.input, s.readOnly);
-        return s.alwaysLoad ? { ...tool, _meta: { ...(tool._meta ?? {}), [ALWAYS_LOAD_META]: true } } : tool;
-      });
+  /**
+   * Every session listens for "changed" and compares its list, so on a hub with many sessions one renewed token would
+   * otherwise build every definition once per session (seconds in which nothing else runs).
+   */
+  private sharedTools(exposure: Config["tools"]["exposure"]): { specs: Map<string, Tool>; connectors: Tool[] } {
+    const have = this.built.get(exposure);
+    if (have) return have;
+    const specs = new Map([...this.specs.values()].map((s) => {
+      const tool = this.describe(s.name, s.describeMore ? `${s.description}${s.describeMore(this.core)}` : s.description, s.input, s.readOnly);
+      return [s.name, s.alwaysLoad ? { ...tool, _meta: { ...(tool._meta ?? {}), [ALWAYS_LOAD_META]: true } } : tool] as const;
+    }));
+    const tools: Tool[] = [];
     const { registry } = this.core;
-    if (exposure === "core") return tools;
-    for (const e of registry.exposedTools()) {
+    if (exposure !== "core") for (const e of registry.exposedTools()) {
       if (this.specs.has(e.name)) continue;
       if (exposure === "auto" && !registry.usable(e.id)) continue;
       const t = this.connectorTarget(e.name, e.id, e.tool);
@@ -483,13 +498,29 @@ export class Toolset extends EventEmitter {
       if (mcp !== undefined && !mcp.listed && exposure !== "all") continue;
       tools.push(t.schema !== undefined ? this.describeSchema(e.name, t.description, t.schema, listedInput(t.input), t.readOnly) : this.describe(e.name, t.description, listedInput(t.input), t.readOnly));
     }
+    const made = { specs, connectors: tools };
+    this.built.set(exposure, made);
+    return made;
+  }
+
+  private listAs(session: Session, exposure: Config["tools"]["exposure"]): Tool[] {
+    const shared = this.sharedTools(exposure);
+    const tools: Tool[] = [...this.specs.values()].filter((s) => exposure === "all" || s.listed === undefined || s.listed(this.core, session))
+      .map((s) => shared.specs.get(s.name)!);
+    if (exposure === "core") return tools;
+    tools.push(...shared.connectors);
     // A hub: the listed tools of attached PCs' MCP servers (one entry per name; a hub-local one of that name wins).
     const seen = new Set(tools.map((x) => x.name));
     for (const r of this.core.hubMcp?.tools(session.info) ?? []) {
       if (seen.has(r.name) || (!r.listed && exposure !== "all")) continue;
       seen.add(r.name);
-      const t = this.remoteTarget(r.name)!;
-      tools.push(this.describeSchema(r.name, t.description, t.schema!, listedInput(t.input), t.readOnly));
+      const key = `${r.name}\n${r.description}`;
+      let tool = this.builtRemote.get(key);
+      if (tool === undefined) {
+        const t = this.remoteTarget(r.name)!;
+        this.builtRemote.set(key, tool = this.describeSchema(r.name, t.description, t.schema!, listedInput(t.input), t.readOnly));
+      }
+      tools.push(tool);
     }
     return tools;
   }

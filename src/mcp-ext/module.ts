@@ -7,7 +7,7 @@ import type { ConnectorDef } from "../connectors/schema.js";
 import { wildcard } from "../core/effects.js";
 import type { Core } from "../core/index.js";
 import { type Effect, SonbalError } from "../core/types.js";
-import type { CatalogTool } from "./catalog.js";
+import type { CatalogEntry, CatalogTool } from "./catalog.js";
 
 export const MCP_NAME_MAX = 64;
 
@@ -31,10 +31,15 @@ export interface McpToolInfo { connector: string; tool: string; schema: object; 
 
 /** The module of `def`; `core()` is read when its tools are, so it can be made before the core exists. */
 export function mcpModule(def: ConnectorDef, core: () => Core | undefined): ConnectorModule {
+  // The registry and the toolset read `tools` once per tool, so the list is kept until the catalog has a new entry (a
+  // fetch replaces the entry, it never edits one). Building it on every read stalled a hub for minutes (2026-12-22).
+  let builtFrom: CatalogEntry | undefined;
+  let built: NonNullable<ConnectorModule["tools"]> = {};
   return {
     get tools() {
       const c = core();
       const entry = c?.mcpCatalog?.get(def.id);
+      if (entry !== undefined && entry === builtFrom) return built;
       const out: NonNullable<ConnectorModule["tools"]> = {};
       for (const t of entry?.tools ?? []) {
         if (toolMatches(def.exclude, t.name)) continue;
@@ -46,6 +51,8 @@ export function mcpModule(def: ConnectorDef, core: () => Core | undefined): Conn
           handler: async () => { throw new SonbalError("plugin_error", `${def.id}_${short} runs through the toolset: call use("${def.id}_${short}", args)`); },
         };
       }
+      builtFrom = entry;
+      built = out;
       return out;
     },
   };

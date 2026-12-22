@@ -8,7 +8,19 @@ import type { ToolSpec } from "../toolset.js";
 
 const MAX_RESULTS = 20;
 
-const words = (s: string | undefined): string[] => (s ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const split = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** The words of a text, kept: every search goes over the same names and descriptions. Callers do not change the array. */
+const known = new Map<string, string[]>();
+const KNOWN_MAX = 5000;
+function words(s: string | undefined): string[] {
+  if (s === undefined || s === "") return [];
+  let w = known.get(s);
+  if (w === undefined) {
+    if (known.size >= KNOWN_MAX) known.clear();
+    known.set(s, w = split(s));
+  }
+  return w;
+}
 /** A query word matches a word of the text when equal, or as a prefix of three or more characters. */
 const hit = (q: string, text: string[]): boolean => text.some((w) => w === q || (q.length >= 3 && w.startsWith(q)));
 
@@ -70,7 +82,7 @@ export function findTool(core: Core): ToolSpec {
     },
     auditArgs: ["query", "kind", "category"],
     async handler(a, t) {
-      const query = words(String(a.query));
+      const query = split(String(a.query));
       const kind = a.kind as "connector" | "tool" | "api" | "map" | undefined;
       const only = typeof a.category === "string" && a.category !== "" ? a.category : undefined;
       if (query.length === 0 && kind !== "tool" && kind !== "api" && kind !== "map") return listAll(core, only);

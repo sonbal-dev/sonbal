@@ -57,9 +57,17 @@ export function buildMirror(core: Core): Mirror {
   return m;
 }
 
+/** What the last broadcast said, without its time: a change that leaves the copy as it was is not sent again. */
+const lastBroadcast = new WeakMap<Core, string>();
+const contentOf = (m: Mirror): string => JSON.stringify({ ...m, at: "" });
+
 /** Sends the copy to one PC that just connected. A failure is logged; the PC keeps what it has. */
 export function sendMirrorTo(core: Core, send: (event: "mirror", data: unknown) => void): void {
-  try { send("mirror", buildMirror(core)); } catch (e) { core.log.warn(`hub settings could not be sent to a PC: ${e instanceof Error ? e.message : String(e)}`); }
+  try {
+    const m = buildMirror(core);
+    if (contentOf(m) !== lastBroadcast.get(core)) lastBroadcast.delete(core);   // this PC has another copy than the others: the next one goes to all
+    send("mirror", m);
+  } catch (e) { core.log.warn(`hub settings could not be sent to a PC: ${e instanceof Error ? e.message : String(e)}`); }
 }
 
 /** Sends the copy to every connected PC after config, connector, trade-settings or lock changes (debounced). Returns the stop function. */
@@ -69,7 +77,12 @@ export function startMirrorBroadcast(core: Core, jobs: JobHub, timers: JobTimers
     cancel?.();
     cancel = timers.after(() => {
       cancel = undefined;
-      try { jobs.broadcast("mirror", buildMirror(core)); } catch (e) { core.log.warn(`hub settings could not be sent to PCs: ${e instanceof Error ? e.message : String(e)}`); }
+      try {
+        const m = buildMirror(core), content = contentOf(m);
+        if (content === lastBroadcast.get(core)) return;
+        jobs.broadcast("mirror", m);
+        lastBroadcast.set(core, content);
+      } catch (e) { core.log.warn(`hub settings could not be sent to PCs: ${e instanceof Error ? e.message : String(e)}`); }
     }, debounceMs);
   };
   core.config.on("change", schedule);

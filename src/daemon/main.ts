@@ -480,18 +480,22 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     };
     // The external MCP servers' catalog (design 7 section 7): at each connect, and 2 s after the list changes.
     let mcpTimer: NodeJS.Timeout | undefined;
-    const pushMcp = (): void => {
+    let sentMcp: string | undefined;   // what the hub has from this connection
+    const pushMcp = (onlyChanged = false): void => {
       const l = link();
       if (!l) return;
       const { catalog, dropped } = hubCatalog(core);
       notSentToHub.ids = dropped;
       if (dropped.length) core.log.warn(`MCP servers not sent to the hub (catalog too large): ${dropped.join(", ")}`);
-      void pushMcpCatalog(l, catalog).catch((e: unknown) => core.log.warn(`telling the hub this PC's MCP servers failed (tried again at the next change or connect): ${errorText(e)}`));
+      const text = JSON.stringify(catalog);
+      if (onlyChanged && text === sentMcp) return;
+      sentMcp = undefined;
+      void pushMcpCatalog(l, catalog).then(() => { sentMcp = text; }, (e: unknown) => core.log.warn(`telling the hub this PC's MCP servers failed (tried again at the next change or connect): ${errorText(e)}`));
     };
     const mcpChanged = (): void => {
       if (jobClient?.state !== "up") return;
       if (mcpTimer) clearTimeout(mcpTimer);
-      mcpTimer = setTimeout(() => { mcpTimer = undefined; pushMcp(); pushCapabilities(); }, 2_000);
+      mcpTimer = setTimeout(() => { mcpTimer = undefined; pushMcp(true); if ([...pcCapabilities(core)].sort().join(",") !== sentCapabilities) pushCapabilities(); }, 2_000);
       mcpTimer.unref();
     };
     core.mcpCatalog.on("changed", mcpChanged);

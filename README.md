@@ -34,9 +34,14 @@ Sonbal은 AI가 **사용자 자신의** API 키, 로그인, 네트워크로 데�
 
 ## 문서
 
-자세한 문서는 영어로 되어 있습니다.
+한국어 안내서:
 
-- [AI 지침 파일(CLAUDE.md, AGENTS.md)에 넣을 내용](docs/ko/AGENT-INSTRUCTIONS.md) (한국어)
+- [웹 읽기와 브라우저 사용법](docs/ko/WEB-BROWSER.md): 확장 설치, 로그인, 허용 설정, 필터
+- [허브 설치와 연결 방법](docs/ko/HUB.md): 홈서버에 두고 휴대폰, claude.ai, 여러 PC에서 쓰기
+- [AI 지침 파일(CLAUDE.md, AGENTS.md)에 넣을 내용](docs/ko/AGENT-INSTRUCTIONS.md)
+
+자세한 설명서(영어):
+
 - [커넥터 목록과 키·로그인·주문·실시간](docs/connectors.md)
 - [웹 읽기와 브라우저 확장](docs/web-reading.md)
 - [브라우저 조작 도구](docs/browser-control.md)

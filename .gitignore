@@ -18,3 +18,7 @@ test/.cache/
 
 # Comparison test answers (may hold account data)
 bench/runs/
+
+# A hub set up from this checkout: its master key and tunnel token
+sonbal_master_key*
+/compose.yaml

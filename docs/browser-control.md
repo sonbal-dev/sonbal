@@ -48,7 +48,8 @@ Notes per tool:
   the Sonbal home, and their hash is checked before every use. `browser.engines.agent_browser: latest` runs the newest
   agent-browser instead (back to the pinned one when it does not start).
 - **`browser_shot`** says how its image pixels map to the page's CSS pixels (`css_px`), which is what `browser_input`
-  takes. A screenshot is never masked: it shows the screen as it is, passwords and personal text included.
+  takes. Keys and passwords on a screenshot are not masked: it shows the
+  screen as it is, except for the words your [context filter](web-reading.md#the-context-filter) leaves out.
 - **`browser_tabs`** also has `quiet on|off` (quiet mode for the session) and, on a hub, `use_node <name>`.
 - **Site rules** can carry a `browser` field ([Site rules](web-reading.md#site-rules)): `recipes` (tips the assistant
   gets once per session and host), `dialogs` (a policy for that site), `login` (how `browser_login` submits and judges

@@ -7,3 +7,5 @@ test
 docs
 *.md
 !README.md
+sonbal_master_key*
+compose.yaml

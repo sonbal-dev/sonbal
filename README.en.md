@@ -18,7 +18,7 @@ Your AI is smart, but it has no hands. It cannot see your brokerage account or o
 <table align="center">
   <tr>
     <td align="center" width="130"><b>62</b><br>services</td>
-    <td align="center" width="130"><b>31</b><br>keyless</td>
+    <td align="center" width="130"><b>27</b><br>keyless</td>
     <td align="center" width="130"><b>10</b><br>accounts</td>
     <td align="center" width="130"><b>$0</b><br>price</td>
   </tr>
@@ -69,17 +69,17 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 
 | You say | Sonbal |
 |---|---|
-| "Show the US 10-year yield this month" | fetches it from the US Treasury, with dates and source |
+| "Compare Bitcoin funding rates across exchanges" | asks Binance, Bybit, OKX and Hyperliquid at once |
 | "Read this PDF and list the deadlines" | turns PDF, DOCX, XLSX, HWP and HWPX into text |
 | "Pull the tables from this page" | opens pages that only fill in with scripts in a browser |
-| "Find flights and hotels for Tokyo next month" | searches several flight and hotel services together |
+| "What is the going price of this Seoul apartment?" | reads KB and Naver real estate together |
 
 **With your keys or sign-ins**
 
 | You say | Sonbal |
 |---|---|
 | "Add up all my accounts and show the allocation" | reads the balances of every broker and exchange you registered at once |
-| "Compare this apartment's last sale with today's asking prices" | reads the Korean government's sale records, KB and Naver real estate together |
+| "Find flights and hotels for Tokyo next month" | searches the flight and hotel services you signed in to together |
 | "Sign in and download last month's statement" | works in the Chrome you already use; the AI never sees the password |
 | "Buy ₩100,000 of bitcoin at ₩60 million" | prepares a limit order that goes out **only when you approve it** |
 

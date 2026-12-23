@@ -4,7 +4,7 @@
 //   src/admin/icons.ts                      what the pages serve (/favicon.svg, /favicon.ico, /apple-touch-icon.png)
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { icon, mark, ORANGE } from "../assets/brand/mark.mjs";
+import { icon, mark, CORAL } from "../assets/brand/mark.mjs";
 
 const root = new URL("../", import.meta.url);
 const browser = await chromium.launch({ channel: "chrome" });
@@ -47,5 +47,5 @@ export const TOUCH_ICON_PNG = "${p180.toString("base64")}";
 /** For an MCP client's list of servers: 48 px, base64. */
 export const ICON_48_PNG = "${p48.toString("base64")}";
 /** The figure alone, for a page's own header; its load takes the text's colour. */
-export const MARK_SVG = ${JSON.stringify(`<svg viewBox="0 0 64 64" aria-hidden="true">${mark(ORANGE, "currentColor")}</svg>`)};
+export const MARK_SVG = ${JSON.stringify(`<svg viewBox="0 0 64 64" aria-hidden="true">${mark(CORAL, "currentColor")}</svg>`)};
 `);

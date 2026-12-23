@@ -1,7 +1,8 @@
 // The mark: a small helper with hands and feet that carries a job bigger than itself. Drawn in a 64 x 64 box.
 // Everything that shows it (icons, the pages, the README pictures) takes it from here.
 // Flat colours only: it must hold without a gradient.
-export const ORANGE = "#FF5A2E", NAVY = "#1D2340", CREAM = "#FBF3E6";
+// A pale aqua to rest the eyes on, coral for the helper, a deep blue for what it carries.
+export const CORAL = "#FF7D5E", DEEP = "#24356F", MIST = "#DDF0EF";
 
 const box = (x, y, w, h, r) => `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
 export const LOAD = box(7, 4, 50, 20, 6.5);
@@ -23,5 +24,5 @@ export const small = (c, load = c) =>
 /** The app icon: the figure on the red tile. `scale`: its share of the tile; `radius` 0 where the system rounds the icon itself. */
 export const icon = ({ scale = 0.8, radius = 15, tiny = false } = {}) => {
   const at = +(32 - 32 * scale).toFixed(2);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64"${radius ? ` rx="${radius}"` : ""} fill="${CREAM}"/><g transform="translate(${at} ${at}) scale(${scale})">${(tiny ? small : mark)(ORANGE, NAVY)}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64"${radius ? ` rx="${radius}"` : ""} fill="${MIST}"/><g transform="translate(${at} ${at}) scale(${scale})">${(tiny ? small : mark)(CORAL, DEEP)}</g></svg>`;
 };

@@ -12,7 +12,7 @@ const pictures = await page.evaluate(() => {
   const trim = (cv) => { const w = cv.width, h = cv.height, d = cv.getContext("2d").getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 8) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const t = document.createElement("canvas"); t.width = x1 - x0 + 9; t.height = y1 - y0 + 9; t.getContext("2d").drawImage(cv, 4 - x0, 4 - y0); return t; };
   const views = { front: [0], "right-front": [45], right: [90], "right-back": [135], back: [180], "left-back": [225], left: [270], "left-front": [315], above: [25, 38], below: [-25, -32], top: [0, 90], bottom: [0, -90] };
   const sets = {
-    main: { main: figure(640, { ...MAIN, seed: 7 }) },
+    main: { main: figure(640, { ...MAIN, seed: 7 }), logo: logoPicture(640) },
     views: Object.fromEntries(Object.entries(views).map(([n, [yaw, pitch]]) => [n, of({ yaw, pitch })])),
     moves: Object.fromEntries(MOVES.map(([n, o]) => [n, of(o)])),
     helpers: Object.fromEntries(Object.entries(HELPERS).map(([n, h]) => [{ seek: "detective", keep: "guard", run0: "chart-runner", run1: "coin-pusher", run2: "paper-pilot" }[n], of({ ...h.o, shadow: false }, { suit: h.suit[0], light: h.suit[1], ...(h.scarf ? { scarf: h.scarf } : {}), ...h.more }, h.lines)])),

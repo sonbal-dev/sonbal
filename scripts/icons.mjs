@@ -6,9 +6,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { studio } from "../assets/brand/character/draw/studio.mjs";
 
 const root = new URL("../", import.meta.url), { page, close } = await studio();
-// What a tab or a toolbar shows (up to 32 px, and the SVG) is a face of its own; from 48 px it is the figure.
-const SIZES = [[16], [32], [48, { w: 2.4, zoom: 1.05 }], [64], [128, {}], [180, { radius: 0 }], [512, {}]];
-const [p16, p32, p48, p64, p128, p180, p512] = (await page.evaluate((l) => l.map(([n, o]) => (o ? iconPicture(n, o) : tinyIcon(n)).toDataURL("image/png")), SIZES)).map((u) => Buffer.from(u.split(",")[1], "base64"));
+// Up to 32 px the logo has a drawing of its own, in fewer shapes.
+const SIZES = [[16], [32], [48, { w: 2.7 }], [64, { w: 2.5 }], [128, {}], [180, { radius: 0 }], [512, {}]];
+const [p16, p32, p48, p64, p128, p180, p512] = (await page.evaluate((l) => l.map(([n, o]) => (o ? logoPicture(n, o) : logoSmall(n)).toDataURL("image/png")), SIZES)).map((u) => Buffer.from(u.split(",")[1], "base64"));
 await close();
 /** For whatever takes only an SVG: the 64 px picture in one. */
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><image width="64" height="64" href="data:image/png;base64,${p64.toString("base64")}"/></svg>`;

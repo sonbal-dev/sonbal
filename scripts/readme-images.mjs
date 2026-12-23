@@ -31,7 +31,7 @@ const A = await page.evaluate(() => {
   const three = (f, q = 0.86) => [7, 21, 40].map((seed) => f(seed).toDataURL("image/webp", q));
   return {
     hero: three((seed) => figure(900, { ...MAIN, seed, W: 1240, H: 1188, k: 6.6, ox: 224, oy: 330, scene: windowScene })),
-    face: three((seed) => figure(234, { ...MAIN, seed, k: 1.62, ox: 26, oy: 18 })),
+    face: three((seed) => logoPicture(240, { w: 2.3, seed })),
     ...Object.fromEntries(Object.keys(HELPERS).map((n) => [n, three((seed) => (n.startsWith("run") ? helperPicture(n, 2.2, seed, 2.2) : helperPicture(n, 3.4, seed, 1.9)))])),
   };
 });
@@ -60,8 +60,8 @@ const svg = (w, h, bg, css, body) =>
 const film = (name, x, y, w, h, extra = "") => `<g${extra}>${A[name].map((u, i) => `<image class="b b${i}" x="${x}" y="${y}" width="${w}" height="${h}" href="${u}"/>`).join("")}</g>`;
 const BOIL = `.b{animation:b .66s steps(1) infinite}.b1{animation-delay:-.44s}.b2{animation-delay:-.22s}@keyframes b{0%{opacity:1}33.4%,100%{opacity:0}}@media(prefers-reduced-motion:reduce){.b1,.b2{display:none}}`;
 function hero(t) {
-  return svg(1280, 600, MIST, BOIL, film("hero", 680, 22, 585, 560) + film("face", 56, 44, 78, 78)
-    + text("Sonbal", 146, 100, 42, "Title", INK)
+  return svg(1280, 600, MIST, BOIL, film("hero", 680, 22, 585, 560) + film("face", 60, 46, 76, 76)
+    + text("Sonbal", 152, 98, 42, "Title", INK)
     + t.h.map((l, i) => text(l, 64, 304 + i * 104, Math.min(94, 94 * 590 / width(t.h.reduce((a, b) => (width(a, 94, "Title") > width(b, 94, "Title") ? a : b)), 94, "Title")), "Title", INK)).join("")
     + t.s.map((l, i) => text(l, 70, 482 + i * 42, 28, "Medium", DIM)).join(""));
 }

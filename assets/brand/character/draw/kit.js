@@ -9,27 +9,13 @@ function helperPicture(name, k, seed, w = STYLE.w) {
   return figure(100, { c: { ...PALETTE, suit: h.suit[0], light: h.suit[1], ...(h.scarf ? { scarf: h.scarf } : {}), ...h.more }, style: { ...STYLE, w }, seed, k, W: Math.round(wide * k), H: Math.round(high * k), ox: -x0 * k, oy: -y0 * k, alone: 1, scene: (api) => { turn(api, { ...h.o, shadow: false }); if (h.lines) api.brush(h.lines, 1.1, api.C.dark); } });
 }
 
-/** The app icon: the head on the cream ground. `radius` as a share of the side (0 where the system rounds it); `w` the line's weight, heavier for small sizes. */
-function iconPicture(size, { radius = 0.23, w = 1.9, zoom = 1 } = {}) {
-  const big = Math.max(size, 512), k = big / 104 * zoom, face = figure(big, { ...MAIN, hold: "none", style: { ...STYLE, w }, seed: 7, air: 1, k, W: big, H: big, ox: big / 2 - 62.5 * k, oy: big / 2 - 46.5 * k });
-  const t = document.createElement("canvas"); t.width = t.height = size; const g = t.getContext("2d");
-  g.beginPath(); g.roundRect(0, 0, size, size, size * radius); g.clip(); g.fillStyle = "#FFE9B8"; g.fillRect(0, 0, size, size);
+/** The logo in `size` pixels. `radius` as a share of the side (0 where the system rounds it); `w` the line's weight, heavier for small sizes. 32 px and less is logoSmall. */
+function logoPicture(size, { radius = 0.23, w = 2.1, seed = 7 } = {}) {
+  const big = Math.max(size, 512), t = document.createElement("canvas"); t.width = t.height = size; const g = t.getContext("2d");
+  let from = figure(big, { c: PALETTE, style: { ...STYLE, w }, seed, k: big / 120, W: big, H: big, ox: 0, oy: 0, alone: 1, scene: (api) => logoFace(api, w / 2.1) });
   // Halved step by step: one large step leaves thin lines ragged.
-  let from = face; while (from.width > size * 2) { const h = document.createElement("canvas"); h.width = h.height = Math.ceil(from.width / 2); const q = h.getContext("2d"); q.imageSmoothingQuality = "high"; q.drawImage(from, 0, 0, h.width, h.height); from = h; }
-  g.imageSmoothingQuality = "high"; g.drawImage(from, 0, 0, size, size);
-  return t;
-}
-
-/** The same face for a tab: the head alone in few flat shapes, its eyes and bill larger than life, or they are lost at 16 px. */
-function tinyIcon(size) {
-  const t = document.createElement("canvas"); t.width = t.height = size; const g = t.getContext("2d"), C = PALETTE; g.scale(size / 64, size / 64);
-  const shape = (d, fill, line) => { const q = new Path2D(d); g.fillStyle = fill; g.fill(q); if (line) { g.strokeStyle = C.line; g.lineWidth = line; g.lineJoin = g.lineCap = "round"; g.stroke(q); } };
-  g.beginPath(); g.roundRect(0, 0, 64, 64, 13); g.clip(); g.fillStyle = "#FFE9B8"; g.fillRect(0, 0, 64, 64);
-  shape("M50 20C54 11 61 9 62 13C63 17 59 21 54 23Z", C.scarf, 3); shape("M53 23C59 24 63 28 61 31C58 33 54 30 51 26Z", C.scarf, 3);
-  const HEAD = "M30 8C46 8 56 19 56 35C56 50 45 58 30 58S4 50 4 35C4 19 14 8 30 8Z";
-  shape(HEAD, C.fur); g.save(); g.clip(new Path2D(HEAD)); shape("M0 0H64V25C44 19 16 19 0 26Z", C.scarf); shape("M0 26C16 19 44 19 64 25", "transparent", 3); g.restore(); shape(HEAD, "transparent", 3.6);
-  for (const x of [17, 43]) { g.fillStyle = C.line; g.beginPath(); g.ellipse(x, 32, 3.9, 4.8, 0, 0, 7); g.fill(); if (size > 32) { g.fillStyle = "#fff"; g.beginPath(); g.arc(x + 1.2, 30.2, 1.5, 0, 7); g.fill(); } }
-  shape("M30 36C36 36 46 39 46 45C46 50.500 39 52.500 30 52.500S14 50.500 14 45C14 39 24 36 30 36Z", C.bill, 3.2); if (size > 32) shape("M19 45.500C24 49 36 49 41 45.500", "transparent", 1.8);
+  while (from.width > size * 2) { const h = document.createElement("canvas"); h.width = h.height = Math.ceil(from.width / 2); const q = h.getContext("2d"); q.imageSmoothingQuality = "high"; q.drawImage(from, 0, 0, h.width, h.height); from = h; }
+  g.beginPath(); g.roundRect(0, 0, size, size, size * radius); g.clip(); g.imageSmoothingQuality = "high"; g.drawImage(from, 0, 0, size, size);
   return t;
 }
 

@@ -17,22 +17,33 @@ Your AI is smart, but it has no hands. It cannot see your brokerage account or o
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><h3>62</h3>services to connect</td>
-    <td align="center" width="25%"><h3>4,850</h3>API endpoints it can look up</td>
-    <td align="center" width="25%"><h3>10</h3>exchanges and brokers: balances, orders</td>
-    <td align="center" width="25%"><h3>$0</h3>open source, no account</td>
+    <td align="center" width="25%"><b>62</b><br>services</td>
+    <td align="center" width="25%"><b>31</b><br>need no key</td>
+    <td align="center" width="25%"><b>10</b><br>accounts and orders</td>
+    <td align="center" width="25%"><b>$0</b><br>open source</td>
   </tr>
 </table>
 
 ## Install
 
-Paste this into Claude Code or Codex, and the AI installs it:
+**1. Let your AI do it.** Paste this into Claude Code, the Code tab of the Claude app, or Codex. No administrator rights needed.
 
 ```text
 Follow https://github.com/sonbal-dev/sonbal/blob/main/llms-install.md to install Sonbal.
 ```
 
-Or do it yourself:
+**2. Open the AI anew and ask.** Restart the Claude app; in Claude Code or Codex start a new session. This one needs no key:
+
+```text
+Use Sonbal: how far is Bitcoin on Upbit above the price abroad right now?
+```
+
+**3. Add only the keys you want.** Say "open the FRED key page" and type the key there, never into the chat.
+
+<details>
+<summary><b>Install by command, chat only, update and remove</b></summary>
+
+<br>
 
 ```powershell
 # Windows
@@ -44,18 +55,33 @@ irm https://github.com/sonbal-dev/sonbal/releases/latest/download/install.ps1 | 
 curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install.sh | sh
 ```
 
-No administrator rights needed. For the Claude desktop app alone, open `sonbal.mcpb` from the [latest release](https://github.com/sonbal-dev/sonbal/releases/latest). Then ask for a key page ("open the FRED key page") and type the key there, never into the chat. macOS has not been tried on a real Mac yet.
+- **Only the Claude app's chat?** Open `sonbal.mcpb` from the [latest release](https://github.com/sonbal-dev/sonbal/releases/latest).
+- **Update** by running the install command again. **Remove** with `sonbal uninstall`.
+- Tried on Windows 11 and Linux. macOS has not been tried on a real Mac yet.
+
+</details>
 
 ## Try asking
+
+**Without a key**
+
+| You say | Sonbal |
+|---|---|
+| "Show the US 10-year yield this month" | fetches it from the US Treasury, with dates and source |
+| "Read this PDF and list the deadlines" | turns PDF, DOCX, XLSX, HWP and HWPX into text |
+| "Pull the tables from this page" | opens pages that only fill in with scripts in a browser |
+| "Find flights and hotels for Tokyo next month" | searches several flight and hotel services together |
+
+**With your keys or sign-ins**
 
 | You say | Sonbal |
 |---|---|
 | "Add up all my accounts and show the allocation" | reads the balances of every broker and exchange you registered at once |
 | "Compare this apartment's last sale with today's asking prices" | reads the Korean government's sale records, KB and Naver real estate together |
-| "Read this HWP notice and list the deadlines" | turns HWP, HWPX, PDF, DOCX and XLSX into text |
-| "Sign in and download last month's statement" | works in a tab of the Chrome you already use; the AI never sees the password |
+| "Sign in and download last month's statement" | works in the Chrome you already use; the AI never sees the password |
 | "Buy ₩100,000 of bitcoin at ₩60 million" | prepares a limit order that goes out **only when you approve it** |
-| "Connect this API too" | reads its documentation and adds it with a small YAML file |
+
+Not on the list? Say "connect this API too": the AI reads its documentation and adds it.
 
 ## How it works
 
@@ -65,7 +91,7 @@ No administrator rights needed. For the Claude desktop app alone, open `sonbal.m
 - **Requests leave from your home.** Exchanges and brokers that block cloud addresses work.
 - **You approve real money.** Orders, cancels and transfers wait for you. Testnets and paper accounts do not.
 - **Everything is recorded.** You can look up what the AI called, and when.
-- **It works from your phone.** Leave one PC on, run `sonbal remote on`, and claude.ai has the same hands.
+- **It works from your phone.** Leave one PC on, set up [remote access](docs/remote.md), and claude.ai has the same hands.
 
 ## What it connects to
 
@@ -75,23 +101,24 @@ No administrator rights needed. For the Claude desktop app alone, open `sonbal.m
 | **Brokers** | Korea Investment (KIS), Kiwoom, NH, DB |
 | **World economy** | FRED, IMF, OECD, World Bank, ECB, BLS, BEA, US Treasury, CFTC |
 | **Prices** | Yahoo, Finnhub, Tiingo, Twelve Data, CoinGecko, CoinMarketCap |
-| **Korean data** | data.go.kr, KOSIS, Bank of Korea ECOS, OpenDART, KRX, statutes, Seoul and Gyeonggi |
+| **Korean data** | data.go.kr, KOSIS, Bank of Korea ECOS, OpenDART, KSD SEIBro, statutes, Seoul and Gyeonggi |
 | **Real estate** | KB, Naver, Korea Real Estate Board (R-ONE) |
 | **Everyday** | Kakao, Naver Calendar, TMAP, flight and hotel search, weather |
 | **Everything else** | web pages, your own Chrome, other MCP servers, any API you add |
 
-Some need your own key or sign-in: see [Connectors](docs/connectors.md).
+You need not use them all: add a key only for those you want. [Connectors](docs/connectors.md) says what each one needs.
 
 ## Good to know
 
 - Trade approval stops the AI from trading on its own. It does not stop other programs running on the same PC, so for real money keep approval on "confirm" and look at the screen yourself.
 - Sonbal allows by default. Choose how far the AI may go with files, the browser and your home network with `sonbal open allow`.
 - KB, Naver real estate, Yahoo and a few others use unofficial endpoints; their answers say so.
-- A key sent to a hub is sealed with ECDH P-256 and ML-KEM-768 together. [How it is built](docs/remote.md).
 
-## Documents
+## Help and documents
 
-[Connectors](docs/connectors.md) · [Web reading](docs/web-reading.md) · [Browser control](docs/browser-control.md) · [Remote access](docs/remote.md) · [MCP servers](docs/mcp-servers.md) · [Plugins](docs/plugins.md) · [Instructions for your AI](docs/agent-instructions.md) · [Skills](skills/)
+Something off? Ask your AI to run `sonbal doctor`: each line says how to fix it. Still stuck, [open an issue](https://github.com/sonbal-dev/sonbal/issues/new?template=bug.yml).
+
+[Connectors](docs/connectors.md) · [Web reading](docs/web-reading.md) · [Browser control](docs/browser-control.md) · [Remote access and security](docs/remote.md) · [MCP servers](docs/mcp-servers.md) · [Plugins](docs/plugins.md) · [Instructions for your AI](docs/agent-instructions.md) · [Skills](skills/)
 
 ## License
 

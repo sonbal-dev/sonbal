@@ -3,6 +3,7 @@
 // has no extension of its own, shows it as its /browser page. The only setting it changes is browser.quiet_sites; the
 // user-only limits are shown, and stay a config.yaml matter.
 import { BRAND } from "../brand.js";
+import { hasScreen } from "../core/screen.js";
 import type { Core } from "../core/index.js";
 import { SonbalError } from "../core/types.js";
 import { configTool } from "../mcp/tools/config.js";
@@ -16,6 +17,8 @@ export class BrowserControlError extends Error {
 
 export interface BrowserControlView {
   mode: "local" | "hub";
+  /** The user's own browser may be here (a PC, a hub with a screen): its extension's actions are offered. */
+  own: boolean;
   /** Local: the CDP gate runs (core.control). Hub: it routes browser sessions (core.hubBrowsers). */
   running: boolean;
   sessions: Array<{ id: string; name: string; client: string; backend: string; tabs?: number; idle_s?: number }>;
@@ -39,14 +42,14 @@ export function browserControlView(core: Core, hub: boolean): BrowserControlView
   if (hub) {
     const hb = core.hubBrowsers;
     return {
-      mode: "hub", running: hb !== undefined,
+      mode: "hub", own: hasScreen(), running: hb !== undefined,
       sessions: (hb?.list() ?? []).map((x) => ({ id: x.id, name: x.session, client: x.client, backend: backendText(x.backend), idle_s: x.idle_s })),
-      usable: hb?.usableNames() ?? [], popups: {}, quiet_sites: [...b.quiet_sites], limits,
+      usable: hb?.usableNames() ?? [], popups: core.control?.sessions.popupSites() ?? {}, quiet_sites: [...b.quiet_sites], limits,
     };
   }
   const c = core.control;
   return {
-    mode: "local", running: c !== undefined,
+    mode: "local", own: true, running: c !== undefined,
     sessions: (c?.sessions.list() ?? []).map((s) => {
       const idle = s.idleSince();
       return { id: s.id, name: s.key.name, client: s.key.client, backend: s.backend.label, tabs: s.ownedTabs().length, ...(idle !== undefined ? { idle_s: Math.max(0, Math.floor((now - idle) / 1000)) } : {}) };
@@ -68,7 +71,7 @@ export async function changeBrowserControl(core: Core, hub: boolean, body: unkno
   const action = b.action;
   const id = typeof b.id === "string" ? b.id : undefined;
   const pcOnly = ["end", "popups_reset", "reload_extension"];
-  if (hub && typeof action === "string" && pcOnly.includes(action)) throw new BrowserControlError(400, `${action} is done on the PC whose browser it is, on that PC's admin page; nothing was changed.`);
+  if (hub && !hasScreen() && typeof action === "string" && pcOnly.includes(action)) throw new BrowserControlError(400, `${action} is done on the PC whose browser it is, on that PC's admin page; nothing was changed.`);
   if (!hub && action === "release") throw new BrowserControlError(400, "release is a hub's action (a hub session's binding); end a session here instead.");
   switch (action) {
     case "quiet_sites": return saveQuietSites(core, b.sites);
@@ -200,7 +203,8 @@ export function browserControlSection(lang: Lang, v: BrowserControlView, full: b
     + `<div class="row"><button type="button" class="no" data-act="${hub ? "release" : "end"}"${off}>${esc(hub ? t.release : t.end)}</button></div>`, s.id)).join("");
   if (hub) {
     out += `<p class="mut">${esc(t.usable)}: ${esc((v.usable ?? []).join(", ") || t.noneUsable)}</p>`;
-  } else {
+  }
+  if (v.own) {
     const sites = Object.entries(v.popups).filter(([, l]) => l.length > 0);
     out += `<h3>${esc(t.popups)}</h3><p class="mut">${esc(t.popupsHint)}</p>`
       + row((sites.length === 0 ? `<p class="mut">${esc(t.noPopups)}</p>` : `<ul class="det">${sites.map(([id, l]) => `<li><code>${esc(id)}</code>: ${l.map((x) => esc(x)).join(", ")}</li>`).join("")}</ul>`)
@@ -224,7 +228,7 @@ export function browserControlSection(lang: Lang, v: BrowserControlView, full: b
 /** The script the section needs (the page that holds it adds it once). */
 export const BROWSER_CONTROL_SCRIPT = SCRIPT;
 
-/** A hub's /browser page. */
+/** The /browser page of a hub without a screen (elsewhere the panel is a section of the extension page). */
 export function browserControlPage(lang: Lang, v: BrowserControlView, nonce: string, o: { pending?: number; full?: boolean } = {}): string {
   const t = T[lang];
   const body = `<h1>${esc(t.title)}</h1>${nav(lang, "/browser", o.pending, true)}${browserControlSection(lang, v, o.full ?? true, false)}`;

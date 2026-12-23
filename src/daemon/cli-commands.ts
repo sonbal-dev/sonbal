@@ -12,8 +12,10 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { BRAND } from "../brand.js";
+import { hasScreen } from "../core/screen.js";
 import { attach, AttachError, attachBegin, attachedLink, checkedKey, hubCli, keysOnHub, type ConnectorsMode, type HubLink, type KeysMode } from "../attach/attach.js";
 import { autostartRunner, type AutostartRunner } from "../attach/autostart.js";
+import { remoteOff, remoteOn, remoteStatus } from "../server/remote.js";
 import { detach } from "../attach/detach.js";
 import type { HubStatus } from "../attach/status.js";
 import type { ConnectorDef, CredentialDecl } from "../connectors/schema.js";
@@ -137,7 +139,7 @@ const CLI_CLIENT = "cli|cli";
 /** This daemon's browser control, or the CliError that says there is none. */
 function controlOf(c: CliContext): NonNullable<Core["control"]> {
   const control = c.core.control;
-  if (!control) throw new CliError(`This ${BRAND.product} runs no browser control (server mode, or the CDP gate did not start).`);
+  if (!control) throw new CliError(`This ${BRAND.product} runs no browser control (the CDP gate did not start).`);
   return control;
 }
 
@@ -399,7 +401,7 @@ function table(): CliCommandTable {
     /** Imports MCP servers from other clients' settings on this computer (design 7 section 8); preview unless apply. */
     async "mcp-import"(a, c) {
       const { core } = c;
-      if (core.config.get().server.enabled) throw new CliError("These settings live on a PC: run it on the PC that has these settings.", [`${BRAND.cli} mcp import on that PC`]);
+      if (core.nodeJobs !== undefined && !hasScreen()) throw new CliError("These settings live on a PC: run it on the PC that has these settings.", [`${BRAND.cli} mcp import on that PC`]);
       const list = (k: string): string[] | undefined => Array.isArray(a[k]) ? (a[k] as unknown[]).filter((x): x is string => typeof x === "string") : undefined;
       try {
         const from = list("from"), only = list("only"), secret = list("secret");
@@ -553,7 +555,7 @@ function table(): CliCommandTable {
     async "browser-popups-reset"(_a, c) {
       onThisComputer(c);
       const control = c.core.control;
-      if (!control) throw new CliError(`This ${BRAND.product} runs no browser control (server mode, or the CDP gate did not start), so it gave no pop-up permission.`);
+      if (!control) throw new CliError(`This ${BRAND.product} runs no browser control (the CDP gate did not start), so it gave no pop-up permission.`);
       let r: Awaited<ReturnType<typeof control.sessions.resetPopups>>;
       try {
         r = await control.sessions.resetPopups();
@@ -688,7 +690,7 @@ export function serverCommands(
 ): CliCommandTable {
   const nodesDown = (): CliError => new CliError(`Attached PCs are unavailable: ${nodes.unavailable ?? "the node store did not open"}. They work again once the vault opens and the daemon restarts.`, [`${BRAND.cli} doctor`, `${BRAND.cli} logs`]);
   const notHub = (): CliError => new CliError(`This ${BRAND.product} is not running in server mode, so it has no owner password or connected apps.`, [
-    "Set server.enabled: true in config.yaml (or start the daemon with --server), then restart it.",
+    `${BRAND.cli} remote on <https address> turns it on.`,
   ]);
   /** The hub's transport key, to open values an attached PC sealed to it. */
   const transportKey = async (): Promise<TransportKey> => {
@@ -761,6 +763,11 @@ export function serverCommands(
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw new CliError(`Cannot read the hub's config.yaml: ${errorText(e)}`);
       }
       return { text };
+    },
+
+    async "server-setup-needed"() {
+      if (!owner) throw notHub();
+      return { needed: !owner.hasPassword() };
     },
 
     async "server-setup-code"(_a, c) {
@@ -892,6 +899,10 @@ export function serverCommands(
 export interface PcCommandOptions {
   /** True on a hub: nothing is routed, and attaching is refused. */
   hubMode: boolean;
+  /** The daemon was started with --server, which config.yaml cannot turn off. */
+  serverFlag?: boolean;
+  /** The port this daemon answers on now. */
+  port?: () => number;
   /** The logon autostart (default: the platform's runner, or the test-only fake that AUTOSTART_ENV selects). */
   autostart?: (core: Core) => AutostartRunner;
   fetch?: typeof fetch;
@@ -907,9 +918,7 @@ const KEYS_MODES: readonly string[] = ["keep", "move", "skip"];
 const CONNECTORS_MODES: readonly string[] = ["move", "skip"];
 
 export interface ExtensionCommandOptions {
-  /** A hub (server mode) has no browser extension: the commands say so. */
-  hubMode: boolean;
-  /** The admin server's port, which the extension connects to. */
+  /** The port the extension connects to (its own, serveExtensionPort). */
   port: () => number;
   /** The built extension to install (default: extensionSource(), dist/extension next to the daemon). */
   source?: () => string | undefined;
@@ -934,14 +943,10 @@ export const RELOAD_WAIT_MS = 120_000;
  */
 export function extensionCommands(o: ExtensionCommandOptions): CliCommandTable {
   const base = table();
-  const notHub = (): void => {
-    if (o.hubMode) throw new CliError(`This ${BRAND.product} runs in server mode, which has no browser extension: install it on the PC whose browser it should read with.`);
-  };
   const iso = (ms: number): string => new Date(ms).toISOString();
   return {
     async "browser-status"(a, c) {
       const r = await base["browser-status"]!(a, c);
-      if (o.hubMode) return { ...(r as object), extension: { available: false, reason: "server mode has no browser extension" } };
       const v = extensionView(c.core.extension, { dir: c.core.paths.extensionDir, port: o.port() });
       return {
         ...(r as object),
@@ -955,7 +960,6 @@ export function extensionCommands(o: ExtensionCommandOptions): CliCommandTable {
 
     async "browser-extension-install"(a, c) {
       onThisComputer(c);
-      notHub();
       const { core } = c;
       const hub = core.extension;
       const since = core.clock.now();
@@ -1003,7 +1007,6 @@ export function extensionCommands(o: ExtensionCommandOptions): CliCommandTable {
     },
 
     async "browser-extension-wait"(a, c) {
-      notHub();
       const since = typeof a.since === "number" && Number.isFinite(a.since) ? a.since : c.core.clock.now();
       const ids = (v: unknown): Set<string> => new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
       const ms = typeof a.ms === "number" && a.ms > 0 ? Math.min(a.ms, AUTO_ACCEPT_MS) : AUTO_ACCEPT_MS;
@@ -1012,7 +1015,6 @@ export function extensionCommands(o: ExtensionCommandOptions): CliCommandTable {
     },
 
     async "browser-extension-reset"(_a, c) {
-      notHub();
       const n = c.core.extension.pairings.list().length;
       c.core.extension.pairings.clear();
       await audit(c, "cli_browser_extension_reset", undefined, `removed ${n} browser extension pairing(s)`);
@@ -1020,7 +1022,6 @@ export function extensionCommands(o: ExtensionCommandOptions): CliCommandTable {
     },
 
     async "browser-extension-accept"(a, c) {
-      notHub();
       const n = a.n;
       if (typeof n !== "number" || !Number.isInteger(n) || n < 1) throw new CliError("n must be a whole number from 1.");
       const list = sortedPending(c.core.extension);
@@ -1069,6 +1070,7 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
       } catch (e) { return hubError(e); }
     };
   const plain = (command: string) => routed(command, (link, a) => hubCli(link, command, a));
+  const runnerOf = o.autostart ?? ((core: Core): AutostartRunner => autostartRunner(core.paths));
   const refuseOnHub = (): void => {
     if (o.hubMode) throw new CliError(`This ${BRAND.product} is a hub itself, so it cannot attach to another hub.`);
   };
@@ -1095,7 +1097,7 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
       try {
         const report = await attach(
           { url: text(a, "url", true), code, name: text(a, "name", true), keys: keys as KeysMode, connectors: connectors as ConnectorsMode, overwrite: list(a.overwrite, "overwrite") },
-          { core: c.core, autostart: (o.autostart ?? ((core) => autostartRunner(core.paths)))(c.core), autostartCommand, fetch: doFetch, ...(o.beforeSwitch ? { beforeSwitch: o.beforeSwitch } : {}) },
+          { core: c.core, autostart: runnerOf(c.core), autostartCommand, fetch: doFetch, ...(o.beforeSwitch ? { beforeSwitch: o.beforeSwitch } : {}) },
         );
         await audit(c, "cli_attach", undefined, `attached to the hub at ${report.hub} as "${report.name}" (node ${report.node_id}); keys moved: ${report.keys.moved.join(", ") || "none"}${keys === "move" ? " (deleted here)" : ""}; connectors moved: ${report.connectors.moved.join(", ") || "none"}`);
         return report;
@@ -1106,6 +1108,26 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
       }
     },
 
+    /** Remote access of this machine: `on` and `off` change config.yaml and the logon start; the CLI restarts the daemon after. */
+    async "remote-on"(a, c) {
+      const command = Array.isArray(a.autostart) && a.autostart.every((x) => typeof x === "string") ? a.autostart as string[] : [];
+      if (command.length === 0) throw new CliError("autostart (the daemon command) is required.");
+      try {
+        const r = await remoteOn(c.core, text(a, "address", true), { autostart: runnerOf(c.core), command, ...(o.port ? { ownPort: o.port() } : {}) });
+        await audit(c, "cli_remote_on", undefined, `remote access on at ${r.address} (listens on ${r.listen})`);
+        return r;
+      } catch (e) { return hubError(e); }
+    },
+    async "remote-off"(_a, c) {
+      if (o.serverFlag) throw new CliError("This daemon was started with --server: remote access stays on until it starts without it.");
+      try {
+        const r = await remoteOff(c.core, { autostart: runnerOf(c.core) });
+        await audit(c, "cli_remote_off", undefined, "remote access off");
+        return r;
+      } catch (e) { return hubError(e); }
+    },
+    async "remote-status"(_a, c) { return remoteStatus(c.core); },
+
     /** This PC leaves its hub (the CLI restarts the daemon after it): the hub is told for 3 s at most, the pairing is removed. */
     async detach(_a, c) {
       if (o.hubMode) throw new CliError(`This ${BRAND.product} is a hub itself; it has no hub to detach from.`);
@@ -1114,7 +1136,7 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
       let switched = false;
       try {
         const report = await detach({
-          core: c.core, autostart: (o.autostart ?? ((core) => autostartRunner(core.paths)))(c.core), fetch: doFetch,
+          core: c.core, autostart: runnerOf(c.core), fetch: doFetch,
           beforeSwitch: () => { switched = true; o.beforeSwitch?.(); },
         });
         await audit(c, "cli_detach", undefined, `detached from the hub at ${report.hub}${report.node_id ? ` (node ${report.node_id})` : ""}; the hub ${report.hub_told ? "was told" : `was not told (${report.hub_note ?? "no reason"})`}`);

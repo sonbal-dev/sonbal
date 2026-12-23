@@ -130,7 +130,11 @@ describe("server mode", () => {
     expect((await h.req("GET", "/health", { host: "NAS.local:7662" })).status).toBe(200);
     expect((await h.req("GET", "/health", { host: `127.0.0.1:${h.port()}` })).status).toBe(200);
     expect((await h.req("GET", "/health", { host: "evil.example.net" })).status).toBe(403);
-    expect(h.srv.links.adminUrl().startsWith(`${PUBLIC}/?t=`)).toBe(true);
+    // A link opened on this machine stays on it where a person sees the screen; one handed to an app is the public address.
+    expect(h.srv.links.adminUrl().startsWith(`http://127.0.0.1:${h.port()}/?t=`)).toBe(true);
+    expect(h.srv.links.secretUrl("echo").startsWith(`${PUBLIC}/?t=`)).toBe(true);
+    vi.stubEnv("SONBAL_SCREEN", "none");
+    try { expect(h.srv.links.adminUrl().startsWith(`${PUBLIC}/?t=`)).toBe(true); } finally { vi.unstubAllEnvs(); }
   });
 
   it("server mode: writes need the public or a LAN origin", async () => {

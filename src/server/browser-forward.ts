@@ -4,11 +4,13 @@
 // (listed keys only), and gives the hub's answer: the PC's label, the PC's audit id beside the hub's own, every text masked
 // once more with the hub's redactor. A PC that does not answer is `node_unavailable`, never a made-up result, and the
 // binding stays (J10): the next call after the PC returns reaches the same PC session and its tabs.
+import { BRAND } from "../brand.js";
 import type { Core } from "../core/index.js";
+import { onThisComputer } from "../core/screen.js";
 import { SonbalError, type Envelope } from "../core/types.js";
 import { clientKey } from "../mcp/calls/tracker.js";
 import { withAuditDetail, type ToolCtx } from "../mcp/toolset.js";
-import { auditArgsOf, callLimitMs, liveUseOf, SESSION_NAME_PATTERN, sessionKeyOf } from "../mcp/tools/browser/common.js";
+import { auditArgsOf, browserAvailable, callLimitMs, liveUseOf, SESSION_NAME_PATTERN, sessionKeyOf } from "../mcp/tools/browser/common.js";
 import { phases, type Phase } from "../core/phases.js";
 import { BROWSER_CONTROL, BROWSER_STARTING, CONTROL_WAIT_MS, controlDeadlineMs, parseWireEnvelope, type BrowserControlJob, type ControlTool, type WireAnswer } from "../node-link.js";
 import type { SessionKey } from "../web/control/session.js";
@@ -167,7 +169,12 @@ export async function hubBrowserCall(core: Core, t: ToolCtx, tool: ControlTool, 
     return done(await (action === "status" ? status(core, t, a, key, ref, local) : end(core, t, a, key, ref, local)));
   }
   let ref: BackendRef;
-  try { ref = browsers.bind(key, info); } catch (e) { return done(errorEnvelope(e)); }
+  // No browser because the user switched this machine's off for apps: say that.
+  const off = !onThisComputer(info.route) && !core.config.get().hub.browser_control && browserAvailable(core)
+    ? errorEnvelope(new SonbalError("blocked_by_policy", "this machine does not let connected apps drive its browser (hub.browser_control is false); nothing was done", {
+      setting: "hub.browser_control", next_steps: [`The user can allow it on the Allowed page (${BRAND.cli} open allow).`, "`browser_tabs use_node <name>` uses an attached PC's browser instead."],
+    })) : undefined;
+  try { ref = browsers.bind(key, info); } catch (e) { return done(off ?? errorEnvelope(e)); }
   if (ref.kind === "hub") return done(await local(a, t));
   return done(await forwardBrowserCall(core, t, tool, a, ref, { key }));
 }
@@ -231,7 +238,7 @@ async function end(core: Core, t: ToolCtx, a: Record<string, unknown>, key: Sess
 async function useNode(core: Core, t: ToolCtx, a: Record<string, unknown>, key: SessionKey, local: Local): Promise<Envelope> {
   const browsers = core.hubBrowsers!;
   if (typeof a.node !== "string" || a.node === "") {
-    return errorEnvelope(new SonbalError("bad_request", `use_node needs node: one of ${browsers.usableNames().join(", ") || "(no browser is available now)"}; nothing was done.`));
+    return errorEnvelope(new SonbalError("bad_request", `use_node needs node: one of ${browsers.usableNames(t.session.info).join(", ") || "(no browser is available now)"}; nothing was done.`));
   }
   const old = browsers.bound(key);
   let ref: BackendRef;

@@ -3,7 +3,7 @@
 // hub's own browser; a loopback site answers the direct reads.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { globalFetch } from "../../src/core/http.js";
 import type { LookupFn } from "../../src/core/netaddr.js";
 import { SonbalError, type FetchLike, type SessionInfo } from "../../src/core/types.js";
@@ -350,6 +350,23 @@ describe("readUrl on a hub renders on an attached PC", () => {
     expect(e.message).toContain(NO_PC_ONLINE);
     expect(e.extra.next_steps).toContain(NO_PC_ADVICE);
     await core.close();
+  });
+
+  it("the extension paired on the hub's own machine reads for its apps, never for an attached PC's session; on a server it is no step while unpaired", async () => {
+    vi.stubEnv("SONBAL_SCREEN", "none");
+    const { hubRenderers } = await import("../../src/web/pc-renderer.js");
+    const core = await testCore();
+    core.nodeJobs = new JobHub({ clock: core.clock });
+    const ids = (s: SessionInfo): string[] => hubRenderers(core, s, "spa.example.test").map((r) => r.id);
+    core.renderers = [{ id: "extension", render: async () => { throw new Error("unused"); } } as unknown as Renderer];
+    expect(ids(REMOTE)).not.toContain("extension");
+    core.extension.paired = () => true;
+    expect(ids(REMOTE)).toEqual(["extension"]);
+    expect(ids(TEST_SESSION)[0]).toBe("extension");
+    expect(ids(attachedTo("n1"))).not.toContain("extension");
+    core.extension.paired = () => false;
+    vi.unstubAllEnvs();
+    expect(ids(REMOTE)).toEqual(["extension"]);   // a PC: its step says how to install it
   });
 
   it("an attached PC without browser.read gets PC_NO_BROWSER", async () => {

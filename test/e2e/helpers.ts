@@ -1,7 +1,7 @@
 // End-to-end helpers: real dist/shim.mjs processes speaking line JSON-RPC, temporary homes, and a fake upstream
 // on 127.0.0.1. Fake keys only; nothing here talks to a real API.
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { createServer as createNetServer } from "node:net";
@@ -75,12 +75,21 @@ tools:
 const homes: string[] = [];
 
 /** A new temporary home with echo.yaml in its connectors folder (and config.yaml when given). */
+/** <PREFIX>_E2E_REMOTE=1: every home without server settings of its own has remote access on, so a run shows that it takes nothing away. */
+const REMOTE = process.env[`${BRAND.envPrefix}_E2E_REMOTE`] === "1";
+function withRemote(config: string | undefined): string | undefined {
+  if (!REMOTE || /^server:/m.test(config ?? "")) return config;
+  const port = /^admin:\n  port: (\d+)/m.exec(config ?? "")?.[1] ?? 20_000 + randomInt(20_000);
+  return `${config ?? ""}server:\n  enabled: true\n  listen: "127.0.0.1:${port}"\n  public_url: "http://127.0.0.1:${port}"\n`;
+}
+
 export function freshHome(o: { config?: string } = {}): string {
   const home = mkdtempSync(join(tmpdir(), `${BRAND.cli}-e2e-`));
   const p = paths(home);
   ensureDirs(p);
   writeFileSync(join(p.connectors, "echo.yaml"), ECHO_YAML, "utf8");
-  if (o.config !== undefined) writeFileSync(p.config, o.config, "utf8");
+  const config = withRemote(o.config);
+  if (config !== undefined) writeFileSync(p.config, config, "utf8");
   homes.push(home);
   return home;
 }

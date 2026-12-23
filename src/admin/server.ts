@@ -34,6 +34,8 @@ import { LOCKABLE } from "../core/locks.js";
 import { SonbalError, type Envelope, type FetchLike } from "../core/types.js";
 import { GRANT_NS } from "../core/secrets.js";
 import { BRAND } from "../brand.js";
+import { hasScreen } from "../core/screen.js";
+import { listenAddress } from "../server/mode.js";
 import { checkPassphrase, makeBackup, openBackup, restoreBackup, vaultEntries } from "../core/vault-backup.js";
 import type { Toolset } from "../mcp/toolset.js";
 import { DEFAULT_PROFILE, PROFILE_PATTERN, type AdminLinks } from "../mcp/tools/common.js";
@@ -248,6 +250,13 @@ export function createAdmin(
     }
   };
 
+  // A link opened on this machine (every full one is) does not go out and back through the tunnel when a person sees this
+  // screen: the page opens while the tunnel is down too.
+  const ownBase = (): string => {
+    if (!o.server || !hasScreen()) return base();
+    const { host } = listenAddress(core.config.get());
+    return ["127.0.0.1", "localhost", "0.0.0.0", "::"].includes(host) ? `http://127.0.0.1:${o.port()}` : base();
+  };
   const approvalsPath = (id?: string): string => (id === undefined ? "/approvals" : `/approvals#${encodeURIComponent(id)}`);
   const links: AdminLinks = {
     secretUrl(connector, profile, fields, opts) {
@@ -256,18 +265,18 @@ export function createAdmin(
       if (fields?.length) q.set("fields", fields.join(","));
       for (const [f, v] of Object.entries(opts?.prefill ?? {})) q.set(`prefill_${f}`, v);
       const target = `/secrets/${encodeURIComponent(connector)}${q.size ? `?${q}` : ""}`;
-      return `${opts?.base ?? base()}/?t=${auth.oneTime(target, opts?.full ? "full" : "keys")}`;
+      return `${opts?.base ?? (opts?.full ? ownBase() : base())}/?t=${auth.oneTime(target, opts?.full ? "full" : "keys")}`;
     },
     connectUrl(connector, profile, opts) {
       const q = new URLSearchParams();
       if (profile !== undefined) q.set("profile", profile);
       const target = `${CONNECT_PREFIX}${encodeURIComponent(connector)}${q.size ? `?${q}` : ""}`;
-      return `${opts?.base ?? base()}/?t=${auth.oneTime(target, opts?.full ? "full" : "keys")}`;
+      return `${opts?.base ?? (opts?.full ? ownBase() : base())}/?t=${auth.oneTime(target, opts?.full ? "full" : "keys")}`;
     },
     open: o.open ?? openUrl,
-    adminUrl: () => `${base()}/?t=${auth.oneTime("/", "full")}`,
-    allowUrl: () => `${base()}/?t=${auth.oneTime("/allow", "full")}`,
-    approvalUrl: (id) => `${base()}/?t=${auth.oneTime(approvalsPath(id), "full")}`,
+    adminUrl: () => `${ownBase()}/?t=${auth.oneTime("/", "full")}`,
+    allowUrl: () => `${ownBase()}/?t=${auth.oneTime("/allow", "full")}`,
+    approvalUrl: (id) => `${ownBase()}/?t=${auth.oneTime(approvalsPath(id), "full")}`,
   };
 
   // What the core uses for a waiting trade. The answer's url is the bare page address (no token: a client must never
@@ -529,7 +538,7 @@ export function createAdmin(
     const ids = core.registry.list().map((c) => c.def.id);
     const def = typeof connector === "string" ? credentialsOf(core, connector) : undefined;
     if (typeof connector !== "string" || !def) throw new HttpError(400, `Unknown connector. Connectors: ${ids.join(", ") || "none"}.`, { connectors: ids });
-    if (connector === SITE_NS && o.server) throw new HttpError(400, SITE_HUB);
+    if (connector === SITE_NS && o.server && !hasScreen()) throw new HttpError(400, SITE_HUB);
     const profile = parsed.profile === undefined || parsed.profile === "" ? DEFAULT_PROFILE : parsed.profile;
     if (typeof profile !== "string" || !PROFILE_PATTERN.test(profile)) throw new HttpError(400, `Invalid profile name: use letters, digits, "_" and "-".`);
     const plain = parsed.values ?? {};
@@ -802,11 +811,14 @@ export function createAdmin(
     return { ok: true, revoked: { id, name: n.name } };
   }
 
-  // ---- the browser extension (local mode, design 4, 7) -------------------------------------------------------------
+  // ---- the browser extension (design 4, 7) -------------------------------------------------------------
+
+  /** The user's own browser may be on this machine: a PC, or a hub with a screen. */
+  const ownBrowser = !o.server || hasScreen();
 
   /** The Browser extension page's data: pairings, waiting extensions and the install steps; no token, no hash. */
   function extensionPageView(lang: Lang): ExtensionPageView {
-    const v = extensionView(core.extension, { dir: core.paths.extensionDir, port: o.port() });
+    const v = extensionView(core.extension, { dir: core.paths.extensionDir, port: core.extension.port ?? 0 });
     return {
       ...v,
       pairings: v.pairings.map((p) => ({ ...p, last_seen: local(p.last_seen) })),
@@ -1142,7 +1154,7 @@ export function createAdmin(
       let id: string;
       try { id = decodeURIComponent(path.slice("/secrets/".length)); } catch { id = ""; }
       const def = credentialsOf(core, id);
-      if (id === SITE_NS && o.server) return html(res, 400, (n) => messagePage(lang, SITE_HUB, n));
+      if (id === SITE_NS && o.server && !hasScreen()) return html(res, 400, (n) => messagePage(lang, SITE_HUB, n));
       if (!def) return html(res, 404, (n) => messagePage(lang, text(lang).unknown, n));
       const shown = url.searchParams.get("profile") || DEFAULT_PROFILE;
       if (!PROFILE_PATTERN.test(shown)) return html(res, 400, (n) => messagePage(lang, text(lang).invalidProfile, n));
@@ -1226,13 +1238,13 @@ export function createAdmin(
 
     if (method === "GET" && path === "/api/notices") return json(res, 200, { notices: core.notices.list(50) });
 
-    // The browser extension is the user's own browser on this PC: a hub has none.
-    if (!o.server && method === "GET" && path === "/browser") {
-      const control = { html: browserControlSection(lang, browserControlView(core, false), full), script: BROWSER_CONTROL_SCRIPT };
-      return safeHtml(res, 200, (n) => extensionPage(lang, extensionPageView(lang), n, { pending: core.approvals.pending().length, full, control }));
+    // The browser extension is the user's own browser on this machine: one without a screen has none.
+    if (ownBrowser && method === "GET" && path === "/browser") {
+      const control = { html: browserControlSection(lang, browserControlView(core, o.server !== undefined), full), script: BROWSER_CONTROL_SCRIPT };
+      return safeHtml(res, 200, (n) => extensionPage(lang, extensionPageView(lang), n, { pending: core.approvals.pending().length, full, control, hub: o.server !== undefined }));
     }
-    // A hub's /browser is the browser control page (its sessions' bindings); a PC's carries the same panel under the extension.
-    if (o.server && method === "GET" && path === "/browser") {
+    // There /browser is the browser control page alone; elsewhere the same panel is under the extension.
+    if (!ownBrowser && method === "GET" && path === "/browser") {
       return safeHtml(res, 200, (n) => browserControlPage(lang, browserControlView(core, true), n, { pending: core.approvals.pending().length, full }));
     }
     if (method === "GET" && path === "/allow") {
@@ -1259,8 +1271,8 @@ export function createAdmin(
       needJson(req);
       return readBody(req).then((b) => changeControl(b)).then((r) => safeJson(res, 200, r));
     }
-    if (!o.server && method === "GET" && path === "/api/extension") return safeJson(res, 200, extensionPageView(lang));
-    if (!o.server && method === "POST" && path === "/api/extension") {
+    if (ownBrowser && method === "GET" && path === "/api/extension") return safeJson(res, 200, extensionPageView(lang));
+    if (ownBrowser && method === "POST" && path === "/api/extension") {
       needFull();
       needJson(req);
       return readBody(req).then((b) => changeExtension(b)).then((r) => safeJson(res, 200, r));

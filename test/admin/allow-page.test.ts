@@ -2,7 +2,7 @@
 // installed Chrome on a temporary profile.
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { allowPage, allowView, GROUPS, saveAllow } from "../../src/admin/allow.js";
 import { createAdmin } from "../../src/admin/server.js";
 import { startHttp } from "../../src/daemon/http.js";
@@ -11,6 +11,8 @@ import { findBrowser } from "../../src/web/browser/find.js";
 import { fakeClock } from "../helpers/clock.js";
 import { testCore } from "../helpers/test-core.js";
 import { tmpDir } from "../helpers/tmp-dir.js";
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const c of closers.splice(0).reverse()) await c(); });
@@ -67,7 +69,14 @@ describe("the Allowed tab", () => {
     expect((await l.raw("POST", "/api/allow", { set: { "policy.writes": "allow" } })).status).toBe(409);
   });
 
-  it("a hub's page has only what the hub decides", async () => {
+  it("a hub on a PC (it has a screen) shows everything", async () => {
+    const l = await local();
+    expect(allowView(l.core, true).values).toHaveProperty("browser.file_urls");
+    expect(allowPage("ko", allowView(l.core, true), "n")).not.toContain("sonbal open allow</code>");
+  });
+
+  it("the page of a hub without a screen has only what the hub decides", async () => {
+    vi.stubEnv("SONBAL_SCREEN", "none");
     const l = await local();
     expect(allowView(l.core, true).values).not.toHaveProperty("browser.file_urls");
     expect(() => saveAllow(l.core, true, { set: { "browser.file_urls": "deny" } })).toThrow(/not a setting of this page/);

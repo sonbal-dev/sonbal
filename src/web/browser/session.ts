@@ -5,6 +5,7 @@
 // the same since B5, always headless, and in the :browser image as another OS user (run-as.ts). Headless by default; a visible window (browser_open)
 // replaces a headless one, and reads then open tabs in that window, since one profile takes one process. While a browser
 // control session holds the browser (`hold`) it runs visible and is never relaunched.
+import { hasScreen } from "../../core/screen.js";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
@@ -514,7 +515,7 @@ export class BrowserSession {
       const known = run.backend ? await run.backend.catch(() => undefined) : undefined;
       if (known && !known.closed) return known;
       const v = run.version ?? { product: "Chrome", version: "", userAgent: "" };
-      run.backend = PipeBackend.open(run.pipe, run.claims, { browserId: dedicatedBrowserId(this.core.paths.browserProfile), version: v, ...(this.hub ? { label: "the hub's own browser" } : {}), log: this.core.log, tabIds: run.tabIds, pid: run.pid, ...(run.downloads ? { downloads: run.downloads } : {}) });
+      run.backend = PipeBackend.open(run.pipe, run.claims, { browserId: dedicatedBrowserId(this.core.paths.browserProfile), version: v, ...(this.core.nodeJobs !== undefined && !hasScreen() ? { label: "the hub's own browser" } : {}), log: this.core.log, tabIds: run.tabIds, pid: run.pid, ...(run.downloads ? { downloads: run.downloads } : {}) });
       return run.backend;
     });
   }
@@ -542,10 +543,6 @@ export class BrowserSession {
     });
   }
 
-  /** B5: this daemon is a hub. Its browser is always headless (no screen), and its profile may be shared with another user. */
-  private hub = false;
-  markHub(): void { this.hub = true; }
-  get isHub(): boolean { return this.hub; }
 
   /**
    * The gate the reads connect through: the daemon's, else a private one (loopback, never keeping the process alive). The
@@ -736,7 +733,7 @@ export class BrowserSession {
     const configPath = config.web.browser.path;
     const found = this.o.find ? this.o.find() : findBrowser({ configPath: configPath || undefined });
     if (found) return found;
-    if (!configPath && config.server.enabled) {
+    if (!configPath && config.server.enabled && !hasScreen()) {
       // A hub (home server, usually a container) has no browser unless it runs the :browser image.
       throw new SonbalError("unreachable", "this hub has no browser", {
         setting: "web.browser.path",
@@ -758,7 +755,7 @@ export class BrowserSession {
     // Headless Chrome names itself "HeadlessChrome" in its user agent. The launch flag replaces it everywhere (pages,
     // cross-site frames, workers, every request) and keeps the browser's own client hints (Sec-CH-UA, userAgentData),
     // so the two agree; a per-page CDP override would miss frames and workers and empty the client hints.
-    const headless = (!visible && !offscreen) || this.o.forceHeadless === true || this.hub;
+    const headless = (!visible && !offscreen) || this.o.forceHeadless === true || !hasScreen();
     const version = headless ? await this.knownVersion(found.path, profile) : undefined;
     let run: Running;
     try {
@@ -797,7 +794,7 @@ export class BrowserSession {
 
   private async start(pw: PlaywrightModule, found: FoundBrowser, profile: string, visible: boolean, proxy: string | undefined, version: string | undefined, offscreen = false, forControl = false): Promise<Running> {
     rmSync(join(profile, PORT_FILE), { force: true });   // never read an earlier run's port
-    const headless = (!visible && !offscreen) || this.o.forceHeadless === true || this.hub;
+    const headless = (!visible && !offscreen) || this.o.forceHeadless === true || !hasScreen();
     const launchUa = headless && version ? normalUserAgent(found.kind, version) : undefined;
     if (this.o.profilePrefs) writeProfilePrefs(profile, this.o.profilePrefs);
     // Browser control's pop-ups go by the launch flag (the profile is Sonbal's own), unless the user keeps Chrome's own.

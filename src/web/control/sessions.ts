@@ -2,6 +2,7 @@
 // backend chosen when it started. Ownership is written to core.kv (`session:<id>`) on every change and pushed to the
 // session's browser with the dialog answers of `browser.dialogs` (F23/F24). After a daemon restart, a key that opens again
 // takes back its tabs whose target is unchanged; a record nobody opens within SESSION_IDLE_MS of the restore is dropped.
+import { hasScreen } from "../../core/screen.js";
 import { siteHasQuietHost } from "./quiet.js";
 import { dirname, join } from "node:path";
 import { BRAND } from "../../brand.js";
@@ -171,8 +172,8 @@ export interface ControlSessionsOptions {
    * its pop-up list and the page hook's sites reach it too. Answers the function that stops it.
    */
   connections?: (fn: (b: Backend) => void) => () => void;
-  /** B5, a hub: the hub has no extension and no user browser, so every session uses the dedicated browser whatever web.browser.use says. */
-  dedicatedOnly?: boolean;
+  /** True while only the dedicated browser is there to use, whatever web.browser.use says (a hub without a screen or a paired extension: that setting is for its PCs). */
+  dedicatedOnly?: () => boolean;
   /** The pass hook of a new session (Task 17's WarningPasser); none: no warning is passed. */
   warningPasser?: (s: ControlSession) => WarningPassHook | undefined;
   /**
@@ -533,7 +534,7 @@ export class ControlSessions {
 
   /** 10.1, local: a connected extension, else the user's browser started (as reads do), else the dedicated window. */
   private async chooseBackend(steps: Steps, id: string): Promise<{ backend: Backend; front: boolean; pid?: number }> {
-    const use = this.o.dedicatedOnly ? "dedicated" : this.core.config.get().web.browser.use;
+    const use = this.o.dedicatedOnly?.() ? "dedicated" : this.core.config.get().web.browser.use;
     let reason: NoBrowserReason = NO_BROWSER.notConnected;
     if (use !== "dedicated") {
       const now = this.pickBackend();
@@ -959,31 +960,24 @@ export function controlHsts(core: Pick<Core, "isPrivateHost" | "selfOrigins" | "
 }
 
 /**
- * Starts the gate and the sessions. On a PC: the extension pool first, the dedicated window after it. On a hub (B5): no
- * extension pool and no user browser; the one backend is the hub's own browser over its pipe, headless (it has no screen),
- * and a Control only when a browser is found. The gate listens on loopback either way (10.4).
+ * Starts the gate and the sessions, the same on a PC and on a hub: the extension pool first, the dedicated browser after it
+ * (headless on a machine without a screen). What there is to use decides (browserAvailable), not the mode. None only when
+ * the browser's own OS user (the :browser image) cannot be given its folder. The gate listens on loopback (10.4).
  */
-export async function startControl(core: Core, o: { hubMode: boolean }): Promise<Control | undefined> {
-  if (o.hubMode) {
-    const own = dedicatedSession(core);
-    if (!own.hasBrowser()) return undefined;
-    own.markHub();
-    const prepared = prepareHubProfile(core);
-    if (prepared !== undefined) { core.log.warn(prepared); return undefined; }
-  }
-  const pool = o.hubMode ? undefined : new ExtensionBackends(core.extension, core, { launch: core.launchUserBrowser });
-  const sessions = new ControlSessions(core, () => pool?.pick(), {
+export async function startControl(core: Core): Promise<Control | undefined> {
+  const prepared = prepareSharedBrowser(core);
+  if (prepared !== undefined) { core.log.warn(prepared); return undefined; }
+  const pool = new ExtensionBackends(core.extension, core, { launch: core.launchUserBrowser });
+  const sessions = new ControlSessions(core, () => pool.pick(), {
     // The dedicated window (Task 20, J17): held by the session first, then shown and driven over its pipe.
     hold: (id) => dedicatedSession(core).hold(id),
     dedicated: () => dedicatedBackend(core),
-    ...(o.hubMode ? { dedicatedOnly: true } : {}),
+    dedicatedOnly: () => core.nodeJobs !== undefined && !hasScreen() && !core.extension.paired(),
     // A window launched for a session goes behind the user's windows (Task 26, Windows).
     sendBehind: (pid) => sendBehind(pid),
-    ...(pool ? {
-      startBrowser: (step, signal) => pool.connect(step, signal),
-      backendOf: (id) => pool.backendOf(id),
-      connections: (fn) => pool.onConnect(fn),
-    } : {}),
+    startBrowser: (step, signal) => pool.connect(step, signal),
+    backendOf: (id) => pool.backendOf(id),
+    connections: (fn) => pool.onConnect(fn),
     // A backend that can pass Chrome's HTTPS-First and certificate warnings gets W6's pass (Task 17, RB1).
     warningPasser: (s) => (s.backend.passWarning ? new WarningPasser(s, { hsts: controlHsts(core) }) : undefined),
   });
@@ -995,19 +989,19 @@ export async function startControl(core: Core, o: { hubMode: boolean }): Promise
   return makeControl(core, gate, sessions);
 }
 
-/** On a hub that runs its browser as another user: shares the profile folder with that user's group. Answers a problem as text. */
-function prepareHubProfile(core: Core): string | undefined {
+/** Where the browser runs as another user (the :browser image): shares the profile folder with that user's group. Answers a problem as text. */
+function prepareSharedBrowser(core: Core): string | undefined {
   const user = process.env[RUN_AS_ENV];
   if (!user) return undefined;
   // The daemon set umask 077 at its start (restrictUmask): the browser's user reaches only the shared browser folder.
   try { prepareSharedProfile(dirname(core.paths.browserProfile), user); return undefined; } catch (e) {
-    return `the hub's own browser is off: ${errorText(e)}`;
+    return `this machine's browser is off: ${errorText(e)}`;
   }
 }
 
 /**
  * The dedicated window as a session's backend: the browser shown (relaunched visible once when it ran headless; under
- * deny behind the reads' egress filter, as browser_open), then its PipeBackend. None without a browser, or on a hub.
+ * deny behind the reads' egress filter, as browser_open), then its PipeBackend. None without a browser.
  */
 async function dedicatedBackend(core: Core): Promise<DedicatedPick | undefined> {
   const s = dedicatedSession(core);
@@ -1018,7 +1012,7 @@ async function dedicatedBackend(core: Core): Promise<DedicatedPick | undefined> 
   else await s.get({ visible: true });
   const after = s.running;
   // A window launched now (none ran, or a headless one was replaced) comes up above the user's windows (J7, Task 1).
-  const front = !s.isHub && after !== undefined && after.visible && (before === undefined || before.pid !== after.pid || !before.visible);
+  const front = hasScreen() && after !== undefined && after.visible && (before === undefined || before.pid !== after.pid || !before.visible);
   const backend = await s.controlBackend();
   return backend ? { backend, front, ...(front ? { pid: after.pid } : {}) } : undefined;
 }

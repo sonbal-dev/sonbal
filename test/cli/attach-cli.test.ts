@@ -50,7 +50,7 @@ async function pcDaemon(o: { wrap?: (cli: Cli) => Cli; config?: string; status?:
   const sessions = new Set<Session>();
   const daemon: DaemonInfo = { pid: process.pid, version: VERSION, started: 0, sessions: () => [...sessions] };
   registerCoreTools(toolset, core, links, daemon);
-  const table = cliCommands(core, links, daemon, { ...serverCommands(undefined), ...pcCommands({ hubMode: false, autostart: (c) => fakeAutostart(c.paths), ...(o.status ? { status: o.status as never } : {}) }) });
+  const table = cliCommands(core, links, daemon, { ...serverCommands(undefined), ...pcCommands({ hubMode: false, port: () => 7662, autostart: (c) => fakeAutostart(c.paths), ...(o.status ? { status: o.status as never } : {}) }) });
   const cli = o.wrap ? o.wrap(table) : table;
   const lifecycle = new Lifecycle({ idleMs: () => 60_000, alwaysOn: () => true, onIdle: () => {} });
   const pipe = pipeAddress(core.paths);
@@ -392,5 +392,58 @@ describe("sonbal hub status", () => {
     const t = io(pc);
     expect(await runCli(["hub", "status"], t.io)).toBe(0);
     expect(t.out.join("")).toMatch(/not attached/);
+  });
+});
+
+describe("remote on and off", () => {
+  const wrap = (needed: boolean) => (cli: Cli): Cli => async (c, s) => {
+    const data = c.command === "server-setup-needed" ? { needed } : c.command === "server-setup-code" ? { code: "FAKECODE" } : undefined;
+    return data === undefined ? cli(c, s) : { sonbal: "cli-result", id: c.id, ok: true, result: data } as never;
+  };
+
+  it("on: writes the settings for this machine's tunnel only, registers the logon start, restarts, and shows the setup code", async () => {
+    const core = await pcDaemon({ wrap: wrap(true) });
+    const t = io(core);
+    const rc = await runCli(["remote", "on", "https://My-PC.example.ts.net/mcp"], t.io); expect([rc, t.err.join("")]).toEqual([0, ""]);
+    expect(core.config.get().server).toMatchObject({ enabled: true, public_url: "https://my-pc.example.ts.net" });
+    expect(core.config.get().server.listen).toMatch(/^127\.0\.0\.1:\d+$/);
+    expect(JSON.stringify(JSON.parse(readFileSync(fakeAutostartFile(core.paths), "utf8")))).toContain("/opt/sonbal/daemon.mjs");
+    expect(t.restarts()).toBe(1);
+    const text = t.out.join("\n");
+    expect(text).toContain("https://my-pc.example.ts.net/mcp");
+    expect(text).toContain("tailscale funnel --bg");
+    expect(text).toContain("FAKECODE");
+    expect(await runCli(["remote", "off"], t.io)).toBe(0);
+    expect(core.config.get().server).toMatchObject({ enabled: false, public_url: "https://my-pc.example.ts.net" });
+    expect(t.restarts()).toBe(2);
+  });
+
+  it("a listen address the user set stays, and an owner password already set needs no code", async () => {
+    const core = await pcDaemon({ wrap: wrap(false), config: 'server:\n  listen: "127.0.0.1:47931"\n' });
+    const t = io(core);
+    expect(await runCli(["remote", "on", "https://pc.example.com"], t.io)).toBe(0);
+    expect(core.config.get().server.listen).toBe("127.0.0.1:47931");
+    expect(t.out.join("\n")).toContain("http://127.0.0.1:47931");
+    expect(t.out.join("\n")).not.toContain("FAKECODE");
+  });
+
+  it("refuses a plain http address and a path, and changes nothing", async () => {
+    const core = await pcDaemon();
+    for (const bad of ["http://pc.example.com", "https://pc.example.com/x", "not an address"]) {
+      const t = io(core);
+      expect(await runCli(["remote", "on", bad], t.io)).not.toBe(0);
+      expect(t.restarts()).toBe(0);
+    }
+    expect(core.config.get().server.enabled).toBe(false);
+  });
+
+  it("refuses a port another program holds", async () => {
+    const other = createServer(); await new Promise<void>((r) => other.listen(0, "127.0.0.1", () => r())); servers.push(other);
+    const port = (other.address() as { port: number }).port;
+    const core = await pcDaemon({ config: `server:\n  listen: "127.0.0.1:${port}"\n` });
+    const t = io(core);
+    expect(await runCli(["remote", "on", "https://pc.example.com"], t.io)).not.toBe(0);
+    expect(t.err.join("\n")).toContain(`Port ${port} is used`);
+    expect(core.config.get().server.enabled).toBe(false);
   });
 });

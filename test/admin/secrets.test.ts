@@ -1,10 +1,12 @@
 import { request, type Server } from "node:http";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OwnerAccount } from "../../src/server/owner.js";
 import { createAdmin } from "../../src/admin/server.js";
 import { startHttp } from "../../src/daemon/http.js";
 import { Toolset } from "../../src/mcp/toolset.js";
 import { ECHO, testCore } from "../helpers/test-core.js";
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const PASSWORD = "fakeSitePassword987654";
 let core: Awaited<ReturnType<typeof testCore>>;
@@ -196,7 +198,8 @@ describe("page entry for connector keys", () => {
 });
 
 describe("site sign-ins on a hub (J16)", () => {
-  it("the hub admin refuses the site page and storing a site entry; connector keys still work", async () => {
+  it("the admin of a hub without a screen refuses the site page and storing a site entry; connector keys still work", async () => {
+    vi.stubEnv("SONBAL_SCREEN", "none");
     const PUBLIC = "https://sonbal.example.com", PW = "correct horse battery";
     const owner = new OwnerAccount(core.paths, core.clock, core.log);
     await owner.setPassword(owner.newSetupCode(), PW);

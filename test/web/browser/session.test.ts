@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Core } from "../../../src/core/index.js";
 import { PLAYWRIGHT_CORE } from "../../../src/core/modules.js";
 import { BRAND } from "../../../src/brand.js";
@@ -16,6 +16,8 @@ import { cleanupEach, removeHome } from "../../helpers/cleanups.js";
 import { testCore } from "../../helpers/test-core.js";
 import { waitFor } from "../../helpers/wait.js";
 import { tmpDir } from "../../helpers/tmp-dir.js";
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 // The devDependency stands in for the downloaded module, so these tests never download anything.
 const devPlaywright = async (): Promise<PlaywrightModule> => await import("playwright-core");
@@ -69,6 +71,7 @@ describe("BrowserSession without a browser", () => {
   });
 
   it("on a hub (server mode) without a browser: the hub says it has no browser (and points at the :browser image), not 'install Chrome'", async () => {
+    vi.stubEnv("SONBAL_SCREEN", "none");
     const core = await testCore({ config: "server:\n  enabled: true\n" });
     const e = await new BrowserSession(core, { loadPlaywright: devPlaywright, find: () => undefined }).get({ visible: false }).catch((x: unknown) => x);
     expect(e).toMatchObject({ cause: "unreachable", message: "this hub has no browser" });

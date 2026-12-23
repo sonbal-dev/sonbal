@@ -4,6 +4,7 @@
 // What only the user can do is an ok answer (`needs_user`), not a failure (Gap 10). The flow writes the audit record of
 // a failed attempt itself; the tool writes one for every attempt that did not fail there, so each attempt has one.
 import { auditSession } from "../../../core/audit.js";
+import { hasScreen } from "../../../core/screen.js";
 import type { Core } from "../../../core/index.js";
 import { SonbalError, type Envelope } from "../../../core/types.js";
 import { judgeOnce, loginAudit, signIn, SHORT_ACCOUNT_HINT, WAIT_POLL_MS, siteFor, type LoginAsk, type LoginOutcome, type LoginRequest } from "../../../web/control/login.js";
@@ -149,8 +150,8 @@ export function loginSpec(core: Core, injected: Partial<LoginToolDeps> = {}): To
       // The account never goes into the call runner: its arguments are what the audit keeps when the call fails early.
       const given = auditArgsOf("browser_login", a);
       const route = t.session.info.route;
-      // B5: a call that runs here on a hub is the hub's own browser, which has no screen for the user to finish a sign-in on.
-      const noScreen = core.hubBrowsers !== undefined;
+      // B5: a hub without a screen drives its own browser unseen: the user cannot finish a sign-in on it.
+      const noScreen = core.hubBrowsers !== undefined && !hasScreen();
       let flowAudit: string | undefined;
       return runBrowserCall(core, t, given, {
         label: "browser_login", line: true, needsTab: false,

@@ -6,6 +6,7 @@
 // The order of a read on the hub (hubRenderers): the PC that recorded the page's sign-in domain, the attached session's
 // own PC, the hub's own browser, then for any other session the PC a person used last (one with its own browser first).
 // Each PC appears once. A PC that cannot render (no browser, or none online) is a failed `pc` step, not a silent gap.
+import { hasScreen, onThisComputer } from "../core/screen.js";
 import type { BrowserReadAnswer } from "../attach/web-jobs.js";
 import { BRAND } from "../brand.js";
 import { adminPageRefusal, requestBlockedOrigins } from "../core/admin-origin.js";
@@ -196,9 +197,12 @@ export function hubOwnRenderers(renderers: Renderer[], browser: FoundBrowser | u
 /** The renderers of one read on a hub, in order (see the top of this file). `host`: the page's host. */
 export function hubRenderers(core: Core, session: SessionInfo, host: string): Renderer[] {
   const attached = session.route === "attached";
+  // This machine's browsers: the user's own where a person may have one (its sign-ins are not lent to another PC's
+  // session), then the dedicated one when there is one.
+  const own = core.renderers.filter((r) => r.id !== "extension" || (!attached && (hasScreen() || core.extension.paired())));
   // Another session's local or private address is the hub's own: only the hub's own browser renders it.
   if (!attached && localHost(host)) {
-    return [...core.renderers, new PcUnavailable("your PC", new SonbalError("blocked_by_policy", HUB_SIDE_ADDRESS))];
+    return [...own, new PcUnavailable("your PC", new SonbalError("blocked_by_policy", HUB_SIDE_ADDRESS))];
   }
   const out: Renderer[] = [];
   const pcs = new Set<string>();
@@ -207,6 +211,9 @@ export function hubRenderers(core: Core, session: SessionInfo, host: string): Re
     pcs.add(n.id);
     out.push(new PcRenderer(core, n));
   };
+  // A client on this machine reads with the browser in front of it first, as on a PC that is no hub.
+  const ownFirst = onThisComputer(session.route) && (hasScreen() || core.extension.paired());
+  if (ownFirst) out.push(...own);
   // 1. The PC whose browser recorded a sign-in to this site.
   const where = core.loginHosts.whereOf(host);
   if (where?.startsWith("node:")) {
@@ -225,14 +232,13 @@ export function hubRenderers(core: Core, session: SessionInfo, host: string): Re
         : new SonbalError("unreachable", NO_PC_ONLINE, { next_steps: [NO_PC_ADVICE] })));
     }
   }
-  // 3. The hub's own browser, when its image has one. The hub's own extension (a hub on someone's desktop) keeps that
-  // machine's sign-ins to that machine's sessions.
-  out.push(...core.renderers.filter((r) => !attached || r.id !== "extension"));
+  // 3. This machine's own browsers.
+  if (!ownFirst) out.push(...own);
   // 4. Any other session: the PC a person used last, one whose own browser has all the sign-ins first.
   if (!attached) {
     const n = core.nodeJobs?.pick(BROWSER_READ, undefined, { favor: OWN_BROWSER_CAPABILITY });
     if (n) addPc(n);
-    else if (pcs.size === 0) out.push(new PcUnavailable("your PC", new SonbalError("unreachable", NO_PC_ONLINE, { next_steps: [NO_PC_ADVICE] })));
+    else if (pcs.size === 0 && !own.some((r) => r.id === "extension")) out.push(new PcUnavailable("your PC", new SonbalError("unreachable", NO_PC_ONLINE, { next_steps: [NO_PC_ADVICE] })));
   }
   return out;
 }

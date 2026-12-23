@@ -1,5 +1,6 @@
 // oauth_connect / oauth_disconnect: the user signs a connector in on the provider's own page (OAuth 2 authorization
 // code, design 2026-12-15-connector-oauth); the tokens stay in the vault and never pass through the agent.
+import { hasScreen } from "../../core/screen.js";
 import type { Core } from "../../core/index.js";
 import type { ToolSpec } from "../toolset.js";
 import { ACCOUNT_FIELD, DEFAULT_PROFILE, fail, PROFILE_PATTERN, sessionPc, unknownConnector, type AdminLinks } from "./common.js";
@@ -48,6 +49,8 @@ export function oauthConnectTool(core: Core, links: AdminLinks): ToolSpec {
           } catch (e) {
             core.log.info(`oauth_connect: opening the sign-in on PC "${pc.name}" failed: ${e instanceof Error ? e.message : String(e)}`);
           }
+        } else if (route === "remote" && hasScreen()) {
+          try { opened = await links.open(links.connectUrl(id, account, { full: true })); } catch { opened = false; }
         }
       }
       const callback = core.oauth.callback?.();

@@ -5,7 +5,7 @@
 // headless Chrome. Fake keys and loopback pages only. Run with `npm run test:e2e` after `npm run build`.
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -16,9 +16,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { OPENER_ENV } from "../../src/admin/open.js";
 import { AUTOSTART_ENV } from "../../src/attach/autostart.js";
 import { BRAND } from "../../src/brand.js";
+import { SCREEN_ENV } from "../../src/core/screen.js";
 import { MODULE_REGISTRY_ENV, PLAYWRIGHT_CORE } from "../../src/core/modules.js";
 import { findBrowser } from "../../src/web/browser/find.js";
 import { ENGINE_REGISTRY_ENV } from "../../src/web/control/engines/fetch.js";
+import { tmpDir } from "../helpers/tmp-dir.js";
+import { paths } from "../../src/core/paths.js";
+import { loadExtension, startControlChrome, type ControlChrome } from "./control-chrome.js";
 import { startLoginSite, type LoginSite } from "../fixtures/login-site.js";
 import { cleanup, client as shim, freePort, freshHome, runCli, sleep, waitFor, type Client as ShimClient } from "./helpers.js";
 
@@ -57,10 +61,10 @@ class AppProvider implements OAuthClientProvider {
 }
 
 /** A hub's owner sets up, and an SDK client signs in with OAuth (consent approved as the owner) and connects to /mcp. */
-async function connectApp(home: string, base: string): Promise<Client> {
+async function connectApp(home: string, base: string, setupCode?: string): Promise<Client> {
   const log = join(home, "logs", "daemon.log");
   await waitFor(() => existsSync(log) && /Setup code: \w{8} /.test(readFileSync(log, "utf8")), 15_000);
-  const code = /Setup code: (\w{8}) /.exec(readFileSync(log, "utf8"))![1]!;
+  const code = setupCode ?? /Setup code: (\w{8}) /.exec(readFileSync(log, "utf8"))![1]!;
   const hub = (path: string, init: RequestInit = {}): Promise<Response> => fetch(`${base}${path}`, { redirect: "manual", ...init });
   const setup = await hub("/setup", { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ code, password: OWNER_PASSWORD }) });
   expect(setup.status).toBe(200);
@@ -129,7 +133,7 @@ describe.skipIf(SKIP !== "" || NO_DESKTOP !== "")(`a hub session drives an attac
     hub = freshHome({ config: `server:\n  enabled: true\n  listen: "127.0.0.1:${port}"\n  public_url: "${hubBase}"\nweb:\n  browser:\n    path: ${JSON.stringify(NO_BROWSER)}\n` });
     pc = freshHome({ config: `web:\n  browser:\n    path: ${JSON.stringify(chrome!.path)}\n` });
     pcEnv = { [AUTOSTART_ENV]: "fake", [OPENER_ENV]: "fake", [ENGINE_REGISTRY_ENV]: reg.base, [MODULE_REGISTRY_ENV]: `${reg.base}#${PLAYWRIGHT_CORE.integrity}` };
-    expect((await runCli(hub, ["start"], "", { [ENGINE_REGISTRY_ENV]: reg.base })).code).toBe(0);
+    expect((await runCli(hub, ["start"], "", { [ENGINE_REGISTRY_ENV]: reg.base, [SCREEN_ENV]: "none" })).code).toBe(0);
     const { code } = json<{ code: string }>(await hubCli(["server", "pair-code", "--json"]));
     expect(json<{ restarted: boolean }>(await pcCli(["attach", hubBase, "--code", code, "--name", PC_NAME, "--json"])).restarted).toBe(true);
     await waitFor(async () => json<{ link?: string }>(await pcCli(["hub", "status", "--json"])).link === "up", 30_000);
@@ -242,7 +246,7 @@ describe.skipIf(SKIP !== "")(`the hub's own browser${SKIP ? `: skipped, ${SKIP}`
     const port = await freePort();
     base = `http://127.0.0.1:${port}`;
     hub = freshHome({ config: `server:\n  enabled: true\n  listen: "127.0.0.1:${port}"\n  public_url: "${base}"\nweb:\n  browser:\n    path: ${JSON.stringify(chrome!.path)}\n` });
-    expect((await runCli(hub, ["start"], "", { [ENGINE_REGISTRY_ENV]: reg.base, [MODULE_REGISTRY_ENV]: `${reg.base}#${PLAYWRIGHT_CORE.integrity}` })).code).toBe(0);
+    expect((await runCli(hub, ["start"], "", { [ENGINE_REGISTRY_ENV]: reg.base, [SCREEN_ENV]: "none", [MODULE_REGISTRY_ENV]: `${reg.base}#${PLAYWRIGHT_CORE.integrity}` })).code).toBe(0);
     app = await connectApp(hub, base);
   }, 120_000);
 
@@ -265,4 +269,43 @@ describe.skipIf(SKIP !== "")(`the hub's own browser${SKIP ? `: skipped, ${SKIP}`
     expect(node.ok).toBe(false);
     expect(JSON.stringify(node)).toMatch(/not a browser this hub can use now/);
   }, 180_000);
+});
+
+describe.skipIf(chrome?.kind !== "chrome" || SKIP !== "")("one PC with remote access: an app outside uses the user's own Chrome", () => {
+  let reg: Awaited<ReturnType<typeof registry>>;
+  let home = "";
+  let c: ControlChrome | undefined;
+  let app: Client | undefined;
+  let page: Server;
+  afterAll(async () => { await app?.close().catch(() => {}); await c?.close(); await runCli(home, ["stop"]); page?.close(); await reg?.close(); await cleanup(); }, 40_000);
+
+  it("opens and reads a tab in the paired browser; hub.browser_control: false ends that for the same session", async () => {
+    reg = await registry();
+    page = createServer((_q, r) => { r.setHeader("content-type", "text/html"); r.end("<title>Mine</title><h1>Seen in my own Chrome</h1>"); });
+    await new Promise<void>((ok) => page.listen(0, "127.0.0.1", ok));
+    const url = `http://127.0.0.1:${(page.address() as { port: number }).port}/`;
+    const port = await freePort(), base = `http://127.0.0.1:${port}`;
+    const config = `server:\n  listen: "127.0.0.1:${port}"\nweb:\n  browser:\n    launch: false\n`;
+    home = freshHome({ config });
+    const env = { [ENGINE_REGISTRY_ENV]: reg.base, [AUTOSTART_ENV]: "fake" };
+    const on = await runCli(home, ["remote", "on", base, "--json"], "", env);
+    expect(on.code, on.stderr).toBe(0);
+    c = startControlChrome({ exe: chrome!.path, profile: tmpDir("one-pc-chrome-") });
+    expect((await c.send("Browser.getVersion")).result?.product).toMatch(/^Chrome/);
+    await loadExtension(c, paths(home).extensionDir);
+    const ext = async () => json<{ extension: { pending: unknown[]; pairings: Array<{ connected: boolean }> } }>(await runCli(home, ["browser", "status", "--json"])).extension;
+    await waitFor(async () => (await ext()).pending.length > 0, 30_000);
+    expect((await runCli(home, ["browser", "status", "--accept", "1"])).code).toBe(0);
+    await waitFor(async () => (await ext()).pairings.some((p) => p.connected), 30_000);
+    app = await connectApp(home, base, (JSON.parse(on.stdout) as { setup_code: string }).setup_code);
+    expect(await toolNames(app)).toEqual(expect.arrayContaining(BROWSER_TOOLS));
+    const opened = await call(app, "browser_tabs", { action: "new", url });
+    expect(opened, JSON.stringify(opened)).toMatchObject({ ok: true });
+    expect(JSON.stringify(opened)).toMatch(/Chrome \d+/);
+    expect(JSON.stringify(await call(app, "browser_read", {}))).toContain("Seen in my own Chrome");
+    expect((await c.targets()).some((x) => x.url === url)).toBe(true);
+    writeFileSync(paths(home).config, `${readFileSync(paths(home).config, "utf8")}\nhub:\n  browser_control: false\n`);
+    await sleep(1_200);
+    expect(await call(app, "browser_read", {})).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "hub.browser_control" });
+  }, 120_000);
 });

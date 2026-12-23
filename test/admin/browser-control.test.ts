@@ -2,7 +2,7 @@
 // 9.4 the limits, 10.1 the hub's bindings): local mode adds a section to /browser, a hub gets a /browser page of its own.
 import { readFileSync, writeFileSync } from "node:fs";
 import { request, type Server } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminAuth, COOKIE_NAME } from "../../src/admin/auth.js";
 import { createAdmin } from "../../src/admin/server.js";
 import { startHttp } from "../../src/daemon/http.js";
@@ -13,6 +13,8 @@ import type { Control } from "../../src/web/control/gate.js";
 import { fakeClock } from "../helpers/clock.js";
 import { nodeHub, type NodeHub } from "../helpers/node-hub.js";
 import { testCore } from "../helpers/test-core.js";
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const c of closers.splice(0).reverse()) await c(); });
@@ -193,7 +195,19 @@ describe("admin: browser control (hub)", () => {
   }
   const remote: SessionInfo = { id: "r1", client: "claude-ai", route: "remote", capabilities: {} };
 
-  it("lists the bound sessions and the usable browsers, and release unbinds", async () => {
+  it("a hub on a PC (it has a screen) has the extension page with the sessions under it", async () => {
+    const s = await signedIn();
+    s.hub.core.hubBrowsers = new HubBrowsers(s.hub.jobs, { hubBrowser: () => true, clock: s.hub.core.clock });
+    const page = await (await s.api("GET", "/browser")).text();
+    expect(page).toContain("browser extension install");
+    expect(page).toContain('data-act="reload_extension"');
+    expect(page).toContain('href="/nodes"');
+    expect(page).toContain('id="signout"');
+    expect((await s.api("GET", "/api/extension")).status).toBe(200);
+  });
+
+  it("without a screen: lists the bound sessions and the usable browsers, and release unbinds", async () => {
+    vi.stubEnv("SONBAL_SCREEN", "none");
     const s = await signedIn();
     const browsers = new HubBrowsers(s.hub.jobs, { hubBrowser: () => true, clock: s.hub.core.clock });
     s.hub.core.hubBrowsers = browsers;

@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerCoreTools } from "../../../src/mcp/tools/index.js";
 import { VERSION } from "../../../src/version.js";
 import { connect, text } from "../../helpers/mcp.js";
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const PASSWORD = "fakeSitePassword987654";
 const parse = (r: Parameters<typeof text>[0]) => JSON.parse(text(r));
@@ -40,7 +42,8 @@ describe("secret_set for site sign-ins", () => {
     expect(s.core.vault.list("site")).toEqual([]);
   });
 
-  it("is refused in hub mode even on the hub's own local session (J16) and stores nothing", async () => {
+  it("is refused on a hub without a screen even on its own local session (J16) and stores nothing", async () => {
+    vi.stubEnv("SONBAL_SCREEN", "none");
     const s = await tc("local", true);
     const r = parse(await s.call("secret_set", { connector: "site", field: "password", value: PASSWORD, account: "demo" }));
     expect(r).toMatchObject({ ok: false, cause: "bad_request" });

@@ -8,6 +8,7 @@ import { BRAND } from "../brand.js";
 import { DEFAULT_CONFIG, editConfigText } from "../core/config.js";
 import { writeDurable } from "../core/durable.js";
 import type { Core } from "../core/index.js";
+import { hasScreen } from "../core/screen.js";
 import { esc, layout, nav, type Lang } from "./pages.js";
 
 export class AllowError extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -21,7 +22,7 @@ interface Item {
   /** A list, one entry a line; `number`: a whole number. */
   kind?: "list" | "number";
 }
-interface Group { title: Two; /** Holds for the browser and files of the PC the daemon runs on: not on a hub's page. */ pc?: true; items: Item[] }
+interface Group { title: Two; /** Holds for the browser and files of the PC the daemon runs on: not on the page of a hub without a screen. */ pc?: true; items: Item[] }
 
 const YES: Two = ["허용", "Allow"], NO: Two = ["막기", "Block"];
 const allow = (open: Value, shut: Value): Item["choices"] => [[open, YES], [shut, NO]];
@@ -63,19 +64,21 @@ export const GROUPS: readonly Group[] = [
 ];
 
 const at = (o: unknown, key: string): unknown => key.split(".").reduce<unknown>((v, k) => (typeof v === "object" && v !== null ? (v as Record<string, unknown>)[k] : undefined), o);
-const shown = (hub: boolean): Group[] => GROUPS.filter((g) => !hub || g.pc !== true);
+const shown = (pc: boolean): Group[] => GROUPS.filter((g) => pc || g.pc !== true);
+/** Whether the page is about a PC: every machine with a screen, a hub or not. */
+const onPc = (hub: boolean): boolean => !hub || hasScreen();
 
-export interface AllowView { hub: boolean; values: Record<string, unknown>; locked: string[] }
+export interface AllowView { hub: boolean; /** The PC parts (files, browser) are shown. */ pc: boolean; values: Record<string, unknown>; locked: string[] }
 
 export function allowView(core: Core, hub: boolean): AllowView {
   const c = core.config.get();
-  return { hub, values: Object.fromEntries(shown(hub).flatMap((g) => g.items.map((i) => [i.key, at(c, i.key)]))), locked: Object.keys(core.locks.get()) };
+  return { hub, pc: onPc(hub), values: Object.fromEntries(shown(onPc(hub)).flatMap((g) => g.items.map((i) => [i.key, at(c, i.key)]))), locked: Object.keys(core.locks.get()) };
 }
 
 /** POST /api/allow {set: {key: value}} or {all: true} (every choice at its most open; lists and numbers stay): all of it, or nothing. */
 export function saveAllow(core: Core, hub: boolean, body: unknown): string {
   const b = typeof body === "object" && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  const items = new Map(shown(hub).flatMap((g) => g.items.map((i) => [i.key, i] as const)));
+  const items = new Map(shown(onPc(hub)).flatMap((g) => g.items.map((i) => [i.key, i] as const)));
   const locked = new Set(Object.keys(core.locks.get()));
   const set: Array<[string, unknown]> = b.all === true
     ? [...items.values()].filter((i) => i.choices !== undefined && !locked.has(i.key)).map((i) => [i.key, i.choices![0]![0]])
@@ -161,11 +164,11 @@ export function allowPage(lang: Lang, v: AllowView, nonce: string, o: { pending?
     if (i.kind === "number") return `<div class="line" data-key="${esc(i.key)}">${label}<span class="money"><input type="number" min="0" step="1" required aria-labelledby="${id}" value="${esc(value)}"${off}> ${esc(t.minutes)}</span></div>`;
     return `<div class="line list" data-key="${esc(i.key)}">${label}<textarea rows="2" spellcheck="false" aria-labelledby="${id}"${off}>${esc((Array.isArray(value) ? value : []).join("\n"))}</textarea></div>`;
   };
-  const body = `<h1>${esc(t.title)}</h1>${nav(lang, "/allow", o.pending, v.hub)}<div id="cf" class="al"><div id="al" data-saved="${esc(t.saved)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}" data-ask="${esc(v.hub ? t.allHubAsk : t.allAsk)}">`
+  const body = `<h1>${esc(t.title)}</h1>${nav(lang, "/allow", o.pending, v.hub)}<div id="cf" class="al"><div id="al" data-saved="${esc(t.saved)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}" data-ask="${esc(!v.pc ? t.allHubAsk : t.allAsk)}">`
     + `<div class="head"><p class="mut">${esc(t.intro)}</p><button type="button" class="sec" name="all"${o.full === false ? " disabled" : ""}>${esc(t.all)}</button></div>`
     + (o.full === false ? `<p class="warn" role="alert">${esc(t.keysOnly)}</p>` : "")
-    + (v.hub ? `<p class="card">${esc(t.hub)}<code>${esc(`${BRAND.cli} open allow`)}</code>${esc(t.hubEnd)}</p>` : "")
-    + shown(v.hub).map((g) => `<div class="head sect"><h2>${esc(g.title[n])}</h2></div><div class="card">${g.items.map(row).join("")}</div>`).join("")
+    + (!v.pc ? `<p class="card">${esc(t.hub)}<code>${esc(`${BRAND.cli} open allow`)}</code>${esc(t.hubEnd)}</p>` : "")
+    + shown(v.pc).map((g) => `<div class="head sect"><h2>${esc(g.title[n])}</h2></div><div class="card">${g.items.map(row).join("")}</div>`).join("")
     + `<p class="hint">${esc(t.fixed)}</p></div></div><p id="al-st" class="st fresh card" role="status" hidden></p>`;
   return layout(lang, t.title, body, nonce, SCRIPT);
 }

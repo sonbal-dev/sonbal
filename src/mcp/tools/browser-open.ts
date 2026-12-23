@@ -7,6 +7,7 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BRAND } from "../../brand.js";
+import { hasScreen, onThisComputer } from "../../core/screen.js";
 import type { Core } from "../../core/index.js";
 import { SonbalError, type Envelope, type FailureExtra } from "../../core/types.js";
 import { masterKeyFilePath } from "../../core/masterkey.js";
@@ -21,8 +22,6 @@ import { ACCEPT_EXTENSION_ADVICE, INSTALL_EXTENSION_ADVICE, parseAddress, refuse
 import type { ToolSpec } from "../toolset.js";
 import { fail, sessionPc } from "./common.js";
 
-/** The routes whose window the user sees: a client on this computer, or the command line. */
-const ON_THIS_COMPUTER = new Set(["local", "cli"]);
 /** A session from another machine (claude.ai) on a daemon that is not a hub: there is no attached PC to open it on. */
 export const REMOTE_WINDOW_REFUSAL = "the dedicated window opens on the machine you use, and this computer is not a hub with attached PCs to open it on";
 /** On a hub, when no PC can open the page. */
@@ -212,7 +211,11 @@ export function browserOpenTool(core: Core, o: { window?: DedicatedWindow; hub?:
     readOnly: false,
     auditArgs: ["url"],
     async handler(a, t) {
-      const remote = !ON_THIS_COMPUTER.has(t.session.info.route);
+      // An app's page opens on an attached PC; with none to open it, on this machine when a person sees its screen (the
+      // hub is their PC).
+      const route = t.session.info.route;
+      const remote = !onThisComputer(route)
+        && !(route === "remote" && core.nodeJobs !== undefined && core.nodeJobs.pick("browser.open") === undefined && hasScreen());
       // Without a hub there is no PC to open it on.
       if (remote && core.nodeJobs === undefined) {
         return fail(REMOTE_WINDOW_REFUSAL, "bad_request", {
@@ -255,9 +258,9 @@ export function browserOpenTool(core: Core, o: { window?: DedicatedWindow; hub?:
       if (remote) return await openOnPc(core, t.session, u);
       const progress = { onProgress: (m: string) => t.call?.step(m) };
       try {
-        const route = await ownBrowserRoute(core, hub, u, progress);
-        if (route.to === "fail") return fail(route.error, route.cause, { next_steps: route.next_steps });
-        if (route.to === "own") return await openInOwnBrowser(core, hub, route.conn, u);
+        const to = await ownBrowserRoute(core, hub, u, progress);
+        if (to.to === "fail") return fail(to.error, to.cause, { next_steps: to.next_steps });
+        if (to.to === "own") return await openInOwnBrowser(core, hub, to.conn, u);
         const r = await (o.window ?? DedicatedWindow.shared(core)).open(String(a.url), progress);
         return {
           ok: true, data: { opened: r.url, window: "dedicated", downloads: r.downloads },

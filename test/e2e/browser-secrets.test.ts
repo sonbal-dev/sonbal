@@ -43,7 +43,8 @@ function cachedEngines(): string[] | string {
   return missing.length === 0 ? files : `the engine cache lacks ${missing.join(", ")} (run node scripts/engines-fetch.mjs)`;
 }
 const cache = cachedEngines();
-const SKIP = chrome?.kind !== "chrome" ? "no Google Chrome on this computer (branded Chrome is what users run)"
+const SKIP = process.env[`${BRAND.envPrefix}_E2E_REMOTE`] === "1" ? "with remote access on the admin page asks for the owner password"
+  : chrome?.kind !== "chrome" ? "no Google Chrome on this computer (branded Chrome is what users run)"
   : typeof cache === "string" ? cache : "";
 const DESKTOP = process.platform === "win32" && process.env[`${BRAND.envPrefix}_E2E_DESKTOP`] === "1";
 const NO_DESKTOP = DESKTOP ? "" : `it puts a window on the desktop and drives Chrome's own UI: set ${BRAND.envPrefix}_E2E_DESKTOP=1 on Windows`;

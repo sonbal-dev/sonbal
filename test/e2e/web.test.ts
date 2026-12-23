@@ -429,7 +429,7 @@ describe("read_url renders in the user's own browser through the extension (a te
     await x.init();
     // The daemon installed the built extension into the home and wrote its port and this run's secret there.
     const dir = paths(home).extensionDir;
-    expect(JSON.parse(readFileSync(join(dir, DAEMON_FILE), "utf8"))).toEqual({ port, secret: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
+    expect(JSON.parse(readFileSync(join(dir, DAEMON_FILE), "utf8"))).toEqual({ port: expect.any(Number), secret: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
     // The installed build id is the source's version with a hash that includes this start's dialog token (so a changed token reloads the extension).
     const installed = (JSON.parse(readFileSync(join(dir, BUILD_FILE), "utf8")) as { build: string }).build;
     const source = (JSON.parse(readFileSync(join("dist", "extension", BUILD_FILE), "utf8")) as { build: string }).build;

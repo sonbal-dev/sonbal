@@ -40,6 +40,7 @@ const post = (cookie: string, body: unknown) =>
 
 beforeEach(async () => {
   core = await testCore({ clock: fakeClock() });
+  core.extension.port = 4321;
   admin = createAdmin(core, new Toolset(core), { port: () => port, open: async () => true });
   ({ server, port } = await startHttp({ host: "127.0.0.1", port: 0, fallbackToFreePort: true }, admin.handler));
   host = `127.0.0.1:${port}`;
@@ -77,7 +78,7 @@ describe("admin: browser extension", () => {
     expect(page.body).toContain("After an update");
     expect(page.body).toContain("never reads cookie values");
     expect(page.body).toContain("Allow access to file URLs&quot; on for an unpacked extension");
-    expect(page.body).toContain(`Admin port it connects to: ${port}`);
+    expect(page.body).toContain("Port it connects to: 4321");
     expect(page.body).not.toContain(String(a.first.token));
     // Every admin page links here in local mode.
     expect((await raw("GET", "/locks", { host, cookie })).body).toContain('href="/browser"');

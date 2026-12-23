@@ -1,4 +1,5 @@
 // secret_request: the way to get keys without the agent ever seeing them: a local entry page the user fills in.
+import { hasScreen } from "../../core/screen.js";
 import { KEY_EXPIRES } from "../../core/key-expiry.js";
 import type { Core } from "../../core/index.js";
 import { SonbalError, type Envelope } from "../../core/types.js";
@@ -162,7 +163,7 @@ export function secretRequestTool(core: Core, links: AdminLinks, hub = false): T
       if (route === "local") {
         try { opened = await links.open(links.secretUrl(id, account, fields, { full: true, ...more })); } catch { opened = false; }
       } else if (core.nodeJobs !== undefined && (route === "attached" || route === "remote")) {
-        // The hub has no browser of its own: the owner's PC opens the page (an attached session's own PC; for a remote
+        // The owner's PC opens the page (an attached session's own PC; for a remote
         // app the one heard from last). The full link goes to that PC over the device link only, never into the answer.
         const pc = route === "attached" ? sessionPc(core, t.session, "open_url") : core.nodeJobs.pick("open_url");
         if (pc !== undefined) {
@@ -173,6 +174,9 @@ export function secretRequestTool(core: Core, links: AdminLinks, hub = false): T
           } catch (e) {
             core.log.info(`secret_request: opening the entry page on PC "${pc.name}" failed: ${e instanceof Error ? e.message : String(e)}`);
           }
+        } else if (route === "remote" && hasScreen()) {
+          // No other PC: the hub is the user's PC.
+          try { opened = await links.open(links.secretUrl(id, account, fields, { full: true, ...more })); } catch { opened = false; }
         }
       }
       return {

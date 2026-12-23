@@ -723,7 +723,7 @@ describe("ExtensionRenderer with the real hub and a fake extension", () => {
     core = await testCore({ clock: fakeClock() });
     const started = await startHttp({ host: "127.0.0.1", port: 0, fallbackToFreePort: false }, (_req, res) => { res.statusCode = 404; res.end(); });
     server = started.server;
-    serveExtension(server, core.extension, { hubMode: false });
+    serveExtension(server, core.extension);
     url = `ws://127.0.0.1:${started.port}/extension`;
     adminOrigin = `http://127.0.0.1:${started.port}`;
     core.selfOrigins = new Set([adminOrigin, `http://localhost:${started.port}`]);

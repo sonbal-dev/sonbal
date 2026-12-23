@@ -4,6 +4,7 @@
 // the owner's cookie and the hub's Origin, as the consent page's script does. Fake keys only; the upstream is the
 // loopback fake from helpers.ts. Run with `npm run test:e2e`.
 import { spawn } from "node:child_process";
+import { request } from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -11,6 +12,7 @@ import { UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotoc
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AUTOSTART_ENV } from "../../src/attach/autostart.js";
 import { BRAND } from "../../src/brand.js";
 import { CLI, cleanup, FAKE_MASTER_KEY, freePort, freshHome, runCli, sleep, upstream, waitFor } from "./helpers.js";
 
@@ -214,6 +216,35 @@ describe("hub with a closed standard output", () => {
       expect((await fetch(`http://127.0.0.1:${p}/health`)).status).toBe(200);
     } finally {
       child.kill();
+    }
+  });
+});
+
+describe("one PC with remote access (remote on, remote off)", () => {
+  it("keeps everything a PC has: the extension on a port of its own, never on the tunnel's; off again leaves a plain PC", async () => {
+    const p = await freePort();
+    const h = freshHome({ config: `server:\n  listen: "127.0.0.1:${p}"\n` });
+    const env = { [AUTOSTART_ENV]: "fake" };
+    const run = (args: string[]) => runCli(h, args, "", env);
+    const extensionPort = async (): Promise<number> => (JSON.parse((await run(["browser", "status", "--json"])).stdout) as { extension: { port: number } }).extension.port;
+    try {
+      const on = await run(["remote", "on", "https://my-pc.example.ts.net", "--json"]);
+      expect(on.stderr + on.stdout).toContain("setup_code");
+      expect(on.code).toBe(0);
+      expect((await fetch(`http://127.0.0.1:${p}/health`)).status).toBe(200);
+      const upgrade = (port: number): Promise<number> => new Promise((resolve, reject) => {
+        const q = request({ host: "127.0.0.1", port, path: "/extension", headers: { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "AAAAAAAAAAAAAAAAAAAAAA==" } }, (r) => { r.resume(); resolve(r.statusCode!); });
+        q.on("error", reject); q.end();
+      });
+      expect(await upgrade(p)).toBe(404);
+      const own = await extensionPort();
+      expect(own).not.toBe(p);
+      expect(await upgrade(own)).toBe(403);   // there, but only for an extension's Origin
+      expect((await run(["remote", "off"])).code).toBe(0);
+      expect(JSON.parse((await run(["remote", "status", "--json"])).stdout)).toMatchObject({ on: false });
+      expect(await extensionPort()).toBeGreaterThan(0);
+    } finally {
+      await run(["stop"]);
     }
   });
 });

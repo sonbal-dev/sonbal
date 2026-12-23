@@ -91,7 +91,7 @@ export function windowsAutostart(run: typeof runPowerShell = runPowerShell): Aut
       const r = await run(REGISTER_PS, {
         env: {
           SB_EXE: b64(WINDOWS_HOST), SB_ARGS: b64([WINDOWS_HOST_FLAG, ...cmd.map(windowsArg)].join(" ")), SB_TASK: b64(WINDOWS_TASK),
-          SB_DESC: b64(`Starts ${BRAND.product} at logon while this PC is attached to a hub.`),
+          SB_DESC: b64(`Starts ${BRAND.product} at logon: this PC is attached to a hub, or is reached from outside.`),
         },
         timeoutMs: TIMEOUT_MS,
       });

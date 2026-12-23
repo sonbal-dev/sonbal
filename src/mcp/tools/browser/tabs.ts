@@ -4,6 +4,7 @@
 // The tab actions are functions here, not code inside the tool: browser's tab command (Task 17) calls the same ones, so the
 // ownership and take rules are in one place (P12). A function takes the call's context (BrowserCallCtx) and answers a
 // BrowserResult.
+import { hasScreen } from "../../../core/screen.js";
 import type { Core } from "../../../core/index.js";
 import { SonbalError } from "../../../core/types.js";
 import type { ToolSpec } from "../../toolset.js";
@@ -332,8 +333,8 @@ export function tabsSpec(core: Core): ToolSpec {
         label: "browser_tabs", line, needsTab: false,
         check: () => {
           checkArgs(action, a);
-          // B5: what runs here on a hub is the hub's own browser; there is no window to bring forward.
-          if (action === "show" && core.hubBrowsers !== undefined) throw bad(HUB_NO_SCREEN, ["Use browser_shot to see a tab, or `browser_tabs use_node <name>` for a PC's browser."]);
+          // B5: on a hub without a screen there is no window to bring forward.
+          if (action === "show" && core.hubBrowsers !== undefined && !hasScreen()) throw bad(HUB_NO_SCREEN, ["Use browser_shot to see a tab, or `browser_tabs use_node <name>` for a PC's browser."]);
         }, ...(whenMissing ? { whenMissing } : {}),
       }, async (x) => {
         switch (action as Action) {

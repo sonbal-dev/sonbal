@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.16 (2026-12-23)
+
+- **One PC is enough to use Sonbal from your phone, with your everyday Chrome.** `sonbal remote on <https address>` lets apps outside reach this PC (no Docker, no server); `sonbal remote off` ends it, `sonbal remote status` shows it. Remote access used to be a mode of its own that switched off the browser extension, visible windows, site sign-ins and the browser settings; it is now an addition, and everything a PC has stays.
+- **If you already run a hub on a PC:** apps connected to it can now drive that PC's browser with your sign-ins, once the extension is paired there. Block "Drive this PC's browser from the hub's apps" on the Allowed tab (`hub.browser_control: false`) to keep them out. A hub on a server without a screen works as before.
+- The browser extension connects to a loopback port of its own, never to the port a tunnel serves. It finds the new port by itself; no reinstall.
+
 ## 0.1.15 (2026-12-23)
 
 - Context filter: write on the admin page's new Filter tab, in your own words, what the AI should not be given. `read_url` and `browser_read` leave those sentences out, without a trace in the text; what stays is exactly the page's text. Decision models at OpenRouter judge each sentence (two free ones first, a paid one last). Rules can also hold back presses in the browser (payments, cancellations). A rule needs only a name or a description, and a site may be pasted as a whole address. `help("filter")`, docs/web-reading.md.

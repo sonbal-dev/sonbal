@@ -45,6 +45,11 @@ describe("pickBackend", () => {
     expect(pickBackend(remote, c.jobs, false)).toBeUndefined();
   });
 
+  it("a client on the hub's own machine uses the browser in front of it", () => {
+    const s = setup([node("e", [CONTROL, "browser.own"])], true);
+    for (const route of ["local", "cli"] as const) expect(pickBackend({ id: "s3", client: "claude-code", route, capabilities: {} }, s.jobs, true)).toEqual({ kind: "hub" });
+  });
+
   it("two extension PCs: the one used last", () => {
     const one = node("a", [CONTROL, "browser.own"], { last_request: "2026-12-10T10:00:00.000Z" });
     const two = node("b", [CONTROL, "browser.own"], { last_request: "2026-12-10T11:00:00.000Z" });
@@ -63,6 +68,16 @@ describe("pickBackend", () => {
 });
 
 describe("HubBrowsers", () => {
+  it("a session bound to this machine's browser loses it when the user switches that off", () => {
+    let on = true;
+    const jobs = new JobHub({ clock: fakeClock() });
+    const b = new HubBrowsers(jobs, { hubBrowser: () => on, clock: fakeClock() });
+    expect(b.bind(key, remote)).toEqual({ kind: "hub" });
+    on = false;
+    expect(() => b.bind(key, remote)).toThrow();
+    expect(b.bound(key)).toBeUndefined();
+  });
+
   it("binding is pinned while the PC is offline", () => {
     const s = setup([node("a", [CONTROL])]);
     const first = s.browsers.bind(key, remote);

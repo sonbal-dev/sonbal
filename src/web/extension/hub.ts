@@ -15,6 +15,7 @@ import { requestBlockedOrigins } from "../../core/admin-origin.js";
 import type { Core } from "../../core/index.js";
 import { BRAND } from "../../brand.js";
 import { CAUSES, SonbalError, type Cause, type FailureExtra } from "../../core/types.js";
+import { startHttp } from "../../daemon/http.js";
 import { VERSION } from "../../version.js";
 import { ANSWERS, TOO_MANY_ANSWERS, type AnswerBudget } from "../answer-budget.js";
 import { asStages } from "../render-types.js";
@@ -227,19 +228,26 @@ function maxBytesOf(payload: Record<string, unknown>): number | undefined {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
-/**
- * Serves `/extension` on the admin server, unless the daemon is a hub (server mode): there a tunnel on the same machine
- * arrives over loopback, so the loopback check means nothing and the path is not opened at all. A hub has no WebSocket
- * path, so it answers every upgrade 404 (without this its pages would treat one as a page load and redirect it to the
- * sign-in page). True when `/extension` is served.
- */
-export function serveExtension(server: Server, hub: ExtensionHub, o: { hubMode: boolean }): boolean {
-  if (o.hubMode) {
-    server.on("upgrade", (_req: IncomingMessage, socket: Duplex) => refuse(socket, 404));
-    return false;
-  }
+/** Answers every WebSocket request on `server` 404: the admin server has none (its pages would send one to the sign-in). */
+export function refuseUpgrades(server: Server): void {
+  server.on("upgrade", (_req: IncomingMessage, socket: Duplex) => refuse(socket, 404));
+}
+
+/** Serves `/extension` on `server` (loopback only, see serveExtensionPort). */
+export function serveExtension(server: Server, hub: ExtensionHub): void {
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => hub.handleUpgrade(req, socket, head));
-  return true;
+}
+
+/**
+ * The extension's own port: a loopback server that serves `/extension` and nothing else, at a free port the extension
+ * reads from its folder before every attempt. It is never the admin port, on a hub or not: a tunnel on the same machine
+ * arrives over loopback too, but only at the admin port, so nothing from the internet reaches this one.
+ */
+export async function serveExtensionPort(hub: ExtensionHub): Promise<{ server: Server; port: number }> {
+  const r = await startHttp({ host: "127.0.0.1", port: 0, fallbackToFreePort: false }, (_req, res) => { res.statusCode = 404; res.end(); });
+  serveExtension(r.server, hub);
+  hub.port = r.port;
+  return r;
 }
 
 /** How many sessions adviseInstallOnce remembers (a long-running daemon sees many; the oldest is forgotten first). */
@@ -247,6 +255,8 @@ const MAX_ADVISED_SESSIONS = 1000;
 
 export class ExtensionHub {
   readonly pairings: Pairings;
+  /** The port the extension connects to, once serveExtensionPort listens. */
+  port?: number;
   /** The answers in assembly, all extension links together (and the dedicated browser's pipe with the default budget). */
   private readonly answers: AnswerBudget;
   /**

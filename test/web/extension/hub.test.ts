@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { startHttp } from "../../../src/daemon/http.js";
 import { VERSION } from "../../../src/version.js";
-import { acceptsOrigin, acceptsPeer, ASSIST_ANSWER_MS, ASSIST_REFUSED, ASSIST_RESERVE_MS, LOADED_LOG, PASS_LINE, PRESSED_NOTE, PUT_BACK_LOG, RAISED_NOTE, serveExtension, ExtensionHub, ANSWERS_IN_FLIGHT_MAX } from "../../../src/web/extension/hub.js";
+import { acceptsOrigin, acceptsPeer, ASSIST_ANSWER_MS, ASSIST_REFUSED, ASSIST_RESERVE_MS, LOADED_LOG, PASS_LINE, PRESSED_NOTE, PUT_BACK_LOG, RAISED_NOTE, refuseUpgrades, serveExtension, serveExtensionPort, ExtensionHub, ANSWERS_IN_FLIGHT_MAX } from "../../../src/web/extension/hub.js";
 import { AnswerBudget } from "../../../src/web/answer-budget.js";
 import { UIA_DETAIL, UIA_MIN_MS, UIA_TIMEOUT_MS, uiaStepNote, type UiaPassResult } from "../../../src/web/extension/uia-pass.js";
 import { DANGER, NO_DIALOG, workWindowTitle } from "../../../src/web/extension/wire.js";
@@ -94,7 +94,7 @@ beforeEach(async () => {
   hub = core.extension;
   const started = await startHttp({ host: "127.0.0.1", port: 0, fallbackToFreePort: false }, (_req, res) => { res.statusCode = 404; res.end(); });
   server = started.server;
-  serveExtension(server, hub, { hubMode: false });
+  serveExtension(server, hub);
   url = `ws://127.0.0.1:${started.port}/extension`;
   core.selfOrigins = new Set([`http://127.0.0.1:${started.port}`, `http://localhost:${started.port}`]);
   blockAdminRequests(core);
@@ -171,7 +171,7 @@ describe("who may connect", () => {
 
   it("refuses a non-loopback peer on the live path", async () => {
     const s = createServer();
-    serveExtension(s, hub, { hubMode: false });
+    serveExtension(s, hub);
     // The listener is loopback-only, so the peer address is replaced the way a socket on another interface would show it.
     s.prependListener("upgrade", (req) => { Object.defineProperty(req.socket, "remoteAddress", { value: "203.0.113.5" }); });
     await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
@@ -296,16 +296,30 @@ describe("who may connect", () => {
     expect(line).not.toContain("a".repeat(201));
   });
 
-  it("a server-mode daemon has no /extension (404)", async () => {
-    // The hub's admin server as the daemon wires it: its pages would answer an unknown path with the sign-in redirect.
+  it("the admin server refuses every upgrade (404), on a hub or not: a tunnel reaches only that port", async () => {
     const h = await nodeHub();
     try {
-      expect(serveExtension(h.server, h.core.extension, { hubMode: true })).toBe(false);
+      refuseUpgrades(h.server);
       expect(await refusedWith(`${h.base.replace(/^http/, "ws")}/extension`)).toBe(404);
       expect(h.core.extension.pending()).toEqual([]);
       expect(h.core.extension.connected()).toEqual([]);
     } finally {
       await h.close();
+    }
+  });
+
+  it("the extension's own port is a loopback port that serves /extension and nothing else", async () => {
+    const own = await serveExtensionPort(hub);
+    try {
+      expect(hub.port).toBe(own.port);
+      expect((own.server.address() as AddressInfo).address).toBe("127.0.0.1");
+      expect((await fetch(`http://127.0.0.1:${own.port}/`)).status).toBe(404);
+      const f = await open(`ws://127.0.0.1:${own.port}/extension`);
+      expect(await handshake(f, hub.secret, { build: VERSION, browser: CHROME })).toEqual({ op: "pending" });
+    } finally {
+      for (const x of sockets.splice(0)) x.terminate();
+      own.server.closeAllConnections();
+      await new Promise<void>((r) => own.server.close(() => r()));
     }
   });
 });
@@ -1374,7 +1388,7 @@ describe("control ops, events and large answers (B1 Task 2)", () => {
     const budget = new AnswerBudget(3 * 1024 * 1024);
     const own = new ExtensionHub(core, { answers: budget });
     const started = await startHttp({ host: "127.0.0.1", port: 0, fallbackToFreePort: false }, (_req, res) => { res.statusCode = 404; res.end(); });
-    serveExtension(started.server, own, { hubMode: false });
+    serveExtension(started.server, own);
     const [mainHub, mainUrl] = [hub, url];
     hub = own;
     url = `ws://127.0.0.1:${started.port}/extension`;

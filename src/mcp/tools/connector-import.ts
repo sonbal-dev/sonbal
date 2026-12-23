@@ -1,5 +1,6 @@
 // connector_import: copies MCP servers from Claude Code, Claude Desktop or Codex settings on this computer (design 7
 // section 8). Preview by default; apply writes the definitions and moves the keys into the vault.
+import { hasScreen } from "../../core/screen.js";
 import { homedir } from "node:os";
 import { BRAND } from "../../brand.js";
 import type { Core } from "../../core/index.js";
@@ -25,7 +26,7 @@ export function connectorImportTool(core: Core): ToolSpec {
     readOnly: false,
     auditArgs: ["from", "only", "secret", "apply"],
     async handler(a, t) {
-      if (core.config.get().server.enabled || !LOCAL_ROUTES.has(t.session.info.route)) {
+      if ((core.nodeJobs !== undefined && !hasScreen()) || !LOCAL_ROUTES.has(t.session.info.route)) {
         return fail("These settings live on a PC: run it on the PC that has these settings.", "bad_request", {
           next_steps: [`On that PC: ${BRAND.cli} mcp import (preview), then ${BRAND.cli} mcp import --apply.`],
         });

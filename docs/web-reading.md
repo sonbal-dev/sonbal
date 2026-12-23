@@ -241,7 +241,8 @@ one, and for other sessions the PC used last.
 
 - **Local addresses belong to the session.** From an attached PC, `localhost`, private IPs and names such as `nas.local` are
   read on that PC. From claude.ai they mean the hub's own network.
-- `via: "pc"` reads a page wholly on the PC. `via: "server"` uses the hub's own browser.
+- `via: "pc"` reads a page wholly on the PC. `via: "server"` uses the hub machine's own browser (on a PC, yours while its
+  extension is paired there).
 - A PC sends at most 20 MB per read. Cookie values never leave it; the hub learns only the names of the sites signed in to.
 - The stricter of the hub's and the PC's `network.private_addresses` holds.
 

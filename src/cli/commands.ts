@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import type { AttachReport } from "../attach/attach.js";
 import type { DetachReport } from "../attach/detach.js";
 import type { HubStatus } from "../attach/status.js";
+import type { RemoteReport } from "../server/remote.js";
 import { PASSPHRASE_MIN } from "../core/vault-backup.js";
 import { BRAND } from "../brand.js";
 import { issueText, type IssueReport } from "../core/issues.js";
@@ -735,6 +736,51 @@ const COMMANDS: Record<string, Command> = {
     },
   },
 
+  "remote on": {
+    usage: "remote on <https address>   (lets apps outside reach this computer at that address: writes the settings, starts at logon, restarts; the tunnel to it stays yours)", args: [1, 1],
+    async run(p, io) {
+      const r = (await viaDaemon(io, "remote-on", { address: p.args[0], autostart: [io.nodePath, io.daemonPath, "--home", io.paths.home] })) as RemoteReport;
+      const restart = await restartAfter(io, "with remote access");
+      const lines = [
+        `Remote access is on: ${r.mcp}`,
+        ...(r.autostart === "registered" ? [] : [`Start at logon: ${r.autostart}`]),
+        r.tunnel ? `Send the address to this computer: ${r.tunnel}` : `Point the tunnel of ${r.address} to http://127.0.0.1:${r.port} on this computer.`,
+        ...restart.lines,
+      ];
+      let code: { code: string } | undefined;
+      if (restart.ok) {
+        const s = (await viaDaemon(io, "server-setup-needed")) as { needed: boolean };
+        if (s.needed) {
+          code = (await viaDaemon(io, "server-setup-code")) as { code: string };
+          lines.push(`Then open ${r.address}/setup and choose the owner password with this code: ${code.code} (single use; \`${cli} server setup-code\` prints a new one).`);
+        }
+        lines.push(`An app connects to ${r.mcp}, by signing in or with a token from ${r.address}/remote.`);
+      }
+      return { data: { ...r, restarted: restart.ok, ...(code ? { setup_code: code.code } : {}) }, text: lines.join("\n"), ...(restart.ok ? {} : { code: 1 }) };
+    },
+  },
+
+  "remote off": {
+    usage: "remote off   (closes the outside address: this computer's own apps keep working; the owner password and connected apps are kept for the next `remote on`)", args: [0, 0],
+    async run(_p, io) {
+      const r = (await viaDaemon(io, "remote-off")) as RemoteReport;
+      const restart = await restartAfter(io, "without remote access");
+      return {
+        data: { ...r, restarted: restart.ok },
+        text: ["Remote access is off. A tunnel you started keeps running until you stop it.", ...(r.autostart === "removed" ? [] : [`Start at logon: ${r.autostart}`]), ...restart.lines].join("\n"),
+        ...(restart.ok ? {} : { code: 1 }),
+      };
+    },
+  },
+
+  "remote status": {
+    usage: "remote status   (whether apps outside can reach this computer, and at which address)", args: [0, 0],
+    async run(_p, io) {
+      const r = (await viaDaemon(io, "remote-status")) as RemoteReport;
+      return { data: r, text: r.on ? `Remote access is on: ${r.mcp ?? "no address is set (server.public_url)"}, listening on ${r.listen}.` : "Remote access is off." };
+    },
+  },
+
   detach: {
     usage: "detach   (this PC leaves its hub: the hub is told, the pairing and the logon start are removed, and the daemon restarts on its own)", args: [0, 0],
     async run(_p, io) {
@@ -1240,7 +1286,7 @@ export function defaultPcName(): string {
 }
 
 /** Restarts the daemon after attach or detach; a failure is told with what to do, never instead of the report. */
-async function restartAfter(io: CliIo, mode: "attached" | "detached"): Promise<{ ok: boolean; lines: string[] }> {
+async function restartAfter(io: CliIo, mode: string): Promise<{ ok: boolean; lines: string[] }> {
   try {
     await restartDaemon(io);
     return { ok: true, lines: [] };

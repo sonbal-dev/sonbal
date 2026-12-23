@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Core } from "../../src/core/index.js";
 import { isPrivateIp } from "../../src/core/netaddr.js";
 import { Lifecycle } from "../../src/daemon/lifecycle.js";
@@ -30,6 +30,8 @@ import { TEST_SESSION, testCore } from "../helpers/test-core.js";
 import { waitFor } from "../helpers/wait.js";
 import { tmpDir } from "../helpers/tmp-dir.js";
 import { blockAdminRequests } from "../helpers/admin-block.js";
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const links: AdminLinks = { secretUrl: () => "fake", open: async () => false, adminUrl: () => "fake", approvalUrl: () => "fake" };
 const parse = (r: Parameters<typeof text>[0]) => JSON.parse(text(r));
@@ -186,7 +188,8 @@ describe("browser_open on a hub, from an attached or remote session", () => {
     expect(b.jobs).toHaveLength(1);
   });
 
-  it("a PC online without a browser says so; with no PC online the refusal says that", async () => {
+  it("a PC online without a browser says so; with no PC online the refusal says that (a hub without a screen)", async () => {
+    vi.stubEnv("SONBAL_SCREEN", "none");
     for (const route of ["attached", "remote"] as const) {
       const jobs = quick();
       const pc = fakePc(jobs, "n1", opened, { capabilities: ["notify", "open_url", "web.fetch"] });   // no browser.open

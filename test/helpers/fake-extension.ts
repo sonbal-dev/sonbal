@@ -95,7 +95,7 @@ export async function pairExtension(to: DaemonEnd & { hub: ExtensionHub }, o: { 
 /** Serves `hub`'s /extension on a loopback server of its own; returns its ws address, the secret and a stop. */
 export async function serveHub(hub: ExtensionHub): Promise<DaemonEnd & { hub: ExtensionHub; port: number; server: Server; stop(): Promise<void> }> {
   const started = await startHttp({ host: "127.0.0.1", port: 0, fallbackToFreePort: false }, (_req, res) => { res.statusCode = 404; res.end(); });
-  serveExtension(started.server, hub, { hubMode: false });
+  serveExtension(started.server, hub);
   return {
     url: `ws://127.0.0.1:${started.port}/extension`, secret: hub.secret, hub, port: started.port, server: started.server,
     stop: async () => {

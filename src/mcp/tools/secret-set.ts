@@ -1,4 +1,5 @@
 // secret_set: stores a key the user already pasted into the chat. The value is never echoed, audited or logged.
+import { hasScreen } from "../../core/screen.js";
 import { AttachError, keysOnHub, storeKeysOnHub } from "../../attach/attach.js";
 import type { Core } from "../../core/index.js";
 import { fillAfterStore } from "../../core/key-expiry-fill.js";
@@ -49,7 +50,7 @@ export function secretSetTool(core: Core, hub = false): ToolSpec {
       if (id === SITE_NS) {
         // J16: a hub or an attached session would store into the hub's vault, from another device (secret_request refuses it too).
         const via = t.session.info.route;
-        if (hub || via === "remote" || via === "attached") {
+        if ((hub && !hasScreen()) || via === "remote" || via === "attached") {
           return fail("site sign-ins are kept on the PC whose browser uses them (J16); call secret_set from a client on that PC", "bad_request");
         }
         // Where a password may be used is the user's decision, made on the key entry page.

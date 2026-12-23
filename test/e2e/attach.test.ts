@@ -49,7 +49,7 @@ let siteBase = "";
 let base: string;
 let hub: string;
 let pc: string;
-const hubCli = (args: string[], stdin?: string) => runCli(hub, args, stdin);
+const hubCli = (args: string[], stdin?: string) => runCli(hub, args, stdin, { SONBAL_SCREEN: "none" });
 const pcCli = (args: string[], stdin?: string, env: NodeJS.ProcessEnv = {}) => runCli(pc, args, stdin, { ...PC_ENV, ...env });
 const pcClient = (name: string): Client => client(name, pc, undefined, PC_ENV);
 const json = <T>(r: { code: number; stdout: string; stderr: string }): T => {

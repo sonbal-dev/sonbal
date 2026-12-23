@@ -37,6 +37,8 @@ import { NodeStore } from "../server/nodes.js";
 import { TransportKey } from "../server/transport-key.js";
 import { createMcpSessions, createRemoteMcp, nodeMcp, type McpSessions, type RemoteMcp } from "../server/mcp-http.js";
 import { HubBrowsers } from "../server/browser-route.js";
+import { onThisComputer } from "../core/screen.js";
+import { browserAvailable } from "../mcp/tools/browser/common.js";
 import { attachedMode, hubUrl, listenAddress, noteVolumeKey, publicBase, serverMode } from "../server/mode.js";
 import { unavailableReason } from "../server/oauth/routes.js";
 import { OAuthStore } from "../server/oauth/store.js";
@@ -49,7 +51,7 @@ import { BrowserSession } from "../web/browser/session.js";
 import { DedicatedWindow } from "../web/browser/window.js";
 import { hubOwnRenderers } from "../web/pc-renderer.js";
 import { FAKE_RENDERER_ID, fakeWindow } from "../web/fake-renderer.js";
-import { serveExtension } from "../web/extension/hub.js";
+import { refuseUpgrades, serveExtensionPort } from "../web/extension/hub.js";
 import { extensionSource, freshDialogToken, syncExtension } from "../web/extension/install.js";
 import { holdWhilePending } from "./approval-hold.js";
 import { cliCommands, extensionCommands, pcCommands, serverCommands } from "./cli-commands.js";
@@ -156,11 +158,9 @@ async function main(): Promise<void> {
 
 async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[]) => void } = {}): Promise<void> {
   const hubMode = serverMode(core.config.get(), process.argv);
-  // A hub serves no /extension path (serveExtension): the user's own browser is not one of its renderers at all, so a
-  // read there has no extension step and no install advice.
   if (hubMode) {
-    core.renderers = core.renderers.filter((r) => r.id !== "extension");
-    // The hub renders pages itself only when it has a browser (the :browser image); decided once, at start.
+    // The dedicated browser is one of its renderers only when there is one (the :browser image, a PC); decided once, at
+    // start. The user's own browser joins while its extension is paired here (hubRenderers).
     const browser = findBrowser({ configPath: core.config.get().web.browser.path || undefined });
     core.renderers = hubOwnRenderers(core.renderers, browser);
     core.log.info(browser ? `this hub has a browser (${browser.path}): it renders pages itself` : "this hub has no browser: pages are read by attached PCs only");
@@ -282,7 +282,12 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   if (hubMode && nodeStore) core.hubMcp = new HubMcp(core, jobs, nodeStore);   // design 7: attached PCs' external MCP servers   // approvals, key links, saved files and local path reads go to attached PCs
   if (hubMode) {
     // B5: which browser each hub session drives. The tool list follows the PCs that can drive one (and the hub's own, once it has one).
-    core.hubBrowsers = new HubBrowsers(jobs, { hubBrowser: () => core.browserTools !== undefined, clock: core.clock, store: core.kv });
+    core.hubBrowsers = new HubBrowsers(jobs, {
+      // This machine's browser: for its own clients always, for the hub's other apps unless the user turned that off.
+      hubBrowser: (s) => core.browserTools !== undefined && browserAvailable(core)
+        && ((s !== undefined && onThisComputer(s.route)) || core.config.get().hub.browser_control),
+      clock: core.clock, store: core.kv,
+    });
     core.hubBrowsers.on("changed", () => toolset.emit("changed"));
   }
   // Connectors' via: session requests (design 2026-12-18-browser-session-requests): from a tab of this computer's browser
@@ -327,6 +332,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   let state: DaemonState | undefined;
   let pipeServer: Server | undefined;
   let http: Awaited<ReturnType<typeof startHttp>> | undefined;
+  let extensionPort: Awaited<ReturnType<typeof serveExtensionPort>> | undefined;
   let jobClient: JobClient | undefined;
   let stopCapabilityRefresh: (() => void) | undefined;
   let relayed = 0;   // tool calls relayed to the hub since this daemon started (`hub status`)
@@ -339,6 +345,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     core.log.info(`daemon stopping (${reason})`);
     pipeServer?.close();
     http?.server.close();
+    extensionPort?.server.close();
     // The sessions' clients close and their secrets go; their tabs and ownership (in kv) stay for the next daemon.
     await core.control?.sessions.close().catch((e: unknown) => core.log.error(`closing the browser sessions failed: ${errorText(e)}`));
     const until = Date.now() + DRAIN_MS;
@@ -385,12 +392,13 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   const cli = cliCommands(core, admin.links, daemon, {
     ...serverTable,
     ...pcCommands({
+      serverFlag: process.argv.includes("--server"), port: () => httpPort,
       hubMode, server: serverTable,
       // `attach` replaces the device token: the link to the earlier hub ends first (the CLI restarts the daemon after).
       beforeSwitch: () => { jobClient?.stop(); jobClient = undefined; fallback?.stop(); },
       status: () => hubStatus({ core, attached, jobs: () => jobClient, ...(fallback ? { fallback } : {}), relayed: () => relayed, home: () => home, fetch: hubFetch }),
     }),
-    ...extensionCommands({ hubMode, port: () => httpPort }),
+    ...extensionCommands({ port: () => extensionPort?.port ?? 0 }),
   });
   cliRun = cli;
   pipeServer = createServer((sock) => {
@@ -428,18 +436,15 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   );   // before the pipe: tools need the port for links
   httpPort = http.port;
   if (hubMode) serveHomeLink(http.server, homeKeys, admin.handler);
-  // The browser extension's WebSocket path, on a PC only: a hub has no /extension (a tunnel there arrives over loopback)
-  // and answers every upgrade 404.
-  serveExtension(http.server, core.extension, { hubMode });
+  refuseUpgrades(http.server);
+  extensionPort = await serveExtensionPort(core.extension);
   // The installed extension's folder gets this daemon's build (when it differs), and the port it connects to and this
   // run's handshake secret (always). The dialog token is new at each start (a token a page in a reading tab captured
   // stops working at the next one), which also makes a new installed build: a connected extension reloads the new files.
-  if (!hubMode) {
-    try {
-      syncExtension({ source: extensionSource(), dir: p.extensionDir, port: http.port, secret: core.extension.secret, log: core.log, token: freshDialogToken(), tokenFile: p.extensionToken });
-    } catch (e) {
-      core.log.warn(`updating the browser extension's folder ${p.extensionDir} failed: ${errorText(e)}`);
-    }
+  try {
+    syncExtension({ source: extensionSource(), dir: p.extensionDir, port: extensionPort.port, secret: core.extension.secret, log: core.log, token: freshDialogToken(), tokenFile: p.extensionToken });
+  } catch (e) {
+    core.log.warn(`updating the browser extension's folder ${p.extensionDir} failed: ${errorText(e)}`);
   }
   // No connector request may reach the admin page (it also serves the one-time sign-in links). Set before the gate starts,
   // so an extension that links up at once is told the admin origins with the first admin.block (m6).
@@ -448,9 +453,8 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   // The CDP gate: a loopback port of its own, with the browser sessions behind it (a hub has one only when it has a browser of its own) (their
   // ownership kept in kv is noted here and taken back when the same key opens again).
   try {
-    core.control = await startControl(core, { hubMode });
+    core.control = await startControl(core);
     if (core.control?.gate.port !== undefined) core.log.info(`CDP gate listening on port ${core.control.gate.port}`);
-    if (hubMode && core.control?.gate.port !== undefined) core.log.info(`this hub has a browser of its own, behind the CDP gate (loopback port ${core.control.gate.port})`);
     // The browser tools' sessions, with the tracker's undelivered results for their status (P21: tools read it when called).
     if (core.control) {
       core.browserTools = new ToolSessions(core.control, { queue: core.queue, unreceived: (k) => toolset.calls.unreceived(k), core });
@@ -461,11 +465,11 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   } catch (e) {
     core.log.warn(`starting the CDP gate failed: ${errorText(e)}`);
   }
-  if (stopping) { http.server.close(); return; }
+  if (stopping) { http.server.close(); extensionPort.server.close(); return; }
 
   const pipe = pipeAddress(p);
   await listenPipe(pipeServer, pipe);
-  if (stopping) { pipeServer.close(); http.server.close(); return; }   // a signal came during start-up: shutdown finishes the exit
+  if (stopping) { pipeServer.close(); http.server.close(); extensionPort.server.close(); return; }   // a signal came during start-up: shutdown finishes the exit
 
   state = { pid: process.pid, version: VERSION, protocol: PROTOCOL, pipe, httpPort: http.port, token, started: core.started };
   writeState(p, state);

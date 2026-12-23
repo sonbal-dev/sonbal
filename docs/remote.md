@@ -1,8 +1,15 @@
-# Running Sonbal as an always-on hub
+# Using Sonbal from other devices (the hub)
 
-Hub mode runs Sonbal as a Docker container on a machine that stays on (a home server, a NAS, a small VPS).
-Your keys stay in its vault. claude.ai (web, desktop, mobile) and Claude Code connect to it as a remote MCP
-connector, so every device gets the same tools without any setup of its own.
+A hub is a Sonbal that apps outside the machine can reach: claude.ai (web, desktop, mobile), Claude Code and other
+apps connect to it as a remote MCP connector, so every device gets the same tools without any setup of its own.
+Your keys stay in its vault.
+
+It runs in one of two places, and works the same in both:
+
+| Where | Good for | How |
+|---|---|---|
+| **The PC you use** | One PC, no server, no Docker. Apps outside use this PC's keys and your everyday Chrome, while the PC is on. | "On your own PC" below, then steps 4 and 6. |
+| **A machine that stays on** (home server, NAS, small VPS) | Answers while your PCs are off, and several PCs share it. | Docker, from step 1. |
 
 **Which way in do you need?** A hub does not depend on Cloudflare; this guide only uses it as the example.
 
@@ -10,10 +17,41 @@ connector, so every device gets the same tools without any setup of its own.
 |---|---|
 | PCs at home only | No public address. List the hub's LAN address in `server.lan_hosts` and attach each PC with `http://<that address>`. |
 | Home and away, claude.ai, phone apps | One public HTTPS address: Cloudflare Tunnel (this guide), Tailscale Funnel, or a domain of your own with port 443 forwarded to a reverse proxy such as Caddy or nginx that has a certificate. The rules are in step 5. |
-| One PC, no other devices | No hub: Sonbal runs on the PC by itself. |
+| Only the PC Sonbal runs on | No hub: Sonbal runs on the PC by itself. |
 
 A PC on the hub's own network talks to it directly and encrypted, whichever public address you chose ("The home link",
 step 9).
+
+## On your own PC
+
+Sonbal is installed on the PC as usual; remote access is added to it. Nothing you use now changes.
+
+1. Get an HTTPS address that leads to this PC. Without a domain of your own, Tailscale Funnel gives one: install
+   Tailscale on this PC only, then run `tailscale funnel --bg 7662`. It prints the address,
+   `https://<pc name>.<your tailnet>.ts.net`. (Cloudflare Tunnel with a domain works too: point it to
+   `http://127.0.0.1:7662`.)
+2. Turn remote access on with that address:
+
+   ```sh
+   sonbal remote on https://<pc name>.<your tailnet>.ts.net
+   ```
+
+   Sonbal then listens on `127.0.0.1:7662` for the tunnel only, starts when you sign in to the PC, and prints a
+   setup code. Open `<address>/setup` and choose the owner password with it (step 4).
+3. Connect your apps to `<address>/mcp` (step 6).
+
+`sonbal remote status` shows the address; `sonbal remote off` closes it again and keeps the password and the connected
+apps for the next time. The tunnel is a program of its own: `tailscale funnel reset` ends that one.
+
+While remote access is on, the admin page asks for the owner password on this PC too, once in 30 days for each address.
+
+**An app you connect can use this PC's browser with your sign-ins**, as Claude on the PC does. To keep connected apps
+out of it, block "Drive this PC's browser from the hub's apps" on the admin page's Allowed tab (`hub.browser_control`).
+Approve only apps you know.
+
+In the rest of this guide, run `sonbal <command>` where it says `docker compose exec sonbal node dist/cli.mjs <command>`.
+
+## On a machine that stays on
 
 You need: Docker, and a way to reach the container over HTTPS from the internet (this guide uses a Cloudflare
 Tunnel; the rules for other tunnels are in step 5).
@@ -651,7 +689,8 @@ once at start, and on every start closes the other entries of `/data` to everyon
 `docs/browser-control.md` for the tools' behaviour on a hub.
 
 A PC can keep the hub's sessions off its browser: `hub.browser_control: false` in the PC's `config.yaml` (default
-`true`). The PC then does not offer browser control to the hub and refuses such a call with `blocked_by_policy`.
+`true`). The PC then does not offer browser control to the hub and refuses such a call with `blocked_by_policy`. On a hub
+that runs on your own PC the same setting keeps connected apps off that PC's browser; its own clients still use it.
 
 ### Status, detach and the hub's view
 

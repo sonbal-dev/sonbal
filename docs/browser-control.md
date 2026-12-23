@@ -281,7 +281,10 @@ one browser for each session and keeps it until `browser_tabs end`, `browser_tab
 
 1. an attached PC with your browser's extension (with several, the one you used last);
 2. an attached PC that has a browser only (its dedicated window);
-3. the hub's own browser, when the hub runs the `:browser` image or has `web.browser.path` set.
+3. the hub machine's own browser: on a PC your everyday browser once its extension is paired there, else the dedicated
+   window; on a server the `:browser` image's, or `web.browser.path`.
+
+A client on the hub machine itself uses that machine's browser first.
 
 The answer's `browser` field names it, for example `Chrome 157 on <pc name>` or `the hub's own browser`. A PC that goes
 away mid-call gives `node_unavailable` with its last signal; the call may have run there, so check `browser_tabs status`,
@@ -295,7 +298,7 @@ an attached PC by name, or `server` for the hub's own browser; the old browser's
 - **A hub session on a PC has what a session on that PC has.** It may upload PC files and open `file:` pages, limited by
   that PC's `browser.upload_dirs` and `browser.file_urls`; set them on the PC to narrow it. The PC's own settings and
   policy always win.
-- **The hub's own browser has no screen and no user.** `browser_login` answers `needs_user` with "the hub's browser has no
+- **On a server the hub's own browser has no screen and no user.** `browser_login` answers `needs_user` with "the hub's browser has no
   screen", and `browser_tabs show` is refused. It runs headless, behind the CDP gate on the container's loopback, as another
   operating system user in the `:browser` image: it cannot read the vault, the master key or the config.
 - A remote app can drive the hub's browser on your home network, so its pages are as reachable as the hub is: turn on

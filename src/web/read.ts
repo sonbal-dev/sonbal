@@ -756,14 +756,14 @@ export async function readUrl(core: Core, args: ReadArgs, session: SessionInfo, 
   // does not choose among them.
   const allowed = (r: Renderer): boolean => (args.via.startsWith(PLUGIN_PREFIX) ? r.id === args.via
     : r instanceof PluginRenderer ? args.via === "auto" || args.via === "direct"
-    : args.via === "local" || args.via === "server" ? r.id === "local" : args.via === "pc" ? r.id === "pc"
+    : args.via === "local" ? r.id === "local" : args.via === "server" ? r.id === "local" || r.id === "extension" : args.via === "pc" ? r.id === "pc"
     : r.id === "pc" || (use === "extension" ? r.id === "extension" : use === "dedicated" ? r.id !== "extension" : true));
   // A read served by the session's PC renders only there: not on another PC (a sign-in PC) nor in the hub's browser,
   // which would load a PC-side address on the wrong network.
   const ownPcOnly = (r: Renderer): boolean => fetchNode === undefined || r instanceof PcUnavailable || (r instanceof PcRenderer && r.node.id === fetchNode);
   const renderers: Renderer[] = [...(hub ? hubRenderers(core, session, host) : core.renderers), ...pluginRenderers].filter(allowed).filter(ownPcOnly);
   // via "server" (or "local") on a hub names the hub's own browser: one that has none says so, with what gives it one.
-  if (core.nodeJobs !== undefined && (args.via === "server" || args.via === "local") && !core.renderers.some((r) => r.id === "local")) {
+  if (core.nodeJobs !== undefined && (args.via === "server" || args.via === "local") && !core.renderers.some((r) => r.id === "local") && !(args.via === "server" && core.extension.paired())) {
     throw new SonbalError("unreachable", HUB_NO_BROWSER, { setting: "web.browser.path", next_steps: [HUB_BROWSER_ADVICE], steps });
   }
   // While the user's own browser reads (an extension is paired and in use, or a PC whose own browser renders), any site

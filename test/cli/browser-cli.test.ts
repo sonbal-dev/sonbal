@@ -176,7 +176,7 @@ async function extensionDaemon(o: { renderers?: (core: Core) => Renderer[] } = {
   const source = builtExtension();
   core = await daemon(undefined, {
     extension: {
-      hubMode: false, port: () => port, source: () => source,
+      port: () => port, source: () => source,
       find: (kind) => ({ path: "/fake/chrome", kind: kind ?? "chrome" }),
       openPage: (f) => { opened.push(f.path); return f.kind === "edge" ? "edge://extensions" : "chrome://extensions"; },
     },

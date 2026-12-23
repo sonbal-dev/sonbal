@@ -1,13 +1,15 @@
 // Hub-side tools for an attached PC's session: save and connector_add(path) go through jobs to that PC, and
 // secret_request opens the entry page there. A real JobHub with fake PCs; nothing is written on the hub.
 import { existsSync, readdirSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobHub } from "../../src/server/jobs.js";
 import { registerCoreTools, type AdminLinks } from "../../src/mcp/tools/index.js";
 import { VERSION } from "../../src/version.js";
 import { fakePc, type Answer, type SeenJob } from "../helpers/fake-pc.js";
 import { connect, data, text, type ConnectOptions } from "../helpers/mcp.js";
 import { ECHO, ECHO2, REPO_CONNECTORS } from "../helpers/test-core.js";
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 const TOKEN = "fakeEchoToken123456";
 const parse = (r: Parameters<typeof text>[0]) => JSON.parse(text(r));
@@ -176,7 +178,8 @@ describe("secret_request opens the entry page on a PC", () => {
     expect(recent.jobs).toHaveLength(1);
   });
 
-  it("without a PC, or when it fails to open, opened is false and the link is returned", async () => {
+  it("without a PC (and without a screen here), or when it fails to open, opened is false and the link is returned", async () => {
+    vi.stubEnv("SONBAL_SCREEN", "none");
     const o = await attached("remote", quick());
     expect(data(await o.call("secret_request", { connector: "echo" }))).toMatchObject({ opened: false, url: "https://hub.example.com/?t=keys-echo" });
     const jobs = quick();

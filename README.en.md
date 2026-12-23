@@ -63,8 +63,8 @@ to retry and which other source to try. `help()` lists the topics.
   tools, realtime
 - [docs/web-reading.md](docs/web-reading.md): `read_url`, the browser extension, the dedicated browser, site rules
 - [docs/browser-control.md](docs/browser-control.md): the browser tools and their settings
-- [docs/remote.md](docs/remote.md): a home-server hub in Docker, using it from claude.ai and your phone, attaching
-  PCs to it
+- [docs/remote.md](docs/remote.md): using Sonbal from claude.ai, your phone and other PCs, on your own PC or as a
+  home-server hub in Docker
 - [docs/mcp-servers.md](docs/mcp-servers.md): other MCP servers behind Sonbal, including ones that need a sign-in
 - [docs/plugins.md](docs/plugins.md): code plugins
 - [skills/](skills/): research procedures for assistants (data collection, equity reports, Korean web research,

@@ -1,6 +1,7 @@
 // The admin pages: HTML built as strings, plus a small inline script that posts the key form with fetch.
 // Every interpolated value goes through esc(). Stored values are never passed in here, only "registered" flags.
 import { BRAND } from "../brand.js";
+import { hasScreen } from "../core/screen.js";
 import type { Notice } from "../core/notices.js";
 import { sealScript } from "../server/transport-key.js";
 
@@ -142,7 +143,7 @@ const T = {
     extProfile: "Browser profile", extProfileHint: "The profile folder its browser is started in when a read finds it away (\"Default\", \"Profile 1\").",
     extProfileUnknown: "unknown", extRemove: "Remove", extRemoveConfirm: `Remove this pairing? The extension pairs again only when you accept it (here or with ${BRAND.cli} browser status --accept) or after ${BRAND.cli} browser extension install.`,
     extInstall: "Install or update", extInstallCmd: "Run this on this computer: it copies the files, opens the extensions page and lets a new extension pair without asking for 10 minutes.",
-    extOr: "Or by hand:", extPerms: "The browser lists what the extension may do:", extFolder: "Folder", extBuild: "build", extPort: "Admin port it connects to",
+    extOr: "Or by hand:", extPerms: "The browser lists what the extension may do:", extFolder: "Folder", extBuild: "build", extPort: "Port it connects to",
     extKeysOnly: `This page was opened from a link an assistant was given, so it cannot change pairings. Run \`${BRAND.cli} open\` to change them.`,
     extOutcome: "Last wait",
   },
@@ -402,10 +403,10 @@ export function messagePage(lang: Lang, title: string, nonce: string, detail?: s
  */
 export function nav(lang: Lang, current: "/" | "/approvals" | "/settings/trades" | "/locks" | "/backup" | "/remote" | "/nodes" | "/browser" | "/filter" | "/allow", pending?: number, hub = false): string {
   const t = T[lang];
-  // A hub has no browser extension (it is the user's own browser on a PC): its /browser is the browser control page.
+  // /browser: the extension page, or on a hub without a screen the browser control page.
   const items: Array<[string, string]> = [
     ["/", t.keys], ["/filter", lang === "ko" ? "필터" : "Filter"], ["/allow", lang === "ko" ? "허용" : "Allowed"], ["/approvals", pending ? `${t.approvals} (${pending})` : t.approvals], ["/settings/trades", t.tradeSettings], ["/locks", t.locks], ["/backup", t.backup],
-    ...(hub ? [["/remote", t.remote] as [string, string], ["/nodes", t.nodes] as [string, string], ["/browser", t.bc] as [string, string]] : [["/browser", t.ext] as [string, string]]),
+    ...(hub ? [["/remote", t.remote] as [string, string], ["/nodes", t.nodes] as [string, string], ["/browser", hasScreen() ? t.ext : t.bc] as [string, string]] : [["/browser", t.ext] as [string, string]]),
   ];
   const out = hub ? `<button type="button" id="signout" class="out" data-failed="${esc(t.signOutFailed)}">${esc(t.signOut)}</button>` : "";
   return `<nav>${items.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ""}>${esc(label)}</a>`).join("")}${out}</nav>`;
@@ -506,13 +507,13 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
   const ns = notices.length === 0 ? `<p class="mut">${esc(t.none)}</p>`
     : `<table>${notices.map((n) => `<tr><td class="mut">${esc(n.ts)}</td><td>${esc(n.message)}</td></tr>`).join("")}</table>`;
   const warn = warning === undefined ? "" : `<p class="warn" role="alert">${esc(warning)}</p>`;
-  // Site sign-ins stay on the PC whose browser uses them, so a hub has no such list.
+  // Site sign-ins stay on the PC whose browser uses them, so a hub without a screen has no such list.
   const siteTable = sites.length === 0 ? `<p class="mut">${esc(t.noSites)}</p>`
     : `<table>${sites.map((x) => `<tr><td><strong>${esc(x.name)}</strong> <span class="mut">${esc(x.fields.join(", "))}</span></td>`
       + `<td><a href="/secrets/site?profile=${encodeURIComponent(x.name)}">${esc(t.enter)}</a></td></tr>`).join("")}</table>`;
   const siteForm = `<form method="get" action="/secrets/site"><label for="site_name">${esc(t.siteName)}</label>`
     + `<input id="site_name" name="profile" pattern="[A-Za-z0-9_\\-]+" required autocomplete="off"><button type="submit">${esc(t.siteAdd)}</button></form>`;
-  const siteSection = hub ? "" : `<h2>${esc(t.siteSignIns)}</h2>${siteTable}${siteForm}`;
+  const siteSection = hub && !hasScreen() ? "" : `<h2>${esc(t.siteSignIns)}</h2>${siteTable}${siteForm}`;
   const pluginSection = plugins.length === 0 ? "" : `<h2>${esc(t.plugins)}</h2><p class="mut">${esc(t.pluginHint)}</p><table>${plugins.map((x) => `<tr><td><strong>${esc(x.id)}</strong> <span class="mut">${esc(x.label)}</span></td>`
     + `<td>${x.waits ? `${esc(t.pluginWaits)} <button type="button" data-plugin="${esc(x.id)}">${esc(t.pluginConfirm)}</button>` : esc(t.pluginOn)}</td>`
     + `<td>${x.keyId ? `<a href="/secrets/${encodeURIComponent(x.keyId)}">${esc(t.pluginKeys)}</a>` : ""}</td></tr>`).join("")}</table>`;
@@ -1245,7 +1246,7 @@ setInterval(async () => {
 `;
 
 /** `control`: the Browser control section (src/admin/browser-control.ts) and its script, shown under the extension. */
-export function extensionPage(lang: Lang, v: ExtensionPageView, nonce: string, o: { pending?: number; full?: boolean; control?: { html: string; script: string } } = {}): string {
+export function extensionPage(lang: Lang, v: ExtensionPageView, nonce: string, o: { pending?: number; full?: boolean; hub?: boolean; control?: { html: string; script: string } } = {}): string {
   const t = T[lang];
   const { pending = 0, full = true } = o;
   const off = full ? "" : " disabled";
@@ -1265,7 +1266,7 @@ export function extensionPage(lang: Lang, v: ExtensionPageView, nonce: string, o
   const sig = JSON.stringify([v.pending.map((p) => p.key), v.pairings.map((p) => [p.id, p.connected])]);
   const dict = { working: t.sending, failed: t.notDone, unreachable: t.unreachable, confirmremove: t.extRemoveConfirm, sig };
   const data = Object.entries(dict).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
-  const body = `<h1>${esc(t.extTitle)}</h1>${nav(lang, "/browser", pending)}<div id="x"${data}>`
+  const body = `<h1>${esc(t.extTitle)}</h1>${nav(lang, "/browser", pending, o.hub === true)}<div id="x"${data}>`
     + `<p class="mut">${esc(t.extIntro)}</p>`
     + (full ? "" : `<p class="warn" role="alert">${esc(t.extKeysOnly)}</p>`)
     + (v.outcome === undefined ? "" : `<p class="warn" role="alert">${esc(t.extOutcome)}: ${esc(v.outcome)}</p>`)
@@ -1278,7 +1279,7 @@ export function extensionPage(lang: Lang, v: ExtensionPageView, nonce: string, o
     + (v.guide.update !== undefined ? `<p>${esc(v.guide.update)}</p>` : "")
     + `<p class="mut">${esc(t.extFolder)}: <code>${esc(v.dir)}</code>${v.installed_build ? ` (${esc(t.extBuild)} ${esc(v.installed_build)})` : ""} · ${esc(t.extPort)}: ${esc(String(v.port))}</p>`
     + `</div>` + (o.control?.html ?? "");
-  return layout(lang, t.extTitle, body, nonce, EXTENSION_SCRIPT + (o.control?.script ?? ""));
+  return layout(lang, t.extTitle, body, nonce, withSignOut(EXTENSION_SCRIPT + (o.control?.script ?? ""), o.hub === true));
 }
 
 /**

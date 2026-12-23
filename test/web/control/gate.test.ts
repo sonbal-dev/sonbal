@@ -372,13 +372,8 @@ describe("gateVersion", () => {
 });
 
 describe("startControl", () => {
-  it("a hub without a browser of its own opens no gate and no port (B5: with one it does, see hub-control.test.ts); a PC's gate listens on a port of its own", async () => {
-    const bare = await testCore({ config: `web:
-  browser:
-    path: ${JSON.stringify("/nowhere/at/all/chromium")}
-` });
-    try { expect(await startControl(bare, { hubMode: true })).toBeUndefined(); } finally { await bare.close(); }
-    const c = await startControl(core, { hubMode: false });
+  it("the gate listens on a port of its own", async () => {
+    const c = await startControl(core);
     expect(c?.gate.port).toBeGreaterThan(0);
     expect(c!.gate.port).not.toBe(core.config.get().admin.port);
     expect(c!.gate.port).not.toBe(port);

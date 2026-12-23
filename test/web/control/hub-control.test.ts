@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Core } from "../../../src/core/index.js";
 import { Session } from "../../../src/mcp/session.js";
 import { Toolset, type ToolCtx } from "../../../src/mcp/toolset.js";
+import { browserAvailable } from "../../../src/mcp/tools/browser/common.js";
 import { browserSpec } from "../../../src/mcp/tools/browser/index.js";
 import { HUB_NO_SCREEN, loginSpec, type LoginToolDeps } from "../../../src/mcp/tools/browser/login.js";
 import { tabsSpec } from "../../../src/mcp/tools/browser/tabs.js";
@@ -32,7 +33,7 @@ describe("startControl on a hub", () => {
     core = await testCore({ config: cfgWith(process.execPath) });
     const launch = vi.fn(async () => ({ started: false, running: false }));
     core.launchUserBrowser = launch;
-    control = await startControl(core, { hubMode: true });
+    control = await startControl(core);
     expect(control).toBeDefined();
     const port = control!.gate.port!;
     expect(port).toBeGreaterThan(0);
@@ -45,10 +46,23 @@ describe("startControl on a hub", () => {
     expect(launch).not.toHaveBeenCalled();   // the user's own browser is never started on a hub
   });
 
-  it("hub mode has no control without a browser", async () => {
+  it("a hub with no browser and no paired extension offers no browser tools", async () => {
     core = await testCore({ config: cfgWith("/nowhere/at/all/chromium") });
-    control = await startControl(core, { hubMode: true });
-    expect(control).toBeUndefined();
+    control = await startControl(core);
+    core.control = control;
+    expect(browserAvailable(core)).toBe(false);
+  });
+
+  it("a hub uses the user's own browser once its extension is paired, the dedicated one before that", async () => {
+    core = await testCore();
+    (core as Core).nodeJobs = new JobHub({ clock: core.clock });
+    control = await startControl(core);
+    vi.stubEnv("SONBAL_SCREEN", "none");
+    const only = (control!.sessions as unknown as { o: { dedicatedOnly(): boolean } }).o.dedicatedOnly;
+    expect(only()).toBe(true);
+    vi.spyOn(core.extension, "paired").mockReturnValue(true);
+    expect(only()).toBe(false);
+    vi.unstubAllEnvs();
   });
 
   it("the gate refuses a non-loopback peer (hub instance)", () => {
@@ -60,7 +74,7 @@ describe("startControl on a hub", () => {
   it("a hub session drives the dedicated browser even when web.browser.use says extension", async () => {
     core = await testCore({ config: "web:\n  browser:\n    use: extension\n" });
     const backend = new FakeBackend();
-    const sessions = new ControlSessions(core, () => undefined, { dedicated: async () => ({ backend, front: false }), dedicatedOnly: true });
+    const sessions = new ControlSessions(core, () => undefined, { dedicated: async () => ({ backend, front: false }), dedicatedOnly: () => true });
     const gate = new CdpGate(core, (x) => sessions.bySecret(x));
     const tools = new ToolSessions(makeControl(core, gate, sessions), { queue: core.queue, unreceived: () => [], core });
     try {
@@ -71,6 +85,8 @@ describe("startControl on a hub", () => {
 });
 
 describe("the hub's own browser has no screen", () => {
+  beforeEach(() => { vi.stubEnv("SONBAL_SCREEN", "none"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   let core: TCore;
   let backend: FakeBackend;
   let sessions: ControlSessions;
@@ -136,6 +152,19 @@ describe("J16 on a hub with a browser of its own", () => {
     const env = await hubBrowserCall(core, { session, requestId: 1, resent: false }, "browser", { cmds: ["open https://demo.example"] }, local);
     expect(env).toMatchObject({ ok: false, cause: "no_browser" });
     expect(local).not.toHaveBeenCalled();
+  });
+
+  it("hub.browser_control: false keeps connected apps out of this machine's browser, and says so", async () => {
+    core = await testCore({ config: "hub:\n  browser_control: false\n" });
+    vi.spyOn(core.extension, "paired").mockReturnValue(true);
+    core.control = {} as Control;
+    core.hubBrowsers = new HubBrowsers(new JobHub({ clock: core.clock }), { hubBrowser: (s) => s?.route === "local" || core.config.get().hub.browser_control, clock: core.clock });
+    const local = vi.fn(async () => ({ ok: true as const, data: "ran here" }));
+    const { hubBrowserCall } = await import("../../../src/server/browser-forward.js");
+    const run = (route: "remote" | "local") => hubBrowserCall(core, { session: new Session({ id: route, client: "app", route, capabilities: {} } as never), requestId: 1, resent: false }, "browser", { cmds: ["get url"] }, local);
+    expect(await run("remote")).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "hub.browser_control" });
+    expect(local).not.toHaveBeenCalled();
+    expect(await run("local")).toMatchObject({ ok: true, data: "ran here" });
   });
 
   it("site entries are refused off the device on every route, except a hub session in the hub's own browser", () => {

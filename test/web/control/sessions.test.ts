@@ -1183,11 +1183,10 @@ describe("ExtensionBackends", () => {
     // No browser for the dedicated window (a path that does not exist): the fallback has nothing to offer.
     await sessions.close(); await gate.close(); await core.close();
     await start({ config: ["web:", "  browser:", "    path: /nowhere/chrome-that-is-not-there", ""].join("\n") });
-    const control = (await startControl(core, { hubMode: false }))!;
+    const control = (await startControl(core))!;
     expect(control.sessions).toBeInstanceOf(ControlSessions);
     // The start of the user's browser is wired: with no pairing at all, the reason says so.
     await expect(control.sessions.open(KEY_A)).rejects.toMatchObject({ cause: "no_browser", message: expect.stringContaining("not paired") });
-    expect(await startControl(core, { hubMode: true })).toBeUndefined();
     await control.sessions.close();
     await control.gate.close();
   });

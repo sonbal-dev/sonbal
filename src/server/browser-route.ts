@@ -6,6 +6,7 @@
 // attached PC with only a browser, then the hub's own browser. A PC's relayed client uses its own PC only.
 import { EventEmitter } from "node:events";
 import { BRAND } from "../brand.js";
+import { onThisComputer } from "../core/screen.js";
 import { SonbalError, type Clock, type SessionInfo } from "../core/types.js";
 import { BROWSER_CONTROL, OWN_BROWSER_CAPABILITY } from "../node-link.js";
 import { SESSION_IDLE_MS, sessionId, type SessionKey } from "../web/control/session.js";
@@ -30,14 +31,15 @@ export function pickBackend(session: SessionInfo, jobs: Pick<JobHub, "pick" | "n
     const own = jobs.pick(BROWSER_CONTROL, session.node);
     return own !== undefined && own.id === session.node ? nodeRef(own) : undefined;
   }
+  if (hubBrowser && onThisComputer(session.route)) return { kind: "hub" };   // a client on this machine: the browser in front of it
   const n = jobs.pick(BROWSER_CONTROL, undefined, { favor: OWN_BROWSER_CAPABILITY });
   if (n !== undefined) return nodeRef(n);
   return hubBrowser ? { kind: "hub" } : undefined;
 }
 
 export interface HubBrowsersOptions {
-  /** Whether this hub has a browser of its own now. */
-  hubBrowser(): boolean;
+  /** Whether `session` may use a browser of this machine now (none given: an app of the hub). */
+  hubBrowser(session?: SessionInfo): boolean;
   clock: Clock;
   /** How long a binding stands without a call (30 min, as a PC's browser session). */
   idleMs?: number;
@@ -117,13 +119,15 @@ export class HubBrowsers extends EventEmitter {
   bind(key: SessionKey, session: SessionInfo): BackendRef {
     const id = sessionId(key);
     const now = this.o.clock.now();
-    const held = this.live(id, now);
+    let held = this.live(id, now);
+    // This machine's browser, bound before the user switched it off for apps: picked anew.
+    if (held?.ref.kind === "hub" && !this.o.hubBrowser(session)) { this.forget(id); held = undefined; }
     if (held !== undefined) {
       held.at = now;
       if (now - (held.written ?? 0) >= TOUCH_WRITE_MS) this.write(id, held);
       return held.ref;
     }
-    const ref = pickBackend(session, this.jobs, this.o.hubBrowser());
+    const ref = pickBackend(session, this.jobs, this.o.hubBrowser(session));
     if (ref === undefined) throw this.noBrowser(session);
     this.keep(id, { ref, at: now, key });
     return ref;
@@ -164,9 +168,9 @@ export class HubBrowsers extends EventEmitter {
         next_steps: ["Use a client of the hub (an app) to choose another PC's browser."],
       });
     }
-    const usable = this.usableNames();
+    const usable = this.usableNames(session);
     let ref: BackendRef | undefined;
-    if (name === HUB_BROWSER_NAME) ref = this.o.hubBrowser() ? { kind: "hub" } : undefined;
+    if (name === HUB_BROWSER_NAME) ref = this.o.hubBrowser(session) ? { kind: "hub" } : undefined;
     else {
       const n = this.jobs.online().find((x) => x.name === name && x.capabilities.includes(BROWSER_CONTROL));
       if (n !== undefined) ref = nodeRef(n);
@@ -185,7 +189,7 @@ export class HubBrowsers extends EventEmitter {
     if (session.route === "attached") {
       return session.node !== undefined && this.jobs.pick(BROWSER_CONTROL, session.node)?.id === session.node;
     }
-    return this.jobs.pick(BROWSER_CONTROL) !== undefined || this.o.hubBrowser();
+    return this.jobs.pick(BROWSER_CONTROL) !== undefined || this.o.hubBrowser(session);
   }
 
   /** Whether the PC `nodeId` is connected and heard from lately. */
@@ -194,9 +198,9 @@ export class HubBrowsers extends EventEmitter {
   }
 
   /** The names `use_node` accepts now. */
-  usableNames(): string[] {
+  usableNames(session?: SessionInfo): string[] {
     const names = this.jobs.online().filter((n) => n.capabilities.includes(BROWSER_CONTROL)).map((n) => n.name);
-    if (this.o.hubBrowser()) names.push(HUB_BROWSER_NAME);
+    if (this.o.hubBrowser(session)) names.push(HUB_BROWSER_NAME);
     return names;
   }
 

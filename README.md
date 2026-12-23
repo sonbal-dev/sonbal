@@ -17,20 +17,22 @@ AI는 똑똑하지만 손발이 없습니다. 내 증권 계좌를 못 보고, �
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><b>62곳</b><br>서비스</td>
-    <td align="center" width="25%"><b>31곳</b><br>키 없이</td>
-    <td align="center" width="25%"><b>10곳</b><br>계좌, 주문</td>
-    <td align="center" width="25%"><b>0원</b><br>오픈소스</td>
+    <td align="center" width="130"><b>62곳</b><br>서비스</td>
+    <td align="center" width="130"><b>31곳</b><br>키 없이</td>
+    <td align="center" width="130"><b>10곳</b><br>주문</td>
+    <td align="center" width="130"><b>0원</b><br>이용료</td>
   </tr>
 </table>
 
 ## 설치
 
-**1. AI에게 맡기세요.** Claude Code, Claude 앱의 Code 탭, Codex에 붙여 넣으면 AI가 설치합니다. 관리자 권한은 필요 없습니다.
+**1. AI에게 맡기세요.** Claude Code, Claude 앱의 Code 탭, Codex에 붙여 넣으면 AI가 [설치 순서](llms-install.md)를 읽고 설치합니다. 관리자 권한은 필요 없습니다.
 
 ```text
-https://github.com/sonbal-dev/sonbal/blob/main/llms-install.md 대로 Sonbal 설치해 줘
+github.com/sonbal-dev/sonbal 설치해 줘
 ```
+
+<sub>AI agents: follow [llms-install.md](https://github.com/sonbal-dev/sonbal/blob/main/llms-install.md) step by step. Do not clone or build this repository.</sub>
 
 **2. AI를 새로 열고 물어보세요.** Claude 앱은 껐다 켜고, Claude Code와 Codex는 새 대화를 엽니다. 이 질문은 키 없이 바로 됩니다.
 

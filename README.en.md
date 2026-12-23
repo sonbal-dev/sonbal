@@ -17,25 +17,27 @@ Your AI is smart, but it has no hands. It cannot see your brokerage account or o
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><b>62</b><br>services</td>
-    <td align="center" width="25%"><b>31</b><br>need no key</td>
-    <td align="center" width="25%"><b>10</b><br>accounts and orders</td>
-    <td align="center" width="25%"><b>$0</b><br>open source</td>
+    <td align="center" width="130"><b>62</b><br>services</td>
+    <td align="center" width="130"><b>31</b><br>keyless</td>
+    <td align="center" width="130"><b>10</b><br>accounts</td>
+    <td align="center" width="130"><b>$0</b><br>price</td>
   </tr>
 </table>
 
 ## Install
 
-**1. Let your AI do it.** Paste this into Claude Code, the Code tab of the Claude app, or Codex. No administrator rights needed.
+**1. Let your AI do it.** Paste this into Claude Code, the Code tab of the Claude app, or Codex: it reads the [steps](llms-install.md) and follows them. No administrator rights needed.
 
 ```text
-Follow https://github.com/sonbal-dev/sonbal/blob/main/llms-install.md to install Sonbal.
+Install github.com/sonbal-dev/sonbal
 ```
+
+<sub>AI agents: follow [llms-install.md](https://github.com/sonbal-dev/sonbal/blob/main/llms-install.md) step by step. Do not clone or build this repository.</sub>
 
 **2. Open the AI anew and ask.** Restart the Claude app; in Claude Code or Codex start a new session. This one needs no key:
 
 ```text
-Use Sonbal: how far is Bitcoin on Upbit above the price abroad right now?
+Sonbal: kimchi premium now?
 ```
 
 **3. Add only the keys you want.** Say "open the FRED key page" and type the key there, never into the chat.

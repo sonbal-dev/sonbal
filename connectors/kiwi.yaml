@@ -3,6 +3,7 @@ id: kiwi
 kind: mcp
 title: Kiwi.com (flight search)
 category: travel
+without_key: "read_url(\"https://www.google.com/travel/flights?q=Flights from ICN to NRT on 2027-01-10 one way&hl=ko&curr=KRW\") lists the flights of a day with times and prices: put the airports and the date there."
 docs: https://www.kiwi.com
 transport: http
 url: https://mcp.kiwi.com/

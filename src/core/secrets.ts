@@ -3,6 +3,7 @@
 // noticed (first use per entry/connector/origin) and audited. With policy.secret_scope confirm, a key's first use by
 // another connector, to a new host or in raw form waits until the owner allows it on the admin page (design 1, 6.5).
 
+import { askKey } from "./ask-key.js";
 import { createHmac, randomBytes } from "node:crypto";
 import { BRAND } from "../brand.js";
 import { auditSession, type AuditLog } from "./audit.js";
@@ -81,7 +82,7 @@ export class SecretBroker {
       throw new SonbalError("vault_locked", `The vault is locked: ${this.vault.lockedReason ?? "unknown reason"}`, { next_steps: [`${BRAND.cli} doctor`] });
     }
     const f = this.vault.resolveField(ref.owner, ref.profile, ref.field);
-    if (!f) throw new SonbalError("not_configured", `${ref.owner}.${ref.field} is not registered`, { next_steps: [`secret_request("${ref.owner}")`] });
+    if (!f) throw new SonbalError("not_configured", `${ref.owner}.${ref.field} is not registered`, { next_steps: [askKey(ref.owner)] });
     return f;
   }
 

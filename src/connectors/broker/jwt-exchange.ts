@@ -2,14 +2,15 @@
 // (ctx.sign; this code never holds it), carrying the access key, a nonce and, when the request has parameters, the
 // SHA-512 hash of its query string (a JSON body is hashed as the query string of its fields). Public quotation paths
 // go out unsigned and need no key. Withdrawals are refused; orders, cancels, KRW deposits and deposit addresses are trades.
+import { askKey } from "../../core/ask-key.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../api.js";
-import { validateInput } from "../input.js";
 import { splitPath } from "../paths.js";
 import type { InputField } from "../schema.js";
 import type { TradeDescription } from "../../core/trade-describe.js";
 import { SonbalError } from "../../core/types.js";
-import type { CallerRequest, Effect, Envelope, PreparedRequest, QueryPairs } from "../../core/types.js";
+import type { CallerRequest, Envelope, PreparedRequest, QueryPairs } from "../../core/types.js";
+import { canonicalPath, field, tool } from "../helpers.js";
 
 export interface ExchangeSpec {
   id: string;
@@ -26,22 +27,38 @@ export interface ExchangeSpec {
   pocketsAndLending?: boolean;
 }
 
+const RANKING_INPUT: Record<string, InputField> = {
+  by: { type: "string", enum: ["value", "gainers", "losers"], default: "value", description: "value: most traded in the last 24 hours; gainers, losers: price change since the last daily close" },
+  quote: { type: "string", default: "KRW", description: "Quote currency: KRW, BTC or USDT" },
+  limit: { type: "integer", default: 20, description: "How many markets (1-300)" },
+};
+const RANK_CHUNK = 100;   // Bithumb answers 414 to an address with all its markets
+
+/** Every market of the exchange, in order: a ticker call alone ranks only the markets somebody thought of. */
+async function ranking(id: string, args: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
+  const quote = String(args.quote ?? "KRW").trim().toUpperCase(), by = String(args.by ?? "value");
+  const list = await ctx.get(id, "/v1/market/all");
+  if (!list.ok || !Array.isArray(list.data)) return list;
+  const names = new Map((list.data as Array<Record<string, unknown>>).filter((m) => String(m.market).startsWith(`${quote}-`)).map((m) => [String(m.market), String(m.korean_name ?? m.english_name ?? "")]));
+  if (names.size === 0) return { ok: false, cause: "bad_request", error: `${id} has no market in ${quote}; quote is one of: ${[...new Set((list.data as Array<Record<string, unknown>>).map((m) => String(m.market).split("-")[0]))].join(", ")}` };
+  const codes = [...names.keys()], parts: string[][] = [];
+  for (let i = 0; i < codes.length; i += RANK_CHUNK) parts.push(codes.slice(i, i + RANK_CHUNK));
+  const answers = await Promise.all(parts.map((p) => ctx.get(id, "/v1/ticker", { params: { markets: p.join(",") } })));
+  const bad = answers.find((a) => !a.ok || !Array.isArray(a.data));
+  if (bad !== undefined) return bad;   // a ranking with a hole would name the wrong first
+  const rows = answers.flatMap((a) => a.data as Array<Record<string, unknown>>).map((t) => ({
+    market: String(t.market), name: names.get(String(t.market)) ?? "", price: Number(t.trade_price),
+    change_pct: Math.round(Number(t.signed_change_rate) * 10000) / 100, value_24h: Math.round(Number(t.acc_trade_price_24h)),
+  }));
+  rows.sort((a, b) => (by === "gainers" ? b.change_pct - a.change_pct : by === "losers" ? a.change_pct - b.change_pct : b.value_24h - a.value_24h));
+  const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 300));
+  return { ...answers[0]!, data: rows.slice(0, limit), note: `${Math.min(limit, rows.length)} of all ${rows.length} ${quote} markets, by ${by === "value" ? "24 h traded value" : by}; value_24h is in ${quote}` };
+}
+
 const PUBLIC = [/^\/v1\/market\//, /^\/v1\/ticker(\/|$)/, /^\/v1\/orderbook(\/|$)/, /^\/v1\/trades\//, /^\/v1\/candles\//];
 // Money leaving the account is refused. A KRW deposit (from the user's own registered bank account, confirmed with the
 // exchange's second factor) and a new deposit address go through, as trades the user approves.
 const MONEY_OUT = [/^\/v1\/withdraws?(\/|$)/];
-
-function canonicalPath(path: string): string {
-  let p = path;
-  try { p = decodeURIComponent(path); } catch { /* keep raw */ }
-  const out: string[] = [];
-  for (const raw of p.toLowerCase().split(/[/\\]/)) {
-    const s = raw.split(";", 1)[0]!;
-    if (s === "" || s === ".") continue;
-    if (s === "..") out.pop(); else out.push(s);
-  }
-  return "/" + out.join("/");
-}
 
 const b64url = (s: string | Buffer): string => Buffer.from(s).toString("base64url");
 
@@ -78,9 +95,6 @@ export function signJwt(spec: Pick<ExchangeSpec, "alg" | "timestamp">, ctx: Pick
   return `${unsigned}.${sig.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
 }
 
-const field = (data: unknown, name: string): unknown =>
-  data !== null && typeof data === "object" ? (data as Record<string, unknown>)[name] : undefined;
-
 export function exchangeModule(spec: ExchangeSpec): ConnectorModule {
   const ID = spec.id;
 
@@ -104,10 +118,10 @@ export function exchangeModule(spec: ExchangeSpec): ConnectorModule {
     const headers: Record<string, string> = {};
     if (!isPublic) {
       if (ctx.secretId("access_key") === undefined || ctx.secretId("secret_key") === undefined) {
-        throw new SonbalError("not_configured", `${ID}: ${split.path} is a private API and needs the access key and secret key.`, { next_steps: [`secret_request("${ID}")`] });
+        throw new SonbalError("not_configured", `${ID}: ${split.path} is a private API and needs the access key and secret key.`, { next_steps: [askKey(ID)] });
       }
       const accessKey = await ctx.secretValue("access_key");
-      if (accessKey === undefined) throw new SonbalError("not_configured", `${ID}: the access key is not registered.`, { next_steps: [`secret_request("${ID}")`] });
+      if (accessKey === undefined) throw new SonbalError("not_configured", `${ID}: the access key is not registered.`, { next_steps: [askKey(ID)] });
       headers.authorization = `Bearer ${signJwt(spec, ctx, accessKey, body ? bodyPairs(body) : split.params)}`;
     }
     if (body) headers["content-type"] = "application/json; charset=utf-8";
@@ -135,19 +149,7 @@ export function exchangeModule(spec: ExchangeSpec): ConnectorModule {
   // ---- tools ----------------------------------------------------------------------------------------------------
   type Params = Record<string, unknown>;
   type Handler = (a: Params, ctx: ConnectorContext) => Promise<Envelope>;
-  const bad = (error: string): Envelope => ({ ok: false, cause: "bad_request", error });
   const badArg = (m: string): SonbalError => new SonbalError("bad_request", `${ID}: ${m}`);
-  const tool = (input: Record<string, InputField>, description: string, run: Handler, effect?: Effect) => ({
-    description, input, ...(effect !== undefined ? { effect } : {}),
-    async handler(args: Params, ctx: ConnectorContext): Promise<Envelope> {
-      const v = validateInput(input, args);
-      if (!v.ok) return bad(v.errors.join("; "));
-      try { return await run(v.value, ctx); } catch (e) {
-        if (e instanceof SonbalError && e.cause === "bad_request") return bad(e.message);
-        throw e;
-      }
-    },
-  });
   const market = (v: unknown): string => {
     const s = String(v).trim().toUpperCase();
     if (!/^[A-Z]{2,5}-[A-Z0-9]{1,15}$/.test(s)) throw badArg(`market must look like KRW-BTC (got "${String(v)}")`);
@@ -314,6 +316,7 @@ export function exchangeModule(spec: ExchangeSpec): ConnectorModule {
       return { ...p, headers: { ...p.headers, authorization: `Bearer ${signJwt(spec, ctx, accessKey, body ? bodyPairs(body) : p.query)}` } };
     },
     tools: {
+      ranking: tool(RANKING_INPUT, `${spec.title}: all its markets in one quote currency ranked by 24 h traded value, or by price change up or down (market, name, price, change_pct, value_24h). Use it for "most traded", "biggest gainers", "biggest losers"; no key needed.`, (args, ctx) => ranking(ID, args, ctx)),
       balance: tool({}, `Balances of every asset in the ${spec.title} account (GET /v1/accounts). Needs the keys; never places orders.`, balance),
       order_status: tool({
         uuid: { type: "string", description: "One order by uuid." }, identifier: { type: "string", description: "One order by the identifier it was placed with." },
@@ -325,13 +328,13 @@ export function exchangeModule(spec: ExchangeSpec): ConnectorModule {
         pocket_transfer: tool({
           from: { type: "string", description: "With the main pocket's key: the pocket to move from (uuid). Leave out with a sub-pocket's key." },
           to: { type: "string", description: "The pocket to move to (uuid); with a sub-pocket's key left out means the main pocket." },
-          currency: { type: "string", required: true, description: "e.g. KRW, BTC" }, amount: { type: "string", required: true },
+          currency: { type: "string", required: true, description: "e.g. KRW, BTC" }, amount: { type: "string", required: true, description: "How much to move, in the currency given, as text, e.g. \"0.01\"." },
           identifier: { type: "string", description: "Your own id for the transfer, to look it up." },
         }, `Move assets between your own ${spec.title} pockets. A trade: it waits for the user's approval and is sent once.`, pocketTransfer, "trade"),
         lendings: tool({
           view: { type: "string", enum: Object.keys(LENDING_VIEWS), description: "chance (what can be borrowed, collateral terms, limits), ongoing (default), closed, one (uuid), request (request_uuid or identifier: did a request go through), transactions (lending_uuid)." },
-          uuid: { type: "string" }, request_uuid: { type: "string" }, identifier: { type: "string" }, lending_uuid: { type: "string" },
-          limit: { type: "string" }, cursor: { type: "string" },
+          uuid: { type: "string", description: "view one: the lending's uuid, from view ongoing or closed." }, request_uuid: { type: "string", description: "Only the lending made by this request (request_uuid of its answer)." }, identifier: { type: "string", description: "view request: the id you gave when asking for the lending, instead of request_uuid." }, lending_uuid: { type: "string", description: "Only this lending (its uuid from upbit_lendings)." },
+          limit: { type: "string" }, cursor: { type: "string", description: "Where the next part starts: the value the previous answer gave." },
         }, `${spec.title} coin lending (코인빌리기): terms, your lendings and their history. Reads; needs the main pocket's key with the lending permission.`, lendings),
         lending: tool({
           action: { type: "string", enum: Object.keys(LENDING_ACTIONS), required: true, description: "test (checks the terms and the expected LTV, creates nothing), borrow, borrow_more, add_collateral, repay, repay_with_collateral." },
@@ -340,7 +343,7 @@ export function exchangeModule(spec: ExchangeSpec): ConnectorModule {
           collaterals: { type: "array", description: "test, borrow, add_collateral: [{currency, amount}], e.g. [{\"currency\":\"KRW\",\"amount\":\"1500000\"}]." },
           uuid: { type: "string", description: "The lending, for borrow_more, add_collateral and the repays." },
           repayment_amount: { type: "string", description: "repay: how much; or repayment_mode full." },
-          repayment_mode: { type: "string", enum: ["amount", "full"] },
+          repayment_mode: { type: "string", enum: ["amount", "full"], description: "amount: pay back part (give the amount). full: pay back everything." },
           identifier: { type: "string", description: "Your own request id (one is made when left out); look the request up with lendings view request." },
         }, `${spec.title} coin lending (코인빌리기). test only checks; the others are trades: each waits for the user's approval and is sent once. Check lendings view chance first.`, lending, "trade"),
       } : {}),

@@ -103,6 +103,8 @@ export interface Config {
     /** The apps the filter works for: names, "!name" to leave one out; empty: every app. */
     apps: string[];
     models: { id: string; free_only?: boolean }[]; monthly_usd: number; on_error: "show" | "hide"; edit: "chat" | "owner"; rules: FilterRule[];
+    /** true: the rules are shown nowhere and changed by nobody until the user opens the lock on the Filter page. */
+    locked: boolean;
   };
   audit: { reads: "summary" | "full"; writes: "summary" | "full"; retention_days: number; /** writes (default): fsync records of changes at once, reads at most once a second; always: every record; batch: all at most once a second. */ fsync: "always" | "writes" | "batch" };
   tools: { exposure: "auto" | "all" | "core" };
@@ -146,7 +148,7 @@ export const DEFAULT_CONFIG: Config = {
       { id: "perplexity/pplx-decider-v1.3:free", free_only: true }, { id: "perplexity/pplx-decider-flash-v1.3:free", free_only: true },
       { id: "respan/span-01-lite", free_only: true }, { id: "celeris/celeris-1.1-decision" },
     ],
-    monthly_usd: 1, on_error: "show", edit: "chat", rules: [],
+    monthly_usd: 1, on_error: "show", edit: "chat", rules: [], locked: false,
   },
   audit: { reads: "summary", writes: "full", retention_days: 365, fsync: "writes" },
   tools: { exposure: "auto" },
@@ -281,6 +283,7 @@ const makeSchema = (strict: boolean) => {
       monthly_usd: z.number().min(0).max(1000).optional(),
       on_error: z.enum(["show", "hide"]).optional(),
       edit: z.enum(["chat", "owner"]).optional(),
+      locked: z.boolean().optional(),
       rules: z.array(filterRule).max(20).refine((r) => new Set(r.map((x) => x.name)).size === r.length, "two rules have the same name").optional(),
     }),
     audit: section({

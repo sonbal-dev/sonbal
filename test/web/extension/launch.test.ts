@@ -13,7 +13,7 @@ import {
   type ProcessRunner, type SpawnLike, type UserBrowserLauncherCore,
 } from "../../../src/web/extension/launch.js";
 import type { Pairing } from "../../../src/web/extension/pairings.js";
-import { CONNECT_WAIT_MS } from "../../../src/web/extension/renderer.js";
+import { CONNECT_WAIT_MS } from "../../../src/web/waits.js";
 import { fakeClock } from "../../helpers/clock.js";
 import { tmpDir } from "../../helpers/tmp-dir.js";
 

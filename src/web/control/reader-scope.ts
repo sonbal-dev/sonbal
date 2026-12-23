@@ -14,6 +14,7 @@ import type { WebSocket } from "ws";
 import type { CdpPipe, PipeEvent, PipeReply, TargetClaims } from "../browser/cdp-pipe.js";
 import { INVALID_PARAMS, INVALID_REQUEST, PARSE_ERROR, SESSION_NOT_FOUND } from "./cdp.js";
 import type { PipeDownloads, ReaderDownloads } from "./pipe-downloads.js";
+import { isRecord } from "../../core/util.js";
 
 /** What the scope needs: the pipe, the claims, and the browser's identity for /json/version. */
 export interface ReaderSource {
@@ -33,7 +34,6 @@ const BY_TARGET = new Set([
 const TARGET_EVENTS = new Set(["Target.attachedToTarget", "Target.targetCreated", "Target.targetInfoChanged", "Target.targetDestroyed", "Target.detachedFromTarget", "Target.targetCrashed"]);
 const NO_TARGET = "No target with given id found";
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
 /** One message to the client: ready (`m`), or a browser-level target event decided when its turn comes (`decide`). */
@@ -122,8 +122,8 @@ class ReaderConn implements ReaderDownloads {
   private onMessage(text: string): void {
     let m: unknown;
     try { m = JSON.parse(text); } catch { this.sendNow({ error: { code: PARSE_ERROR, message: "Message must be a valid JSON" } }); return; }
-    if (!isObj(m) || typeof m.id !== "number" || typeof m.method !== "string") { this.sendNow({ error: { code: INVALID_REQUEST, message: "Invalid request" } }); return; }
-    const cmd = { id: m.id, method: m.method, params: isObj(m.params) ? m.params : undefined, sessionId: str(m.sessionId) };
+    if (!isRecord(m) || typeof m.id !== "number" || typeof m.method !== "string") { this.sendNow({ error: { code: INVALID_REQUEST, message: "Invalid request" } }); return; }
+    const cmd = { id: m.id, method: m.method, params: isRecord(m.params) ? m.params : undefined, sessionId: str(m.sessionId) };
     void this.ready.then((ok) => { if (ok && !this.closed) this.command(cmd); }).catch(() => this.close(1011, "the connection to the dedicated browser failed"));
   }
 
@@ -156,12 +156,12 @@ class ReaderConn implements ReaderDownloads {
     if (r.error) { answer({ error: r.error }); return; }
     let result = r.result ?? {};
     if (this.browsers.has(c.sessionId ?? this.root!)) {
-      if (c.method === "Target.getTargets" && isObj(result) && Array.isArray(result.targetInfos)) {
-        result = { ...result, targetInfos: result.targetInfos.filter((t) => !(isObj(t) && typeof t.targetId === "string" && this.hidesInfo(t))) };
-      } else if (c.method === "Target.createTarget" && isObj(result) && typeof result.targetId === "string") {
+      if (c.method === "Target.getTargets" && isRecord(result) && Array.isArray(result.targetInfos)) {
+        result = { ...result, targetInfos: result.targetInfos.filter((t) => !(isRecord(t) && typeof t.targetId === "string" && this.hidesInfo(t))) };
+      } else if (c.method === "Target.createTarget" && isRecord(result) && typeof result.targetId === "string") {
         this.ownTargets.add(result.targetId);
       } else if (c.method === "Target.attachToBrowserTarget" || c.method === "Target.attachToTarget") {
-        const s = isObj(result) ? str(result.sessionId) : undefined;
+        const s = isRecord(result) ? str(result.sessionId) : undefined;
         if (s !== undefined) { this.sessions.add(s); if (c.method === "Target.attachToBrowserTarget") this.browsers.add(s); }
       }
     }
@@ -173,13 +173,13 @@ class ReaderConn implements ReaderDownloads {
   private onPipe(e: PipeEvent): void {
     if (this.closed || e.sessionId === undefined || !this.sessions.has(e.sessionId)) return;
     const browserLevel = this.browsers.has(e.sessionId);
-    const p = isObj(e.params) ? e.params : {};
+    const p = isRecord(e.params) ? e.params : {};
     if (!browserLevel || !TARGET_EVENTS.has(e.method)) {
       this.childEvent(e, p);
       this.push({ m: this.forClient(e) });
       return;
     }
-    const info = isObj(p.targetInfo) ? p.targetInfo : undefined;
+    const info = isRecord(p.targetInfo) ? p.targetInfo : undefined;
     const targetId = str(info?.targetId) ?? str(p.targetId);
     // A new page with no opener while browser control is creating one may be that one: decided once it is created.
     const undecided = (): boolean => info !== undefined && targetId !== undefined && !this.shown.has(targetId) && !this.hiddenTargets.has(targetId)
@@ -239,8 +239,8 @@ class ReaderConn implements ReaderDownloads {
 
   /** Decides a browser-level target event now (in order): delivered, or hidden (an auto-attach of a hidden target is let go). */
   private decide(e: PipeEvent): unknown {
-    const p = isObj(e.params) ? e.params : {};
-    const info = isObj(p.targetInfo) ? p.targetInfo : undefined;
+    const p = isRecord(e.params) ? e.params : {};
+    const info = isRecord(p.targetInfo) ? p.targetInfo : undefined;
     const sid = str(p.sessionId);
     const targetId = str(info?.targetId) ?? str(p.targetId);
     if (e.method === "Target.detachedFromTarget") {

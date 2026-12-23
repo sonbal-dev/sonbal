@@ -14,6 +14,7 @@ import { extensionReserve, parseAddress, refuseAdminPage, SITE_REFUSED, warningP
 import type { CertKind, PageDialog, Renderer, RenderRequest, RenderResult, StageTiming, WarningPassed } from "../web/render-types.js";
 import { localFileTarget, openLocalFile, ownBrowserRoute, shownAddress, type BrowserOpenHub, type LocalOpenDeps } from "../mcp/tools/browser-open.js";
 import type { JobHandler } from "./handlers.js";
+import { isRecord } from "../core/util.js";
 
 const MB = 1024 * 1024;
 /** The answer of a `browser.read` job. */
@@ -85,7 +86,6 @@ export interface WebJobDeps {
 export const BROWSER_OPEN_BUDGET_MS = 13_000;
 
 const bad = (message: string): SonbalError => new SonbalError("bad_request", message);
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const sizeOf = (r: RenderResult): number =>
   Buffer.byteLength(r.html ?? "") + (r.frames ?? []).reduce((n, f) => n + Buffer.byteLength(f.html), 0);
 

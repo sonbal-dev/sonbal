@@ -24,7 +24,7 @@ export async function runConverter(format: WebFormat, bytes: Uint8Array, o: Conv
   switch (format) {
     case "html": {
       const html = decodeText(bytes, o.contentType, true);
-      const r = htmlToMarkdown(html, { baseUrl: o.baseUrl, mode: o.mode, select: o.select, ...(o.frames?.length ? { frames: o.frames } : {}), ...(o.hiddenMarks ? { hiddenMarks: true } : {}) });
+      const r = htmlToMarkdown(html, { baseUrl: o.baseUrl, mode: o.mode, select: o.select, ...(o.frames?.length ? { frames: o.frames } : {}), ...(o.hiddenMarks ? { hiddenMarks: true } : {}), ...(o.asShown ? { asShown: true } : {}) });
       const page: PageSignals = {
         visibleChars: r.visibleChars, meaningfulImages: r.meaningfulImages, textHead: r.text.slice(0, TEXT_HEAD_CHARS), contentChars: r.contentChars, bodyChars: r.bodyChars, bodyHead: r.bodyText.slice(0, TEXT_HEAD_CHARS), mainMissed: r.mainMissed, ...(r.toFill !== undefined ? { toFill: r.toFill } : {}),
         // Judged on the page itself: an inlined frame's challenge widget or sign-in box does not make the page one,

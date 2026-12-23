@@ -14,7 +14,7 @@ export function toParams(params: Record<string, unknown> | undefined): QueryPair
   return out;
 }
 
-const BAD_PATH = "path must be a path on the connector's host (no scheme, host, '\\', '#', '@' or dot segments)";
+const BAD_PATH = "path must be a path on the connector's host: only the part after the host, e.g. /v1/ticker (no scheme, host, '\\', '#', '@' or dot segments). An address on another host is read with read_url";
 
 function isDotSegment(seg: string): boolean {
   let s = seg;

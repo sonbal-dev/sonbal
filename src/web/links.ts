@@ -10,12 +10,23 @@ export const LINKS_DESCRIPTION = "short (default): link addresses decoded (still
 /** Query parameters that only track a visit. */
 const TRACKING = /^(utm_[a-z]+|fbclid|gclid|mc_cid|mc_eid|igshid|spm|ref_src)$/i;
 
-/** A link or image target: `](<url>)`, `](url)` or either with a "title". */
-const TARGET = /\]\((<[^>\n]*>|[^)\s]+)(?:\s+"[^"\n]*")?\)/g;
-/** A linked image `[![alt](src)](href)`: the outer link. */
-const LINKED_IMAGE = /\[(!\[[^\]\n]*\]\((?:<[^>\n]*>|[^)\s]+)(?:\s+"[^"\n]*")?\))\]\((?:<[^>\n]*>|[^)\s]+)(?:\s+"[^"\n]*")?\)/g;
-/** A plain link (not an image): `[text](url)`. */
-const LINK = /(?<!!)\[([^\]\n]*)\]\((?:<[^>\n]*>|[^)\s]+)(?:\s+"[^"\n]*")?\)/g;
+/**
+ * A link or image target: `](<url>)`, `](url)` or either with a "title". Brackets in an address are escaped (`\(`, as
+ * the converter writes them) or in pairs: an address ends at the first bracket that closes none of its own.
+ */
+const TO = String.raw`\]\((<[^>\n]*>|(?:\\[^\s]|\([^()\s]*\)|[^)\\\s])+)(?:\s+"(?:\\.|[^"\\\n])*")?\)`;
+const PLAIN_TO = TO.replace("(<", "(?:<");
+const TARGET = new RegExp(TO, "g");
+/** Words between square brackets; a bracket that belongs to them is escaped (`[\[제111호\] ...](url)`). */
+const WORDS = String.raw`(?:\\.|[^\[\]\\\n])*`;
+const IMAGE = String.raw`!\[${WORDS}${PLAIN_TO}`;
+/** A link: `[text](url)`, its text with pictures in it or nothing but one (`[![alt](src)](href)`). */
+const LINK = new RegExp(String.raw`(?<![!\\])\[((?:${IMAGE}|\\.|[^\[\]\\\n])*)${PLAIN_TO}`, "g");
+/** A picture, with its link when it is all the link holds. */
+const IMAGES = new RegExp(String.raw`(?<![!\\])\[${IMAGE}${PLAIN_TO}|${IMAGE}`, "g");
+
+/** The Markdown without its pictures. */
+export const withoutImages = (md: string): string => md.replace(IMAGES, "").replace(/\n{3,}/g, "\n\n").trim();
 
 /** A link that leads nowhere (javascript:void(0), #none): only its text says something. One with an argument is kept. */
 const NOWHERE = /(?<![!\\])\[((?:\\.|[^\[\]\\\n])+)\]\(<?(?:javascript:\s*(?:void\s*\\?\(\s*0?\s*\\?\)|return false|false)?\s*;*|#(?:none)?;?)>?(?:\s+"[^"\n]*")?\)/gi;
@@ -44,7 +55,8 @@ function passedOn(url: string): string {
 }
 
 function shortUrl(raw: string): string {
-  const url = passedOn(raw.startsWith("<") ? raw.slice(1, -1) : raw);
+  // The converter's escapes are no part of the address (the URL parser reads a backslash as a slash).
+  const url = passedOn(raw.startsWith("<") ? raw.slice(1, -1) : raw.replace(/\\([()_*[\]\\])/g, "$1"));
   let u: URL;
   try { u = new URL(url); } catch { return raw; }
   if (u.protocol !== "http:" && u.protocol !== "https:") return raw;
@@ -59,7 +71,7 @@ function shortUrl(raw: string): string {
 export function shortenLinks(md: string, mode: LinksMode): { markdown: string; changed: boolean } {
   if (mode === "full") return { markdown: md, changed: false };
   const out = outsideCode(md, (text) => {
-    if (mode === "none") return text.replace(LINKED_IMAGE, "$1").replace(LINK, "$1");
+    if (mode === "none") return text.replace(LINK, "$1");
     return text.replace(NOWHERE, "$1").replace(TARGET, (_m, target: string) => `](${shortUrl(target)})`);
   });
   return { markdown: out, changed: out !== md };

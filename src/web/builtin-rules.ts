@@ -33,6 +33,21 @@ extract:
 render: never
 min_text: 80
 `,
+  // The addresses people and models know show Naver's search of everything since 2026, without the blog or cafe posts.
+  naver_blog_search: `id: naver_blog_search
+match:
+  hosts: [search.naver.com]
+  paths: ["/search.naver"]
+  query: { where: blog }
+rewrite: "https://search.naver.com/search.naver?ssc=tab.blog.all&query={query}"
+`,
+  naver_cafe_search: `id: naver_cafe_search
+match:
+  hosts: [search.naver.com]
+  paths: ["/search.naver"]
+  query: { where: article }
+rewrite: "https://search.naver.com/search.naver?ssc=tab.cafe.all&query={query}"
+`,
   // Tips for the browser tools only (the web reader ignores a rule that holds just `browser`).
   google_sheets: `id: google_sheets
 match:
@@ -47,11 +62,39 @@ match:
 render: always
 wait: { until: networkidle, extra_ms: 2500 }
 `,
+  // The page as sent holds only its buttons and a search tip (about 1,800 characters): the statute's text comes by script.
+  law_go_kr: `id: law_go_kr
+match:
+  hosts: [www.law.go.kr, law.go.kr]
+  paths: ["/법령/**", "/행정규칙/**", "/자치법규/**", "/LSW/lsInfoP.do", "/LSW/admRulInfoP.do", "/LSW/ordinInfoP.do", "/lsInfoP.do", "/admRulInfoP.do", "/ordinInfoP.do"]
+extract:
+  drop: [".lawico01"]
+render: always
+`,
+  // EDGAR's inline XBRL viewer shows the filing in a script-built page; the filing itself is at the address it names.
+  sec_viewer: `id: sec_viewer
+match:
+  hosts: [www.sec.gov]
+  paths: ["/ix"]
+rewrite: "https://www.sec.gov{doc}"
+`,
   krx_data: `id: krx_data
 match:
   hosts: [data.krx.co.kr]
 render: always
 wait: { until: networkidle, extra_ms: 2500 }
+`,
+  // The page as sent has its menus and search form; the list of filings comes by script.
+  krx_kind: `id: krx_kind
+match:
+  hosts: [kind.krx.co.kr]
+  paths: ["/disclosure/**", "/corpgeneral/**", "/investwarn/**", "/listinvstg/**"]
+render: always
+extract:
+  links:
+    - { onclick: "openDisclsViewer('{acptno}'", href: "https://kind.krx.co.kr/common/disclsviewer.do?method=search&acptno={acptno}" }
+browser:
+  recipes: 'A filing title opens with openDisclsViewer(<number>): its page is https://kind.krx.co.kr/common/disclsviewer.do?method=search&acptno=<number> (the number is in the onclick of the link).'
 `,
   // Shops whose bot protection blocks this network for a while after a non-browser request (field test, ruling R38):
   // read in the browser first, so the direct request never goes out.

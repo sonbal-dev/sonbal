@@ -36,12 +36,16 @@ export interface FailureExtra {
   /** The attempts made before the failure (web reading), for the failure answer's `steps`. */
   steps?: ReadStep[];
   retry_in_s?: number;
+  /** The work was never handed over (the PC it was for is not connected): nothing ran. */
+  not_sent?: boolean;
   /** An engine failure (engine_failed): whether sending the call again may help (true when not said). */
   retry?: boolean;
   /** An engine failure (engine_failed): the last lines the engine wrote to stderr, redacted. */
   stderr_tail?: string[];
   /** browser_run code that threw: the error's own name and its stack, redacted. */
   error_name?: string;
+  /** browser_run: the line of the call's code that failed (`line 3: await ...`). */
+  code_at?: string;
   stack?: string;
   /** What the answer says beside the failure (browser_run: the state of the session's child was lost). */
   note?: string;

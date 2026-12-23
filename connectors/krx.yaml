@@ -30,7 +30,7 @@ tools:
   - name: stock_daily
     description: "Daily trading of every stock on one KRX market for one trading day (rows of OutBlock_1: ISU_CD, ISU_NM, TDD_CLSPRC close, CMPPREVDD_PRC change, FLUC_RT %, TDD_OPNPRC, TDD_HGPRC, TDD_LWPRC, ACC_TRDVOL, ACC_TRDVAL, MKTCAP, LIST_SHRS). The API must be approved for the key."
     input:
-      date: { type: string, required: true, description: "basDd, YYYYMMDD (a trading day)" }
+      date: { type: string, pattern: '^\d{8}$', required: true, description: "basDd, YYYYMMDD: a trading day before today. A day's values come the next morning; an empty answer means not yet, or no trading that day: take the day before." }
       market: { type: string, default: stk, enum: [stk, ksq, knx], description: "stk KOSPI, ksq KOSDAQ, knx KONEX" }
     request:
       path: "/svc/apis/sto/{{market}}_bydd_trd"
@@ -39,7 +39,7 @@ tools:
   - name: index_daily
     description: "Daily values of the indices of one family for one trading day (rows of OutBlock_1: IDX_NM, CLSPRC_IDX, CMPPREVDD_IDX, FLUC_RT, OPNPRC_IDX, HGPRC_IDX, LWPRC_IDX, ACC_TRDVOL, ACC_TRDVAL, MKTCAP). The API must be approved for the key."
     input:
-      date: { type: string, required: true, description: "basDd, YYYYMMDD (a trading day)" }
+      date: { type: string, pattern: '^\d{8}$', required: true, description: "basDd, YYYYMMDD: a trading day before today. A day's values come the next morning; an empty answer means not yet, or no trading that day: take the day before." }
       family: { type: string, default: kospi, enum: [kospi, kosdaq, krx], description: "Index family" }
     request:
       path: "/svc/apis/idx/{{family}}_dd_trd"

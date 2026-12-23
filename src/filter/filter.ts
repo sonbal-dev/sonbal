@@ -154,7 +154,8 @@ export class ContextFilter {
     const same = { markdown: i.markdown, ...(i.title !== undefined ? { title: i.title } : {}), removed: [] };
     const rules = this.textRules(i.url, i.session);
     if (rules.length === 0) return same;
-    const views: RuleView[] = rules.map((r) => ({ name: r.name, do: r.do, removeAt: removeAtOf(r), unsureAt: unsureAtOf(r) }));
+    const locked = this.core.config.get().filters.locked;
+    const views: RuleView[] = rules.map((r, n) => ({ name: r.name, ...(locked ? { shown: String(n + 1) } : {}), do: r.do, removeAt: removeAtOf(r), unsureAt: unsureAtOf(r) }));
     const started = performance.now();
     const doc = segment(i.markdown);
     const asked = doc.units.filter((u) => u.ask);

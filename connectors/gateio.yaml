@@ -48,7 +48,7 @@ tools:
   - name: balance
     description: "Total balance of all accounts in one currency with keys (total.amount, details per account: spot, futures, margin, ...)."
     input:
-      currency: { type: string, default: USDT }
+      currency: { type: string, default: USDT, description: "The currency the total is counted in, e.g. USDT." }
     request:
       path: /api/v4/wallet/total_balance
       params: { currency: "{{currency|upper}}" }
@@ -59,7 +59,7 @@ tools:
   - name: positions
     description: "Futures positions with keys (contract, size, entry_price, mark_price, unrealised_pnl, leverage, liq_price)."
     input:
-      settle: { type: string, default: usdt, enum: [usdt, btc] }
+      settle: { type: string, default: usdt, enum: [usdt, btc], description: "Coin the contracts are paid in: usdt (most contracts) or btc." }
     request:
       path: "/api/v4/futures/{{settle|path}}/positions"
   - name: open_orders

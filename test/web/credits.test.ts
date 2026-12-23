@@ -1,10 +1,11 @@
+import { htmlTime } from "../../src/web/convert/index.js";
 import { describe, expect, it } from "vitest";
 import { creditLine, dayOf, saysDay } from "../../src/web/convert/credits.js";
 import { htmlToMarkdown } from "../../src/web/convert/html.js";
 
 const P = "<p>" + "The committee met on Tuesday and agreed on the plan that was put before it, with two members against. ".repeat(4) + "</p>";
 const page = (body: string, head = ""): string => `<html><head><title>Plan agreed</title>${head}</head><body><nav><a href="/">Home</a></nav>${body}<footer>Company</footer></body></html>`;
-const read = (html: string) => htmlToMarkdown(html, { baseUrl: "https://news.example/", mode: "article" });
+const read = (html: string) => htmlToMarkdown(html, { baseUrl: "https://news.example/a/1", mode: "article" });
 
 describe("what article extraction takes out of a page", () => {
   it("the author and the day come from the page's own metadata when the text does not say them", () => {
@@ -14,6 +15,32 @@ describe("what article extraction takes out of a page", () => {
     const ld = read(page(`<article><h1>Plan agreed</h1>${P.repeat(4)}</article>`,
       `<script type="application/ld+json">{"@graph":[{"@type":"WebSite"},{"@type":"NewsArticle","author":[{"name":"Kim Writer"},{"name":"Lee Editor"}],"datePublished":"2026-12-22"}]}</script>`));
     expect(ld.markdown).toContain("By Kim Writer; Lee Editor · published 2026-12-22");
+  });
+
+  it("a recipe's times and amount come back from its own data, unless the text has them", () => {
+    const data = `<script type="application/ld+json">[{"@type":["Recipe","NewsArticle"],"author":{"name":"Kim Cook"},"prepTime":"PT20M","cookTime":"PT1H10M","totalTime":"PT90M","recipeYield":["48","4 dozen cookies"]}]</script>`;
+    expect(read(page(`<article><h1>Plan agreed</h1>${P.repeat(4)}</article>`, data)).markdown).toContain("By Kim Cook · prep 20 min · cook 1 h 10 min · total 1 h 30 min · yields 48, 4 dozen cookies");
+    const has = read(page(`<article><h1>Plan agreed</h1><p>Prep time: 20 mins. Servings: 48.</p>${P.repeat(4)}</article>`, data)).markdown;
+    expect(has).not.toContain("prep 20 min");
+    expect(has).not.toContain("yields 48");
+  });
+
+  it("a recipe's ingredients and steps come back from its own data when extraction dropped them", () => {
+    const data = `<script type="application/ld+json">{"@graph":[{"@type":"Recipe","recipeIngredient":["1 cup butter, softened","0.5 teaspoon salt","3 cups all-purpose flour"],"recipeInstructions":[{"@type":"HowToStep","text":"Beat the butter until light."},{"@type":"HowToSection","itemListElement":[{"@type":"HowToStep","text":"Bake for ten &amp; a half minutes."}]}]}]}</script>`;
+    const lost = read(page(`<article><h1>Plan agreed</h1>${P.repeat(4)}<h2>Directions</h2><ol><li>Beat the butter until light.</li><li>Bake for ten &amp; a half minutes.</li></ol></article>`, data));
+    expect(lost.markdown).toContain("## Ingredients\n\n- 1 cup butter, softened\n- 0.5 teaspoon salt\n- 3 cups all-purpose flour\n\n## Directions");
+    expect(lost.markdown.match(/Beat the butter/g)).toHaveLength(1);
+    expect(lost.notes.join()).toContain("ingredients");
+    const both = read(page(`<article><h1>Plan agreed</h1>${P.repeat(4)}</article>`, data)).markdown;
+    expect(both).toContain("1. Beat the butter until light.\n2. Bake for ten & a half minutes.");
+    // The page writes the half as a fraction: the same line.
+    const said = read(page(`<article><h1>Plan agreed</h1>${P.repeat(4)}<ul><li>1 cup butter, softened</li><li>½ teaspoon salt</li><li>3 cups all-purpose flour</li></ul></article>`, data)).markdown;
+    expect(said.match(/teaspoon salt/g)).toHaveLength(1);
+  });
+
+  it("a date that starts a table's cell is not escaped as a list's number", () => {
+    const r = read(page(`<article><h1>Plan agreed</h1>${P.repeat(4)}<table><tr><th>Law</th><th>Day</th></tr><tr><td>Act</td><td>2026. 9. 8.</td></tr></table></article>`)).markdown;
+    expect(r).toContain("| Act | 2026. 9. 8. |");
   });
 
   it("nothing is added that the text says already", () => {
@@ -35,6 +62,14 @@ describe("what article extraction takes out of a page", () => {
     expect(menu.markdown).not.toContain("Language 7");
   });
 
+  it("what a site puts around its headline does not come: a logo as the headline, a language list's label", () => {
+    const logo = read(`<html><head><title>FUND 200 | Fund</title></head><body><header><h1><a href="/">Fund</a></h1><nav><a href="/a">Products</a></nav></header><p>Popular words</p><p>Search</p><div><h2>FUND 200 (069500)</h2>${P.repeat(5)}</div></body></html>`);
+    expect(logo.markdown).not.toMatch(/Popular words|Search/);
+    const wiki = read(page(`<div class="wrap"><h1>Plan agreed</h1><div class="x-dropdown"><span>25 languages</span></div><div class="sub">In force since 2024</div><div class="body">${P.repeat(4)}</div></div>`));
+    expect(wiki.markdown).not.toContain("25 languages");
+    expect(wiki.markdown).toContain("In force since 2024");
+  });
+
   it("a table of links that is the page's data is put back under its heading; a navigation box is not", () => {
     const rows = Array.from({ length: 8 }, (_, i) => `<tr><td>${i + 1}</td><td><a href="/p${i}">President Number ${i}</a></td><td><span style="display:none">00019${i}</span>19${50 + i}</td></tr>`).join("");
     const r = read(page(`<div class="wrap"><h1>Plan agreed</h1><div class="lead">${P.repeat(3)}</div><h2>List of presidents</h2><table class="menu sponsor">${rows}</table><h2>Notes</h2><div>${P.repeat(3)}</div><table class="navbox">${rows.replaceAll("President", "Navigation")}</table></div>`));
@@ -43,6 +78,33 @@ describe("what article extraction takes out of a page", () => {
     expect(r.markdown).not.toContain("00019");
   });
 
+  it("a lost list whose items have the same cells comes back as the table it is; a list of related articles does not", () => {
+    const items = Array.from({ length: 9 }, (_, i) => `<li><span><a href="/r${i}">Tool 3.15.${i}</a></span> <span>Dec. ${i + 1}, 2026</span> <span><a href="/d${i}">Download</a></span></li>`).join("");
+    const news = Array.from({ length: 9 }, (_, i) => `<li><span><a href="/n${i}">Another story</a></span> <span>Dec. ${i + 1}, 2026</span> <span><a href="/s">Politics</a></span></li>`).join("");
+    const r = read(page(`<div class="wrap"><h1>Plan agreed</h1><div class="lead">${P.repeat(3)}</div><h2>All releases</h2><div class="menu"><span>Release</span><span>Date</span><span>&nbsp;</span></div><ol class="menu sponsor">${items}</ol><h2>Notes</h2><div>${P.repeat(3)}</div><ul class="menu sponsor">${news}</ul></div>`));
+    expect(r.markdown).toMatch(/## All releases\n\n\| Release \| Date \|[^#]*\| \[?Tool 3\.15\.8/);
+    expect(r.notes.join()).toContain("had dropped 1 table;");
+    expect(r.markdown).not.toContain("Another story");
+  });
+
+  it("a page of very many elements is shown whole, without looking for an article in it", () => {
+    const many = Array.from({ length: 21_000 }, (_, i) => `<li><b>Event ${i}</b><i>D-${i % 30}</i></li>`).join("");
+    const r = read(page(`<nav><a href="/m">Menu</a></nav><div class="wrap"><h1>All events</h1><div>${P.repeat(4)}</div><ul>${many}</ul></div>`));
+    expect(r.markdown).toContain("Event 20999");
+    expect(r.notes.join()).toContain("whole page shown");
+    expect([1e6, 9_946_560].map(htmlTime)).toEqual([20_000, 44_000]);
+  });
+
+  it("the help that shows over a button is no text of the page", () => {
+    const r = htmlToMarkdown(`<html><head><title>Q</title></head><body><main><h1>Why is it fast?</h1><div class="vote"><button>Up</button><div role="tooltip">This question shows research effort; it is useful and clear</div><span>27550</span></div>${"<p>The branch predictor guesses which way the branch goes, and a sorted array makes it right.</p>".repeat(8)}</main></body></html>`, { baseUrl: "https://a.example/q", mode: "article" });
+    expect(r.markdown).toContain("27550");
+    expect(r.markdown).not.toContain("research effort");
+  });
+  it("the headline is the page's own, without the site's name its title adds", () => {
+    const page = (h1: string) => htmlToMarkdown(`<html><head><title>Vaccine safety - PubMed</title></head><body><header><h1>${h1}</h1></header><article>${"<p>A total of 43,548 participants underwent randomization, of whom 43,448 received injections, and the vaccine was found to be safe.</p>".repeat(8)}</article></body></html>`, { baseUrl: "https://a.example/1", mode: "article" });
+    expect(page("Vaccine safety").markdown).toMatch(/^# Vaccine safety\n/);
+    expect(page("Vaccine").markdown).toMatch(/^# Vaccine safety - PubMed\n/);
+  });
   it("a link's tooltip goes when it repeats the link or is a text of its own", () => {
     const r = read(page(`<article><h1>Plan agreed</h1><p><a href="/a" title="Plan">Plan</a> <a href="/b" title="5 comments">5</a> <a href="/c" title="${"long ".repeat(60)}">commit</a></p>${P.repeat(4)}</article>`));
     expect(r.markdown).toContain('[Plan](https://news.example/a) [5](https://news.example/b "5 comments") [commit](https://news.example/c)');
@@ -79,11 +141,32 @@ describe("what article extraction takes out of a page", () => {
     expect(full).not.toContain("signed out");
   });
 
+  it("a filter panel and an error text the page does not show go, and so does what a link says about its window", () => {
+    const folded = '<div class="answer" style="display:none"><p>The folded answer stays.</p></div>';
+    const list = `<ul>${[1, 2, 3].map((i) => `<li><a href="https://x.example/${i}">Story ${i} of the day<span class="blind">새 창 열림</span></a> <p>${P}</p>${i === 2 ? folded : ""}</li>`).join("")}</ul>`;
+    const panel = '<div class="opts" style="display: none;"><div role="listbox"><a role="option" href="#">Newest first</a><a role="option" href="#">Oldest first</a></div></div>';
+    const filters = '<div role="listbox"><ul role="tablist"><li>1 day</li><li>1 week</li></ul><ul role="tablist"><li>Papers</li><li>Photos</li></ul></div>';
+    const broken = '<div class="_infinite_error" style="height:300px; display:none"><p>Something went wrong, try again.</p></div>';
+    const html = page(`<div class="wrap"><h1>News of today</h1>${panel}${filters}${list}${broken}</div>`);
+    for (const mode of ["article", "full"] as const) {
+      const md = htmlToMarkdown(html, { baseUrl: "https://x.example/", mode }).markdown;
+      expect(md, mode).toContain("[Story 2 of the day](https://x.example/2)");
+      expect(md, mode).not.toMatch(/새 창 열림|Something went wrong/);
+      if (mode === "full") expect(md).toContain("The folded answer stays.");
+      if (mode === "article") expect(md).not.toMatch(/Oldest first|Papers/);
+    }
+  });
+
   it("a page whose table or frame its scripts are still to fill is told; hidden, lazy and nameless ones are not", async () => {
     const { renderNeed } = await import("../../src/web/render-need.js");
     const at = (extra: string): string | undefined => read(page(`<div class="wrap"><h1>Plan agreed</h1>${P.repeat(4)}${extra}</div>`)).toFill;
     const table = "<table><thead><tr><th>Date</th><th>Company</th><th>Title</th></tr></thead><tbody></tbody></table>";
     expect(at(table)).toBe("a table with no rows");
+    // One column head is enough where the body is named for the scripts (Air Korea); figures' places too (TradingView).
+    expect(at('<table><thead><tr><th></th><th>All</th></tr></thead><tbody id="rows"> </tbody></table>')).toBe("a table with no rows");
+    const quote = (last: string): string => `<div><span class="js-symbol-last">${last}</span><span class="js-symbol-change"></span><span class="js-symbol-ext-hrs-close"></span></div>`;
+    expect(at(quote(""))).toBe("places for figures with none in them");
+    expect(at(quote("213.4"))).toBeUndefined();
     expect(at('<iframe title="Statistics" id="stbl" class="frame"></iframe>')).toBe("a frame with no address");
     for (const none of [`<div style="display: none">${table}</div>`, table.replace("<tbody>", "<tbody><tr><td>1</td></tr>"), '<iframe name="down"></iframe>', '<iframe title="Video" src="" data-src="https://v.example/1"></iframe>', '<iframe title="x" width="0" height="0"></iframe>']) expect(at(none), none).toBeUndefined();
     const base = { visibleChars: 5000, text: "", botCheck: false, login: false, loginHost: false };

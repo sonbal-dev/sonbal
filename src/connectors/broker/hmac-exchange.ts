@@ -1,6 +1,7 @@
 // Signed private REST APIs of exchanges that sign each request with an HMAC of its text (OKX v5, Bybit v5, Gate v4).
 // The secret never reaches this code: ctx.sign computes the HMAC over placeholders that the core resolves. Public
 // market-data paths go out unsigned; every other path needs the keys. A trade is re-signed after its approval (refresh).
+import { askKey } from "../../core/ask-key.js";
 import { createHash } from "node:crypto";
 import type { ConnectorContext, ConnectorModule, PrepareResult } from "../api.js";
 import { SonbalError } from "../../core/types.js";
@@ -94,7 +95,7 @@ export function hmacExchangeModule(spec: HmacExchangeSpec): Pick<ConnectorModule
       const missing = FIELDS[spec.scheme].filter((f) => ctx.secretId(f) === undefined);
       if (missing.length > 0) {
         throw new SonbalError("not_configured", `${spec.id} ${split.path} is a private API and needs ${FIELDS[spec.scheme].join(", ")}; missing: ${missing.join(", ")}.`, {
-          next_steps: [`secret_request("${spec.id}")`],
+          next_steps: [askKey(spec.id)],
         });
       }
       const unsigned: Unsigned = { method, path: split.path, query, body };

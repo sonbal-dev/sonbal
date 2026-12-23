@@ -20,6 +20,7 @@ import type { Logger } from "../core/log.js";
 import type { Paths } from "../core/paths.js";
 import type { Clock } from "../core/types.js";
 import { writeDurable } from "../core/durable.js";
+import { errorText } from "../core/util.js";
 
 export const SETUP_CODE_TTL_MS = 30 * 60_000;
 export const PASSWORD_MIN_CHARS = 8;
@@ -52,7 +53,6 @@ interface StoredHash { salt: string; hash: string; N: number; r: number; p: numb
 
 const sha256 = (s: string): Buffer => createHash("sha256").update(s).digest();
 const normalizeCode = (code: string): string => code.toUpperCase().replace(/[\s-]/g, "");
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 function derive(password: string, salt: Buffer, o: { N: number; r: number; p: number }): Promise<Buffer> {
   const options: ScryptOptions = { N: o.N, r: o.r, p: o.p, maxmem: SCRYPT_MAXMEM };

@@ -41,7 +41,11 @@ export interface DaemonLinkOptions {
   onOnline?(): void;
   /** Called when a link that had a welcome closes (a link that never got one was never online). */
   onOffline?(): void;
+  /** Called before the extension loads its newer files; the reload waits for it, RELOAD_WAIT_MS at most. */
+  onReload?(): Promise<void>;
 }
+
+const RELOAD_WAIT_MS = 1_500;
 
 /** The welcome as the link keeps it: without the token (that lives in chrome.storage.local only). */
 export type LinkWelcome = Omit<Welcome, "token">;
@@ -357,7 +361,10 @@ export class DaemonLink {
     } else if (m.op === "pending") {
       this.setState("pending");
     } else if (m.op === "reload") {
-      chrome.runtime.reload();
+      const reload = (): void => chrome.runtime.reload();
+      const ready = this.o.onReload?.();
+      if (ready === undefined) reload();
+      else void Promise.race([ready.catch(() => {}), new Promise<void>((r) => setTimeout(r, RELOAD_WAIT_MS))]).then(reload);
     } else if (typeof m.id === "string" && typeof m.op === "string" && this.current === "connected") {
       this.o.onRequest(m as DaemonRequest);
     }

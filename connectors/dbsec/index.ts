@@ -5,12 +5,12 @@
 import { dbsecRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
 import { brokerToken, dropToken } from "../../src/connectors/broker/token.js";
-import { validateInput } from "../../src/connectors/input.js";
 import { splitPath } from "../../src/connectors/paths.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { CAUSES, SonbalError } from "../../src/core/types.js";
-import type { CallerRequest, Cause, Effect, Envelope, PreparedRequest } from "../../src/core/types.js";
+import type { CallerRequest, Cause, Envelope, PreparedRequest } from "../../src/core/types.js";
+import { canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
 
 const ID = "dbsec";
 const OK = "00000";
@@ -25,22 +25,6 @@ const BALANCE = "/api/v1/trading/kr-stock/inquiry/balance";
 const FILLS = "/api/v1/trading/kr-stock/inquiry/transaction-history";
 const ORDER = "/api/v1/trading/kr-stock/order";
 const CANCEL = "/api/v1/trading/kr-stock/order-cancel";
-
-const field = (data: unknown, name: string): unknown =>
-  data !== null && typeof data === "object" ? (data as Record<string, unknown>)[name] : undefined;
-
-/** Lower-case, percent-decoded, dot segments resolved: the path as the server could read it. */
-function canonicalPath(path: string): string {
-  let p = path;
-  try { p = decodeURIComponent(path); } catch { /* keep raw */ }
-  const out: string[] = [];
-  for (const raw of p.toLowerCase().split(/[/\\]/)) {
-    const s = raw.split(";", 1)[0]!;
-    if (s === "" || s === ".") continue;
-    if (s === "..") out.pop(); else out.push(s);
-  }
-  return "/" + out.join("/");
-}
 
 const isInternal = (path: string): boolean => {
   const c = canonicalPath(path);
@@ -130,28 +114,9 @@ function softError(data: unknown): string | SoftError | undefined {
 
 type Params = Record<string, unknown>;
 type Handler = (a: Params, ctx: ConnectorContext) => Promise<Envelope>;
-const bad = (error: string): Envelope => ({ ok: false, cause: "bad_request", error });
 const badArg = (m: string): SonbalError => new SonbalError("bad_request", `dbsec: ${m}`);
 
-function tool(input: Record<string, InputField>, description: string, run: Handler, effect?: Effect) {
-  return {
-    description, input, ...(effect !== undefined ? { effect } : {}),
-    async handler(args: Params, ctx: ConnectorContext): Promise<Envelope> {
-      const v = validateInput(input, args);
-      if (!v.ok) return bad(v.errors.join("; "));
-      try { return await run(v.value, ctx); } catch (e) {
-        if (e instanceof SonbalError && e.cause === "bad_request") return bad(e.message);
-        throw e;
-      }
-    },
-  };
-}
-
-const code6 = (v: unknown): string => {
-  const s = String(v).trim().toUpperCase().replace(/^A(?=\d{6}$)/, "");
-  if (!/^[0-9A-Z]{6}$/.test(s)) throw badArg(`symbol must be a 6-character stock code such as 005930 (got "${String(v)}")`);
-  return s;
-};
+const code6 = stockCode(ID);
 const whole = (name: string, v: unknown): string => {
   const n = Number(v);
   if (!Number.isInteger(n) || n <= 0 || n > 1e10) throw badArg(`${name} must be a positive whole number`);
@@ -171,7 +136,7 @@ const STATUS_INPUT: Record<string, InputField> = {
 const ORDER_INPUT: Record<string, InputField> = {
   side: { type: "string", enum: ["buy", "sell"], required: true },
   symbol: { type: "string", required: true, description: "6-digit stock code." },
-  quantity: { type: "number", required: true },
+  quantity: { type: "number", required: true, description: "Number of shares, a whole number." },
   order_type: { type: "string", enum: ["limit", "market"], required: true },
   price: { type: "number", description: "KRW per share; limit orders only." },
 };

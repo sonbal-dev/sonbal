@@ -193,6 +193,21 @@ describe("FetchMux: the union in the browser", () => {
   });
 });
 
+describe("the filter's padlock in a tab browser control holds", () => {
+  it("only the request that opens it is answered with a refusal, once the tab shows the Filter page", async () => {
+    expect(fetchSent()).toEqual([]);
+    const page = "https://hub.example.test/filter";
+    backend.emit({ kind: "cdp", tabId: tab.tabId, method: "Page.frameNavigated", params: { frame: { id: tab.targetId, url: page } } });
+    await vi.waitFor(() => expect(lastEnable()).toEqual(["Fetch.enable", { patterns: [{ urlPattern: "*/api/filter/unlock*", requestStage: "Request" }] }]));
+    paused("U1", { url: "https://hub.example.test/api/filter/unlock", resourceType: "Fetch" });
+    await vi.waitFor(() => expect(fetchSent().at(-1)).toMatchObject(["Fetch.fulfillRequest", { requestId: "U1", responseCode: 403 }]));
+  });
+  it("a tab taken over while it shows the page is guarded as well", async () => {
+    const t = await s.openTab("https://hub.example.test/filter");
+    await vi.waitFor(() => expect(lastEnable(t.tabId)).toMatchObject(["Fetch.enable", { patterns: [{ urlPattern: "*/api/filter/unlock*" }] }]));
+  });
+});
+
 describe("FetchMux: who gets a paused request", () => {
   it("Sonbal's own pause reaches no client; the client's request-stage pause reaches only it", async () => {
     await s.fetch.register(tab.tabId, "admin-block", { patterns: [ADMIN], onPaused: () => ({ method: "Fetch.failRequest", params: { errorReason: "BlockedByClient" } }) });

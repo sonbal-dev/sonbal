@@ -5,6 +5,7 @@
 import type { Core } from "../core/index.js";
 import type { SessionInfo } from "../core/types.js";
 import { FilterStats } from "./stats.js";
+import { isRecord } from "../core/util.js";
 
 export const OPENROUTER = "openrouter";
 const DECISIONS = "/api/v1/decisions";
@@ -27,8 +28,6 @@ export interface Judged {
 
 /** A decision model OpenRouter offers now. usd_per_million: input tokens; some charge per call instead. free: nothing at all is charged. */
 export interface ModelChoice { id: string; name: string; usd_per_million: number; usd_per_call: number; free: boolean }
-
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The filter's own calls are not the token's: a personal token's deny list does not hold for them. */
 const own = (s: SessionInfo): SessionInfo => { const { denies: _denies, ...rest } = s; return rest; };
@@ -87,12 +86,12 @@ export class Judge {
           { tool: "filter", session: own(session), mode: "get", signal: AbortSignal.timeout(PRICE_TIMEOUT_MS) },
         );
         this.priceTried = now;
-        const rows = env.ok && isObj(env.data) && Array.isArray(env.data.data) ? env.data.data : undefined;
+        const rows = env.ok && isRecord(env.data) && Array.isArray(env.data.data) ? env.data.data : undefined;
         if (rows === undefined) return;
-        const free = rows.filter((r): r is Record<string, unknown> => isObj(r) && isObj(r.pricing) && Object.values(r.pricing).every((v) => Number(v) === 0));
-        const list = rows.filter((r): r is Record<string, unknown> => isObj(r) && typeof r.id === "string").map((r) => {
-          const usd = isObj(r.pricing) ? Number(r.pricing.prompt) * 1e6 : NaN;
-          return { id: String(r.id), name: typeof r.name === "string" ? r.name : String(r.id), usd_per_million: Number.isFinite(usd) ? Math.round(usd * 1000) / 1000 : NaN, usd_per_call: isObj(r.pricing) ? Number(r.pricing.request ?? 0) || 0 : 0, free: free.includes(r) };
+        const free = rows.filter((r): r is Record<string, unknown> => isRecord(r) && isRecord(r.pricing) && Object.values(r.pricing).every((v) => Number(v) === 0));
+        const list = rows.filter((r): r is Record<string, unknown> => isRecord(r) && typeof r.id === "string").map((r) => {
+          const usd = isRecord(r.pricing) ? Number(r.pricing.prompt) * 1e6 : NaN;
+          return { id: String(r.id), name: typeof r.name === "string" ? r.name : String(r.id), usd_per_million: Number.isFinite(usd) ? Math.round(usd * 1000) / 1000 : NaN, usd_per_call: isRecord(r.pricing) ? Number(r.pricing.request ?? 0) || 0 : 0, free: free.includes(r) };
         }).sort((a, b) => Number(b.free) - Number(a.free) || a.usd_per_million - b.usd_per_million || a.name.localeCompare(b.name));
         this.prices = { at: now, free: new Set(free.map((r) => String(r.id))), list };
       })().finally(() => { this.pricing = undefined; });
@@ -130,8 +129,8 @@ export class Judge {
         },
         { tool: "filter", session: own(o.session), mode: "get", signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout },
       );
-      const data = env.ok && isObj(env.data) ? env.data : undefined;
-      if (data === undefined || !isObj(data.answers)) {
+      const data = env.ok && isRecord(env.data) ? env.data : undefined;
+      if (data === undefined || !isRecord(data.answers)) {
         if (o.signal?.aborted) break;
         this.stats.call(model, { ok: false, ms: performance.now() - sent });
         const why = timeout.aborted ? `no answer in ${Math.round(o.timeoutMs / 1000)} s` : String(env.error ?? "an answer without answers").slice(0, 200);
@@ -144,10 +143,10 @@ export class Judge {
       }
       let got = 0;
       for (const [k, v] of Object.entries(data.answers)) {
-        const p = isObj(v) ? v.noul : undefined;
+        const p = isRecord(v) ? v.noul : undefined;
         if (typeof p === "number" && p >= 0 && p <= 1 && Object.hasOwn(q.questions, k)) { out.answers.set(k, p); got++; }
       }
-      const usd = env.cached !== true && isObj(data.usage) && typeof data.usage.cost === "number" ? data.usage.cost : 0;
+      const usd = env.cached !== true && isRecord(data.usage) && typeof data.usage.cost === "number" ? data.usage.cost : 0;
       out.usd += usd;
       this.spend(usd);
       if (env.cached !== true) this.stats.call(model, { ok: got > 0, ms: performance.now() - sent, questions: got, usd });

@@ -132,7 +132,7 @@ describe("the user's own browser is authoritative", () => {
     const { core, local } = await setup({ ext: page(CAFE_MEMBERS), paired: true });
     const url = `${base}/cafe-members`;
     const e = await failure(readUrl(core, args(url), TEST_SESSION));
-    expect(e.extra.next_steps).toEqual([ownSignIn(url)]);
+    expect(e.extra.next_steps).toEqual([ownSignIn(url), expect.stringContaining('render: "never"')]);
     expect(e.extra.steps).toContainEqual(expect.objectContaining({ via: "extension", ok: false, detail: "still a members-only notice in the browser" }));
     expect(local.calls).toHaveLength(0);
     await core.close();

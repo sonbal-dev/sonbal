@@ -1,7 +1,8 @@
 // PDF text through unpdf (pdf.js). Known limit: PDFs that rely on non-embedded CJK character maps can extract poorly.
 import { SonbalError } from "../../core/types.js";
-import { extractText, getDocumentProxy } from "../deps.js";
+import { getDocumentProxy } from "../deps.js";
 import type { Converted } from "./index.js";
+import { pageText, type PdfItem } from "./pdf-layout.js";
 
 export const GARBLED_NOTE = "the PDF's text looks garbled (fonts without a Unicode map); save_original keeps the file";
 const UNREADABLE_ADVICE = 'The text cannot be read: call again with save_original: "name" to keep the PDF and open it in a PDF viewer, or find the same document in another format (say so).';
@@ -37,8 +38,13 @@ export async function pdfToMarkdown(bytes: Uint8Array): Promise<Converted> {
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>> | undefined;
   try {
     pdf = await getDocumentProxy(new Uint8Array(bytes), { verbosity: 0 }); // pdf.js takes ownership of the buffer
-    const { totalPages, text } = await extractText(pdf, { mergePages: false });
-    const pages = text.map((t) => t.trim());
+    const totalPages = pdf.numPages, pages: string[] = [];
+    for (let n = 1; n <= totalPages; n++) {
+      const page = await pdf.getPage(n);
+      const { items } = await page.getTextContent();
+      pages.push(pageText(items.filter((it) => "str" in it) as PdfItem[]).trim());
+      page.cleanup();
+    }
     if (pages.every((t) => t === "")) {
       return { markdown: "", notes: [`this PDF has no text (it may be a scan); ${totalPages} page${totalPages === 1 ? "" : "s"}`], pages: totalPages };
     }

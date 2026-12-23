@@ -10,7 +10,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import type { Core } from "../../core/index.js";
 import type { Redactor } from "../../core/redact.js";
 import { SonbalError } from "../../core/types.js";
-import { acceptsPeer } from "../extension/hub.js";
+import { acceptsPeer } from "../peer.js";
 import type { TabInfo } from "../extension/protocol.js";
 import type { EngineStatus, EngineStatusFn } from "./diagnose.js";
 import type { ControlSession } from "./session.js";

@@ -60,6 +60,7 @@ function sampleArgs(input: Record<string, InputField> | undefined): Record<strin
   for (const [name, f] of Object.entries(input ?? {})) {
     if (!f.required) continue;
     if (f.enum) { out[name] = f.enum[0]; continue; }
+    if (f.pattern) { out[name] = ["JP", "11680", "20261222"].find((x) => new RegExp(f.pattern!, "u").test(x)); expect(out[name], `${name}: a value for ${f.pattern}`).toBeDefined(); continue; }
     const t = Array.isArray(f.type) ? f.type[0] : f.type;
     out[name] = t === "integer" || t === "number" ? 1 : t === "boolean" ? true : t === "object" ? {} : t === "array" ? [] : "X1";
   }
@@ -470,6 +471,28 @@ describe("built-in catalog: request shapes", () => {
     expect(r.url.searchParams.get("page[size]")).toBe("100");
   });
 
+  it("yahoo_ranking gives one row per company, largest first; yahoo_financials joins the items by period", async () => {
+    const q = (symbol: string, longName: string, marketCap: number) => ({ symbol, longName, marketCap, regularMarketPrice: 10, regularMarketChangePercent: 1, regularMarketVolume: 5, currency: "USD" });
+    const pt = (asOfDate: string, raw: number) => ({ asOfDate, currencyCode: "KRW", reportedValue: { raw } });
+    const c = await core({ respond: (r) => r.url.pathname.includes("screener")
+      ? { status: 200, json: { finance: { result: [{ quotes: [q("AAPL", "Apple", 9), q("GOOGL", "Alphabet", 8), q("GOOG", "Alphabet", 7), q("MSFT", "Microsoft", 6)] }] } } }
+      : { status: 200, json: { timeseries: { result: [
+        { meta: { type: ["annualNetIncome"] }, annualNetIncome: [pt("2025-12-31", 3), pt("2024-12-31", 2)] },
+        { meta: { type: ["annualTotalRevenue"] }, annualTotalRevenue: [null, pt("2025-12-31", 30)] },
+        { meta: { type: ["annualGrossProfit"] }, annualGrossProfit: [pt("2024-12-31", 9)] }, { meta: { type: ["annualCostOfRevenue"] }, annualCostOfRevenue: [pt("2024-12-31", 11)] }] } } } });
+    const t = c.registry.get("yahoo")!.module.tools!, ctx = c.pipeline.context("yahoo", undefined, GET);
+    const top = await t.ranking!.handler({ limit: 3 }, ctx) as unknown as { data: Array<Record<string, unknown>> };
+    expect(top.data.map((x) => x.symbol)).toEqual(["AAPL", "GOOGL", "MSFT"]);
+    expect(top.data[1]!.other_symbols).toEqual(["GOOG"]);
+    expect(c.requests[0]!.url.searchParams.get("scrIds")).toBe("largest_market_cap");
+    const fin = await t.financials!.handler({ symbol: "005930.ks", period: "annual" }, ctx) as unknown as { data: unknown; unit: string };
+    expect(fin.data).toEqual([
+      { period_end: "2024-12-31", revenue: 20, gross_profit: 9, operating_income: null, net_income: 2 },
+      { period_end: "2025-12-31", revenue: 30, gross_profit: null, operating_income: null, net_income: 3 }]);
+    expect(fin.unit).toBe("KRW");
+    expect(c.requests[1]!.url.pathname).toMatch(/timeseries\/005930\.KS$/);
+  });
+
   it("yahoo: chart path with an encoded symbol and a browser-like user agent", async () => {
     const c = await core();
     await c.registry.get("yahoo")!.module.tools!.chart!.handler({ symbol: "^GSPC", range: "1mo" }, c.pipeline.context("yahoo", undefined, GET));
@@ -497,10 +520,10 @@ describe("built-in catalog: HTTP-200 errors", () => {
     ["cmc", "/v1/key/info", { status: 200, json: { status: { error_code: 1002, error_message: "API key missing." } } }, /CoinMarketCap 1002: API key missing/],
     ["datagokr", "/1160100/x", { status: 200, text: "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>" }, /data\.go\.kr error/],
     ["datagokr", "/1160100/x", { status: 200, json: { response: { header: { resultCode: "22", resultMsg: "LIMITED" } } } }, /data\.go\.kr 22: LIMITED/],
-    ["ecos", "/api/StatisticSearch/{key}/json/kr/1/1/X", { status: 200, json: { RESULT: { CODE: "INFO-200", MESSAGE: "no data" } } }, /ECOS INFO-200: no data/],
+    ["ecos", "/api/StatisticSearch/{key}/json/kr/1/1/X", { status: 200, json: { RESULT: { CODE: "ERROR-100", MESSAGE: "bad key" } } }, /ECOS ERROR-100: bad key/],
     ["finnhub", "/api/v1/quote", { status: 200, json: { error: "You don't have access to this resource." } }, /Finnhub: You don't have access/],
     ["massive", "/v1/marketstatus/now", { status: 200, json: { status: "NOT_AUTHORIZED", message: "Your plan doesn't include this data timeframe" } }, /Massive NOT_AUTHORIZED: Your plan/],
-    ["opendart", "/api/list.json", { status: 200, json: { status: "013", message: "no data" } }, /OpenDART 013: no data/],
+    ["opendart", "/api/list.json", { status: 200, json: { status: "010", message: "bad key" } }, /OpenDART 010: bad key/],
     ["openrouter", "/api/v1/key", { status: 200, json: { error: { code: 402, message: "Insufficient credits" } } }, /OpenRouter 402: Insufficient credits/],
     ["tiingo", "/api/test", { status: 200, json: { detail: "Invalid token." } }, /Tiingo: Invalid token/],
     ["twelvedata", "/quote", { status: 200, json: { status: "error", code: 400, message: "symbol not found" } }, /Twelve Data 400: symbol not found/],

@@ -171,7 +171,7 @@ for chunk in text.split("\n    def ")[1:]:
         rows.append(entry(t.group(1), "POST", "/info", label, "info", {"type": t.group(1) + "*", **{k: "" for k in keys}}))
 save("hyperliquid.json", rows, version("dl-hyperliquid-python-sdk", "github.com/hyperliquid-dex/hyperliquid-python-sdk"))
 
-# DefiLlama (free API): only paths the connector routes to the host the spec names (connectors/defillama.yaml routes).
+# DefiLlama (free API): only paths the connector routes to the host the spec names (connectors/defillama/connector.yaml routes).
 ROUTES = [("/stablecoin", "stablecoins.llama.fi"), ("/prices/", "coins.llama.fi"), ("/chart/", "coins.llama.fi"),
           ("/percentage/", "coins.llama.fi"), ("/batchHistorical", "coins.llama.fi"), ("/pools", "yields.llama.fi"),
           ("/chartLendBorrow", "yields.llama.fi")]

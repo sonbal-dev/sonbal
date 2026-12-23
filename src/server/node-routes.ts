@@ -36,6 +36,7 @@ import { Bucket } from "./oauth/routes.js";
 import { HOME_KEY_BYTES, HOME_SEAL_SLOT } from "../home-tls.js";
 import type { HomeKeys } from "./home-link.js";
 import { SealError, sealContext, type TransportKey } from "./transport-key.js";
+import { errorText, isRecord } from "../core/util.js";
 
 export { NODE_PREFIX };
 export const PAIR_PER_MIN = 30;
@@ -120,9 +121,6 @@ class Refused extends Error {
   constructor(readonly status: number, message: string, readonly headers: Record<string, string> = {}) { super(message); }
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
 /** Which side must update, for two versions that cannot be attached. */
 export function updateMessage(pc: string, hub: string): string {
   const parse = (v: string): number[] => v.split(/[-+]/)[0]!.split(".").map((n) => Number(n));
@@ -154,7 +152,7 @@ async function readJson(req: IncomingMessage, max = BODY_MAX): Promise<Record<st
   if (text.trim() === "") return {};
   let v: unknown;
   try { v = JSON.parse(text); } catch { throw new Refused(400, "The body is not valid JSON."); }
-  if (!isObj(v)) throw new Refused(400, "The body must be a JSON object.");
+  if (!isRecord(v)) throw new Refused(400, "The body must be a JSON object.");
   return v;
 }
 
@@ -243,7 +241,7 @@ export function createNodeRoutes(o: NodeRoutesOptions): NodeRoutes {
 
   async function runCli(node: NodeRecord, body: Record<string, unknown>): Promise<CliResult> {
     if (typeof body.command !== "string" || body.command === "") throw new Refused(400, "command is required.");
-    const args = isObj(body.args) ? body.args : {};
+    const args = isRecord(body.args) ? body.args : {};
     if (!Object.hasOwn(NODE_CLI_ALLOWED, body.command) || !NODE_CLI_ALLOWED[body.command]!(args)) {
       const why = "this command is not available to an attached PC";
       await audit(node, "node_cli", `refused hub command ${body.command} for this PC`, { ok: false, error: why });
@@ -319,7 +317,8 @@ export function createNodeRoutes(o: NodeRoutesOptions): NodeRoutes {
 
   async function handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const method = req.method ?? "GET";
-    if (o.stopping?.()) throw new Refused(503, `${BRAND.product} is stopping; try again in a moment.`);
+    // Work under way ends well: a PC's answer to a job it was given, and the filter that answer goes through, still get in.
+    if (o.stopping?.() && !(method === "POST" && (path.startsWith(`${NODE_PREFIX}jobs/`) || path === `${NODE_PREFIX}filter`))) throw new Refused(503, `${BRAND.product} is stopping; try again in a moment.`);
     const store = o.store;
     if (path === `${NODE_PREFIX}hello` || path === `${NODE_PREFIX}pair`) {
       if (method !== "POST") throw new Refused(405, "Use POST.", { allow: "POST" });

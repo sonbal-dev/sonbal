@@ -3,6 +3,7 @@
 // directly goes to that browser. Kept in core.kv (a daemon restart keeps them); `sonbal browser reset` clears them.
 import type { KvStore } from "../core/kv.js";
 import { systemClock, type Clock } from "../core/types.js";
+import { errorText } from "../core/util.js";
 
 /**
  * The registrable domain is a public suffix plus one label. Not the full Public Suffix List, but:
@@ -51,7 +52,6 @@ type Table = Record<string, { where: string; at: string }>;
 /** The kv namespace (a dot keeps it apart from connector namespaces, which are [a-z0-9_]+). */
 const NS = "web.login_hosts";
 const KEY = "all";
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class LoginHosts {
   /**

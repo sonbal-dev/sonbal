@@ -12,6 +12,7 @@ import { CdpError, SERVER_ERROR } from "./cdp.js";
 import type { ControlEventKind } from "./events.js";
 import type { SendContext } from "./relay.js";
 import type { AttachResult, Backend, BackendEvent } from "./types.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 /** This many dialogs in one tab within LOOP_WINDOW_MS is a dialog loop: auto-answers stop for the tab. */
 export const LOOP_COUNT = 5;
@@ -107,9 +108,7 @@ const NO_DIALOG = /No dialog is showing/i;
 /** Commands that still pass to a blocked tab: answering, closing it, or showing it to the user. */
 const PASS_BLOCKED: ReadonlySet<string> = new Set(["Page.handleJavaScriptDialog", "Target.closeTarget", "Target.activateTarget", "Page.bringToFront"]);
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const secs = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 const unref = (t: Timer): Timer => { (t as { unref?: () => void }).unref?.(); return t; };
 
@@ -394,10 +393,10 @@ export class DialogTracker {
     if (this.disposed) return;
     if (e.kind === "cdp") {
       if (!this.session.owns(e.tabId)) return;
-      const p = isObj(e.params) ? e.params : {};
+      const p = isRecord(e.params) ? e.params : {};
       if (e.method === "Page.javascriptDialogOpening") this.opened(e.tabId, e.sessionId, p);
       else if (e.method === "Page.javascriptDialogClosed") this.closedByChrome(e.tabId, e.sessionId, p);
-      else if (e.method === "Page.frameNavigated" && e.sessionId === undefined && isObj(p.frame) && p.frame.parentId === undefined) {
+      else if (e.method === "Page.frameNavigated" && e.sessionId === undefined && isRecord(p.frame) && p.frame.parentId === undefined) {
         // A new document (a reload, a navigation) ends a dialog loop's block; a loop that goes on is caught again.
         if (this.blocks.get(e.tabId)?.kind === "dialog_loop") this.blocks.delete(e.tabId);
       }
@@ -440,7 +439,7 @@ export class DialogTracker {
   unownedDialog(e: Extract<BackendEvent, { kind: "cdp" }>): void {
     if (this.disposed || e.sessionId !== undefined || this.session.owns(e.tabId)) return;
     if (e.method === "Page.javascriptDialogClosed") { this.early.delete(e.tabId); return; }
-    if (e.method !== "Page.javascriptDialogOpening" || !isObj(e.params)) return;
+    if (e.method !== "Page.javascriptDialogOpening" || !isRecord(e.params)) return;
     const now = this.clock.now();
     const kept = (this.early.get(e.tabId) ?? []).filter((x) => now - x.at <= EARLY_DIALOG_MS);
     kept.push({ at: now, params: e.params });

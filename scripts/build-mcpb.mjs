@@ -25,6 +25,7 @@ if (manifest.version !== pkg.version) { console.error(`error: mcpb/manifest.json
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(join(stage, "server"), { recursive: true });
 cpSync(join(root, "mcpb", "manifest.json"), join(stage, "manifest.json"));
+cpSync(join(root, "assets", "brand", "icon-512.png"), join(stage, "icon.png"));
 cpSync(join(dist, "shim.mjs"), join(stage, "server", "shim.mjs"));
 cpSync(join(dist, "daemon.mjs"), join(stage, "server", "daemon.mjs"));
 cpSync(join(dist, "convert-worker.mjs"), join(stage, "server", "convert-worker.mjs")); // document conversion runs in this worker next to the daemon

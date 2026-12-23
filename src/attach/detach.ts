@@ -5,11 +5,12 @@
 import { rmSync } from "node:fs";
 import { BRAND } from "../brand.js";
 import type { Core } from "../core/index.js";
-import { attachedMode, hubUrl } from "../server/mode.js";
+import { hubUrl } from "../server/mode.js";
 import { AttachError, DETACH_TIMEOUT_MS, HUB_NS, tellHubDetached, withHubUrl, writeConfig, writeHub, type HubValues } from "./attach.js";
 import type { AutostartRunner } from "./autostart.js";
 import { standaloneFile } from "./fallback.js";
 import { mirroredFiles, mirrorFile } from "./mirror.js";
+import { errorText } from "../core/util.js";
 
 /** The hub gets this long to take the news; local removal never waits longer. */
 export { DETACH_TIMEOUT_MS };
@@ -36,8 +37,6 @@ export interface DetachDeps {
   beforeSwitch?: () => void;
   timeoutMs?: number;
 }
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Steps: check, stop the link, tell the hub, remove the pairing, remove the state files, remove autostart. Rejects with AttachError. */
 export async function detach(deps: DetachDeps): Promise<DetachReport> {

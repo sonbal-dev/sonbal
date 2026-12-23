@@ -87,6 +87,22 @@ describe("the Filter tab", () => {
     expect(body).toContain("<td>a/model</td><td>2</td><td>1</td><td>1.5초</td><td>40</td><td>$0.0123</td>");
     for (const [label, value] of [["판단한 페이지", "1"], ["지운 조각", "3"], ["페이지당 추가 시간", "2.0초"]]) expect(body).toContain(`${label}</span><b>${value}</b>`);
   });
+  it("locked: neither the page nor the settings show the rules, they cannot be changed, and the filter works on", async () => {
+    const l = await local(`filters:\n  rules:\n    - { name: 정치, text: "선거 이야기", apps: ["!Old App"] }\n    - { name: 광고, text: "홍보", enabled: false }\n`);
+    l.core.filter.remember("https://news.example.test/a", [{ rule: "정치", text: "총선이 다가온다", p: 0.93 }]);
+    expect((await l.raw("POST", "/api/filter", { locked: true })).status).toBe(200);
+    const { body } = await l.raw("GET", "/filter");
+    expect(body).toContain("규칙 2개 중 1개가 켜져");
+    expect(body.replace(/"examples":.*?"models":/s, "")).not.toMatch(/선거 이야기|Old App|news\.example\.test|총선이 다가온다|"rules":\[\{/);
+    for (const b of [{ rules: [] }, { switch: { name: "정치", enabled: false } }]) expect((await l.raw("POST", "/api/filter", b)).status).toBe(409);
+    expect((await l.raw("POST", "/api/filter", { locked: false })).status).toBe(400);
+    expect((await l.raw("POST", "/api/filter/unlock", {}, await l.keys())).status).toBe(403);
+    expect((await l.raw("POST", "/api/filter", { on_error: "hide" })).status).toBe(200);
+    expect(l.core.filter.textRules("https://a.test/").map((r) => r.name)).toEqual(["정치"]);
+    expect((await l.raw("POST", "/api/filter/unlock", {})).status).toBe(200);
+    expect(l.core.config.get().filters).toMatchObject({ locked: false, on_error: "hide", rules: [{ name: "정치" }, { name: "광고" }] });
+    expect((await l.raw("GET", "/filter")).body).toContain("총선이 다가온다");
+  });
   it("shows what was taken out, as text only", async () => {
     const l = await local();
     l.core.filter.remember("https://news.example.test/a", [{ rule: "정치", text: "<img src=x onerror=alert(1)> 총선", p: 0.93 }]);
@@ -167,6 +183,34 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     await page.getByText("저장했습니다").waitFor();
     expect(f().models).toEqual([{ id: "x/free", free_only: true }, { id: "respan/span-01-lite", free_only: true }, { id: "celeris/celeris-1.1-decision" }]);
     expect(f().rules).toEqual([{ name: "정치", text: "선거 이야기", do: "remove", enabled: false }]);
+    expect(errors).toEqual([]);
+  }, 60_000);
+  it("locks and opens with a button, and the other settings can be saved while locked", async () => {
+    const l = await local(`filters:\n  rules:\n    - { name: 정치, text: "선거 이야기" }\n`);
+    const { chromium } = await import("playwright-core");
+    const context = await chromium.launchPersistentContext(tmpDir("filter-page-"), { executablePath: chrome!.path, headless: true, locale: "ko-KR", viewport: { width: 1000, height: 1100 } });
+    closers.push(() => context.close());
+    const page = context.pages()[0] ?? await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(l.admin.links.adminUrl());
+    await page.goto(new URL("/filter", page.url()).href);
+    if (process.env.SHOT3) await page.screenshot({ path: `${process.env.SHOT3}-open.png` });
+    await page.getByRole("button", { name: "잠그기" }).click();
+    await page.getByText("규칙이 잠겨 있습니다").waitFor();
+    expect(await page.locator("#rules .card").count()).toBe(0);
+    expect(await page.locator("#state").textContent()).toBe("규칙 1개 중 1개 켜짐");
+    await page.locator("[name=hide]").selectOption("hide");
+    await page.getByRole("button", { name: "저장", exact: true }).click();
+    await page.getByText("저장했습니다").waitFor();
+    expect(l.core.config.get().filters).toMatchObject({ locked: true, on_error: "hide", rules: [{ name: "정치" }] });
+    if (process.env.SHOT3) {
+      await page.reload(); await page.screenshot({ path: `${process.env.SHOT3}-locked.png` });
+      await page.emulateMedia({ colorScheme: "dark" }); await page.setViewportSize({ width: 390, height: 900 }); await page.screenshot({ path: `${process.env.SHOT3}-phone.png` });
+    }
+    await page.getByRole("button", { name: "잠금 열기" }).click();
+    await page.locator("#rules .card").waitFor();
+    expect(l.core.config.get().filters.locked).toBe(false);
     expect(errors).toEqual([]);
   }, 60_000);
   it("chooses the apps: for the whole filter at once, for a rule with Save", async () => {

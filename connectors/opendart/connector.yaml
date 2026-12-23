@@ -1,0 +1,57 @@
+sonbal: 1
+id: opendart
+kind: http
+title: "OpenDART (금융감독원 전자공시)"
+category: equity_kr
+docs: https://opendart.fss.or.kr/guide/main.do
+without_key: "read_url(\"https://dart.fss.or.kr/dsab007/detailSearch.ax?textCrpNm=삼성전자\") lists the recent DART filings of one company: put its Korean name there. https://dart.fss.or.kr/dsac001/mainAll.do lists today's of all."
+notes: "Paths start with /api: /api/list.json?corp_code=00126380&bgn_de=20260101 (filings), /api/company.json?corp_code=00126380 (company), /api/fnlttSinglAcnt.json?corp_code=00126380&bsns_year=2025&reprt_code=11011 (key accounts; reprt_code 11013 Q1, 11012 half, 11014 Q3, 11011 annual), /api/fnlttSinglAcntAll.json (all accounts, fs_div CFS/OFS). corp_code is DART's 8-digit company code, not the stock code (the full list is the ZIP /api/corpCode.xml, which does not read here: To find it from the 6-digit stock code, one call: opendart_filings({type: \"A\", start: \"20261101\", end: \"20261130\", all: true, max_pages: 40, where: {stock_code: \"323410\"}, fields: [\"corp_code\", \"corp_name\"]}) (November has the Q3 report of every listed company; where: {corp_name: \"카카오뱅크\"} for the exact name).). status other than 000 is reported as an error (013 = no data, 020 = request limit exceeded). all: true pages /api/list.json (page_no, 100 per page, ends at total_count); the other paths answer in one page (pages_note says so)."
+
+hosts:
+  default: https://opendart.fss.or.kr
+
+credentials:
+  api_key:
+    label: API key (인증키)
+    required: true
+    help: https://opendart.fss.or.kr/
+    env: [OPENDART_API_KEY]
+
+auth:
+  - { in: query, name: crtfc_key, value: "{{secret.api_key}}" }
+
+headers_allowed: []
+cache: { ttl: 300 }
+limits:
+  enforce: "19000/d"
+  documented: "status 020 when requests exceed ~20,000 (per key; period not stated, treated as daily). opendart.fss.or.kr guide (checked 2026-11-17)"
+errors:
+  - { when: { eq: { status: "013" } }, no_data: true, message: "OpenDART {{status}}: {{message}}" }
+  - { when: { exists: status, ne: { status: "000" } }, message: "OpenDART {{status}}: {{message}}" }
+health: { path: /api/company.json, params: { corp_code: "00126380" } }
+# /api/list.json: page_no (from 1), page_count (1-100, default 10), answer page_no, page_count, total_count, total_page, list.
+# opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019001 (checked 2026-11-18). Other APIs take no page parameters
+# (sampled: fnlttSinglAcntAll.json DS003 2019020, majorstock.json DS004 2019021, dfOcr.json DS005 2020019).
+paginate: { type: page, param: page_no, size_param: page_count, size: 100, start: 1, items: list, total: total_count, paths: [/api/list.json] }
+
+tools:
+  - name: filings
+    description: "Disclosure filings, newest first (rows of list: corp_name, stock_code, report_nm, rcept_no, rcept_dt, flr_nm). Without start the last 89 days; give start for older ones (without corp_code at most 3 months)."
+    input:
+      corp_code: { type: string, pattern: '^\d{8}$', description: "DART 8-digit company code, e.g. 00126380 (Samsung Electronics); it is not the stock code. To find it from the 6-digit stock code, one call: opendart_filings({type: \"A\", start: \"20261101\", end: \"20261130\", all: true, max_pages: 40, where: {stock_code: \"323410\"}, fields: [\"corp_code\", \"corp_name\"]}) (November has the Q3 report of every listed company; where: {corp_name: \"카카오뱅크\"} for the exact name)." }
+      start: { type: string, pattern: '^\d{8}$', default_days: { days: 89, before: end }, description: "bgn_de, YYYYMMDD; 89 days before end when omitted" }
+      end: { type: string, pattern: '^\d{8}$', description: "end_de, YYYYMMDD" }
+      type: { type: string, enum: [A, B, C, D, E, F, G, H, I, J], description: "pblntf_ty: A periodic, B major events, C issuance, D shareholding, E other, F external audit, G funds, H asset-backed, I exchange, J FTC" }
+      page: { type: integer, default: 1 }
+      page_size: { type: integer, default: 100, description: "page_count, 1-100" }
+    request:
+      path: /api/list.json
+      params: { corp_code: "{{corp_code}}", bgn_de: "{{start}}", end_de: "{{end}}", pblntf_ty: "{{type}}", page_no: "{{page}}", page_count: "{{page_size}}" }
+    result: { rows: list, total: total_count }
+  - name: company
+    description: 'Company overview: corp_name, stock_code, ceo_nm, corp_cls, jurir_no, bizr_no, adres, induty_code, est_dt, acc_mt. The largest shareholder and the share held (최대주주, 지분율) is not here but in get({connector: "opendart", path: "/api/hyslrSttus.json", params: {corp_code: "00126380", bsns_year: "2026", reprt_code: "11014"}}): take the newest report there is, 11014 Q3 (out by mid November), 11012 half year (mid August), 11013 Q1 (mid May), 11011 the whole year (end of March of the next year); trmend_posesn_stock_qota_rt is the share in %, the row 계 the whole group.'
+    input:
+      corp_code: { type: string, pattern: '^\d{8}$', required: true, description: "DART 8-digit company code, e.g. 00126380; not the stock code. To find it from the 6-digit stock code, one call: opendart_filings({type: \"A\", start: \"20261101\", end: \"20261130\", all: true, max_pages: 40, where: {stock_code: \"323410\"}, fields: [\"corp_code\", \"corp_name\"]}) (November has the Q3 report of every listed company; where: {corp_name: \"카카오뱅크\"} for the exact name)." }
+    request:
+      path: /api/company.json
+      params: { corp_code: "{{corp_code}}" }

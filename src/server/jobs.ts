@@ -31,6 +31,9 @@ export const realTimers: JobTimers = {
   after(fn, ms) { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t); },
 };
 
+/** A PC that made itself known this recently and is gone may be starting again; a job for it waits this long for it. */
+export const RESTART_RECENT_MS = 60_000, RESTART_WAIT_MS = 15_000;
+
 interface Conn { node: NodeRecord; res: ServerResponse; stopPing: () => void }
 interface Pending { nodeId: string; resolve(v: unknown): void; reject(e: unknown): void; cancel(): void }
 
@@ -41,6 +44,7 @@ export class JobHub {
   private readonly signals = new Map<string, number>();
   private readonly clock: Clock;
   private readonly timers: JobTimers;
+  private readonly startedAt: number;
 
   private readonly listeners = new Set<() => void>();
 
@@ -49,6 +53,7 @@ export class JobHub {
   /** `onConnect` runs when a stream has opened; it may send events to that one PC (the settings copy). */
   constructor(o: { clock?: Clock; timers?: JobTimers; onConnect?: (node: NodeRecord, send: (event: "mirror", data: unknown) => void) => void } = {}) {
     this.clock = o.clock ?? systemClock;
+    this.startedAt = this.clock.now();
     this.timers = o.timers ?? realTimers;
     if (o.onConnect) this.onConnect = o.onConnect;
   }
@@ -150,14 +155,28 @@ export class JobHub {
     return best?.node;
   }
 
+  /** A PC whose stream ended moments ago is most likely starting again (an update): waits for it to come back. */
+  private back(nodeId: string, maxMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      let off = (): void => {};
+      const done = (): void => { off(); cancel(); resolve(); };
+      const cancel = this.timers.after(done, maxMs);
+      off = this.onChange(() => { if (this.conns.has(nodeId)) done(); });
+    });
+  }
+
   /** Sends a job and waits for the PC's answer: its data, or a rejection (its own error, or the deadline). */
-  send(nodeId: string, kind: JobKind, args: unknown, deadlineMs: number): Promise<unknown> {
+  async send(nodeId: string, kind: JobKind, args: unknown, deadlineMs: number): Promise<unknown> {
+    if (!this.conns.has(nodeId)) {
+      const at = this.signals.get(nodeId) ?? this.startedAt;   // a hub just started knows no PC yet
+      if (this.clock.now() - at <= RESTART_RECENT_MS) await this.back(nodeId, Math.min(RESTART_WAIT_MS, deadlineMs));
+    }
     const conn = this.conns.get(nodeId);
     const unreachable = (): SonbalError => {
       const s = this.silentFor(nodeId);
       return new SonbalError("unreachable", `the PC did not answer (${s === undefined ? "no signal yet" : `last signal ${s} s ago`})`);
     };
-    if (!conn) return Promise.reject(unreachable());
+    if (!conn) { const e = unreachable(); throw new SonbalError(e.cause, `${e.message}: it is not connected, so nothing was sent`, { not_sent: true }); }
     const id = randomUUID();
     return new Promise<unknown>((resolve, reject) => {
       const job: Pending = {

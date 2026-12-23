@@ -76,6 +76,6 @@ describe("buildLaunch", () => {
   });
   it("a missing key answers not_configured with the field and secret_request", async () => {
     await expect(buildLaunch(def("transport: stdio\ncommand: node\nenv:\n  T: \"{{secret.token}}\"\n"), opts()))
-      .rejects.toMatchObject({ cause: "not_configured", message: expect.stringMatching(/fx\.token/), extra: { next_steps: ['secret_request("fx")'] } });
+      .rejects.toMatchObject({ cause: "not_configured", message: expect.stringMatching(/fx\.token/), extra: { next_steps: [expect.stringMatching(/^secret_request\("fx"\) opens a page/)] } });
   });
 });

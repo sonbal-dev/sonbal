@@ -53,7 +53,7 @@ describe("resolveText", () => {
     expect(e.message).toContain("demo.nope");
     expect(e.message).not.toContain("Pw-demo");
     expect(e.extra.next_steps).toEqual(['secret_request("site:demo")']);
-    expect(err(() => resolveText("{{secret:zzz.default.key}}", deps)).extra.next_steps).toEqual(['secret_request("zzz")']);
+    expect(err(() => resolveText("{{secret:zzz.default.key}}", deps)).extra.next_steps).toEqual([expect.stringMatching(/^secret_request\("zzz"\) opens a page/)]);
   });
   it("a missing name says which kind of entry it named, for a hub (B5 M5)", () => {
     expect(err(() => resolveText("{{secret:demo.nope}}", deps)).extra.secret_ref).toEqual({ kind: "site", site: "demo" });

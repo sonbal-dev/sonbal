@@ -4,6 +4,7 @@
 // wait, and the engine loses the wait's answer. Polled here, every engine command stays short.
 import { SonbalError } from "../../core/types.js";
 import type { PageWait } from "./engines/ab-command.js";
+import { showsText } from "./page-text.js";
 
 /** agent-browser's own default for a wait without --timeout. */
 export const PAGE_WAIT_DEFAULT_MS = 25_000;
@@ -35,7 +36,7 @@ const SELECTOR_STATE = (sel: string): string =>
 /** The expression a wait probes the page with. */
 export function probeExpression(w: PageWait): string {
   switch (w.mode) {
-    case "text": return `(document.body?document.body.innerText:"").includes(${JSON.stringify(w.value)})`;
+    case "text": return showsText(w.value);
     case "fn": return `Promise.resolve((${w.value})).then((v)=>!!v)`;
     case "url": return "location.href";
     case "selector": return SELECTOR_STATE(w.value);

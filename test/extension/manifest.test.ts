@@ -15,6 +15,7 @@ describe("extension manifest", () => {
     expect(manifest.permissions).toEqual(["background", "tabs", "scripting", "downloads", "storage", "alarms", "webNavigation", "declarativeNetRequest", "webRequest", "webRequestAuthProvider", "debugger", "contentSettings", "offscreen", "clipboardWrite"]);
     // Child-session sendCommand({tabId, sessionId}) needs Chrome 125.
     expect(manifest.minimum_chrome_version).toBe("125");
+    expect(Object.keys(manifest.icons as object)).toEqual(["16", "32", "48", "128"]);
     expect(manifest.host_permissions).toEqual(["<all_urls>"]);
     expect(manifest.background).toEqual({ service_worker: "background.js", type: "module" });
     expect((manifest.action as Record<string, unknown>).default_popup).toBe("popup.html");

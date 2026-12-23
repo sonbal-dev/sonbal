@@ -287,6 +287,7 @@ export function parseWireEnvelope(raw: unknown): WireAnswer {
   const results = list("results"); if (results !== undefined) out.results = results;
   const errName = str("error_name", 200); if (errName !== undefined) out.error_name = errName;
   const stack = str("stack", 100_000); if (stack !== undefined) out.stack = stack;
+  const codeAt = str("code_at", 1_000); if (codeAt !== undefined) out.code_at = codeAt;
   const tail = strs("stderr_tail"); if (tail !== undefined) out.stderr_tail = tail;
   if (x.retry !== undefined) {
     if (typeof x.retry !== "boolean") throw malformed();

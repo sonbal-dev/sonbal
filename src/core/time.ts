@@ -26,3 +26,10 @@ export function stamp(ms: number, timeZone: string): { utc: string; local: strin
   const offset = raw === "GMT" ? "+00:00" : raw.replace("GMT", "").replace("−", "-");
   return { utc, local: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}${offset}` };
 }
+
+/** The epoch ms of an ISO date/time or of a span back from now (30m, 2h, 7d); undefined when `v` is neither. */
+export function timeOrSpan(v: string, now: number): number | undefined {
+  const span = /^(\d+)\s?([mhd])$/.exec(v.trim());
+  const t = span ? now - Number(span[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[span[2] as "m" | "h" | "d"] : new Date(v).getTime();
+  return Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? t : undefined;
+}

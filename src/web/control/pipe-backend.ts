@@ -26,10 +26,11 @@ import { certificateAction } from "../browser/cert-pass.js";
 import { CdpPipeError, PIPE_CLOSED, type CdpPipe, type PipeEvent, type TargetClaims } from "../browser/cdp-pipe.js";
 import { HIDDEN_ATTR, snapshot, type Snapshot } from "../page-snapshot.js";
 import { passableCert } from "../render-types.js";
-import { armChild, armRoot, type ArmOutcome } from "./arm.js";
+import { ARM_CONFIRM_MS, armChild, armRoot, type ArmOutcome } from "./arm.js";
 import { CERT_COMMAND_REFUSED, CERT_COMMANDS, CdpError, METHOD_NOT_FOUND, SERVER_ERROR } from "./cdp.js";
 import type { ControlDownloads, PipeDownloads } from "./pipe-downloads.js";
 import { CommandTimeoutError, withCommandTimeout, type AttachResult, type Backend, type BackendCaps, type BackendEvent, type BackendVersion, type PermissionSetting, type SendOptions, type SessionTabs, type SnapshotOptions, type TabInfo, type WindowInfo } from "./types.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 /** The bound of each command of a tab's attach (CdpPipe.send has none): past it the attach fails unattachable. */
 export const ATTACH_COMMAND_MS = 10_000;
@@ -121,13 +122,11 @@ interface Tab {
 
 interface TargetInfo { targetId: string; type: string; url: string; title: string; openerId?: string }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const infoOf = (v: unknown): TargetInfo | undefined => {
-  if (!isObj(v) || typeof v.targetId !== "string") return undefined;
+  if (!isRecord(v) || typeof v.targetId !== "string") return undefined;
   return { targetId: v.targetId, type: str(v.type) ?? "", url: str(v.url) ?? "", title: str(v.title) ?? "", ...(str(v.openerId) ? { openerId: v.openerId as string } : {}) };
 };
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const hostOf = (url: string | undefined): string => { try { return url !== undefined ? new URL(url).hostname.toLowerCase() : ""; } catch { return ""; } };
 
 export interface PipeBackendOptions {
@@ -244,7 +243,7 @@ export class PipeBackend implements Backend, ControlDownloads {
   // The pipe
 
   private onPipe(m: PipeEvent): void {
-    const p = isObj(m.params) ? m.params : {};
+    const p = isRecord(m.params) ? m.params : {};
     if (m.sessionId === undefined) { this.onBrowserEvent(m.method, p); return; }
     const root = this.bySession.get(m.sessionId);
     const tabId = root ?? this.children.get(m.sessionId);
@@ -270,16 +269,16 @@ export class PipeBackend implements Backend, ControlDownloads {
       if (m.method === "Network.requestWillBeSent") {
         // N2, B2: the main frame's own redirect chain of a daemon navigation: the redirects of the document request that
         // the daemon's navigation made (its first requestWillBeSent names the daemon's address; redirects keep its requestId).
-        const url = urlKey(isObj(p.request) ? str(p.request.url) : undefined);
+        const url = urlKey(isRecord(p.request) ? str(p.request.url) : undefined);
         const requestId = str(p.requestId);
         if (t.daemonNavs > 0 && p.type === "Document" && p.frameId === t.targetId && url !== undefined && requestId !== undefined) {
-          if (!isObj(p.redirectResponse)) { if (t.navUrls.has(url)) t.navRequests.add(requestId); }
+          if (!isRecord(p.redirectResponse)) { if (t.navUrls.has(url)) t.navRequests.add(requestId); }
           else if (t.navRequests.has(requestId)) t.chain.add(url);
         }
       }
       // The backend's own Network domain is not a client's: its events go on only when a client turned it on too.
       if (m.method.startsWith("Network.") && !t.clientNetwork) return;
-      if (m.method === "Page.frameNavigated" && isObj(p.frame) && p.frame.parentId === undefined) {
+      if (m.method === "Page.frameNavigated" && isRecord(p.frame) && p.frame.parentId === undefined) {
         if (typeof p.frame.url === "string") t.url = p.frame.url;
         delete t.navigating;
       } else if ((m.method === "Page.frameStartedNavigating" || m.method === "Page.frameRequestedNavigation") && p.frameId === t.targetId && typeof p.url === "string") {
@@ -411,12 +410,15 @@ export class PipeBackend implements Backend, ControlDownloads {
     const t = this.addTab(info.targetId, { url: info.url, title: info.title, ...(info.openerId !== undefined && this.byTarget.has(info.openerId) ? { openerTabId: this.byTarget.get(info.openerId)! } : {}) });
     t.session = sid;
     this.bySession.set(sid, t.tabId);
+    // The first new window of a browser starts a process, which took over 400 ms; silent past the confirm bound, it is
+    // blocked as "unanswered", so the gate looks again and lifts the block when the page answers.
     // Sent before the run command (a session keeps its order), so the pop-up's first load is decided too.
     const guarded = this.guardCertificates(sid).catch((e: unknown) => this.o.log?.warn(`the dedicated window could not decide a pop-up's certificate errors (${errorText(e)})`));
-    const armed = await armChild((method, params) => this.pipe.send(method, params, sid), waiting);
-    await guarded;
+    const armed = await armChild((method, params) => this.pipe.send(method, params, sid), waiting, ARM_CONFIRM_MS);
+    // A pop-up held by a dialog answers none of these either.
+    if (armed) await guarded;
     t.windowId = await this.windowOf(info.targetId);
-    const r: AttachResult = armed ? { targetId: info.targetId, armed: true } : { targetId: info.targetId, blocked: {} };
+    const r: AttachResult = armed ? { targetId: info.targetId, armed: true } : { targetId: info.targetId, blocked: { unanswered: true } };
     if (t.gone) return;
     this.emit({ kind: "tab", what: "created", tab: this.infoOf(t), armed: r, armedInMs: Date.now() - started });
   }
@@ -465,7 +467,7 @@ export class PipeBackend implements Backend, ControlDownloads {
     if (e instanceof CdpPipeError) {
       if (e.code === PIPE_CLOSED && !this.pipe.isOpen) return new SonbalError("unreachable", DEDICATED_GONE);
       // The pipe's own refusals carry their cause (an answer the budget had no room for is bad_request, P5).
-      const cause = isObj(e.data) && e.data.cause === "bad_request" ? "bad_request" as const : undefined;
+      const cause = isRecord(e.data) && e.data.cause === "bad_request" ? "bad_request" as const : undefined;
       return new CdpError(e.code, e.message, cause ? { cause } : undefined);
     }
     return e instanceof Error ? e : new Error(String(e));
@@ -563,7 +565,7 @@ export class PipeBackend implements Backend, ControlDownloads {
       }
       sid = t.session!;
     }
-    if (sessionId === undefined && method === "Page.navigate" && isObj(params) && typeof params.url === "string") return this.navigate(t, sid, params as { url: string });
+    if (sessionId === undefined && method === "Page.navigate" && isRecord(params) && typeof params.url === "string") return this.navigate(t, sid, params as { url: string });
     // The root's Network domain stays on for the backend: a client's enable is noted (and passed), its disable only noted.
     if (sessionId === undefined && method === "Network.enable") t.clientNetwork = true;
     if (sessionId === undefined && method === "Network.disable") { t.clientNetwork = false; return {}; }
@@ -598,7 +600,7 @@ export class PipeBackend implements Backend, ControlDownloads {
     } finally {
       t.daemonNavs--;
     }
-    const answered = isObj(r) ? str(r.errorText) : undefined;
+    const answered = isRecord(r) ? str(r.errorText) : undefined;
     // A certificate error cancelled during the navigation is its own only when the navigation failed (a page's late
     // subresource errors are not), and only for the navigation's own address or one its main frame was redirected to
     // (N2: the main frame's own redirect chain, never a guess). A claimed cancel is taken (an overlapping navigation
@@ -725,9 +727,9 @@ export class PipeBackend implements Backend, ControlDownloads {
     const send = (sid: string | undefined, method: string, params: object): Promise<unknown> =>
       this.send(tabId, sid, method, params, o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {});
     const walk = (node: unknown, out: { id: string }[]): void => {
-      if (!isObj(node)) return;
+      if (!isRecord(node)) return;
       const f = node.frame;
-      if (isObj(f) && typeof f.id === "string") out.push({ id: f.id });
+      if (isRecord(f) && typeof f.id === "string") out.push({ id: f.id });
       if (Array.isArray(node.childFrames)) for (const c of node.childFrames) walk(c, out);
     };
     const rootTree = ((await send(undefined, "Page.getFrameTree", {})) as { frameTree?: unknown }).frameTree;
@@ -853,7 +855,7 @@ export class PipeBackend implements Backend, ControlDownloads {
     } catch (e) {
       return { passed: false, why: errorText(this.failure(e)) };
     }
-    const error = isObj(r) ? str(r.errorText) : undefined;
+    const error = isRecord(r) ? str(r.errorText) : undefined;
     return error ? { passed: false, why: `the page did not load after the pass (${error})` } : { passed: true };
   }
 }

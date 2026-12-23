@@ -131,13 +131,13 @@ describe("admin /remote page", () => {
     const page = await h.req("GET", "/remote", { headers: { cookie } });
     expect(page.status).toBe(200);
     expect(page.body).toContain(`value="${PUBLIC}/mcp"`);
-    expect(page.body).toContain(`Claude (${a.client_id})`);
+    expect(page.body).toContain(`<strong title="${a.client_id}">Claude</strong>`);
     expect(page.body).toContain(`data-grant="${a.id}"`);
     expect(page.body).toContain("Disconnect all");
     expect(page.body).toContain("https://app.example.com/cb");
     expect(page.body).toContain("lan_only");
     expect(page.body).toContain("1800 s");
-    expect(page.body).toContain('aria-current="page">Remote');
+    expect(page.body).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Remote/);
     for (const t of [a.access, a.refresh]) expect(page.body).not.toContain(t);
     // Every admin page links to it in server mode.
     expect((await h.req("GET", "/", { headers: { cookie } })).body).toContain('href="/remote"');

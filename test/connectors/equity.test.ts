@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { resetKisTokens } from "../../connectors/kis/index.js";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import { Toolset } from "../../src/mcp/toolset.js";
+import { fakeClock } from "../helpers/clock.js";
 import { FAKE_KIS } from "../helpers/fixtures.js";
 import { GET, REPO_CONNECTORS, testCore, type TestCoreOptions } from "../helpers/test-core.js";
 import type { FakeReply, Recorded } from "../helpers/fake-fetch.js";
@@ -354,7 +355,7 @@ describe("equity_ohlcv", () => {
     expect(env).toMatchObject({ ok: false });
     expect(env.tried.map((t: { connector: string }) => t.connector)).toEqual(["kis", "yahoo"]);
     expect(env.next_steps.join(" ")).toMatch(/6-digit/);
-    expect(env.next_steps).toContain('secret_request("kis")');
+    expect(env.next_steps).toContainEqual(expect.stringMatching(/^secret_request\("kis"\) opens a page/));
   });
 
   // ---- fix round 1 ----------------------------------------------------------------------------------------------
@@ -462,6 +463,49 @@ describe("equity_ohlcv", () => {
     expect(env).toMatchObject({ adjusted: true, unadjusted_rows: 1, adjustment: expect.stringContaining("1 of 2 rows have no adjusted close") });
   });
 
+  it("an index is said to leave dividends out, though Yahoo gives it an adjusted close", async () => {
+    const answer = chart([[sec(2026, 1, 2, 14, 30), 100, 110, 90, 105, 1000, 105]]) as { chart: { result: Array<{ meta: Record<string, unknown> }> } };
+    answer.chart.result[0]!.meta.instrumentType = "INDEX";
+    const core = await equity({ respond: (r) => (r.url.hostname === YAHOO ? { status: 200, json: answer } : undefined) });
+    const env = await run(core, { symbol: "^GSPC", provider: "yahoo", start: "2026-01-02", end: "2026-01-02" });
+    expect(env.adjusted).toBe(false);
+    expect(env.adjustment).toContain("leaves dividends out");
+    expect(env.adjustment).toContain("^SP500TR");
+  });
+
+  it("yahoo's row for the day being traded joins its month's bar", async () => {
+    const bars: Bar[] = [
+      [sec(2026, 11, 1, 4), 759, 775, 686, 733, 1000, 733], [sec(2026, 12, 1, 5), 735, 741, 687, 731, 800, 731],
+      [sec(2026, 12, 22, 21), 729, 745, 724, 728, 41, 728],
+    ];
+    const core = await equity({ clock: fakeClock(Date.UTC(2026, 11, 22, 22)), respond: (r) => (r.url.hostname === YAHOO ? { status: 200, json: chart(bars) } : undefined) });
+    const env = await run(core, { symbol: "SPY", provider: "yahoo", interval: "1mo", start: "2026-11-01", end: "2026-12-31" });
+    expect(env.data.map((b: { date: string }) => b.date)).toEqual(["2026-11-01", "2026-12-01"]);
+    expect(env.data[1]).toEqual({ date: "2026-12-01", open: 735, high: 745, low: 687, close: 728, volume: 841 });
+    expect(env.as_of.unfinished).toMatch(/2026-12-01 bar is not finished \(its period runs to 2026-12-31\)/);
+  });
+
+  it("a day's bar read before its close says it is not finished; after the close it does not", async () => {
+    const respond: TestCoreOptions["respond"] = (r) => (r.url.pathname.endsWith("/inquire-daily-itemchartprice") ? { status: 200, json: { rt_cd: "0", output2: kisPage("20260105", 3) } } : undefined);
+    const at = async (h: number, min: number) => run(await equity({ secrets: { ...KEYS, ...FAKE_KIS }, clock: fakeClock(Date.UTC(2026, 0, 5, h, min)), respond }), { symbol: "005930", provider: "kis", start: "2026-01-03", end: "2026-01-05" });
+    expect((await at(4, 0)).as_of).toMatchObject({ latest_bar: "2026-01-05", unfinished: expect.stringContaining("that day's trading is not over") });
+    resetKisTokens();
+    expect((await at(6, 31)).as_of).toEqual({ latest_bar: "2026-01-05" });
+  });
+
+  it("yahoo's empty days and missing closes are named, with the day's quote beside a missing close", async () => {
+    const bars: Bar[] = [
+      [sec(2026, 1, 2, 14, 30), 100, 110, 90, 105, 1000, 105], [sec(2026, 1, 5, 14, 30), null, null, null, null, null, null],
+      [sec(2026, 1, 6, 14, 30), 200, 220, 180, null, 2000, null],
+    ];
+    const meta = { regularMarketTime: sec(2026, 1, 6, 21), regularMarketPrice: 210 };
+    const core = await equity({ respond: (r) => (r.url.hostname === YAHOO ? { status: 200, json: chart(bars, meta) } : undefined) });
+    const env = await run(core, { symbol: "AAPL", provider: "yahoo", start: "2026-01-02", end: "2026-01-06" });
+    expect(env.data.at(-1)).toMatchObject({ date: "2026-01-06", close: null });
+    expect(env.gaps.join(" ")).toMatch(/without prices for 2026-01-05.*no close for 2026-01-06.*its quote for 2026-01-06 is 210/);
+    expect(env.unadjusted_rows).toBeUndefined();
+  });
+
   it("an unusable named source says whether it is disabled or lacks keys, without a request", async () => {
     const disabled = await equity({ config: "connectors:\n  disabled: [tiingo]\n" });
     const d = await run(disabled, { symbol: "AAPL", provider: "tiingo" });
@@ -470,8 +514,8 @@ describe("equity_ohlcv", () => {
     expect(d.error).not.toMatch(/keys/);
     const keyless = await equity({ secrets: { "tiingo.default.api_key": "fakeTiingoKey123456" } });
     const k = await run(keyless, { symbol: "AAPL", provider: "massive" });
-    expect(k).toMatchObject({ ok: false, cause: "not_configured", connector: "massive", next_steps: ['secret_request("massive")'] });
-    expect(k.error).toMatch(/not registered/);
+    expect(k).toMatchObject({ ok: false, cause: "not_configured", connector: "massive", next_steps: [expect.stringMatching(/^secret_request\("massive"\) opens a page/)] });
+    expect(k.error).toMatch(/not added yet/);
     expect(k.error).not.toMatch(/disabled/);
     expect([...disabled.requests, ...keyless.requests]).toHaveLength(0);
   });

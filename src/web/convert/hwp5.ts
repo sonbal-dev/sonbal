@@ -43,6 +43,8 @@ export function tidyHwpMarkdown(md: string): string {
     .replace(/\[([^\]\n]*)\]\(hwpjs-object:[^)\s]*\)/g, "$1")
     .replace(/\uf0a0/g, " ")
     .replace(/&#32;/g, " ")
+    // The blank lines a cell begins or ends with.
+    .replace(/^\|.*\|[ \t]*$/gm, (l) => l.replace(/(\| ?)(?:<br>\s*)+/g, "$1").replace(/(?:\s*<br>)+(?= *\|)/g, ""))
     .replace(/[ \t]+$/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

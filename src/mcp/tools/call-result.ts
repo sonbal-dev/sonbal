@@ -3,7 +3,7 @@ import type { Core } from "../../core/index.js";
 import type { Envelope, ViewOptions } from "../../core/types.js";
 import { budgetFor } from "../calls/budget.js";
 import { clientKey, KEEP_MS, type CallRecord } from "../calls/tracker.js";
-import { STORED, withMain, type ToolSpec, type Toolset } from "../toolset.js";
+import { asItIs, STORED, withMain, type ToolSpec, type Toolset } from "../toolset.js";
 import { fail } from "./common.js";
 
 const VIEW_KEYS = ["offset", "fields", "where", "fmt", "max_chars", "save"];
@@ -46,6 +46,9 @@ function answer(toolset: Toolset, rec: CallRecord, view: ViewOptions | undefined
   if (fin === undefined) return toolset.calls.runningEnv(rec);
   rec.delivered = true;
   const given = view !== undefined && VIEW_KEYS.some((k) => (view as Record<string, unknown>)[k] !== undefined);
+  // The call wrote its answer to a file itself (save): what is kept is that file's summary, which is no answer to save or cut.
+  const file = savedFile(fin.env.data);
+  if (given && file !== undefined) return asItIs({ ...fin.env, call_id: rec.id, note: [fin.env.note, `the call saved its whole answer to ${file}: read that file; nothing was written again`].filter(Boolean).join("; ") });
   if (!given) {
     // As the call answered, not rendered again; the envelope is what the audit record of this read keeps.
     const out: Envelope = { ...fin.env };
@@ -58,6 +61,13 @@ function answer(toolset: Toolset, rec: CallRecord, view: ViewOptions | undefined
   const images = fin.result.content.flatMap((c) => (c.type === "image" ? [{ mime: c.mimeType, base64: c.data }] : []));
   if (images.length > 0) out._images = images;
   return fin.main !== undefined ? withMain(out, fin.main) : out;
+}
+
+/** The file of an answer that is a save's summary ({saved, bytes or rows, ...}). */
+function savedFile(data: unknown): string | undefined {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return undefined;
+  const d = data as Record<string, unknown>;
+  return typeof d.saved === "string" && (typeof d.rows === "number" || typeof d.bytes === "number" || typeof d.chars === "number") ? d.saved : undefined;
 }
 
 async function unknown(core: Core, id: string, info: { client: string; route: string }): Promise<Envelope> {

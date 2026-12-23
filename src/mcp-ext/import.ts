@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { stringify } from "yaml";
 import { BRAND } from "../brand.js";
-import type { ConnectorDef } from "../connectors/schema.js";
 import type { Core } from "../core/index.js";
 import { SonbalError } from "../core/types.js";
+import { isRecord } from "../core/util.js";
 
 export type ImportFrom = "claude" | "desktop" | "codex" | "file";
 export const IMPORT_SOURCES: readonly ImportFrom[] = ["claude", "desktop", "codex"];
@@ -48,7 +48,6 @@ const hidden = new WeakMap<ImportItem, { def: Record<string, unknown>; values: R
 const SECRET_WORD = /token|key|secret|password|pass|auth|credential/i;
 const HIDDEN_MARK = "<value kept: may be a key; move it with --secret NAME>";
 const TRADE_WORD = /order|buy|sell|transfer|withdraw/i;
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const strings = (v: unknown): string[] | undefined => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined;
 const stringMap = (v: unknown): Record<string, string> | undefined =>
   isRecord(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string")) : undefined;

@@ -109,7 +109,7 @@ describe("pipeline (brief)", () => {
 
   it("not_configured names secret_request", async () => {
     const core = await echoCore({ secrets: {} }); const env = await core.pipeline.call(getItems, GET);
-    expect(env.cause).toBe("not_configured"); expect((env.next_steps as string[])[0]).toBe('secret_request("echo")'); expect(core.requests).toHaveLength(0);
+    expect(env.cause).toBe("not_configured"); expect((env.next_steps as string[])[0]).toMatch(/^secret_request\("echo"\) opens a page/); expect(core.requests).toHaveLength(0);
   });
 
   it("re-classifies after prepare", async () => {
@@ -134,6 +134,9 @@ describe("pipeline (brief)", () => {
     expect(env.ok).toBe(false);
     expect(String(env.error)).toMatch(/within 1 s/);
     expect(sent).toBe(1);
+    // A read is asked twice, not three times: each time-out is waited out whole.
+    expect(await core.pipeline.call({ connector: "slow", method: "GET", path: "/x" }, GET)).toMatchObject({ ok: false, cause: "unreachable" });
+    expect(sent).toBe(3);
   });
 
   it("secrets never reach output, audit or log", async () => {

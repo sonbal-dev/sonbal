@@ -3,6 +3,7 @@
 import type { AuditInput, AuditLog } from "../../core/audit.js";
 import type { Logger } from "../../core/log.js";
 import { clientLabel, type Grant, type OAuthStore } from "./store.js";
+import { errorText } from "../../core/util.js";
 
 export type DisconnectTarget = { grant: string } | { all: true };
 
@@ -10,8 +11,6 @@ export type DisconnectResult =
   | { ok: true; ended: Array<{ id: string; client: string }> }
   | { ok: false; cause: "unknown_grant"; message: string }
   | { ok: false; cause: "not_saved"; message: string };
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * Ends one grant or every grant (pending codes too). `where` ends the audit note ("on the admin page", "from the

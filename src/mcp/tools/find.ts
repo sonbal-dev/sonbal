@@ -1,7 +1,9 @@
 // find: word search over connector and tool names, titles, categories, notes and tool descriptions.
+import { keysOnHub } from "../../attach/attach.js";
 import { searchCatalog } from "../../connectors/catalog.js";
 import { categoryInfo } from "../../connectors/categories.js";
-import { connectorIds, UPFRONT_DESCRIPTION_MAX } from "../instructions.js";
+import { connectorIds, leftOut, UPFRONT_DESCRIPTION_MAX } from "../instructions.js";
+import { ownTools, topicTools } from "../../connectors/topics.js";
 import { loadMap, registrableDomain, searchMap, suggestedId } from "../../connectors/map.js";
 import type { Core } from "../../core/index.js";
 import type { ToolSpec } from "../toolset.js";
@@ -21,6 +23,34 @@ function words(s: string | undefined): string[] {
   }
   return w;
 }
+/** An external server's tool may bring pages of instructions; a list of results needs what the tool is for. */
+const TITLE_MAX = 420;
+export function brief(description: string): string {
+  if (description.length <= TITLE_MAX) return description;
+  const cut = description.slice(0, TITLE_MAX), end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(".\n"), cut.lastIndexOf("\n\n"));
+  return `${(end > TITLE_MAX / 3 ? cut.slice(0, end + 1) : cut).trimEnd()} [...] (describe shows the rest)`;
+}
+/** The best matches show the part of a long description that was asked for, of at most this many characters... */
+const MATCH_MAX = 1_100;
+/** ...the first few of them: further down it is mostly a common word. */
+const MATCHES_SHOWN = 3;
+/** brief(), and when words of the query stand only in the part it leaves out, the sentences from the first of them on. */
+export function briefFor(description: string, query: string[]): string {
+  const head = brief(description);
+  if (head === description) return head;
+  const kept = head.replace(/ \[\.\.\.\] \(describe shows the rest\)$/, "");
+  const missing = query.filter((q) => !hit(q, words(kept)));
+  const sentences = description.slice(kept.length).trim().split(/(?<=\.)\s+(?=[\p{Lu}\p{Lo}])/u);
+  const at = sentences.findIndex((s) => missing.some((q) => hit(q, split(s))));
+  if (at < 0) return head;
+  let part = sentences[at]!.slice(0, MATCH_MAX), next = at + 1;
+  while (part === sentences.slice(at, next).join(" ") && next < sentences.length && part.length + sentences[next]!.length < MATCH_MAX) part += ` ${sentences[next++]!}`;
+  return `${kept} [...] ${part}${next < sentences.length ? " [...] (describe shows the rest)" : ""}`;
+}
+/** A Korean syllable or a letter by itself ("와", the s and p of "S&P") says nothing of what is asked, and stands in half of the descriptions. */
+const SYLLABLE = /^(?:[가-힣]|[a-z])$/;
+/** What a tool for the query's topic scores: above any match of words but its own name, in the topic's order. */
+const TOPIC_SCORE = 12;
 /** A query word matches a word of the text when equal, or as a prefix of three or more characters. */
 const hit = (q: string, text: string[]): boolean => text.some((w) => w === q || (q.length >= 3 && w.startsWith(q)));
 
@@ -41,7 +71,7 @@ function score(query: string[], fields: Field[], extra: (q: string) => number): 
 }
 
 interface Entry {
-  type: "connector" | "tool" | "api" | "map"; id: string; title: string; category?: string; usable: boolean; tools: string[]; why: string; score: number;
+  type: "connector" | "tool" | "api" | "map"; id: string; title: string; full?: string; category?: string; usable: boolean; tools: string[]; why: string; score: number;
   kind?: "bundle"; members?: string[];
   /** An external MCP server's tool: whether it is in the client's tool list; when not, how to run it. */
   listed?: boolean; how?: string;
@@ -61,7 +91,7 @@ const MAP_RESULTS = 5;
 const FIND_DESCRIPTION = "Search the available connectors and their tools by keywords (name, title, category, notes, tool descriptions), "
   + "and the functions of the providers' own API lists (a broker's TR codes and paths; Korean or English words). "
   + "Returns the best matches first with whether each is usable (keys registered). Follow with describe(connector). "
-  + "An empty query lists every connector by category, with its tools; category limits the answer to one category.";
+  + "An empty query lists every connector in use by category, with its tools; category limits the answer to one category.";
 
 export function findTool(core: Core): ToolSpec {
   return {
@@ -76,16 +106,19 @@ export function findTool(core: Core): ToolSpec {
     readOnly: true,
     alwaysLoad: true,
     describeMore: (c) => {
-      const head = "\nConnectors by category (* = keys not registered; describe(id) for paths and tools):";
-      const ids = connectorIds(c, UPFRONT_DESCRIPTION_MAX - FIND_DESCRIPTION.length - head.length - 1);
+      // An attached PC lists its tools only while the hub is away; the keys are on the hub, so nothing is said of them.
+      const head = "\nConnectors by category (those with keys or needing none; describe(id) for paths and tools):";
+      const ids = connectorIds(c, UPFRONT_DESCRIPTION_MAX - FIND_DESCRIPTION.length - head.length - 1, { keysOnHub: keysOnHub(c) });
       return ids ? `${head}${ids}` : "";
     },
     auditArgs: ["query", "kind", "category"],
     async handler(a, t) {
-      const query = split(String(a.query));
+      const asked = split(String(a.query)), query = asked.filter((q) => !SYLLABLE.test(q));
+      const topics = topicTools(String(a.query));
+      const onTopic = (name: string): { score: number; why: string[] } => { const t = topics.get(name); return t === undefined ? { score: 0, why: [] } : { score: TOPIC_SCORE - t.rank / 2, why: [`for: ${t.word}`] }; };
       const kind = a.kind as "connector" | "tool" | "api" | "map" | undefined;
       const only = typeof a.category === "string" && a.category !== "" ? a.category : undefined;
-      if (query.length === 0 && kind !== "tool" && kind !== "api" && kind !== "map") return listAll(core, only);
+      if (asked.length === 0 && kind !== "tool" && kind !== "api" && kind !== "map") return listAll(core, only);
       const found: Entry[] = [];
       const exposed = core.registry.exposedTools();
       for (const c of core.registry.list()) {
@@ -97,7 +130,7 @@ export function findTool(core: Core): ToolSpec {
         const common = { ...(c.def.category !== undefined ? { category: c.def.category } : {}), usable };
         if (kind !== "tool" && kind !== "api" && kind !== "map") {
           const r = query.length === 0
-            ? { score: 1, why: ["no query: listed by name"] }
+            ? asked.length === 0 ? { score: 1, why: ["no query: listed by name"] } : { score: 0, why: [] as string[] }
             : score(query, [
               { label: "id", weight: 10, text: words(id) }, { label: "title", weight: 6, text: words(c.def.title) },
               { label: "category", weight: 5, text: words(c.def.category) },
@@ -106,20 +139,23 @@ export function findTool(core: Core): ToolSpec {
               { label: "member", weight: 2, text: (c.def.members ?? []).flatMap(words) },
               { label: "tool description", weight: 1, text: mine.flatMap((e) => words(describe(e.tool))) },
             ], (q) => (q === id ? 5 : 0));
+          const topic = onTopic(id); r.score += topic.score / 2;   // a tool says more than its whole connector
+          r.why.push(...topic.why);
           const bundle = c.def.kind === "bundle" ? { kind: "bundle" as const, members: c.def.members ?? [] } : {};
           if (r.score > 0) found.push({ type: "connector", id, title: c.def.title, ...common, ...bundle, tools: mine.map((e) => e.name), why: r.why.join("; "), score: r.score });
         }
         if (kind !== "connector" && kind !== "api" && kind !== "map") {
           for (const e of mine) {
             const r = query.length === 0
-              ? { score: 0, why: [] }
+              ? { score: 0, why: [] as string[] }
               : score(query, [
                 { label: "name", weight: 8, text: words(e.name) }, { label: "description", weight: 3, text: words(describe(e.tool)) },
                 { label: "connector", weight: 2, text: [...words(id), ...words(c.def.title)] }, { label: "category", weight: 1, text: words(c.def.category) },
               ], () => 0);
+            const topic = onTopic(e.name); r.score += topic.score; r.why = [...topic.why, ...r.why];
             const mcp = c.module.tools?.[e.tool]?.mcp;
             const listing = mcp === undefined ? {} : mcp.listed ? { listed: true } : { listed: false, how: `use("${e.name}", {...}); describe("${id}", "${e.name}") shows its input` };
-            if (r.score > 0) found.push({ type: "tool", id: e.name, title: describe(e.tool), ...common, tools: [], ...listing, why: `tool of ${id}; ${r.why.join("; ")}`, score: r.score });
+            if (r.score > 0) found.push({ type: "tool", id: e.name, title: brief(describe(e.tool)), full: describe(e.tool), ...common, tools: [], ...listing, why: `tool of ${id}; ${r.why.join("; ")}`, score: r.score });
           }
         }
       }
@@ -130,17 +166,23 @@ export function findTool(core: Core): ToolSpec {
             { label: "name", weight: 8, text: words(rt.name) }, { label: "description", weight: 3, text: words(rt.description) },
             { label: "connector", weight: 2, text: [...words(rt.connector), ...words(rt.node.name)] },
           ], () => 0);
-          if (r.score <= 0) continue;
+          if (r.score <= 0 || found.some((f) => f.type === "tool" && f.id === rt.name && f.usable)) continue;   // the hub's own is the same
           found.push({
-            type: "tool", id: rt.name, title: rt.description, usable: rt.node.online, tools: [], listed: rt.listed, node: rt.node.name, online: rt.node.online,
+            type: "tool", id: rt.name, title: brief(rt.description), usable: rt.node.online, tools: [], listed: rt.listed, node: rt.node.name, online: rt.node.online,
             ...(rt.listed ? {} : { how: `use("${rt.name}", {..., node: "${rt.node.name}"})` }),
             why: `tool of ${rt.connector} on ${rt.node.name}; ${r.why.join("; ")}`, score: r.score,
           });
         }
       }
       found.sort((x, y) => y.score - x.score || Number(y.usable) - Number(x.usable) || x.id.localeCompare(y.id));
+      // Without keys and matching no better than something in use: not worth its words. One asked for by name stays.
+      const best = Math.max(0, ...found.filter((f) => f.usable).map((f) => f.score));
+      const away = keysOnHub(core);
+      const worth = found.filter((f) => f.usable || away || (f as { node?: string }).node !== undefined || f.score > best);
       const limit = typeof a.limit === "number" && Number.isInteger(a.limit) && a.limit > 0 ? a.limit : MAX_RESULTS;
-      const shown = found.slice(0, kind === "api" || kind === "map" ? 0 : limit);
+      const top = away ? undefined : worth[0];
+      const needsKey = top && !top.usable && (top as { node?: string }).node === undefined ? core.registry.list().find((c) => top.id === c.def.id || top.id.startsWith(`${c.def.id}_`))?.def.id : undefined;
+      const shown = worth.slice(0, kind === "api" || kind === "map" ? 0 : limit);
       // Functions of the providers' own API lists (a broker's 300 functions): after the connectors and tools.
       const apis: Entry[] = [];
       if (kind !== "connector" && kind !== "tool" && kind !== "map" && query.length > 0) {
@@ -175,24 +217,33 @@ export function findTool(core: Core): ToolSpec {
           });
         }
       }
-      const more = apis.length > API_RESULTS ? [{ hint: "describe(connector, search: \"<words>\") lists more functions of one connector, with their request fields." }] : [];
-      return { ok: true, data: [...shown.map(({ score: _s, ...rest }) => rest), ...apis.slice(0, API_RESULTS).map(({ score: _s, ...rest }) => rest), ...mapped], ...(more.length ? { hints: more.map((m) => m.hint) } : {}) };
+      const data = [...shown.map(({ score: _s, full, ...rest }, i) => (full !== undefined && i < MATCHES_SHOWN ? { ...rest, title: briefFor(full, query) } : rest)), ...apis.slice(0, API_RESULTS).map(({ score: _s, ...rest }) => rest), ...mapped];
+      const hints = [
+        ...(apis.length > API_RESULTS ? ["describe(connector, search: \"<words>\") lists more functions of one connector, with their request fields."] : []),
+        ...(kind === undefined ? ownTools(String(a.query)) : []),
+        ...(needsKey ? [`${needsKey} fits best but needs ${core.registry.needsSignIn(needsKey) ? "the user's sign-in" : "a key the user has not added"}: if what is usable does not answer the task, tell the user once and offer ${core.registry.needsSignIn(needsKey) ? `oauth_connect("${needsKey}")` : `secret_request("${needsKey}")`}.${core.registry.get(needsKey)?.def.without_key ? ` Without the key: ${core.registry.get(needsKey)!.def.without_key}` : ""}`] : []),
+      ];
+      if (data.length === 0 && asked.length > 0 && hints.length === 0) hints.push("Nothing matches. find(\"\") lists every connector with its tools; most descriptions are in English, so try English words. read_url and the browser tools read any website.");
+      return { ok: true, data, ...(hints.length ? { hints } : {}) };
     },
   };
 }
 
 /**
- * find(""): every connector, by category, with its tools and whether its keys are registered, and what each category
+ * find(""): every connector in use (its keys registered, or none needed), by category, with its tools, and what each category
  * covers. No cap: the server instructions only name categories and point here, so this is the agent's full list
  * (a long answer comes in parts like any other).
  */
 function listAll(core: Core, only: string | undefined): { ok: true; data: unknown } {
   const exposed = core.registry.exposedTools();
   const rows: Array<Record<string, unknown>> = [];
+  const away = keysOnHub(core);
+  let without = 0;
   const titles = new Map<string, string[]>();
   for (const c of core.registry.list()) {
     const cat = c.def.category ?? "other";
     if (only !== undefined && cat !== only) continue;
+    if (!away && !core.registry.usable(c.def.id)) { without++; continue; }
     titles.set(cat, [...(titles.get(cat) ?? []), c.def.title]);
     rows.push({
       category: cat, id: c.def.id, title: c.def.title, usable: core.registry.usable(c.def.id),
@@ -202,14 +253,13 @@ function listAll(core: Core, only: string | undefined): { ok: true; data: unknow
   }
   rows.sort((x, y) => String(x.category).localeCompare(String(y.category)) || String(x.id).localeCompare(String(y.id)));
   const categories = Object.fromEntries([...titles].sort(([a], [b]) => a.localeCompare(b)).map(([cat, t]) => [cat, categoryInfo(cat, t)]));
-  const need = rows.filter((r) => r.usable === false).length;
   return {
     ok: true,
     data: {
       connectors: rows.length, categories, list: rows,
       notes: [
-        ...(rows.length === 0 && only !== undefined ? [`No connector has category "${only}"; find("") lists the categories.`] : []),
-        ...(need ? [`${need} need keys (usable: false): secret_request(connector) opens the key entry page.`] : []),
+        ...(rows.length === 0 && without === 0 && only !== undefined ? [`No connector has category "${only}"; find("") lists the categories.`] : []),
+        ...(without > 0 ? [leftOut(without)] : []),
         "describe(connector) shows paths, examples and each tool's input; find(\"<words>\") searches tools and the providers' API lists.",
       ],
     },

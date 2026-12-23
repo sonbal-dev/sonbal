@@ -13,7 +13,8 @@ import { BOTH_FAILED } from "../../src/web/direct-failure.js";
 import { SAME_SITE_BUSY } from "../../src/web/extension/wire.js";
 import { NO_PC_ONLINE } from "../../src/web/pc-renderer.js";
 import { warningPassFor } from "../../src/web/read.js";
-import { certNote, dialogNote, EMPTY_RENDER, HTTP_AUTH, IMAGES_NO_TEXT, NO_TEXT, NOT_FOUND_ADVICE, NOT_FOUND_KEEP, NOT_FOUND_NOTE, passCheckAdvice, popupsNote, readUrl, RENDER_TIMEOUT_MS, signInAdvice, SITE_REFUSED, SITE_REFUSED_ADVICE, type ReadArgs } from "../../src/web/read.js";
+import { PhaseRecorder, withPhases } from "../../src/core/phases.js";
+import { YOUTUBE_NOTE, certNote, dialogNote, EMPTY_RENDER, HTTP_AUTH, IMAGES_NO_TEXT, NO_TEXT, NOT_FOUND_ADVICE, NOT_FOUND_KEEP, NOT_FOUND_NOTE, passCheckAdvice, popupsNote, readUrl, RENDER_TIMEOUT_MS, NO_CONNECT_RENDER_MS, signInAdvice, SITE_REFUSED, SITE_REFUSED_ADVICE, type ReadArgs } from "../../src/web/read.js";
 import type { Renderer, RenderRequest, RenderResult } from "../../src/web/render-types.js";
 import { HOLD_DEFERRED } from "../../src/web/browser/session.js";
 import type { LookupFn } from "../../src/core/netaddr.js";
@@ -363,6 +364,20 @@ describe("readUrl with a renderer", () => {
     await core.close();
   });
 
+  it("a page whose parts had not loaded in the first browser is read in the next; without a better one it is given with a note", async () => {
+    const parts = (status: string) => RENDERED.replace("</article>", `<div data-section-status="${status}">${status === "loaded" ? "<p>The tool's table.</p>" : ""}</div></article><script src="/aemedge/scripts/aem.js"></script>`);
+    const first = new FakeRenderer(page(parts("initialized"))), second = new FakeRenderer(page(parts("loaded")));
+    const core = await testCore({ fetch: siteFetch, renderers: [first, second] });
+    const res = await readUrl(core, args(`${base}/spa`), TEST_SESSION);
+    expect(res.markdown).toContain("The tool's table.");
+    expect(res.notes.join(" ")).not.toContain("some parts of the page");
+    second.answer = () => { throw new SonbalError("unreachable", "no browser"); };
+    const left = await readUrl(core, args(`${base}/spa`, { fresh: true }), TEST_SESSION);
+    expect(left.markdown).toContain("Rendered app");
+    expect(left.notes.join(" ")).toContain("some parts of the page had not loaded");
+    await core.close();
+  });
+
   it("a render that cleared a bot check or had requests refused says so; a 404 in the browser is a failed step", async () => {
     const { core, r } = await setup(page(RENDERED, { challenge: "waited", blocked: ["10.0.0.5:80 (private address)"] }));
     const res = await readUrl(core, args(`${base}/spa`), TEST_SESSION);
@@ -468,6 +483,44 @@ describe("readUrl with a renderer", () => {
     const res2 = await readUrl(none.core, args("http://gate.example.test/spa", { render: "always" }), TEST_SESSION);
     expect(res2.notes.some((n) => n.includes("opened"))).toBe(false);
     await none.core.close();
+  });
+
+  it("a page with no text of its own that said something in a dialog fails with what it said", async () => {
+    const { core } = await setup(page('<html><body><img src="/logo.png" alt="Logo"></body></html>', { meaningfulImages: 1, dialogs: [{ type: "alert", message: "There is no such table." }] }));
+    await expect(readUrl(core, args("http://gate.example.test/spa", { render: "always" }), TEST_SESSION)).rejects.toThrow(/shows no text; the page showed a dialog.*There is no such table\./);
+    await core.close();
+  });
+
+  const twoBrowsers = async (message: string) => {
+    const blank = "<html><body><div id=app></div></body></html>";
+    const first = new FakeRenderer(page(blank, { dialogs: [{ type: "alert", message }] })), second = new FakeRenderer(page(blank));
+    const core = await testCore({ fetch: async () => new Response(blank, { headers: { "content-type": "text/html" } }), renderers: [first, second] });
+    const error = await readUrl(core, args("http://gate.example.test/spa", { render: "always" }), TEST_SESSION).then(() => undefined, (e: SonbalError) => e);
+    await core.close();
+    return { error: error!, second };
+  };
+
+  it("an empty page that says access is refused is not opened again in the next browser", async () => {
+    for (const said of ["시스템에서 비정상적인 활동이 감지되었습니다. 계속될 경우 계정이 차단될 수 있습니다. (ErrorCode:200)", "We have detected unusual activity from your network.", "접근이 차단되었습니다."]) {
+      const { error, second } = await twoBrowsers(said);
+      expect(error.message).toContain("the site refused access");
+      expect(error.message).toContain(said);
+      expect(error.extra.next_steps).toEqual([SITE_REFUSED_ADVICE]);
+      expect(second.calls).toHaveLength(0);
+    }
+  });
+
+  it("the server's HTML in place of an empty page says what the browser's page showed", async () => {
+    const { core } = await setup(page("<html><body></body></html>", { dialogs: [{ type: "alert", message: "접근이 차단되었습니다." }] }));
+    const r = await readUrl(core, args("http://gate.example.test/spa", { render: "always" }), TEST_SESSION);
+    expect(r.notes.some((n) => n.includes(EMPTY_RENDER) && n.includes("접근이 차단되었습니다."))).toBe(true);
+    await core.close();
+  });
+
+  it("what an empty page said in the first browser is kept when the next one shows nothing", async () => {
+    const { error, second } = await twoBrowsers("There is no such table.");
+    expect(second.calls).toHaveLength(1);
+    expect(error.message).toMatch(/shows no text; the page showed a dialog.*There is no such table\./);
   });
 
   it("the dialogs a page showed in the browser are quoted in a note, with how they were answered", async () => {
@@ -711,7 +764,7 @@ describe("readUrl with a renderer: the cache across sessions, policies and passi
     const url = `http://club.example.test:${port}/members`;
     const e = await failure(readUrl(core, args(url), TEST_SESSION));
     expect(e).toMatchObject({ cause: "upstream_error", message: "the page asks to sign in, also in the browser" });
-    expect(e.extra.next_steps).toEqual([signInAdvice(url)]);
+    expect(e.extra.next_steps).toEqual([signInAdvice(url), expect.stringContaining('render: "never"')]);
     expect(signInAdvice(url)).toBe(`sign in with browser_open(${JSON.stringify(url)}) (choose "keep me signed in" or similar), then read again`);
     expect(e.extra.steps).toContainEqual({ step: "render", via: "local", ok: false, cause: "upstream_error", detail: "still a members-only notice in the browser" });
     // Not cached: the next read (also via browser, fresh) asks the browser again.
@@ -755,6 +808,27 @@ describe("readUrl: failed direct reads go to the browser (W6 spec 2.4)", () => {
     await core.close();
   });
 
+  it("a read's phases say how long it fetched and rendered", async () => {
+    const { core } = await setup(page(RENDERED));
+    const rec = new PhaseRecorder();
+    await withPhases(rec, () => readUrl(core, args(`${base}/spa`), TEST_SESSION));
+    expect(Object.keys(rec.snapshot()!)).toEqual(expect.arrayContaining(["fetch", "render"]));
+    await core.close();
+  });
+
+  it("a YouTube video is read from the server's page, with no browser unless one is asked for", async () => {
+    const html = `<html><head><title>x</title></head><body><script>var ytInitialPlayerResponse = {"videoDetails":{"videoId":"a","title":"The talk","shortDescription":"About it"}};</script></body></html>`;
+    const fetch: FetchLike = async () => new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+    const { core, r } = await setup(page(RENDERED), { fetch, lookup: publicLookup });
+    const res = await readUrl(core, args("https://www.youtube.com/watch?v=a"), TEST_SESSION);
+    expect(res).toMatchObject({ via: "direct", title: "The talk" });
+    expect(res.markdown).toContain("## Description\n\nAbout it");
+    expect(res.notes).toEqual([YOUTUBE_NOTE]);
+    expect(r.calls).toHaveLength(0);
+    expect((await readUrl(core, args("https://www.youtube.com/watch?v=a", { render: "always" }), TEST_SESSION)).via).toBe("local");
+    await core.close();
+  });
+
   it("ECONNRESET and a connect timeout go to the browser", async () => {
     const fetch = failingFetch({ "reset.example.test": "ECONNRESET", "slow.example.test": "UND_ERR_CONNECT_TIMEOUT" });
     const { core, r } = await setup(page(RENDERED), { fetch });
@@ -765,6 +839,8 @@ describe("readUrl: failed direct reads go to the browser (W6 spec 2.4)", () => {
     expect(slow.via).toBe("local");
     expect(slow.steps[0]).toMatchObject({ step: "fetch", ok: false, code: "UND_ERR_CONNECT_TIMEOUT" });
     expect(r.calls).toHaveLength(2);
+    // A site that never answered gets half the wait of one that did.
+    expect(r.calls.map((c) => c.timeout_ms)).toEqual([RENDER_TIMEOUT_MS, NO_CONNECT_RENDER_MS]);
     await core.close();
   });
 

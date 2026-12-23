@@ -37,7 +37,7 @@ import { readDeny, readScope, type ScopeKnown, type TokenLimits } from "../serve
 import { clientLabel, type OAuthStore } from "../server/oauth/store.js";
 import { seal, SealError, sealContext, type TransportKey } from "../server/transport-key.js";
 import { credentialsOf, SITE_NS } from "../core/site.js";
-import { DEFAULT_PROFILE, isPlain, PROFILE_PATTERN, profilesOf, requestOf, type AdminLinks, type DaemonInfo } from "../mcp/tools/common.js";
+import { DEFAULT_PROFILE, PROFILE_PATTERN, profilesOf, requestOf, type AdminLinks, type DaemonInfo } from "../mcp/tools/common.js";
 import { BUILD, VERSION } from "../version.js";
 import { findBrowser, type BrowserKind, type FoundBrowser } from "../web/browser/find.js";
 import { DedicatedWindow, dedicatedSession } from "../web/browser/window.js";
@@ -52,6 +52,7 @@ import { BlockRests } from "../web/block-rest.js";
 import { cdpStatus } from "../web/control/diagnose.js";
 import { stamp } from "../core/time.js";
 import type { CliCall, CliResult } from "./wire.js";
+import { errorText, isRecord } from "../core/util.js";
 
 /** A failure with something the user can do next; the CLI prints both. */
 export class CliError extends Error {
@@ -67,7 +68,6 @@ export type CliCommandTable = Record<string, CliHandler>;
 const IMPORT_MAX_BYTES = 1024 * 1024;
 /** Most names an attached PC may ask about in one `secret-import-text` planning call. */
 const IMPORT_MAX_NAMES = 10_000;
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 function text(a: Record<string, unknown>, key: string, required: true): string;
 function text(a: Record<string, unknown>, key: string, required?: false): string | undefined;
@@ -147,7 +147,7 @@ function controlOf(c: CliContext): NonNullable<Core["control"]> {
 function idOfDefinition(path: string, body: string): string {
   try {
     const doc: unknown = parse(body);
-    if (isPlain(doc) && typeof doc.id === "string") return doc.id;
+    if (isRecord(doc) && typeof doc.id === "string") return doc.id;
   } catch { /* the parser reports it with a line number */ }
   const name = basename(path).replace(/\.ya?ml$/i, "");
   return name === "connector" ? basename(dirname(path)) : name;
@@ -749,7 +749,7 @@ export function serverCommands(
       const key = await transportKey();
       const entries: Array<[string, string]> = [];
       for (const e of a.entries) {
-        if (!isPlain(e) || typeof e.name !== "string" || e.name === "" || /[\r\n]/.test(e.name)) throw new CliError("entries must be a list of {name, value}.");
+        if (!isRecord(e) || typeof e.name !== "string" || e.name === "" || /[\r\n]/.test(e.name)) throw new CliError("entries must be a list of {name, value}.");
         entries.push([e.name, unseal(key, e.value, ENV_SEAL_SLOT, e.name, e.name)]);
       }
       return importEntries(c, entries);
@@ -1064,13 +1064,13 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
       if (localFlag && a.local === true) {
         const { local: _l, ...rest } = a;
         const r = await base[name]!(rest, c);
-        return link && isPlain(r) ? { ...r, local: true } : r;
+        return link && isRecord(r) ? { ...r, local: true } : r;
       }
       // Site sign-ins are kept on the PC whose browser uses them (J16): never sent to a hub.
       if (!link || a.connector === SITE_NS) return base[name]!(a, c);
       try {
         const r = await forward(link, a, c);
-        return isPlain(r) ? { ...r, hub: link.base } : r;
+        return isRecord(r) ? { ...r, hub: link.base } : r;
       } catch (e) { return hubError(e); }
     };
   const plain = (command: string) => routed(command, (link, a) => hubCli(link, command, a));
@@ -1166,7 +1166,7 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
       const r = await hubCli(link, "secret-list", a);
       let here: string[] = [];
       try { here = c.core.vault.list(text(a, "connector")).map((s) => s.id); } catch { /* a locked PC vault: none shown */ }
-      return isPlain(r) ? { ...r, kept_on_this_pc: here } : r;
+      return isRecord(r) ? { ...r, kept_on_this_pc: here } : r;
     }, true),
     "secret-delete": routed("secret-delete", (link, a) => hubCli(link, "secret-delete", a), true),
     "secret-expiry": routed("secret-expiry", (link, a) => hubCli(link, "secret-expiry", a)),
@@ -1178,10 +1178,10 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
       if (!link || a.local === true) return base.issues!(a, c);
       try {
         const r = await hubCli(link, "issues", a);
-        return isPlain(r) ? { ...r, source: `hub ${link.base}` } : r;
+        return isRecord(r) ? { ...r, source: `hub ${link.base}` } : r;
       } catch (e) {
         const own = await base.issues!(a, c);
-        return isPlain(own) ? { ...own, note: `The hub did not answer (${e instanceof Error ? e.message : String(e)}): this PC's records only, without other PCs' and sessions on the hub.` } : own;
+        return isRecord(own) ? { ...own, note: `The hub did not answer (${e instanceof Error ? e.message : String(e)}): this PC's records only, without other PCs' and sessions on the hub.` } : own;
       }
     },
     "issues-resolve": routed("issues-resolve", (link, a) => hubCli(link, "issues-resolve", a), true),
@@ -1200,7 +1200,7 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
         }
         try {
           const r = await hubCli(link, "server-tokens", a);
-          return isPlain(r) ? { ...r, hub: link.base } : r;
+          return isRecord(r) ? { ...r, hub: link.base } : r;
         } catch (e) { return hubError(e); }
       },
     }),
@@ -1250,7 +1250,7 @@ export function cliCommands(core: Core, links: AdminLinks, daemon?: DaemonInfo, 
     const handler = Object.hasOwn(commands, c.command) ? commands[c.command] : undefined;
     if (!handler) return result(c.id, { ok: false, error: `Unknown CLI command "${c.command}". The running ${BRAND.product} may be older than this CLI; try \`${BRAND.cli} stop\` and run the command again.` });
     try {
-      const args = isPlain(c.args) ? c.args : {};
+      const args = isRecord(c.args) ? c.args : {};
       return result(c.id, { ok: true, result: await handler(args, { core, links, session, ...(daemon ? { daemon } : {}) }) });
     } catch (e) {
       if (e instanceof CliError) {

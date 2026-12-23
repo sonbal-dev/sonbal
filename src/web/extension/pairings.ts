@@ -5,6 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { KvStore } from "../../core/kv.js";
 import type { Clock } from "../../core/types.js";
 import type { BrowserInfo } from "./protocol.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 /**
  * How long `sonbal browser extension install` lets a new extension pair without asking. Outside that window every new
@@ -32,8 +33,6 @@ interface Stored extends Pairing { token_hash: string }
 const NS = { pairings: "extension.pairings", acceptUntil: "extension.accept_until", pinned: "extension.pinned" } as const;
 const KEY = "all";
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -52,8 +51,8 @@ export function pairingName(b: BrowserInfo): string {
 }
 
 function asStored(v: unknown): Stored | undefined {
-  if (!isObj(v) || !isStr(v.id) || !isStr(v.name) || !isStr(v.token_hash) || !/^[0-9a-f]{64}$/.test(v.token_hash)) return undefined;
-  if (!isObj(v.browser) || !isStr(v.browser.name) || !isStr(v.browser.version)) return undefined;
+  if (!isRecord(v) || !isStr(v.id) || !isStr(v.name) || !isStr(v.token_hash) || !/^[0-9a-f]{64}$/.test(v.token_hash)) return undefined;
+  if (!isRecord(v.browser) || !isStr(v.browser.name) || !isStr(v.browser.version)) return undefined;
   if (!isTime(v.created) || !isTime(v.last_seen) || (v.profile !== undefined && !isStr(v.profile))) return undefined;
   return {
     id: v.id, name: v.name, browser: { name: v.browser.name as BrowserInfo["name"], version: v.browser.version },

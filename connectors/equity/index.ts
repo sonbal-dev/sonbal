@@ -9,6 +9,7 @@ import { coverage, num, parseDay } from "../../src/core/annotate.js";
 import { localDate, stamp } from "../../src/core/time.js";
 import { SonbalError } from "../../src/core/types.js";
 import type { Envelope } from "../../src/core/types.js";
+import { asObject } from "../../src/connectors/helpers.js";
 
 type Source = "yahoo" | "tiingo" | "twelvedata" | "massive" | "kis";
 type Bar = { date: string; open: number | null; high: number | null; low: number | null; close: number | null; volume: number | null } & Record<string, unknown>;
@@ -58,7 +59,6 @@ const INPUT: Record<string, InputField> = {
   exchange: { type: "string", default: "NAS", description: "kis with a non-Korean symbol only: NAS, NYS, AMS, HKS, TSE, SHS, SZS, HSX or HNX." },
 };
 
-const asObject = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const bad = (error: string, connector?: Source): Envelope => ({ ok: false, cause: "bad_request", error, ...(connector ? { connector } : {}) });
 const shift = (d: string, days: number): string => new Date(Date.parse(`${d}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
@@ -93,6 +93,33 @@ const overlaps = (date: string, interval: string, start?: string, end?: string):
 };
 
 /**
+ * Yahoo writes the day being traded as a row of its own after the week's or month's bar: one period, two rows. They
+ * become one bar (a second row of the same day replaces the first).
+ */
+function joinLiveRow(data: Bar[], interval: string): void {
+  const live = data.at(-1), bar = data.at(-2);
+  if (live === undefined || bar === undefined || !["1d", "1wk", "1mo", "3mo"].includes(interval) || live.date > periodOf(bar.date, interval)[1]) return;
+  data.splice(-2, 2, interval === "1d" ? live : joined(bar, live));
+}
+
+function joined(bar: Bar, live: Bar): Bar {
+  const pick = (f: (...n: number[]) => number, a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : f(a, b));
+  const high = pick(Math.max, bar.high, live.high), low = pick(Math.min, bar.low, live.low);
+  // The period's bar may hold that day already: then its volume does too.
+  const held = bar.close === live.close && high === bar.high && low === bar.low;
+  return { ...bar, open: bar.open ?? live.open, high, low, close: live.close ?? bar.close, volume: held ? bar.volume : pick((a, b) => a + b, bar.volume, live.volume) };
+}
+
+/** What to say of a last bar whose day, week or month is not over: its close is only the latest price. */
+function stillForming(data: Bar[], interval: string, today: string, dayOver: boolean): string | undefined {
+  const last = data.at(-1)?.date;
+  if (last === undefined || !DAILY_LIKE.has(interval)) return undefined;
+  const to = periodOf(last, interval)[1];
+  if (to < today || (to === today && dayOver)) return undefined;
+  return `the ${last} bar is not finished (${interval === "1d" ? "that day's trading is not over" : `its period runs to ${to}`}): its close is the latest price so far, and high, low and volume can still change`;
+}
+
+/**
  * A failure reported as an empty ok answer (no bars in the range): every trace of the failure goes, the upstream
  * message is kept only inside coverage by the caller.
  */
@@ -103,7 +130,7 @@ function withoutFailure(env: Envelope): Envelope {
 
 /** The normalised answer of a source: data plus the annotations every source gives. */
 function shaped(env: Envelope, data: Bar[], o: {
-  req: Req; start?: string; firstTradeDate?: string; adjusted: boolean | string; adjustment: string; frequency: string; timezone?: string; extra?: Record<string, unknown>;
+  req: Req; start?: string; firstTradeDate?: string; adjusted: boolean | string; adjustment: string; frequency: string; timezone?: string; extra?: Record<string, unknown>; unfinished?: string | undefined;
 }): Envelope {
   const cov = coverage({
     ...(o.firstTradeDate ? { firstTradeDate: o.firstTradeDate } : {}),
@@ -114,7 +141,7 @@ function shaped(env: Envelope, data: Bar[], o: {
   return {
     ...env, ...(o.extra ?? {}), data, adjusted: o.adjusted, adjustment: o.adjustment, frequency: o.frequency,
     ...(o.timezone ? { timezone: o.timezone } : {}),
-    as_of: { latest_bar: data.length ? data[data.length - 1]!.date : null },
+    as_of: { latest_bar: data.length ? data[data.length - 1]!.date : null, ...(o.unfinished ? { unfinished: o.unfinished } : {}) },
     ...(cov ? { coverage: cov } : {}),
   };
 }
@@ -220,14 +247,19 @@ async function yahoo(req: Req, ctx: ConnectorContext): Promise<Envelope> {
   const col = (k: string, i: number): number | null => num(asArray(quote[k])[i]);
   const data: Bar[] = [];
   let unadjusted = 0;
+  const emptyDays: string[] = [], noClose: string[] = [];
   for (let i = 0; i < ts.length; i++) {
     const t = num(ts[i]);
     if (t === null) continue;
     let [open, high, low, close] = [col("open", i), col("high", i), col("low", i), col("close", i)];
-    if (open === null && high === null && low === null && close === null) continue;     // a row Yahoo leaves empty
     const ms = t * 1000;
     const date = DAILY_LIKE.has(interval) ? localDate(ms, tz) : stamp(ms, tz).local;
     if (start !== undefined && !overlaps(date, interval, start, end)) continue;  // start is set whenever a range was asked
+    if (open === null && high === null && low === null && close === null) {      // a row Yahoo leaves empty
+      if (DAILY_LIKE.has(interval)) emptyDays.push(date);
+      continue;
+    }
+    if (close === null) noClose.push(date);
     if (useAdj) {
       // As yfinance's auto_adjust: the adjusted close, and open/high/low scaled by the same ratio. A row without an
       // adjusted close stays raw as a whole, so no bar mixes adjusted and raw prices.
@@ -236,18 +268,34 @@ async function yahoo(req: Req, ctx: ConnectorContext): Promise<Envelope> {
         const ratio = adj / close;
         [open, high, low] = [open, high, low].map((v) => (v === null ? null : v * ratio)) as [number | null, number | null, number | null];
         close = adj;
-      } else unadjusted++;
+      } else if (close !== null) unadjusted++;
     }
     data.push({ date, open, high, low, close, volume: col("volume", i) });
   }
-  const adjusted: boolean = useAdj;
+  joinLiveRow(data, interval);
+  // Yahoo repeats an index's level as its adjusted close: "with dividends" would be said of a figure without them.
+  const index = meta.instrumentType === "INDEX";
+  const adjusted: boolean = useAdj && !index;
+  // The day's own quote stands beside a missing close, never in its place.
+  const quoteS = num(meta.regularMarketTime), quoted = num(meta.regularMarketPrice);
+  const quoteDay = quoteS === null ? undefined : localDate(quoteS * 1000, tz);
+  const few = (l: string[]): string => l.slice(0, 10).join(", ") + (l.length > 10 ? ` and ${l.length - 10} more` : "");
+  const gaps = [
+    ...(emptyDays.length ? [`Yahoo has a row without prices for ${few(emptyDays)}: left out here. It is a gap in Yahoo's data or a day without trading; another provider may have it.`] : []),
+    ...(noClose.length ? [`Yahoo gives no close for ${few(noClose)}: close is null`
+      + (quoteDay !== undefined && quoted !== null && noClose.includes(quoteDay) ? `; its quote for ${quoteDay} is ${quoted}, unadjusted` : "") + ". Another provider may have it."] : []),
+  ];
+  const session = asObject(asObject(meta.currentTradingPeriod).regular);
+  const closes = num(session.end);
   const rawRows = unadjusted ? `; ${unadjusted} of ${data.length} rows have no adjusted close and are left raw (open, high, low and close as quoted)` : "";
   return shaped(env, data, {
     req, ...(start ? { start } : {}), ...(listed ? { firstTradeDate: listed } : {}), adjusted,
-    adjustment: useAdj ? `splits and dividends (adjclose; open, high and low scaled by the same ratio)${rawRows}`
+    adjustment: index ? "none: these are the index's own levels. A price index (S&P 500, Nasdaq, KOSPI) leaves dividends out, so do not compare it as a total return with a stock whose close is adjusted for dividends; the S&P 500 with dividends is ^SP500TR"
+      : useAdj ? `splits and dividends (adjclose; open, high and low scaled by the same ratio)${rawRows}`
       : req.adjusted ? "splits only (Yahoo gives no adjusted close for this interval)" : "splits only (Yahoo quote prices)",
     frequency: frequencyOf(interval), timezone: tz,
-    extra: { ...extra, ...(unadjusted ? { unadjusted_rows: unadjusted } : {}) },
+    unfinished: stillForming(data, interval, localDate(ctx.now(), tz), closes !== null && ctx.now() >= closes * 1000),
+    extra: { ...extra, ...(unadjusted ? { unadjusted_rows: unadjusted } : {}), ...(gaps.length ? { gaps } : {}) },
   });
 }
 
@@ -403,6 +451,8 @@ async function kis(req: Req, ctx: ConnectorContext): Promise<Envelope> {
     req, start, adjusted: index ? false : req.adjusted,
     adjustment: index ? "none (index levels; KRX publishes them as computed)" : req.adjusted ? "KIS adjusted prices (수정주가: splits, rights issues and other capital changes; cash dividends are not adjusted; with no such change in the period they equal raw prices)" : "none (raw prices)",
     frequency: frequencyOf(req.interval), timezone: domestic ? KST : KIS_EXCHANGE_ZONE[exchange] ?? "exchange local date",
+    // KRX closes at 15:30; other exchanges' hours are not known here.
+    ...(domestic ? { unfinished: stillForming(data, req.interval, todayKst(ctx), stamp(ctx.now(), KST).local.slice(11, 16) >= "15:30") } : {}),
     extra: { complete, kis_calls: calls, ...(domestic ? {} : { exchange }) },
   });
   if (!complete) {

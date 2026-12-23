@@ -19,6 +19,7 @@ import { startHttp } from "../../daemon/http.js";
 import { VERSION } from "../../version.js";
 import { ANSWERS, TOO_MANY_ANSWERS, type AnswerBudget } from "../answer-budget.js";
 import { asStages } from "../render-types.js";
+import { acceptsPeer } from "../peer.js";
 import { isBuildId, readBuild } from "./install.js";
 import { lastUsedProfile, localStateDir } from "./launch.js";
 import { Pairings, type Pairing } from "./pairings.js";
@@ -30,6 +31,7 @@ import {
   workWindowTitle,
   proofMatches, proofOf, type Assist, type BrowserInfo, type Challenge, type ExtEvent, type Hello, type RequestOp, type Welcome,
 } from "./protocol.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 /**
  * An extension's failure whose cause is not one of CAUSES (reported as upstream_error). The extension's own cause is kept
@@ -173,8 +175,6 @@ interface Socket {
 }
 interface PendingEntry { key: string; browser: BrowserInfo; build: string; userAgent?: string; fileAccess?: true; at: number; socket: Socket }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const cancelled = (): SonbalError => new SonbalError("unreachable", "the request was cancelled by the caller");
 const duration = (ms: number): string => (ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`);
 /** A size as "256 MB" when it is whole mebibytes, else in bytes. */
@@ -193,15 +193,6 @@ export class NoAnswerError extends SonbalError {
 /** At most this much of a refused Origin reaches the log. */
 const ORIGIN_LOG_MAX = 200;
 
-/** Whether `remoteAddress` is this computer (127.0.0.0/8 or ::1, also IPv4-mapped). */
-export function acceptsPeer(remoteAddress: string | undefined): boolean {
-  if (!remoteAddress) return false;
-  const a = remoteAddress.toLowerCase().startsWith("::ffff:") ? remoteAddress.slice(7) : remoteAddress;
-  if (a === "::1") return true;
-  const m = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
-  return m !== null && m.slice(1).every((x) => Number(x) <= 255);
-}
-
 /** Whether `origin` is the extension's own (`chrome-extension://<id>` with an allowed id). */
 export function acceptsOrigin(origin: string | undefined): boolean {
   return typeof origin === "string" && EXTENSION_IDS.some((id) => origin === `chrome-extension://${id}`);
@@ -215,7 +206,7 @@ function refuse(socket: Duplex, code: number): void {
 /** The host (lowercase) an assist of the request may pass for: a read's address's, a pass.start's own `host` (F12). */
 function hostOfReq(op: RequestOp, payload: Record<string, unknown>): string | undefined {
   if (op === "pass.start") return typeof payload.host === "string" && payload.host !== "" ? payload.host.toLowerCase() : undefined;
-  const u = isObj(payload.req) ? payload.req.url : undefined;
+  const u = isRecord(payload.req) ? payload.req.url : undefined;
   try { return typeof u === "string" ? new URL(u).hostname.toLowerCase() : undefined; } catch { return undefined; }
 }
 
@@ -224,7 +215,7 @@ const takesAssists = (op: RequestOp): boolean => op === "read" || op === "pass.s
 
 /** The read's max_bytes, when the payload has one. */
 function maxBytesOf(payload: Record<string, unknown>): number | undefined {
-  const n = isObj(payload.req) ? payload.req.max_bytes : undefined;
+  const n = isRecord(payload.req) ? payload.req.max_bytes : undefined;
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
@@ -419,7 +410,7 @@ export class ExtensionHub {
         if (error) reject(error); else resolve(value);
       };
       const host = hostOfReq(op, payload);
-      const skipPass = isObj(payload.req) && payload.req.warning_pass === "skip";
+      const skipPass = isRecord(payload.req) && payload.req.warning_pass === "skip";
       live.requests.set(id, { op, endsAt: Date.now() + o.timeoutMs, ...(host !== undefined ? { host } : {}), ...(skipPass ? { skipPass } : {}), ...(o.onAnswer ? { arrived: o.onAnswer } : {}), chunks: new Map(), total: 0, limit, control, stop, ended });
       o.signal?.addEventListener("abort", onAbort, { once: true });
       this.send(live.ws, { ...payload, id, op });
@@ -697,7 +688,7 @@ export class ExtensionHub {
     if ((m.ok === true || m.ok === false) && r.arrived) { try { r.arrived(); } catch { /* the listener's */ } }
     if (m.ok === true) this.onResult(r, m.result);
     else if (m.ok === false) {
-      const e = isObj(m.error) ? m.error : {};
+      const e = isRecord(m.error) ? m.error : {};
       const known = (CAUSES as readonly string[]).includes(e.cause as string);
       const cause: Cause = known ? e.cause as Cause : "upstream_error";
       const stages = asStages(e.stages);
@@ -873,9 +864,9 @@ export class ExtensionHub {
   }
 
   private onResult(r: Inflight, result: unknown): void {
-    if (isObj(result) && result.json_chunks !== undefined) { this.onJsonResult(r, result.json_chunks); return; }
-    if (isObj(result) && result.html_chunks !== undefined) { this.onHtmlResult(r, result); return; }
-    if (!isObj(result) || result.file === undefined) { r.stop(undefined, false, result); return; }
+    if (isRecord(result) && result.json_chunks !== undefined) { this.onJsonResult(r, result.json_chunks); return; }
+    if (isRecord(result) && result.html_chunks !== undefined) { this.onHtmlResult(r, result); return; }
+    if (!isRecord(result) || result.file === undefined) { r.stop(undefined, false, result); return; }
     const head = asFileHeader(result.file);
     if (!head) { r.stop(new SonbalError("upstream_error", "the browser extension sent a malformed file description"), false); return; }
     if (head.size > r.limit) { r.stop(new SonbalError("bad_request", `the file is larger than ${r.limit} bytes (the read's max_bytes)`), false); return; }
@@ -916,7 +907,7 @@ export class ExtensionHub {
     const { html_chunks: htmlChunks, frames: rawFrames, ...rest } = result;
     if (!count(htmlChunks)) { malformed(); return; }
     const frames = rawFrames === undefined ? [] : Array.isArray(rawFrames) ? rawFrames : undefined;
-    if (!frames || !frames.every((f) => isObj(f) && typeof f.url === "string" && count(f.html_chunks))) { malformed(); return; }
+    if (!frames || !frames.every((f) => isRecord(f) && typeof f.url === "string" && count(f.html_chunks))) { malformed(); return; }
     const want = htmlChunks + frames.reduce((n: number, f: { html_chunks: number }) => n + f.html_chunks, 0);
     if (r.chunks.size !== want) {
       r.stop(new SonbalError("upstream_error", `the browser extension sent ${r.chunks.size} of ${want} page chunk(s)`), false);

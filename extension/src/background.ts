@@ -38,6 +38,8 @@ export const link: DaemonLink = new DaemonLink({
   onDisconnect: () => { reader.stopAll(); control.stopPasses(); },
   onOnline: () => control.online(),
   onOffline: () => control.offline(),
+  // A reload takes the extension's own page from the work window, and Chrome leaves an empty "new tab" window there.
+  onReload: () => reader.closeWindow(),
 });
 /** The debugger ops (`dbg.*`); it registers its debugger listeners. `hookDialogs`: what the page hook last saw in a tab (control keeps it). */
 export const debuggerOps = new DebuggerOps(link, (tabId) => control.hookDialog(tabId));

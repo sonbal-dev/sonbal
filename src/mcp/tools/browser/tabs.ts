@@ -8,13 +8,15 @@ import { hasScreen } from "../../../core/screen.js";
 import type { Core } from "../../../core/index.js";
 import { SonbalError } from "../../../core/types.js";
 import type { ToolSpec } from "../../toolset.js";
+import type { InputField } from "../../../connectors/schema.js";
 import { condense } from "../../../web/control/events.js";
 import { diagnose } from "../../../web/control/diagnose.js";
 import { navigateTab, type NavigateOutcome } from "../../../web/control/navigate.js";
 import { quietOpen, type QuietOpened } from "../../../web/control/quiet-commands.js";
 import { notOwned } from "../../../web/control/tool-session.js";
 import { untilAborted } from "../../../web/control/types.js";
-import { BROWSER_COMMON_INPUT, HUB_NO_SCREEN, NO_SESSION_STEP, noSessionError, runBrowserCall, toolError, type BrowserCallCtx, type BrowserResult } from "./common.js";
+import { BROWSER_COMMON_INPUT, HUB_NO_SCREEN, NO_SESSION_STEP, noSessionError, runBrowserCall, toolError, type BrowserCallCtx, type BrowserCallOptions, type BrowserResult } from "./common.js";
+import { errorText } from "../../../core/util.js";
 
 /** What `show` always says: the window may stay behind the user's foreground app. */
 export const SHOW_NOTE = "the window may not have come to the front (Windows keeps the foreground app); the user can open it from the taskbar";
@@ -39,7 +41,6 @@ const CLOSE_WAIT_MS = 2_000;
 const CLOSE_SLICE_MS = 50;
 
 const bad = (message: string, next?: string[]): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`, next ? { next_steps: next } : {});
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** The tab the action names: given and a whole number (the common `tab`), else bad_request. */
 function needTab(x: BrowserCallCtx, action: string): number {
@@ -107,6 +108,26 @@ export async function newTab(x: BrowserCallCtx, url: string): Promise<BrowserRes
   }
 }
 
+/** The `url` argument of a tool that looks at a tab (browser_read, browser_shot). */
+export const PAGE_URL_INPUT: InputField = { type: "string", description: "An address to open in a new tab first (not with tab); a current tab that already shows it is used as it is. Leave it out for the tab as it is now." };
+const sameAddress = (open: string | undefined, asked: string): boolean => { try { return open !== undefined && new URL(open).href === new URL(asked).href; } catch { return false; } };
+/** Its openFirst: nothing without a url. */
+export function openFirst(a: Record<string, unknown>): Pick<BrowserCallOptions, "openFirst"> {
+  if (typeof a.url !== "string" || a.url === "") return {};
+  const url = a.url;
+  return { openFirst: async (x) => {
+    // The same address again (a picture, then the text) is the tab it is open in, with what was done there.
+    const at = x.ts.current();
+    if (at !== undefined) await x.ts.session.refreshed(at);
+    if (at !== undefined && sameAddress(x.ts.session.owned().find((o) => o.tabId === at)?.url, url)) return { tab: at, hint: `tab ${at} already shows this address, so it was used as it is (browser_tabs reload loads it anew)` };
+    const d = (await newTab(x, url)).data as { status?: unknown };
+    return { tab: x.ts.current()!, ...(typeof d.status === "number" && d.status >= 400 ? { hint: `the site answered ${d.status} for this address` } : {}) };
+  } };
+}
+export function urlOrTab(a: Record<string, unknown>): void {
+  if (typeof a.url === "string" && a.url !== "" && a.tab !== undefined) throw bad("give url or tab, not both: url opens a new tab, tab is one that is open");
+}
+
 /** `use <tab>`: the session's tab becomes the one calls act on without a `tab`. */
 export async function useTab(x: BrowserCallCtx, tab: number): Promise<BrowserResult> {
   x.ts.use(tab);
@@ -119,6 +140,7 @@ export async function useTab(x: BrowserCallCtx, tab: number): Promise<BrowserRes
  * a page that keeps raising dialogs cannot hold the call past its end.
  */
 export async function takeTab(x: BrowserCallCtx, tab: number, force: boolean): Promise<BrowserResult> {
+  const before = force ? x.ts.session.heldElsewhere(tab) : undefined;
   try {
     await x.ts.session.take(tab, { force, signal: x.running.signal });
   } catch (e) {
@@ -129,7 +151,9 @@ export async function takeTab(x: BrowserCallCtx, tab: number, force: boolean): P
   }
   // A tab is taken to work on it: it becomes the current tab, as a new one does (FC-25: the next call went to the old tab).
   x.ts.use(tab);
-  return { data: { tab, how: "taken", current: true, ...tabLine(x, tab) }, note: "the tab is the user's own: release gives it back, close closes it" };
+  return { data: { tab, how: "taken", current: true, ...tabLine(x, tab) }, note: before === "opened" || before === "popup"
+    ? "another Sonbal session opened this tab: it stays open when this session ends, close closes it"
+    : "the tab is the user's own: release gives it back, close closes it" };
 }
 
 /** `release <tab>`: the tab is detached and stays open in the browser. */
@@ -151,7 +175,8 @@ export async function releaseTaken(x: BrowserCallCtx): Promise<BrowserResult> {
 function ownCurrent(x: BrowserCallCtx): number {
   const now = x.ts.current();
   if (now !== undefined && x.ts.session.ownedTabs().find((o) => o.tabId === now)?.how === "opened") return now;
-  return needTab(x, "close");
+  if (now === undefined) return needTab(x, "close");
+  throw bad(`browser_tabs close without a tab closes only a tab this session opened; the current one (${now}) was taken from the user or another session`, [`browser_tabs release gives it back; browser_tabs close with tab ${now} closes it.`]);
 }
 
 /** `close <tab>`: the tab is closed once the browser reports it gone (a short wait, within the call's deadline). */
@@ -299,6 +324,8 @@ function whenMissingOf(action: string, a: Record<string, unknown>): (() => Brows
   if ((NOW_ACTIONS as readonly string[]).includes(action) && !(action === "list" && a.all === true)) return () => noSession(action);
   // Nothing is held any more: what release asks for is so already.
   if (action === "release") return () => ({ data: { released: [] }, note: "there is no browser session (it ended), so it holds no tab; the tabs stay open in the browser" });
+  // Without a tab named there is none this could mean; a named one is refused below.
+  if (action === "close" && a.tab === undefined) return () => ({ data: { closed: false }, note: "there is no browser session (none was started, or it ended), so there is no current tab to close; browser_tabs list with all: true shows the browser's tabs" });
   if (SESSION_TAB_ACTIONS.includes(action)) return () => { throw noSessionError(`browser_tabs ${action}`); };
   // new opens a tab; take and list all read the browser's own tabs: they open the session (and may start the browser).
   return undefined;
@@ -317,7 +344,7 @@ export function tabsSpec(core: Core): ToolSpec {
     input: {
       action: { type: "string", enum: [...ACTIONS], required: true },
       ...BROWSER_COMMON_INPUT,
-      tab: { type: "integer", description: "The tab to act on (browser_tabs list). use, take, release and close need it; reload and show act on the session's current tab when it is omitted." },
+      tab: { type: "integer", description: "The tab to act on (browser_tabs list). use and take need it. Without it reload and show act on the current tab, close on the current tab if the session opened it, release on every tab the session took." },
       url: { type: "string", description: "new: the address to open." },
       force: { type: "boolean", description: "take: also take a tab another session holds." },
       all: { type: "boolean", description: "list: every tab of the browser, not only this session's." },

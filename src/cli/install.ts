@@ -6,11 +6,10 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { BRAND } from "../brand.js";
 import { writeDurable } from "../core/durable.js";
+import { isRecord } from "../core/util.js";
 
 /** Runs `claude <args>`; replaceable so tests never start the real command. */
 export type CommandRunner = (args: string[]) => { ok: boolean; output?: string };
-
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Where Claude Desktop keeps its config; `<ENVPREFIX>_CLAUDE_DESKTOP_CONFIG` overrides it (used by tests). */
 export function claudeDesktopConfigPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
@@ -62,12 +61,12 @@ export function installClaudeDesktop(configPath: string, command: string, shimPa
     try { parsed = JSON.parse(readFileSync(configPath, "utf8").replace(/^\uFEFF/, "")); } catch {
       throw new Error(`${configPath} is not valid JSON; fix or remove it, then run the install again.`);
     }
-    if (!isPlain(parsed)) throw new Error(`${configPath} is not a JSON object; fix or remove it, then run the install again.`);
+    if (!isRecord(parsed)) throw new Error(`${configPath} is not a JSON object; fix or remove it, then run the install again.`);
     cfg = parsed;
   } else if (!existsSync(dirname(configPath))) {
     throw new Error(`Claude Desktop's config folder was not found (${dirname(configPath)}); is Claude Desktop installed and started once?`);
   }
-  if (cfg.mcpServers !== undefined && !isPlain(cfg.mcpServers)) throw new Error(`${configPath}: "mcpServers" is not an object; fix it, then run the install again.`);
+  if (cfg.mcpServers !== undefined && !isRecord(cfg.mcpServers)) throw new Error(`${configPath}: "mcpServers" is not an object; fix it, then run the install again.`);
   const servers = (cfg.mcpServers ?? {}) as Record<string, unknown>;
   if (JSON.stringify(servers[BRAND.serverName]) === JSON.stringify(entry)) return {};   // nothing to change
   let backup: string | undefined;
@@ -126,7 +125,7 @@ export function uninstallClaudeDesktop(configPath: string): { removed: boolean }
   try { cfg = JSON.parse(readFileSync(configPath, "utf8").replace(/^\uFEFF/, "")); } catch {
     throw new Error(`${configPath} is not valid JSON; remove the "${BRAND.serverName}" entry by hand.`);
   }
-  if (!isPlain(cfg) || !isPlain(cfg.mcpServers) || !(BRAND.serverName in cfg.mcpServers)) return { removed: false };
+  if (!isRecord(cfg) || !isRecord(cfg.mcpServers) || !(BRAND.serverName in cfg.mcpServers)) return { removed: false };
   const { [BRAND.serverName]: _gone, ...rest } = cfg.mcpServers;
   writeDurable(configPath, `${JSON.stringify({ ...cfg, mcpServers: rest }, null, 2)}\n`);
   return { removed: true };

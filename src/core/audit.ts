@@ -11,6 +11,7 @@ import type { Paths } from "./paths.js";
 import type { Redactor } from "./redact.js";
 import { localDate } from "./time.js";
 import type { Cause, Clock, Effect, SessionInfo } from "./types.js";
+import { isRecord } from "./util.js";
 
 /** The body field with the sentences the context filter took out: shown to the user (admin page), never to a tool's caller. */
 export const FILTER_REMOVED = "filter_removed";
@@ -79,7 +80,7 @@ export type AuditInput = Omit<AuditRecord, "ts" | "id" | "body" | "body_ref"> & 
   bodyRule?: "reads" | "writes";
 };
 
-export interface AuditQuery { since?: string; until?: string; connector?: string; effect?: string; text?: string; limit?: number }
+export interface AuditQuery { since?: string; until?: string; connector?: string; effect?: string; tool?: string; text?: string; limit?: number }
 
 /** The part of a session an audit record keeps. */
 export function auditSession(s: SessionInfo): AuditRecord["session"] {
@@ -109,7 +110,6 @@ const IMPORT_STRINGS = { tool: 128, connector: 128, via: 128, note: 2000 } as co
 /** Imported fields that must be objects when present. */
 const IMPORT_OBJECTS = ["request", "result", "approval"] as const;
 const SESSION_CAPS = { client: 128, id: 128, route: 16 } as const;
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** The id at the start of a line as write() and importRecords lay it out ({"ts":...,"id":...}); undefined otherwise. */
 const LEADING_ID = /^\{"ts":"[^"]*","id":"([A-Za-z0-9_]+)"/;
 
@@ -303,7 +303,7 @@ export class AuditLog {
       let end = buf.length;
       while (end > 0 && buf[end - 1] === 0) end--;
       const parses = (a: number, b: number): boolean => {
-        try { return isObj(JSON.parse(buf.subarray(a, b).toString("utf8"))); } catch { return false; }
+        try { return isRecord(JSON.parse(buf.subarray(a, b).toString("utf8"))); } catch { return false; }
       };
       // Walk back over the lines: an empty line is not damage, a line that does not parse is cut, a good line ends the walk.
       let keep = end;
@@ -410,12 +410,12 @@ export class AuditLog {
 
   /** One uploaded entry as the record filed here (not yet redacted as a line), or undefined when it is malformed or too old. */
   private imported(r: unknown, node: { id: string; name: string }, prefix: string, now: number, oldest: number): AuditRecord | undefined {
-    if (!isObj(r) || typeof r.id !== "string" || !SAFE_PC_ID.test(r.id) || typeof r.ts !== "string") return undefined;
+    if (!isRecord(r) || typeof r.id !== "string" || !SAFE_PC_ID.test(r.id) || typeof r.ts !== "string") return undefined;
     const at = Date.parse(r.ts);
     if (!Number.isFinite(at) || at < oldest) return undefined;
     if (typeof r.effect !== "string" || !EFFECTS.has(r.effect)) return undefined;
     const s = r.session;
-    if (!isObj(s) || typeof s.client !== "string" || typeof s.id !== "string" || typeof s.route !== "string") return undefined;
+    if (!isRecord(s) || typeof s.client !== "string" || typeof s.id !== "string" || typeof s.route !== "string") return undefined;
     const fields: Record<string, unknown> = {};
     for (const [k, cap] of Object.entries(IMPORT_STRINGS)) {
       const v = r[k];
@@ -426,7 +426,7 @@ export class AuditLog {
     for (const k of IMPORT_OBJECTS) {
       const v = r[k];
       if (v === undefined) continue;
-      if (!isObj(v)) return undefined;
+      if (!isRecord(v)) return undefined;
       fields[k] = v;
     }
     if (r.body !== undefined) fields.body = r.body;
@@ -489,7 +489,7 @@ export class AuditLog {
     // Two days of room for time zones: a file is named by its local day.
     const from = q.since !== undefined && Number.isFinite(Date.parse(q.since)) ? new Date(Date.parse(q.since) - 2 * DAY_MS).toISOString().slice(0, 10) : undefined;
     // Parsing is most of the cost: a line without the connector's or the effect's own field text is not parsed.
-    const needs = [...(q.connector ? [`"connector":${JSON.stringify(q.connector)}`] : []), ...(q.effect ? [`"effect":${JSON.stringify(q.effect)}`] : [])];
+    const needs = [...(q.connector ? [`"connector":${JSON.stringify(q.connector)}`] : []), ...(q.effect ? [`"effect":${JSON.stringify(q.effect)}`] : []), ...(q.tool ? [`"tool":${JSON.stringify(q.tool)}`] : [])];
     for (const name of await this.dayFiles()) {
       if (out.length >= limit || (from !== undefined && name.slice(0, 10) < from)) break;
       // A day file is in write order, and records a PC uploaded come later than their time: newest first by ts.
@@ -506,6 +506,7 @@ export class AuditLog {
         }
         if (q.connector && rec.connector !== q.connector) continue;
         if (q.effect && rec.effect !== q.effect) continue;
+        if (q.tool && rec.tool !== q.tool) continue;
         if (q.since && rec.ts < q.since) continue;
         if (q.until && rec.ts > q.until) continue;
         day.push(rec);

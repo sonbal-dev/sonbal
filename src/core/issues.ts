@@ -36,6 +36,10 @@ export function categoryOf(cause: Cause | undefined, httpStatus?: number, tool?:
   if (typeof httpStatus === "number" && httpStatus >= 500) return "provider";
   const e = error ?? "";
   if (cause === "engine_failed" && tool === "browser_run" && AGENT_CODE.test(e)) return "usage";
+  // An agent-browser command the page did not let through (no such element, not visible, covered).
+  if (cause === "upstream_error" && tool === "browser") return "usage";
+  // The capture and the browser link are Sonbal's own, whatever the site.
+  if (cause === "unreachable" && tool === "browser_shot") return "sonbal";
   // The agent sent a browser to a page no extension may drive (chrome://, the Web Store).
   if (cause === "engine_failed" && /navigating to "(chrome|edge|about|chrome-extension):/.test(e)) return "usage";
   // The agent's own browser_tabs reset stopped a call it still had running.

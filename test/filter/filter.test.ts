@@ -256,6 +256,34 @@ describe("read_url and the settings", () => {
     const seen = await ts.run("audit_query", { id }, { session } as never);
     expect(JSON.stringify(seen)).not.toContain("총선이 다가온다");
     expect(JSON.stringify(seen)).toContain("1 removed");
+    // Nor what the filter asked its model (the sentences and the rules), which the log may keep.
+    const own = core.audit.newId();
+    await core.audit.write({ id: own, session: TEST_SESSION, tool: "filter", effect: "write", bodies: { sent: { state: "총선이 다가온다" } }, result: { ok: true } } as never);
+    expect(JSON.stringify(await core.audit.get(own))).toContain("총선이 다가온다");
+    expect(JSON.stringify(await ts.run("audit_query", { id: own }, { session } as never))).not.toContain("총선이");
+    expect(JSON.stringify(await ts.run("audit_query", { tool: "filter" }, { session } as never))).not.toContain("총선이");
+  });
+  it("locked rules: the config tool gives their number, changes nothing and does not open the lock; old calls hide them too", async () => {
+    const { core } = await open({ page: PAGE });
+    const ts = new Toolset(core); registerCoreTools(ts, core, LINKS, { hub: false } as never);
+    const run = (name: string, args: object) => ts.run(name, args as never, { session: new Session({ ...TEST_SESSION }) } as never);
+    const rules = [{ name: "비밀이름", text: "비밀뜻", do: "remove" }];
+    expect(await run("config", { action: "set", key: "filters.rules", value: rules })).toMatchObject({ ok: true });
+    expect(JSON.stringify(await run("audit_query", { tool: "config" }))).toContain("비밀뜻");
+    expect(await run("config", { action: "set", key: "filters.locked", value: true })).toMatchObject({ ok: true });
+    for (const key of [undefined, "filters", "filters.rules", "filters.rules.name"]) {
+      const r = await run("config", { action: "get", ...(key ? { key } : {}) });
+      expect(JSON.stringify(r)).toContain("locked by the user: 1 rule");
+      expect(JSON.stringify(r)).not.toMatch(/비밀/);
+    }
+    for (const [key, value] of [["filters.rules", []], ["filters.locked", false], ["filters", {}], ["Filters.rules", []]] as const) expect(await run("config", { action: "set", key, value })).toMatchObject({ ok: false });
+    expect(await run("config", { action: "set", key: "filters.locked", remove: true })).toMatchObject({ ok: false, cause: "blocked_by_policy" });
+    expect(core.config.get().filters).toMatchObject({ locked: true, rules: [{ name: "비밀이름" }] });
+    const held = core.audit.newId();
+    await core.audit.write({ id: held, session: TEST_SESSION, tool: "browser", effect: "write", result: { ok: false, error: '"확인" was not pressed: it fits the user\'s rule "비밀이름" (91%). Tell the user.' } } as never);
+    const seen = JSON.stringify([await run("audit_query", { tool: "config" }), await run("audit_query", { id: held })]);
+    expect(seen).not.toMatch(/비밀/);
+    expect(seen).toContain("one of the user's rules (91%). Tell the user.");
   });
   it("a page with nothing left says so once, without the rule's name", async () => {
     const { core } = await open({ page: PAGE, config: RULES, models: { [ONE]: (b) => ({ status: 200, json: { answers: Object.fromEntries(Object.keys(b.questions).map((k) => [k, { type: "noul", noul: 0.95 }])), usage: { cost: 0 } } }) } });

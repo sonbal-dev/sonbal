@@ -601,6 +601,41 @@ describe("Reader: a page its scripts fill in after the load", () => {
     expect(t).toBeGreaterThanOrEqual(600);   // 4 windows, 150 ms apart
   });
 
+  it("a page that filled in only after it was scrolled through is scrolled through once more", async () => {
+    const long = HTML.replace("</body>", `<p>${"A part put in by the page's scripts. ".repeat(80)}</p></body>`);
+    b.web.set(PAGE, { html: "<p>tiny</p>", title: "A" });
+    read("r1");
+    const scrolls = () => b.chrome.scripting.executeScript.mock.calls.filter((c) => (c[0] as { func?: { name: string } }).func?.name === "scrollThrough").length;
+    await runUntil(() => scrolls() === 1);
+    await vi.advanceTimersByTimeAsync(1_500);
+    b.web.set(PAGE, { html: long, title: "A", scrollSteps: 2 });
+    await runUntil(answered("r1"));
+    expect(scrolls()).toBe(2);
+    expect(answerOf("r1")).toMatchObject({ ok: true, result: { html: long } });
+  });
+
+  it("a large frame that is still empty is waited for, and read once it has its text", async () => {
+    const F = "https://tool.example.net/view";
+    const text = `<body>The tool's own text, which came after the page around it was done.</body>`;
+    b.web.set(PAGE, { html: HTML, title: "A", largeFrames: 1, frames: [{ url: F, html: "<body></body>" }] });
+    read("r1");
+    const probes = () => b.chrome.scripting.executeScript.mock.calls.filter((c) => (c[0] as { func?: { name: string } }).func?.name === "frameProbe").length;
+    await runUntil(() => probes() === 2);
+    b.web.set(PAGE, { html: HTML, title: "A", largeFrames: 1, frames: [{ url: F, html: text }] });
+    await runUntil(answered("r1"));
+    expect(answerOf("r1")).toMatchObject({ ok: true, result: { frames: [{ url: F, html: text }] } });
+    expect(probes()).toBeLessThanOrEqual(4);
+  });
+
+  it("a large frame that stays empty holds the answer 5 s at most", async () => {
+    b.web.set(PAGE, { html: HTML, title: "A", largeFrames: 1, frames: [] });
+    read("r1");
+    const t = await runUntil(answered("r1"));
+    expect(t).toBeGreaterThanOrEqual(5_000);
+    expect(t).toBeLessThan(7_000);
+    expect(answerOf("r1")).toMatchObject({ ok: true });
+  });
+
   it("a page that stays thin is answered after the 8 s wait, as it is", async () => {
     b.web.set(PAGE, { html: "<p>tiny</p>", loadMs: 100 });
     read("r1");
@@ -1170,17 +1205,17 @@ describe("Reader: ends", () => {
     expect(b.chrome.tabs.create.mock.calls.length).toBe(2);   // r1's and r3's, none for r2
   });
 
-  it("the read's deadline (timeout_ms + extra_ms + 30 s + 8 s + 2 s + 5 s) ends a read that hangs, and closes its tab", async () => {
+  it("the read's deadline (timeout_ms + extra_ms + 30 s + 15 s + 2 s + 5 s) ends a read that hangs, and closes its tab", async () => {
     const PDF = "https://docs.example.com/slow.pdf";
     b.web.set(PDF, { contentType: "application/pdf", body: "x" });
     vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(() => {}));
     read("r1", { url: PDF, timeout_ms: 5_000, wait: { until: "load", extra_ms: 1_000 } });
     const t = await runUntil(answered("r1"), 200_000);
-    expect(t).toBeGreaterThanOrEqual(51_000);
-    expect(t).toBeLessThan(51_200);
+    expect(t).toBeGreaterThanOrEqual(58_000);
+    expect(t).toBeLessThan(58_200);
     expect(answerOf("r1")).toEqual({
       id: "r1", ok: false,
-      error: { cause: "unreachable", message: expect.stringMatching(/^the read did not finish within 51 s; stages: nav 0 s, load /), stages: expect.any(Array) },
+      error: { cause: "unreachable", message: expect.stringMatching(/^the read did not finish within 58 s; stages: nav 0 s, load /), stages: expect.any(Array) },
     });
     expect(workTabs()).toHaveLength(0);
   });
@@ -1234,6 +1269,26 @@ describe("Reader: fixes for the measured causes (W6 task 18)", () => {
     expect(t).toBeGreaterThanOrEqual(9_000);
     expect(t).toBeLessThan(13_000);   // dcl + 10 s, not the 60 s navigation limit
     expect(answerOf("r1")).toMatchObject({ ok: true, result: { html: HTML } });
+  });
+
+  it("a page whose text is there and stays the same is read before a load event that never comes; one that asks for the load waits", async () => {
+    const full = HTML.replace("</body>", `<p>${"A sentence of the article. ".repeat(150)}</p></body>`);
+    b.web.set(PAGE, { html: full, dclMs: 100, loadMs: 600_000 });
+    read("r1", { timeout_ms: 60_000 });
+    expect(await runUntil(answered("r1"))).toBeLessThan(4_000);
+    expect(answerOf("r1")).toMatchObject({ ok: true, result: { html: full } });
+    read("r2", { timeout_ms: 60_000, wait: { until: "load" } });
+    expect(await runUntil(answered("r2"))).toBeGreaterThanOrEqual(9_000);
+  });
+
+  it("text that is still growing before the load is waited for", async () => {
+    const part = (n: number) => HTML.replace("</body>", `<p>${"A sentence of the article. ".repeat(n)}</p></body>`);
+    b.web.set(PAGE, { html: part(150), dclMs: 100, loadMs: 600_000 });
+    read("r1", { timeout_ms: 60_000 });
+    await vi.advanceTimersByTimeAsync(1_200);
+    b.web.set(PAGE, { html: part(300), dclMs: 100, loadMs: 600_000 });
+    await runUntil(answered("r1"));
+    expect(answerOf("r1")).toMatchObject({ ok: true, result: { html: part(300) } });
   });
 
   it("a static refusal page is judged a block page at once, without the 30 s bot-check wait", async () => {

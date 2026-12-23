@@ -40,7 +40,7 @@ describe.skipIf(!findBrowser())("LocalRenderer with the installed browser (2)", 
     const s = await site();
     const t0 = Date.now();
     const r = await renderer.render(req(`${s.base}/slow-frame`, { wait: { until: "domcontentloaded" } }));
-    expect(Date.now() - t0).toBeLessThan(12_000);
+    expect(Date.now() - t0).toBeLessThan(14_000);   // the empty page is waited for (8 s), then its frames (3 s)
     expect(r.frames?.map((f) => f.url)).toEqual([`${s.base}/frame-a`]);   // the unanswered frame has no address yet, so it is left out
     expect(r.frames?.some((f) => f.html.includes("FRAME A TEXT"))).toBe(true);
   }, 60_000);

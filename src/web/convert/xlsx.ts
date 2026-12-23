@@ -1,5 +1,5 @@
 // XLSX reader: sheet names from the workbook, strings from sharedStrings, number formats from styles,
-// cells of each sheet as a table. Sheets are cut after MAX_ROWS rows before any DOM is built.
+// cells of each sheet as a table. Sheets are cut after MAX_ROWS rows and MAX_CELLS cells before any DOM is built.
 // Sheet XML is scanned with a regex, never parsed whole into a DOM, so a sheet is not held to the per-entry cap: a sheet
 // up to SHEET_WHOLE_BYTES is inflated whole (exact row count, merged cells), a bigger one only as far as its first rows.
 import { SonbalError } from "../../core/types.js";
@@ -7,7 +7,13 @@ import { markdownTable } from "./table.js";
 import { centralDirectory, childElements, inflateHead, local, MAX_INFLATED_BYTES, parseXml, xmlAttr, readZip, type CentralEntry, type XmlEl } from "./zip.js";
 import type { Converted } from "./index.js";
 
-const MAX_ROWS = 200;
+/** Rows of a sheet that are shown: the answer comes in parts, so a long table can be read to its end. */
+const MAX_ROWS = 5_000;
+/** Cells shown of a workbook in all; a sheet that comes after they are used up still shows its first MIN_ROWS rows. */
+const MAX_CELLS = 200_000;
+const MIN_ROWS = 200;
+/** With more rows than this in one sheet the sheets are named with their rows: the next one starts far down. */
+const LONG_ROWS = 200;
 const MAX_COLS = 500;
 const MB = 1048576;
 /** A sheet whose XML is up to this size is inflated whole. */
@@ -107,6 +113,7 @@ const HAS_VALUE = /<(?:[\w.-]+:)?(?:v|is)[\s>]/;
 const MERGE = /<(?:[\w.-]+:)?mergeCell\b[^>]*?\bref="([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?"/g;
 
 const DIMENSION = /<(?:[\w.-]+:)?dimension\b[^>]*?\bref="[A-Z]+(\d+)(?::[A-Z]+(\d+))?"/;
+const CELL = /<(?:[\w.-]+:)?c[\s>]/g;
 const SHEET_DATA = /<(?:[\w.-]+:)?sheetData[\s>/]/;
 
 /** The first MAX_ROWS non-empty rows as XML text plus the count of non-empty rows, scanned without a DOM. */
@@ -183,7 +190,7 @@ function headNote(name: string, s: SheetRows): string {
   const size = Number.isFinite(h.declaredBytes) ? `${Math.round(h.declaredBytes / MB)} MB of XML` : "XML";
   const read = h.capped ? `only the first ${SHEET_HEAD_BYTES / MB} MB of its ${size} was read` : `only the start of its ${size} was read`;
   const about = h.dimensionRows !== undefined ? `about ${thousands(h.dimensionRows)} rows in total (from the sheet's dimension), ` : "";
-  return `${name}: ${about}first ${s.rows.length} rows shown; ${read}${about ? "" : ", so the number of rows is not known"}`;
+  return `${name}: ${about}first ${s.rows.length} rows shown; ${read}${about ? "" : ", so the number of rows is not known"} (save_original keeps the whole file)`;
 }
 
 interface Styles { kinds: Kind[] }
@@ -236,6 +243,8 @@ export function xlsxToMarkdown(bytes: Uint8Array): Converted {
   const out: string[] = [];
   const notes: string[] = [];
   const charts: string[] = [];
+  const shown: Array<[name: string, rows: number]> = [];
+  let cellsLeft = MAX_CELLS;
   const sheetList = childElements(workbook).find((e) => local(e) === "sheets");
   childElements(sheetList ?? workbook).filter((e) => local(e) === "sheet").forEach((s, i) => {
     const name = xmlAttr(s, "name") ?? `Sheet${i + 1}`;
@@ -261,7 +270,15 @@ export function xlsxToMarkdown(bytes: Uint8Array): Converted {
       return;
     }
     budget -= sheet.used;
-    const { rows: rowXml, total, xml } = sheet;
+    const { total, xml } = sheet;
+    let fit = 0;
+    for (; fit < sheet.rows.length; fit++) {
+      const n = sheet.rows[fit]!.match(CELL)?.length ?? 0;
+      if (n > cellsLeft && fit >= MIN_ROWS) break;
+      cellsLeft = Math.max(0, cellsLeft - n);
+    }
+    const rowXml = sheet.rows = sheet.rows.slice(0, fit);
+    shown.push([name, fit]);
     const doc = parseXml(`<sheet>${rowXml.join("")}</sheet>`).documentElement!;
     const grid: string[][] = [];
     let colsCut = false;
@@ -309,10 +326,12 @@ export function xlsxToMarkdown(bytes: Uint8Array): Converted {
 
     if (colsCut) notes.push(`${name}: columns beyond ${MAX_COLS} not shown`);
     if (sheet.head) notes.push(headNote(name, sheet));
-    else if (total !== undefined && total > MAX_ROWS) notes.push(`${name}: ${total} rows in total, first ${MAX_ROWS} shown`);
-    out.push(`## ${name}${grid.length ? `\n\n${markdownTable(grid)}` : ""}`);
+    else if (total !== undefined && total > fit) notes.push(`${name}: ${total} rows in total, first ${fit} shown (save_original keeps the whole file)`);
+    const table = markdownTable(grid);
+    out.push(`## ${name}${table !== "" ? `\n\n${table}` : ""}`);
   });
   if (charts.length > 0) notes.push(`${charts.length === 1 ? "chart sheet" : `${charts.length} chart sheets`} skipped: ${charts.join(", ")}`);
+  if (shown.length > 1 && shown.some(([, n]) => n > LONG_ROWS)) notes.push(`sheets, in this order: ${shown.map(([name, n]) => `${name} (${n} row${n === 1 ? "" : "s"})`).join(", ")}`);
   return { markdown: out.join("\n\n"), notes };
 }
 

@@ -15,6 +15,7 @@ import type { Session } from "../session.js";
 import { budgetFor } from "./budget.js";
 import { CallStore, PERSIST_MS, type PersistedCall } from "./store.js";
 import type { KvStore } from "../../core/kv.js";
+import { errorText } from "../../core/util.js";
 
 /** How often a running call repeats its last step as a progress notification. */
 export const PROGRESS_EVERY_MS = 5_000;
@@ -84,7 +85,6 @@ export const clientKey = (s: SessionInfo): string => `${s.route}|${s.client}`;
 const OWN_FIELDS = new Set(["ok", "cause", "call_id", "tool", "started_at", "step", "hints", "error", "next_steps"]);
 
 const textOf = (r: CallToolResult): string => r.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const textResult = (text: string): CallToolResult => ({ content: [{ type: "text", text }] });
 
 /** JSON with object keys sorted, so the same arguments always give the same text. */

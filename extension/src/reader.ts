@@ -7,8 +7,9 @@
 // navigation is checked again. Only the work tabs' own downloads are taken: the user's downloads are not touched.
 import { BRAND } from "../../src/brand.js";
 import { isBotCheckText, isStaticDenyText } from "../../src/web/bot-check.js";
+import { FRAME_MIN, frameProbe, waitForFrames, type FrameState } from "../../src/web/frame-wait.js";
 import { scrollThrough } from "../../src/web/page-scroll.js";
-import { AFTER_LOAD_MS, SCROLL_STEP_MS, SCROLL_STEPS, waitForText } from "../../src/web/thin-page.js";
+import { AFTER_LOAD_MS, SCROLL_STEP_MS, SCROLL_STEPS, THIN_WAIT_MS, grewSince, textSettled, waitForText } from "../../src/web/thin-page.js";
 import {
   CHUNK_MAX_BYTES, DANGER, INLINE_ANSWER_MAX_BYTES, isDialogToken, isExcludedHost, PASS_ADVICE, PASS_WHY, type Answer, type FileHeader, type HtmlChunks, type ReadReq,
 } from "../../src/web/extension/wire.js";
@@ -508,6 +509,7 @@ export class Reader {
    * only the extension's own tabs are closed and the window is left to the user.
    */
   async closeWindow(): Promise<void> {
+    await this.restoring;   // a work window of before the service worker slept
     const id = this.windowId;
     if (id === undefined) return;
     const reading = new Set(this.byTab.keys());
@@ -648,16 +650,26 @@ export class Reader {
     // clear). The frames are read again only when the page was.
     if (challenge !== "unresolved") {
       const noDownload = (): boolean => job.download !== undefined;
-      job.stages.begin("scroll");
-      const scrolled = await job.race(chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, injectImmediately: true, func: scrollThrough, args: [{ steps: SCROLL_STEPS, stepMs: SCROLL_STEP_MS }] })
-        .then((r) => Number(r?.[0]?.result ?? 0) || 0).catch(() => 0));
+      let read = false, now = doc.main!;
+      for (let pass = 0; pass < 2; pass++) {
+        job.stages.begin("scroll");
+        const scrolled = await job.race(chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, injectImmediately: true, func: scrollThrough, args: [{ steps: SCROLL_STEPS, stepMs: SCROLL_STEP_MS }] })
+          .then((r) => Number(r?.[0]?.result ?? 0) || 0).catch(() => 0));
+        if (job.download) return this.takeDownload(job);
+        const first = scrolled > 0 ? (await this.snapshotMain(job)) ?? now : now;
+        job.stages.begin("wait_text");
+        const { waited, snap: last } = await waitForText(first, () => this.snapshotMain(job), async (ms) => { await job.until(noDownload, ms); }, { stop: noDownload, ...(pass > 0 ? { waitMs: THIN_WAIT_MS } : {}) });
+        job.stages.chars(last.text.length);
+        if (job.download) return this.takeDownload(job);
+        if (waited || scrolled > 0) read = true;
+        now = last;
+        if (!grewSince(first, last)) break;
+      }
+      const ask = (): Promise<Array<FrameState | undefined>> => job.race(this.bounded(chrome.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true, func: frameProbe, args: [FRAME_MIN] }), FRAME_CONTENT_MS))
+        .then((r) => (typeof r === "symbol" ? [] : r.map((x) => x.result as FrameState | undefined)));
+      if (await waitForFrames(ask, async (ms) => { await job.until(noDownload, ms); }, noDownload)) read = true;
       if (job.download) return this.takeDownload(job);
-      const first = scrolled > 0 ? (await this.snapshotMain(job)) ?? doc.main! : doc.main!;
-      job.stages.begin("wait_text");
-      const { waited, snap: last } = await waitForText(first, () => this.snapshotMain(job), async (ms) => { await job.until(noDownload, ms); }, { stop: noDownload });
-      job.stages.chars(last.text.length);
-      if (job.download) return this.takeDownload(job);
-      if (waited || scrolled > 0) {
+      if (read) {
         job.stages.begin("collect");
         doc = await this.snapshotAll(job);
         if (doc.main === undefined || !isHtmlType(doc.main.contentType)) return this.fileOfTab(job, doc.main);
@@ -723,7 +735,14 @@ export class Reader {
       // A page whose load never fires (a request that never ends) is read LOAD_GRACE_MS after DOMContentLoaded.
       await job.until(() => over() || (grace && job.dcl), Math.max(0, end() - Date.now()));
       if (grace && job.dcl && !over() && job.dclAt !== undefined) {
-        await job.until(over, Math.max(0, Math.min(end(), job.dclAt + LOAD_GRACE_MS) - Date.now()));
+        const graceEnd = Math.min(end(), job.dclAt + LOAD_GRACE_MS);
+        const left = (): number => Math.max(0, graceEnd - Date.now());
+        // A read that asks for no wait of its own goes on as soon as the page's text is there.
+        if (job.req.wait === undefined) {
+          await textSettled(() => this.snapshotMain(job), async (ms) => { await job.until(over, Math.min(ms, left())); }, () => over() || left() === 0);
+        } else {
+          await job.until(over, left());
+        }
         if (!over() && job.navigations === nav) return;   // the document it has
       }
       // A block being told apart, or a warning being passed: onBlocked and onCertWarning end the read or let it go on

@@ -21,6 +21,7 @@ import { openSiteEntry, type SiteEntryOpener } from "../mcp/tools/secret-request
 import type { AdminLinks } from "../mcp/tools/common.js";
 import { settleCall, type Toolset } from "../mcp/toolset.js";
 import type { JobHandler } from "./handlers.js";
+import { isRecord } from "../core/util.js";
 
 /** The prefix of the PC-side session's client key, so a PC-local session named like the hub's never shares its tabs. */
 export const HUB_KEY_PREFIX = "hub:";
@@ -37,7 +38,6 @@ export interface BrowserJobDeps {
 }
 
 const bad = (message: string): SonbalError => new SonbalError("bad_request", message);
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A call handle for a call nobody tracks: it offers a line wait of `waitMs` and never answers `still_running` (the hub does). */
 function untracked(waitMs: number, limitMs: number): CallHandle {

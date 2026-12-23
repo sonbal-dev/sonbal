@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DNS_TEXT, globalFetch } from "../../src/core/http.js";
 import { SonbalError, type FetchLike, type SessionInfo } from "../../src/core/types.js";
 import { isPcSideAddress } from "../../src/web/pc-address.js";
-import { CONVERTER_FAILED_ADVICE, emptyCauses, IMAGES_NO_TEXT, KEEP_FILE_ADVICE, NO_TEXT, PC_SIDE_REFUSAL, readUrl, shortTextNote, type ReadArgs } from "../../src/web/read.js";
+import { CONVERTER_FAILED_ADVICE, emptyCauses, IMAGES_NO_TEXT, KEEP_FILE_ADVICE, NO_TEXT, noticeOnly, PC_SIDE_REFUSAL, readUrl, shortTextNote, type ReadArgs } from "../../src/web/read.js";
 import { HWPJS } from "../../src/core/modules.js";
 import { CONVERT_TIMEOUT_ADVICE } from "../../src/web/convert/index.js";
 import { webFailure } from "../../src/mcp/tools/read-url.js";
@@ -48,8 +48,11 @@ const routes: Record<string, Handler> = {
   "/hostile": send(200, { "content-type": "application/pdf", "content-disposition": 'attachment; filename="..\\\\..\\\\CON"' }, PDF),
   "/dots": send(200, { "content-type": "application/pdf", "content-disposition": 'attachment; filename=".."' }, PDF),
   "/blob": send(200, { "content-type": "application/octet-stream" }, Buffer.from([0, 1, 2, 3, 0, 255, 254, 0])),
+  "/old.xls": send(200, { "content-type": "application/octet-stream" }, Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0])),
   "/notes.txt": send(200, { "content-type": "text/plain" }, "line 1\r\n\r\n\r\n\r\nline 2\n"),
   "/busy": send(429, { "content-type": "text/plain", "retry-after": "30" }, "Too many requests"),
+  "/moment": (q, s) => { const first = !hits.includes("moment"); hits.push("moment"); (first ? send(429, { "content-type": "text/plain", "retry-after": "1" }, "Slow down") : send(200, { "content-type": "text/html; charset=utf-8" }, ARTICLE))(q, s); },
+  "/moments": send(429, { "content-type": "text/plain", "retry-after": "1" }, "Slow down"),
   "/down": send(503, { "content-type": "text/plain", "retry-after": "120" }, "Maintenance"),
   "/broken": send(503, { "content-type": "text/plain" }, "Broken"),
   "/oops": send(500, { "content-type": "text/html" }, "<html><body><h1>Server Error</h1></body></html>"),
@@ -60,8 +63,10 @@ const routes: Record<string, Handler> = {
   "/rows.xlsx": send(200, { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, zipSync({
     "xl/workbook.xml": strToU8('<workbook xmlns:r="r"><sheets><sheet name="Big" sheetId="1" r:id="rId1"/></sheets></workbook>'),
     "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
-    "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${Array.from({ length: 250 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i + 1}</v></c></row>`).join("")}</sheetData></worksheet>`),
+    "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${Array.from({ length: 5250 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i + 1}</v></c></row>`).join("")}</sheetData></worksheet>`),
   })),
+  "/notice": send(200, { "content-type": "text/html; charset=utf-8" }, "<!DOCTYPE html><html><head><title>안내</title><script language='javascript'>\r\nalert('유효하지 않은 요청입니다.\\n다시 확인하세요');\r\nhistory.back();\r\n</script></head></html>"),
+  "/waiting": send(200, { "content-type": "text/html; charset=utf-8" }, "<html><head><title>Waitingroom</title></head><body><h2>서비스 접속 대기 중입니다.</h2><p>지금은 사용자가 많아 접속이 지연되고 있습니다.</p></body></html>"),
   "/refresh": send(200, { "content-type": "text/html" }, '<html><head><meta http-equiv="Refresh" content="0; URL=\'/article\'"></head><body><p>Redirecting...</p></body></html>'),
   "/refresh-loop": send(200, { "content-type": "text/html" }, '<html><head><meta http-equiv="refresh" content="1;url=/refresh-loop2"></head><body>One</body></html>'),
   "/refresh-loop2": send(200, { "content-type": "text/html" }, '<html><head><meta http-equiv="refresh" content="0;url=/refresh-loop"></head><body>Two</body></html>'),
@@ -319,6 +324,12 @@ browser:
     const e = await failure(readUrl(core, args("http://nx.example.test/a"), TEST_SESSION));
     expect(e).toMatchObject({ cause: "unreachable", message: `nx.example.test: ${DNS_TEXT}`, extra: { net: { kind: "dns", code: "ENOENT" } } });
     expect(e.extra.steps).toEqual([{ step: "fetch", via: "direct", ok: false, cause: "unreachable", detail: e.message, code: "ENOENT" }]);
+    // A message box and a step back is the site's answer, said in its own words; a waiting page is no content.
+    const notice = await failure(readUrl(core, args(`${base}/notice`), TEST_SESSION));
+    expect(notice).toMatchObject({ cause: "upstream_error", message: 'the site answered with a notice and no page: "유효하지 않은 요청입니다. 다시 확인하세요"' });
+    expect(await failure(readUrl(core, args(`${base}/waiting`, { render: "never" }), TEST_SESSION))).toMatchObject({ cause: "upstream_error", extra: { retry_in_s: 120 } });
+    expect(noticeOnly("<script>alert('로그인이 필요합니다.');history.back();</script>")).toBeUndefined();
+    expect(noticeOnly("<script>alert('ok');location.href='/a'</script>")).toBeUndefined();
     const oops = await failure(readUrl(core, args(`${base}/oops`), TEST_SESSION));
     expect(oops).toMatchObject({ cause: "upstream_error", message: "the site answered 500: Server Error", extra: { http_status: 500 } });
     expect(oops.extra.steps).toHaveLength(1);
@@ -334,6 +345,7 @@ browser:
       expect(e.message).toMatch(message);
     };
     await bad(args("ftp://example.com/x"), /only http and https/);
+    for (const local of ["C:\\Users\\me\\a.xlsx", "file:///C:/a.xlsx"]) await bad(args(local), /reads web addresses, not files on this computer/);
     await bad(args("not a url"), /not a valid address/);
     await bad(args("https://user:pw@example.com/"), /user name or password/);
     await bad(args("https://example.com/" + "a".repeat(4096)), /longer than 4096 characters/);
@@ -360,6 +372,7 @@ browser:
     const e = await failure(readUrl(core, args(`${base}/blob`), TEST_SESSION));
     expect(e).toMatchObject({ cause: "bad_request", message: "this file type cannot be read as text (application/octet-stream, 8 bytes)" });
     expect(e.extra.steps).toContainEqual({ step: "convert", via: "binary", ok: false, cause: "bad_request", detail: e.message });
+    expect((await failure(readUrl(core, args(`${base}/old.xls`), TEST_SESSION))).message).toMatch(/^this is an old Office file \(\.xls, 12 bytes\), .*\.xlsx, \.csv/);
     const kept = await readUrl(core, args(`${base}/blob`, { save_original: true }), TEST_SESSION);
     expect(kept.original).toMatchObject({ name: "blob", mime: "application/octet-stream" });
     expect(kept.markdown).toBe("> Note: this file type cannot be read as text (application/octet-stream, 8 bytes); the original file is kept for saving.");
@@ -370,8 +383,8 @@ browser:
     const core = await testCore({ fetch: siteFetch });
     const x = await readUrl(core, args(`${base}/rows.xlsx`), TEST_SESSION);
     expect(x.format).toBe("xlsx");
-    expect(x.notes).toEqual(["Big: 250 rows in total, first 200 shown"]);
-    expect(x.markdown.startsWith("> Note: Big: 250 rows in total, first 200 shown.\n\n## Big\n\n")).toBe(true);
+    expect(x.notes).toEqual(["Big: 5250 rows in total, first 5000 shown (save_original keeps the whole file)"]);
+    expect(x.markdown.startsWith("> Note: Big: 5250 rows in total, first 5000 shown (save_original keeps the whole file).\n\n## Big\n\n")).toBe(true);
     const j = await readUrl(core, args(`${base}/bad.json`), TEST_SESSION);
     expect(j.markdown).toBe("> Note: the answer is not valid JSON; shown as text.\n\n{not json");
     await core.close();
@@ -629,6 +642,12 @@ render: never
     expect(busy).toMatchObject({ cause: "rate_limited", message: "the site answered 429: Too many requests; it asks to wait 30 s" });
     expect(busy.extra).toMatchObject({ retry_in_s: 30, http_status: 429 });
     expect(busy.extra.steps).toEqual([{ step: "fetch", via: "direct", ok: false, cause: "rate_limited", detail: "429: Too many requests", code: "429" }]);
+    // A wait of a few seconds that the site asks for is waited out, once.
+    const moment = await readUrl(core, args(`${base}/moment`), TEST_SESSION);
+    expect(moment.steps.map((x) => [x.step, x.ok])).toEqual([["fetch", false], ["fetch", true], ["convert", true]]);
+    const moments = await failure(readUrl(core, args(`${base}/moments`), TEST_SESSION));
+    expect(moments).toMatchObject({ cause: "rate_limited", extra: { retry_in_s: 1 } });
+    expect(moments.extra.steps).toHaveLength(2);
     const down = await failure(readUrl(core, args(`${base}/down`), TEST_SESSION));
     expect(down).toMatchObject({ cause: "rate_limited", extra: { retry_in_s: 120, http_status: 503 } });
     const broken = await failure(readUrl(core, args(`${base}/broken`), TEST_SESSION));

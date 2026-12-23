@@ -9,6 +9,7 @@ import { num } from "./annotate.js";
 import { wildcard } from "./effects.js";
 import { putAt } from "./envelope.js";
 import { SonbalError, type CallerRequest, type Envelope, type QueryPairs } from "./types.js";
+import { isRecord } from "./util.js";
 
 export const MAX_PAGES_DEFAULT = 50;
 export const MAX_PAGES_LIMIT = 500;
@@ -31,8 +32,6 @@ export interface PagesInfo {
   audit_ids: string[];
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
 const itemsPath = (items: string): string[] => (items === "." ? [] : items.split("."));
 
 /**
@@ -45,12 +44,12 @@ function rowsAt(data: unknown, path: string[]): unknown[] | undefined {
   let cur = data;
   for (let i = 0; i < path.length; i++) {
     const k = path[i]!;
-    if (!isObj(cur) || !Object.hasOwn(cur, k)) return undefined;
+    if (!isRecord(cur) || !Object.hasOwn(cur, k)) return undefined;
     cur = cur[k];
     if (cur === "" || cur === null) return i >= path.length - 2 ? [] : undefined;
   }
   if (Array.isArray(cur)) return cur;
-  if (isObj(cur)) return [cur];
+  if (isRecord(cur)) return [cur];
   return undefined;
 }
 

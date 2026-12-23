@@ -44,6 +44,7 @@ limits:
 errors:
   - { when: { contains: "<returnReasonCode>" }, message: "data.go.kr error (XML OpenAPI_ServiceResponse; returnReasonCode and returnAuthMsg are in data)" }
   - { when: { exists: OpenAPI_ServiceResponse.cmmMsgHeader }, message: "data.go.kr {{OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode}}: {{OpenAPI_ServiceResponse.cmmMsgHeader.returnAuthMsg}} ({{OpenAPI_ServiceResponse.cmmMsgHeader.errMsg}})" }
+  - { when: { eq: { response.header.resultCode: "03" } }, no_data: true, message: "data.go.kr {{response.header.resultCode}}: {{response.header.resultMsg}}" }
   - { when: { exists: response.header.resultCode, not_in: { response.header.resultCode: ["00", "0", "000", "0000"] } }, message: "data.go.kr {{response.header.resultCode}}: {{response.header.resultMsg}}" }
 # Gateway services page with pageNo and numOfRows; the JSON answer has response.body.{numOfRows, pageNo, totalCount, items.item}.
 # data.go.kr/data/15094808/openapi.do request table and Swagger model getStockPriceInfo_V2_response (checked 2026-11-18).
@@ -57,41 +58,42 @@ tools:
   - name: stock_price
     description: "Daily prices of KRX-listed stocks from 금융위원회_주식시세정보; kind Securities = beneficiary certificates (수익증권), PreemptiveRightSecurities = warrants (신주인수권증권), PreemptiveRightCertificate = subscription rights (신주인수권증서) (response.body.items.item, a list, or an object when one row; totalCount in response.body; fields: basDt, srtnCd, isinCd, itmsNm, mrktCtg, clpr close, vs change, fltRt %, mkp open, hipr, lopr, trqu volume, trPrc value, lstgStCnt shares, mrktTotAmt market cap). Data appears one business day later. The service must be approved for the key."
     input:
-      kind: { type: string, default: Stock, enum: [Stock, Securities, PreemptiveRightSecurities, PreemptiveRightCertificate] }
+      kind: { type: string, default: Stock, enum: [Stock, Securities, PreemptiveRightSecurities, PreemptiveRightCertificate], description: "Stock: ordinary shares (leave it so). The other three are special securities, explained in the description." }
       code: { type: string, description: "Short stock code (likeSrtnCd, prefix match), e.g. 005930" }
       name: { type: string, description: "Exact issue name (itmsNm), e.g. 삼성전자" }
-      date: { type: string, description: "basDt, YYYYMMDD (one day)" }
-      start: { type: string, description: "beginBasDt, YYYYMMDD (inclusive)" }
-      end: { type: string, description: "endBasDt, YYYYMMDD (exclusive)" }
+      date: { type: string, pattern: '^\d{8}$', description: "basDt, YYYYMMDD (one day)" }
+      start: { type: string, pattern: '^\d{8}$', description: "beginBasDt, YYYYMMDD (inclusive)" }
+      end: { type: string, pattern: '^\d{8}$', description: "endBasDt, YYYYMMDD (exclusive)" }
       rows: { type: integer, default: 100, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
       path: "/1160100/GetStockSecuritiesInfoService_V2/get{{kind}}PriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", itmsNm: "{{name}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+    result: { won: [mrktTotAmt, trPrc] }
   - name: index_price
     description: "Daily KRX index values from 금융위원회_지수시세정보 (Stock: KOSPI/KOSDAQ/KRX series, idxNm, idxCsf family, clpr, vs, fltRt, mkp, hipr, lopr, trqu, trPrc, lstgMrktTotAmt; Bond: bond indices with total-return, zero-reinvest, market-price indices, duration, convexity, ytm; DerivationProduct: derivative indices). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
     input:
       kind: { type: string, default: Stock, enum: [Stock, Bond, DerivationProduct], description: "Stock (주가지수), Bond (채권지수), DerivationProduct (파생상품지수)" }
       index: { type: string, description: "Exact index name (idxNm), e.g. 코스피, 코스닥, 코스피 200" }
       index_like: { type: string, description: "Part of the index name (likeIdxNm)" }
-      date: { type: string, description: "basDt, YYYYMMDD (one day)" }
-      start: { type: string, description: "beginBasDt, YYYYMMDD (inclusive)" }
-      end: { type: string, description: "endBasDt, YYYYMMDD (exclusive)" }
+      date: { type: string, pattern: '^\d{8}$', description: "basDt, YYYYMMDD (one day)" }
+      start: { type: string, pattern: '^\d{8}$', description: "beginBasDt, YYYYMMDD (inclusive)" }
+      end: { type: string, pattern: '^\d{8}$', description: "endBasDt, YYYYMMDD (exclusive)" }
       rows: { type: integer, default: 100, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
       path: "/1160100/GetMarketIndexInfoService_V2/get{{kind}}MarketIndex_V2"
       params: { resultType: json, idxNm: "{{index}}", likeIdxNm: "{{index_like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: listed_items
-    description: "KRX listed issue basics from 금융위원회_KRX상장종목정보 (basDt, srtnCd, isinCd, mrktCtg KOSPI/KOSDAQ/KONEX, itmsNm, crno corporate number, corpNm). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
+    description: "Listing dates (상장일, how many were newly listed) are not here: read_url(\"https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&marketType=kosdaqMkt\") (KOSPI: marketType=stockMkt) has every listed company with its 상장일, the newest first; names with 스팩 are shells for a merger, which most counts leave out. KRX listed issue basics from 금융위원회_KRX상장종목정보 (basDt, srtnCd, isinCd, mrktCtg KOSPI/KOSDAQ/KONEX, itmsNm, crno corporate number, corpNm). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
     input:
       code: { type: string, description: "Short code (likeSrtnCd, prefix match)" }
       isin: { type: string, description: "ISIN (isinCd)" }
       name: { type: string, description: "Exact issue name (itmsNm)" }
       like: { type: string, description: "Part of the issue name (likeItmsNm)" }
-      date: { type: string, description: "basDt, YYYYMMDD (one day)" }
-      start: { type: string, description: "beginBasDt, YYYYMMDD (inclusive)" }
-      end: { type: string, description: "endBasDt, YYYYMMDD (exclusive)" }
+      date: { type: string, pattern: '^\d{8}$', description: "basDt, YYYYMMDD (one day)" }
+      start: { type: string, pattern: '^\d{8}$', description: "beginBasDt, YYYYMMDD (inclusive)" }
+      end: { type: string, pattern: '^\d{8}$', description: "endBasDt, YYYYMMDD (exclusive)" }
       rows: { type: integer, default: 100, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
@@ -105,14 +107,15 @@ tools:
       isin: { type: string, description: "ISIN (isinCd)" }
       name: { type: string, description: "Exact issue name (itmsNm)" }
       like: { type: string, description: "Part of the issue name (likeItmsNm)" }
-      date: { type: string, description: "basDt, YYYYMMDD (one day)" }
-      start: { type: string, description: "beginBasDt, YYYYMMDD (inclusive)" }
-      end: { type: string, description: "endBasDt, YYYYMMDD (exclusive)" }
+      date: { type: string, pattern: '^\d{8}$', description: "basDt, YYYYMMDD (one day)" }
+      start: { type: string, pattern: '^\d{8}$', description: "beginBasDt, YYYYMMDD (inclusive)" }
+      end: { type: string, pattern: '^\d{8}$', description: "endBasDt, YYYYMMDD (exclusive)" }
       rows: { type: integer, default: 100, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
       path: "/1160100/GetSecuritiesProductInfoService_V2/get{{kind}}PriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", isinCd: "{{isin}}", itmsNm: "{{name}}", likeItmsNm: "{{like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+    result: { won: [mrktTotAmt, trPrc] }
   - name: bond_price
     description: "Daily bond trading from 금융위원회_채권시세정보 (mrktCtg 국채전문유통/일반채권/소액채권, itmsNm, clprPrc, clprVs, clprBnfRt yield, mkpPrc, hiprPrc, loprPrc with yields, trqu, trPrc). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
     input:
@@ -120,9 +123,9 @@ tools:
       isin: { type: string, description: "ISIN (isinCd)" }
       name: { type: string, description: "Exact issue name (itmsNm)" }
       like: { type: string, description: "Part of the issue name (likeItmsNm)" }
-      date: { type: string, description: "basDt, YYYYMMDD (one day)" }
-      start: { type: string, description: "beginBasDt, YYYYMMDD (inclusive)" }
-      end: { type: string, description: "endBasDt, YYYYMMDD (exclusive)" }
+      date: { type: string, pattern: '^\d{8}$', description: "basDt, YYYYMMDD (one day)" }
+      start: { type: string, pattern: '^\d{8}$', description: "beginBasDt, YYYYMMDD (inclusive)" }
+      end: { type: string, pattern: '^\d{8}$', description: "endBasDt, YYYYMMDD (exclusive)" }
       rows: { type: integer, default: 100, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
@@ -136,9 +139,9 @@ tools:
       isin: { type: string, description: "ISIN (isinCd)" }
       name: { type: string, description: "Exact issue name (itmsNm)" }
       like: { type: string, description: "Part of the issue name (likeItmsNm)" }
-      date: { type: string, description: "basDt, YYYYMMDD (one day)" }
-      start: { type: string, description: "beginBasDt, YYYYMMDD (inclusive)" }
-      end: { type: string, description: "endBasDt, YYYYMMDD (exclusive)" }
+      date: { type: string, pattern: '^\d{8}$', description: "basDt, YYYYMMDD (one day)" }
+      start: { type: string, pattern: '^\d{8}$', description: "beginBasDt, YYYYMMDD (inclusive)" }
+      end: { type: string, pattern: '^\d{8}$', description: "endBasDt, YYYYMMDD (exclusive)" }
       rows: { type: integer, default: 100, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
@@ -152,38 +155,40 @@ tools:
       isin: { type: string, description: "ISIN (isinCd)" }
       name: { type: string, description: "Exact issue name (itmsNm)" }
       like: { type: string, description: "Part of the issue name (likeItmsNm)" }
-      date: { type: string, description: "basDt, YYYYMMDD (one day)" }
-      start: { type: string, description: "beginBasDt, YYYYMMDD (inclusive)" }
-      end: { type: string, description: "endBasDt, YYYYMMDD (exclusive)" }
+      date: { type: string, pattern: '^\d{8}$', description: "basDt, YYYYMMDD (one day)" }
+      start: { type: string, pattern: '^\d{8}$', description: "beginBasDt, YYYYMMDD (inclusive)" }
+      end: { type: string, pattern: '^\d{8}$', description: "endBasDt, YYYYMMDD (exclusive)" }
       rows: { type: integer, default: 100, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
       path: "/1160100/GetGeneralProductInfoService_V2/get{{kind}}PriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", isinCd: "{{isin}}", itmsNm: "{{name}}", likeItmsNm: "{{like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: apt_trades
-    description: "Official apartment sale prices from 국토교통부 아파트 매매 실거래가 (RTMS), one district and month: aptNm, umdNm (동), jibun, excluUseAr m², floor, dealAmount (만원, with commas), dealYear/dealMonth/dealDay, buildYear, dealingGbn, cdealType (cancelled when set). Rows in response.body.items.item; totalCount in response.body. region is the 5-digit 시군구 code (법정동코드 first five digits), e.g. 11680 강남구, 11650 서초구, 11710 송파구; kbland_regions or the 법정동코드 list gives others."
+    description: "One district and one month a call; for more months or districts send ONE batch: batch({calls: [{tool: \"datagokr_apt_trades\", args: {region: \"11680\", month: \"202601\", fields: [\"aptNm\", \"dealAmount\", \"dealAmount_read\", \"excluUseAr\", \"dealDay\"]}}, ...]}): each part tells the number, the mean, the lowest and the highest of its sales, which is enough for the dearest sale or the busiest district. Official apartment sale prices from 국토교통부 아파트 매매 실거래가 (RTMS), one district and month: aptNm, umdNm (동), jibun, excluUseAr m², floor, dealAmount (만원, with commas) and dealAmount_read (the same in words, 17억 8,500만원: quote this one), dealYear/dealMonth/dealDay, buildYear, dealingGbn, cdealType (cancelled when set). Rows in response.body.items.item; totalCount in response.body. The highest and lowest price of a long list are in page.numbers.dealAmount (max, max_at), so a dearest sale needs no reading of all rows. region is the 5-digit 시군구 code (법정동코드 first five digits), e.g. 11680 강남구, 11650 서초구, 11710 송파구; kbland_regions or the 법정동코드 list gives others."
     input:
-      region: { type: string, required: true, description: "LAWD_CD: 5-digit 시군구 code, e.g. 11680" }
-      month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611" }
+      region: { type: string, pattern: '^\d{5}$', required: true, description: "LAWD_CD: 5-digit 시군구 code, e.g. 11680" }
+      month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611. Several months: batch, one call a month; each item's page.numbers has the count, mean, lowest and highest of all its rows" }
       rows: { type: integer, default: 1000, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
       path: "/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade"
       params: { _type: json, LAWD_CD: "{{region}}", DEAL_YMD: "{{month}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+    result: { man_won: [dealAmount] }
   - name: apt_rents
-    description: "Official apartment jeonse and monthly rent contracts from 국토교통부 아파트 전월세 실거래가 (RTMS), one district and month: aptNm, umdNm, excluUseAr m², floor, deposit (만원), monthlyRent (만원; 0 = jeonse), contractTerm, contractType (신규/갱신), preDeposit, preMonthlyRent, deal date. Rows in response.body.items.item. region is the 5-digit 시군구 code, as in apt_trades."
+    description: "Official apartment jeonse and monthly rent contracts from 국토교통부 아파트 전월세 실거래가 (RTMS), one district and month: aptNm, umdNm, excluUseAr m², floor, deposit (만원) and deposit_read (the same in words, 5억 5,000만원: quote this one), monthlyRent (만원; 0 = jeonse), contractTerm, contractType (신규/갱신), preDeposit, preMonthlyRent, deal date. Rows in response.body.items.item. region is the 5-digit 시군구 code, as in apt_trades."
     input:
-      region: { type: string, required: true, description: "LAWD_CD: 5-digit 시군구 code, e.g. 11680" }
-      month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611" }
+      region: { type: string, pattern: '^\d{5}$', required: true, description: "LAWD_CD: 5-digit 시군구 code, e.g. 11680" }
+      month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611. Several months: batch, one call a month; each item's page.numbers has the count, mean, lowest and highest of all its rows" }
       rows: { type: integer, default: 1000, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
       path: "/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent"
       params: { _type: json, LAWD_CD: "{{region}}", DEAL_YMD: "{{month}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+    result: { man_won: [deposit, monthlyRent, preDeposit, preMonthlyRent] }
   - name: travel_alert
     description: "Travel advisory levels from 외교부 여행경보 (Korean Ministry of Foreign Affairs): country_nm, country_iso_alp2, alarm_lvl (1 여행유의, 2 여행자제, 3 출국권고, 4 여행금지), region_ty (전체/일부), remark (which areas), written_dt. A country can have several rows (one per level and region). Rows in response.body.items.item. Special advisories (특별여행주의보) are not here: their data.go.kr service is discontinued (checked 2026-12-19); read https://www.0404.go.kr/travelAlert/apntStatus/specialTravelCutn with read_url."
     input:
-      country: { type: string, description: "ISO 3166-1 alpha-2 code, e.g. JP; empty for every country" }
+      country: { type: string, pattern: '^[A-Za-z]{2}$', description: "ISO 3166-1 alpha-2 code, e.g. JP; empty for every country" }
       rows: { type: integer, default: 300, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
@@ -192,14 +197,14 @@ tools:
   - name: entry_visa
     description: "Entry requirements for Korean passport holders from 외교부 입국허가요건: country, visa-free stay and its conditions for ordinary, official and diplomatic passports, notes. Rows in response.body.items.item."
     input:
-      country: { type: string, description: "ISO 3166-1 alpha-2 code, e.g. JP; empty for every country" }
+      country: { type: string, pattern: '^[A-Za-z]{2}$', description: "ISO 3166-1 alpha-2 code, e.g. JP; empty for every country" }
       rows: { type: integer, default: 300, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
       path: "/1262000/EntranceVisaService2/getEntranceVisaList2"
       params: { returnType: JSON, "cond[country_iso_alp2::EQ]": "{{country}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: holidays
-    description: "Korean public holidays from 한국천문연구원 특일정보 (the official list, with substitute holidays): locdate YYYYMMDD, dateName, isHoliday. Rows in response.body.items.item (an object when one row). Other operations of the service (/B090041/openapi/service/SpcdeInfoService/getHoliDeInfo national days, get24DivisionsInfo solar terms, getSundryDayInfo) work with get."
+    description: "Korean public holidays from 한국천문연구원 특일정보 (the official list, with substitute holidays): locdate YYYYMMDD, dateName, isHoliday. 설날 and 추석 come as three days of the same name: the middle one is the day itself, the others are the days before and after. Rows in response.body.items.item (an object when one row). Other operations of the service (/B090041/openapi/service/SpcdeInfoService/getHoliDeInfo national days, get24DivisionsInfo solar terms, getSundryDayInfo) work with get."
     input:
       year: { type: string, required: true, description: "solYear, YYYY" }
       month: { type: string, description: "solMonth, MM; empty for the whole year" }

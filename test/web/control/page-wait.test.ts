@@ -29,7 +29,7 @@ describe("waitInPage", () => {
     const p = page([{ value: false }, { value: false }, { value: true }]);
     expect(await waitInPage({ mode: "text", value: "Done" }, p.deps)).toEqual({ text: "Done", waited: "text" });
     expect(p.seen).toHaveLength(3);
-    expect(p.seen[0]).toContain('includes("Done")');
+    expect(p.seen[0]).toContain('("Done")');
   });
 
   it("tries again when a probe could not run (a navigation)", async () => {

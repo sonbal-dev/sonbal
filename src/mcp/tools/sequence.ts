@@ -7,7 +7,8 @@ import { SonbalError } from "../../core/types.js";
 import { resolveRefs } from "../calls/ref.js";
 import { stepCall, withMain, type ToolSpec, type Toolset } from "../toolset.js";
 import { stepItem } from "./batch.js";
-import { fail, isPlain } from "./common.js";
+import { fail } from "./common.js";
+import { isRecord } from "../../core/util.js";
 
 export const SEQUENCE_MAX = 20;
 
@@ -145,8 +146,8 @@ function parse(calls: unknown): Step[] | string {
   }
   const steps: Step[] = [];
   for (const [i, c] of calls.entries()) {
-    if (!isPlain(c) || typeof c.tool !== "string" || c.tool === "") return `Call ${i} needs a "tool" name.`;
-    if (c.args !== undefined && !isPlain(c.args)) return `Call ${i}: "args" must be an object.`;
+    if (!isRecord(c) || typeof c.tool !== "string" || c.tool === "") return `Call ${i} needs a "tool" name.`;
+    if (c.args !== undefined && !isRecord(c.args)) return `Call ${i}: "args" must be an object.`;
     if (c.optional !== undefined && typeof c.optional !== "boolean") return `Call ${i}: "optional" must be true or false.`;
     steps.push({ tool: c.tool, args: (c.args as Record<string, unknown> | undefined) ?? {}, optional: c.optional === true });
   }

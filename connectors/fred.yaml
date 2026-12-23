@@ -4,6 +4,7 @@ kind: http
 title: FRED (St. Louis Fed)
 category: macro
 docs: https://fred.stlouisfed.org/docs/api/fred/
+without_key: "read_url(\"https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10&cosd=2026-12-01\") gives any FRED series as CSV: put the series id in id and the first date in cosd."
 notes: "Paths like /fred/series/observations?series_id=DGS10. Missing observations are '.'."
 
 hosts:
@@ -32,15 +33,18 @@ health: { path: /fred/series, params: { series_id: DGS10 } }
 
 tools:
   - name: series
-    description: Observations of one FRED series.
+    description: "Observations of one FRED series, oldest first; for the latest N pass limit N and sort_order desc."
     input:
-      series_id: { type: string, required: true }
+      series_id: { type: string, required: true, description: "FRED series code, e.g. DGS10 (US 10-year yield), UNRATE (US unemployment), CPIAUCSL (US consumer prices). Unknown: get(\"fred\", \"/fred/series/search\", {search_text: \"<words>\"})." }
       start: { type: string, description: "YYYY-MM-DD" }
       end: { type: string, description: "YYYY-MM-DD" }
+      limit: { type: integer, description: "Most observations to return; the latest N with sort_order desc" }
+      sort_order: { type: string, enum: [asc, desc], description: "By date; asc (oldest first) when omitted" }
     request:
       path: /fred/series/observations
-      params: { series_id: "{{series_id}}", observation_start: "{{start}}", observation_end: "{{end}}" }
+      params: { series_id: "{{series_id}}", observation_start: "{{start}}", observation_end: "{{end}}", limit: "{{limit}}", sort_order: "{{sort_order}}" }
     result:
       rows: observations
+      total: count
       fields: [date, value]
-      meta: { source_note: "Missing observations are \".\"" }
+      meta: { order: "by date as sort_order says; without it, oldest first", source_note: "Missing observations are \".\"" }

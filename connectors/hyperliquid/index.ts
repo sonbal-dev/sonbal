@@ -4,6 +4,7 @@ import type { ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import type { Envelope } from "../../src/core/types.js";
+import { isRecord } from "../../src/core/util.js";
 
 const INPUT: Record<string, InputField> = {
   type: { type: "string", required: true, description: "Info type, e.g. metaAndAssetCtxs, fundingHistory, l2Book, candleSnapshot" },
@@ -17,8 +18,6 @@ const INPUT: Record<string, InputField> = {
 };
 const UNIT = "funding = fraction per hour; prices in USD(C); openInterest in coin units";
 const NAMED = ["type", "coin", "user", "startTime", "endTime", "req", "dex"] as const;
-
-const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
 const ACCOUNT_INPUT: Record<string, InputField> = {
   user: { type: "string", description: "Wallet address (0x...); the saved address of the profile when omitted" },
@@ -47,17 +46,17 @@ export const hyperliquid: ConnectorModule = {
         const v = validateInput(INPUT, args);
         if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
         const a = v.value;
-        const body: Record<string, unknown> = isObj(a.params) ? { ...a.params } : {};
+        const body: Record<string, unknown> = isRecord(a.params) ? { ...a.params } : {};
         for (const k of NAMED) if (a[k] !== undefined) body[k] = a[k];
         const env = await ctx.get("hyperliquid", "/info", { method: "POST", body });
         if (!env.ok) return env;
         const out: Envelope = { ...env, frequency: "snapshot", unit: UNIT };
         if (a.type !== "metaAndAssetCtxs" || !Array.isArray(env.data) || env.data.length !== 2) return out;
         const [meta, ctxs] = env.data as unknown[];
-        const universe = isObj(meta) ? meta.universe : undefined;
+        const universe = isRecord(meta) ? meta.universe : undefined;
         if (!Array.isArray(universe) || !Array.isArray(ctxs)) return out;
         const rows = universe.slice(0, ctxs.length).map((u, i) => ({
-          name: isObj(u) ? u.name : undefined, maxLeverage: isObj(u) ? u.maxLeverage : undefined, ...(isObj(ctxs[i]) ? (ctxs[i] as Record<string, unknown>) : {}),
+          name: isRecord(u) ? u.name : undefined, maxLeverage: isRecord(u) ? u.maxLeverage : undefined, ...(isRecord(ctxs[i]) ? (ctxs[i] as Record<string, unknown>) : {}),
         }));
         const left = Math.max(universe.length, ctxs.length) - rows.length;
         const gap = left > 0 ? `; ${universe.length} perps in meta.universe, ${ctxs.length} asset contexts: ${left} left out` : "";

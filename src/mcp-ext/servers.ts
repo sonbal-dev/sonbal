@@ -29,6 +29,12 @@ const START_TIMEOUT_MS = 30_000;
 const STDERR_LINES = 200;
 
 /** A call that ran past its time; the server was told to cancel it (notifications/cancelled). */
+/** A server that does not start: what gives the data another way first, then what the user can look at. */
+const whenDown = (id: string, def: ConnectorDef): string[] => [
+  ...(def.without_key ? [`Without ${id}: ${def.without_key}`] : []),
+  `The user can see why in a terminal: ${BRAND.cli} mcp logs ${id}; and start it again: ${BRAND.cli} mcp restart ${id}`,
+];
+
 export class McpCallTimeout extends SonbalError {
   readonly timedOut = true;
   constructor(id: string, ms: number) {
@@ -176,7 +182,7 @@ export class McpServers extends EventEmitter {
     if (e.state.status === "backoff" && e.state.retry_at !== undefined) {
       if (now < e.state.retry_at) {
         throw new SonbalError("unreachable", `${id} failed to start ${START_FAILS} times; it is not started again until the pause ends. Last error: ${e.state.last_error ?? "unknown"}`,
-          { retry_in_s: Math.ceil((e.state.retry_at - now) / 1000), next_steps: [`${BRAND.cli} mcp logs ${id}`, `${BRAND.cli} mcp restart ${id}`] });
+          { retry_in_s: Math.ceil((e.state.retry_at - now) / 1000), next_steps: whenDown(id, def) });
       }
       e.fails = [];
     }
@@ -248,10 +254,10 @@ export class McpServers extends EventEmitter {
     if (e.fails.length >= START_FAILS) {
       e.state = { status: "backoff", since: now, last_error: message, retry_at: now + BACKOFF_MS };
       return new SonbalError("unreachable", `${message}. It failed to start ${START_FAILS} times within ${START_WINDOW_MS / 1000} s, so it is not started again for ${BACKOFF_MS / 60_000} minutes`,
-        { retry_in_s: BACKOFF_MS / 1000, next_steps: [`${BRAND.cli} mcp logs ${id}`, `${BRAND.cli} mcp restart ${id}`] });
+        { retry_in_s: BACKOFF_MS / 1000, next_steps: whenDown(id, def) });
     }
     e.state = { status: "stopped", since: now, last_error: message };
-    return new SonbalError("unreachable", message, { next_steps: [`${BRAND.cli} mcp logs ${id}`] });
+    return new SonbalError("unreachable", message, { next_steps: whenDown(id, def) });
   }
 
   private callError(id: string, e: Entry, err: unknown, timeoutMs: number): unknown {

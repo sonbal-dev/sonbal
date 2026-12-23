@@ -41,7 +41,7 @@ tools:
     input:
       query: { type: string, description: "Words in the model's name or id, e.g. claude, jev" }
       output: { type: string, default: text, description: "What the model returns: text, decisions, embeddings, rerank, image, audio, video, speech, transcription; several separated by commas" }
-      sort: { type: string, enum: [most-popular, newest, top-weekly, pricing-low-to-high, pricing-high-to-low, context-high-to-low, throughput-high-to-low, latency-low-to-high, intelligence-high-to-low] }
+      sort: { type: string, enum: [most-popular, newest, top-weekly, pricing-low-to-high, pricing-high-to-low, context-high-to-low, throughput-high-to-low, latency-low-to-high, intelligence-high-to-low], description: "Order of the list: most used, newest, or cheapest first." }
       limit: { type: integer, default: 50, description: "Models per answer, 1-1000" }
       skip: { type: integer, description: "Models to skip, for the next part" }
     request:
@@ -68,7 +68,7 @@ tools:
       model: { type: string, required: true, description: "Model id, e.g. from openrouter_models" }
       messages: { type: array, required: true, description: "[{role: 'system'|'user'|'assistant', content: '...'}]" }
       max_tokens: { type: integer, description: "Upper bound of the answer's length, reasoning included; it also bounds the charge" }
-      temperature: { type: number }
+      temperature: { type: number, description: "0: the same answer each time, as far as possible; 1: more varied." }
       reasoning: { type: object, description: "e.g. {effort: 'low'}, for models that reason" }
       response_format: { type: object, description: "e.g. {type: 'json_schema', json_schema: {name, strict: true, schema}}" }
     request:

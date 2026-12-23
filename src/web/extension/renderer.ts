@@ -9,18 +9,17 @@ import { BRAND } from "../../brand.js";
 import { adminPageRefusal, requestBlockedOrigins } from "../../core/admin-origin.js";
 import type { Core } from "../../core/index.js";
 import { SonbalError, type FailureExtra } from "../../core/types.js";
-import { CHALLENGE_WAIT_MS } from "../browser/renderer.js";
+import { CHALLENGE_WAIT_MS, CONNECT_WAIT_MS } from "../waits.js";
 import { asStages, asWarningPassed, MIN_RENDER_MS, NOTE_MAX_CHARS, NOTES_MAX, type PageDialog, type Renderer, type RenderRequest, type RenderResult } from "../render-types.js";
 import { AFTER_LOAD_MS } from "../thin-page.js";
 import type { Connection, ExtensionHub } from "./hub.js";
 import { browserLabel, type Pairing } from "./pairings.js";
 import { isExcludedHost, SAME_SITE_BUSY, type ReadReq } from "./wire.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 // The extension applies the same host match to every navigation of its read tab.
 export { isExcludedHost };
 
-/** How long a read waits for a paired extension that is not connected (one reconnect alarm period). */
-export const CONNECT_WAIT_MS = 35_000;
 /** After a wait that failed, the same pairing is not waited for again for this long. */
 export const MISS_MEMORY_MS = 120_000;
 /** The request to the extension ends at the sum of the read's waits + this. */
@@ -74,8 +73,6 @@ export function preferredPairing(pairings: Pick<ExtensionHub["pairings"], "list"
   const pinned = pairings.pinned();
   return list.find((p) => p.id === pinned) ?? list.reduce<Pairing | undefined>((b, p) => (b === undefined || p.last_seen > b.last_seen ? p : b), undefined);
 }
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const cancelled = (): SonbalError => new SonbalError("unreachable", "the read was cancelled by the caller");
 const skip = (detail: string, extension: NonNullable<FailureExtra["extension"]>): SonbalError =>
   new SonbalError("unreachable", detail, { skip: true, extension });
@@ -88,7 +85,7 @@ function hostOf(url: string): string | undefined {
 /** The extension's read result as a RenderResult; an upstream_error when it is not one. */
 function asRenderResult(v: unknown): RenderResult {
   const bad = (what: string): SonbalError => new SonbalError("upstream_error", `the browser extension sent a malformed read result (${what})`);
-  if (!isObj(v)) throw bad("not an object");
+  if (!isRecord(v)) throw bad("not an object");
   if (typeof v.final_url !== "string") throw bad("final_url");
   if (v.challenge !== "none" && v.challenge !== "waited" && v.challenge !== "unresolved") throw bad("challenge");
   const status = typeof v.status === "number" && Number.isInteger(v.status) && v.status >= 0 ? v.status : 0;
@@ -99,18 +96,18 @@ function asRenderResult(v: unknown): RenderResult {
     out.html = v.html;
   } else if (v.kind === "file") {
     const f = v.file;
-    if (!isObj(f) || typeof f.name !== "string" || typeof f.mime !== "string" || !(f.bytes instanceof Uint8Array)) throw bad("file");
+    if (!isRecord(f) || typeof f.name !== "string" || typeof f.mime !== "string" || !(f.bytes instanceof Uint8Array)) throw bad("file");
     out.kind = "file";
     out.file = { name: f.name, mime: f.mime, bytes: f.bytes };
   } else throw bad("kind");
   if (Array.isArray(v.frames)) {
-    const frames = v.frames.filter((x): x is { url: string; html: string } => isObj(x) && typeof x.url === "string" && typeof x.html === "string");
+    const frames = v.frames.filter((x): x is { url: string; html: string } => isRecord(x) && typeof x.url === "string" && typeof x.html === "string");
     if (frames.length > 0) out.frames = frames.map((x) => ({ url: x.url, html: x.html }));
   }
   if (typeof v.meaningfulImages === "number" && Number.isInteger(v.meaningfulImages) && v.meaningfulImages >= 0) out.meaningfulImages = v.meaningfulImages;
   if (typeof v.popups === "number" && Number.isInteger(v.popups) && v.popups > 0) out.popups = v.popups;
   if (Array.isArray(v.dialogs)) {
-    const dialogs = v.dialogs.filter((x): x is PageDialog => isObj(x) && (x.type === "alert" || x.type === "confirm" || x.type === "prompt") && typeof x.message === "string");
+    const dialogs = v.dialogs.filter((x): x is PageDialog => isRecord(x) && (x.type === "alert" || x.type === "confirm" || x.type === "prompt") && typeof x.message === "string");
     if (dialogs.length > 0) out.dialogs = dialogs.map((x) => ({ type: x.type, message: x.message }));
   }
   if (Array.isArray(v.notes)) {

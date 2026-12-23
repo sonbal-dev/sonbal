@@ -25,6 +25,7 @@ import type { Redactor } from "../../core/redact.js";
 import type { Clock } from "../../core/types.js";
 import type { Vault } from "../../core/vault.js";
 import { writeDurable } from "../../core/durable.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 export const CODE_TTL_MS = 60_000;
 export const DCR_CLIENT_CAP = 200;
@@ -97,17 +98,15 @@ export function hashToken(key: Buffer, value: string): string {
   return createHmac("sha256", key).update(value, "utf8").digest("hex");
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const newValue = (): string => randomBytes(VALUE_BYTES).toString("base64url");
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 const optStr = (v: unknown): boolean => v === undefined || isStr(v);
 const isHash = (v: unknown): v is string => isStr(v) && /^[0-9a-f]{64}$/.test(v);
-const isHashed = (v: unknown): v is HashedToken => isObj(v) && isHash(v.hash) && isNum(v.expires);
+const isHashed = (v: unknown): v is HashedToken => isRecord(v) && isHash(v.hash) && isNum(v.expires);
 
 function asClient(v: unknown): StoredClient | undefined {
-  if (!isObj(v) || !isStr(v.client_id) || !optStr(v.client_name) || !isNum(v.created)) return undefined;
+  if (!isRecord(v) || !isStr(v.client_id) || !optStr(v.client_name) || !isNum(v.created)) return undefined;
   if (v.kind !== "dcr" && v.kind !== "cimd") return undefined;
   if (!Array.isArray(v.redirect_uris) || !v.redirect_uris.every(isStr)) return undefined;
   if (v.last_used !== undefined && !isNum(v.last_used)) return undefined;
@@ -115,15 +114,15 @@ function asClient(v: unknown): StoredClient | undefined {
   return v as unknown as StoredClient;
 }
 
-const isLimits = (v: unknown): v is TokenLimits => isObj(v) && Array.isArray(v.allow) && v.allow.every(isStr)
+const isLimits = (v: unknown): v is TokenLimits => isRecord(v) && Array.isArray(v.allow) && v.allow.every(isStr)
   && (v.deny === undefined || (Array.isArray(v.deny) && v.deny.every(isStr)))
   && (v.per_minute === undefined || (isNum(v.per_minute) && Number.isInteger(v.per_minute) && v.per_minute > 0));
 
 function asGrant(v: unknown): StoredGrant | undefined {
-  if (!isObj(v) || !isStr(v.id) || !isStr(v.client_id) || !optStr(v.client_name) || !isStr(v.scope)) return undefined;
+  if (!isRecord(v) || !isStr(v.id) || !isStr(v.client_id) || !optStr(v.client_name) || !isStr(v.scope)) return undefined;
   if (!isNum(v.created) || !isNum(v.last_used) || !isHashed(v.access) || !isHashed(v.refresh)) return undefined;
   if (!Array.isArray(v.old_refresh) || !v.old_refresh.every(isHash)) return undefined;
-  if (v.prev_refresh !== undefined && !(isObj(v.prev_refresh) && isHash(v.prev_refresh.hash) && isNum(v.prev_refresh.rotated_at))) return undefined;
+  if (v.prev_refresh !== undefined && !(isRecord(v.prev_refresh) && isHash(v.prev_refresh.hash) && isNum(v.prev_refresh.rotated_at))) return undefined;
   if (v.personal !== undefined && v.personal !== true) return undefined;
   if (v.expires !== undefined) return undefined;
   if (v.limits !== undefined && !isLimits(v.limits)) return undefined;
@@ -567,7 +566,7 @@ export class OAuthStore {
   }
 
   private load(): void {
-    const clients = this.read(this.clientsFile, (v) => (isObj(v) && Array.isArray(v.clients) ? v.clients : undefined));
+    const clients = this.read(this.clientsFile, (v) => (isRecord(v) && Array.isArray(v.clients) ? v.clients : undefined));
     for (const raw of clients ?? []) {
       const c = asClient(raw);
       if (c) this.clients.set(c.client_id, { ...c, redirect_uris: [...c.redirect_uris] });
@@ -575,7 +574,7 @@ export class OAuthStore {
     }
     let keyMismatch = false;
     const grants = this.read(this.grantsFile, (v) => {
-      if (!isObj(v) || !Array.isArray(v.grants)) return undefined;
+      if (!isRecord(v) || !Array.isArray(v.grants)) return undefined;
       if (v.key_id !== this.keyId()) { keyMismatch = v.grants.length > 0; return []; }
       return v.grants;
     });

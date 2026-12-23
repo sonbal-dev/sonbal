@@ -52,10 +52,10 @@ tools:
   - name: coord_convert
     description: "TMAP coordinate conversion between WGS84GEO, EPSG3857, KATECH, BESSELGEO, BESSELTM, GRS80GEO and GRS80TM."
     input:
-      lat: { type: number, required: true }
-      lon: { type: number, required: true }
-      from: { type: string, default: WGS84GEO, enum: [WGS84GEO, EPSG3857, KATECH, BESSELGEO, BESSELTM, GRS80GEO, GRS80TM] }
-      to: { type: string, required: true, enum: [WGS84GEO, EPSG3857, KATECH, BESSELGEO, BESSELTM, GRS80GEO, GRS80TM] }
+      lat: { type: number, required: true, description: "Latitude (or the y value) in the from system." }
+      lon: { type: number, required: true, description: "Longitude (or the x value) in the from system." }
+      from: { type: string, default: WGS84GEO, enum: [WGS84GEO, EPSG3857, KATECH, BESSELGEO, BESSELTM, GRS80GEO, GRS80TM], description: "System the given values are in. WGS84GEO: ordinary GPS latitude and longitude." }
+      to: { type: string, required: true, enum: [WGS84GEO, EPSG3857, KATECH, BESSELGEO, BESSELTM, GRS80GEO, GRS80TM], description: "System wanted. WGS84GEO: ordinary GPS latitude and longitude. KATECH: Korean navigation maps." }
     request:
       path: /tmap/geo/coordconvert
       params: { version: "1", lat: "{{lat}}", lon: "{{lon}}", fromCoord: "{{from}}", toCoord: "{{to}}" }
@@ -64,8 +64,8 @@ tools:
     input:
       start_lon: { type: string, required: true, description: "Start longitude (WGS84), e.g. 126.9264931" }
       start_lat: { type: string, required: true, description: "Start latitude (WGS84)" }
-      end_lon: { type: string, required: true }
-      end_lat: { type: string, required: true }
+      end_lon: { type: string, required: true, description: "Longitude of the destination (skopenapi_places or kakao_places finds it by name)." }
+      end_lat: { type: string, required: true, description: "Latitude of the destination." }
       count: { type: integer, default: 3, description: "Routes, 1-10" }
     request:
       method: POST

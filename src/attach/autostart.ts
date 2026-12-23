@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { BRAND } from "../brand.js";
 import type { Paths } from "../core/paths.js";
 import { runPowerShell } from "../core/powershell.js";
+import { errorText } from "../core/util.js";
 
 export interface AutostartRunner {
   /** Registers `cmd` (program and arguments) to run at logon, replacing an earlier registration. Rejects with the cause. */
@@ -27,7 +28,6 @@ export const AUTOSTART_ENV = `${BRAND.envPrefix}_AUTOSTART`;
 export const fakeAutostartFile = (p: Paths): string => join(p.state, "autostart-fake.json");
 
 const TIMEOUT_MS = 30_000;
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64");
 
 /**

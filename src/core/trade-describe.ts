@@ -1,6 +1,7 @@
 // Human-readable description of a trade request, shown to the person who approves it (design section 6.7 step 1).
 import type { ConnectorContext, ConnectorModule } from "../connectors/api.js";
 import type { CallerRequest, PreparedRequest } from "./types.js";
+import { errorText } from "./util.js";
 
 export type TradeKind = "order" | "cancel" | "transfer" | "withdraw" | "other";
 export const TRADE_KINDS: ReadonlySet<string> = new Set<TradeKind>(["order", "cancel", "transfer", "withdraw", "other"]);
@@ -56,7 +57,6 @@ export function defaultDescription(req: CallerRequest, prepared: PreparedRequest
   return { kind: "other", summary: params ? `${head} ${params}` : head };
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max)}…` : s);
 
 /** The connector's answer as a description, or a throw when it is not one (no object, no summary text). */

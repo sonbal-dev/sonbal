@@ -334,6 +334,53 @@ describe("built-in connector kis", () => {
       expect(String(env.error)).toContain("101W12");
     });
 
+    it("kis_ranking gives the largest companies, the most traded and the movers in one shape", async () => {
+      const row = { mksc_shrn_iscd: "005930", data_rank: "1", hts_kor_isnm: "삼성전자", stck_prpr: "182300", prdy_ctrt: "1.90", acml_vol: "16117509", stck_avls: "10657766", acml_tr_pbmn: "2928991852100" };
+      const pref = { ...row, mksc_shrn_iscd: "005935", data_rank: "3", hts_kor_isnm: "삼성전자우" };
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output: r.url.pathname.endsWith("fluctuation") ? [{ ...row, mksc_shrn_iscd: undefined, stck_shrn_iscd: "047400" }] : [row, pref] } }) });
+      const cap = await run(core, "ranking", {});
+      expect(last(core).url.pathname).toBe("/uapi/domestic-stock/v1/ranking/market-cap");
+      expect(last(core).headers.tr_id).toBe("FHPST01740000");
+      expect(q(core)).toMatchObject({ fid_input_iscd: "0001", fid_cond_scr_div_code: "20174" });
+      expect(cap.data).toEqual([
+        { rank: 1, code: "005930", name: "삼성전자", price: 182300, change_pct: 1.9, volume: 16117509, market_cap_eok: 10657766, market_cap_eok_read: "1,065조 7,766억원", traded_value: 2928991852100, traded_value_read: "2조 9,289억원" },
+        { rank: 3, code: "005935", name: "삼성전자우", preferred: true, price: 182300, change_pct: 1.9, volume: 16117509, market_cap_eok: 10657766, market_cap_eok_read: "1,065조 7,766억원", traded_value: 2928991852100, traded_value_read: "2조 9,289억원" },
+      ]);
+      expect(cap.note).toContain("preferred");
+      await run(core, "ranking", { by: "traded_value", market: "kosdaq" });
+      expect(q(core)).toMatchObject({ FID_INPUT_ISCD: "1001", FID_BLNG_CLS_CODE: "3" });
+      const down = await run(core, "ranking", { by: "losers", market: "all", limit: 1 });
+      expect(q(core)).toMatchObject({ fid_input_iscd: "0000", fid_rank_sort_cls_code: "1" });
+      expect((down.data as { code: string }[])[0]!.code).toBe("047400");
+    });
+    it("kis_ranking before the open, when KIS has emptied it, says so and what to call", async () => {
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output: [] } }) });
+      const env = await run(core, "ranking", { market: "kosdaq" });
+      expect(env).toMatchObject({ ok: true, data: [] });
+      expect(env.note).toContain("empties its rankings");
+      expect(env.note).toContain("datagokr_stock_price");
+    });
+    it("kis_ranking then takes the last close of the public data portal, and says so", async () => {
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output: [] } }) });
+      const item = (srtnCd: string, mrktCtg: string, mrktTotAmt: string, fltRt: string) => ({ srtnCd, itmsNm: srtnCd, mrktCtg, clpr: "10", fltRt, trqu: "5", mrktTotAmt, trPrc: "50" });
+      const asked: string[] = [];
+      const ctx = { ...core.pipeline.context("kis", undefined, GET), use: async (_t: string, a: Record<string, unknown>) => {
+        asked.push(String(a.date));
+        return { ok: true, source: "data.go.kr", data: { response: { body: { items: { item: asked.length < 2 ? [] : [item("000001", "KOSDAQ", "300000000", "-1"), item("000002", "KOSPI", "900000000", "9"), item("000003", "KOSDAQ", "700000000", ".5")] } } } } };
+      } };
+      const env = await core.registry.get("kis")!.module.tools!.ranking!.handler({ market: "kosdaq" }, ctx as never);
+      expect(asked).toEqual(["20231114", "20231113"]);      // the clock stands at 2023-11-15 in Korea
+      expect(env).toMatchObject({ ok: true, source: "data.go.kr", as_of: { latest_bar: "20231113" }, note: expect.stringContaining("instead") });
+      expect((env.data as { code: string; market_cap_eok: number }[]).map((r) => [r.code, r.market_cap_eok])).toEqual([["000003", 7], ["000001", 3]]);
+    });
+    it("kis_ranking before the first trade: no order by figures that are all zero, and no zeros beside the largest companies", async () => {
+      const zero = { mksc_shrn_iscd: "000020", data_rank: "1", hts_kor_isnm: "가", stck_prpr: "5270", prdy_ctrt: "0.00", acml_vol: "0", stck_avls: "1472", acml_tr_pbmn: "0" };
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output: [zero, zero] } }) });
+      expect(await run(core, "ranking", { by: "traded_value" })).toMatchObject({ ok: true, data: [], note: expect.stringContaining("datagokr_stock_price") });
+      const cap = await run(core, "ranking", {});
+      expect((cap.data as object[])[0]).toEqual({ rank: 1, code: "000020", name: "가", price: 5270, market_cap_eok: 1472, market_cap_eok_read: "1,472억원" });
+      expect(cap.note).toContain("last close");
+    });
     it("kis_daily asks for domestic bars with the default window ending today in Korea", async () => {
       const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: rows("stck_bsop_date", "20231114") }) });
       const env = await run(core, "daily", { symbol: "005930" });

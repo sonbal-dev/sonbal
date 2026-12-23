@@ -8,9 +8,13 @@ import type { Config } from "./config.js";
 import type { Paths } from "./paths.js";
 import type { Redactor } from "./redact.js";
 import { getAt, isObj, largestRecordList } from "./envelope.js";
+import { numbersOf, type ColumnNumbers } from "./numbers.js";
+import { rowsInText } from "./text-rows.js";
 import { SonbalError } from "./types.js";
 
-export interface SaveResult { saved: string; rows: number; columns: string[]; head: unknown[] }
+export interface SaveResult { saved: string; rows: number; columns: string[]; head: unknown[]; numbers?: Record<string, ColumnNumbers>; whole_answer?: string;
+  /** A text answer saved as rows: which part of it. */
+  rows_from?: string }
 /** A text answer saved as .md or .txt. */
 export interface TextSaveResult { saved: string; chars: number }
 /** A received file saved as it came. */
@@ -288,14 +292,17 @@ export function saveData(o: SaveOptions): SaveResult {
   // saveAnswer writes the text formats.
   if (ext === ".md") checkSaveData(ext, null);
   if (ext === ".txt") throw new SonbalError("bad_request", "A .txt file is written as text (saveAnswer); rows go to .csv, .json or .ndjson.");
-  const rows = rowsOf(o.data, o.main);
+  // A page or a provider's CSV is text: a file of rows gets the table in it.
+  const inText = typeof o.data === "string" && ext !== ".json" ? rowsInText(o.data) : undefined;
+  const rows = inText?.rows ?? rowsOf(o.data, o.main);
   let text: string;
   if (ext === ".json") {
     text = JSON.stringify(o.data ?? null, null, 2) + "\n";
   } else {
     if (rows === null) {
-      throw new SonbalError("bad_request", `The answer has no list of rows to write as ${ext}.`, {
-        next_steps: ["Save it as .json instead (the whole answer)."],
+      const page = typeof o.data === "string";
+      throw new SonbalError("bad_request", page ? `The text has no table to write as ${ext}.` : `The answer has no list of rows to write as ${ext}.`, {
+        next_steps: [page ? "Save it as .md instead (the whole text). A table the page draws by script may come with render: \"always\"." : "Save it as .json instead (the whole answer)."],
       });
     }
     if (!rows.every(isObj)) {
@@ -306,5 +313,8 @@ export function saveData(o: SaveOptions): SaveResult {
     text = ext === ".csv" ? toCsv(rows, columnsOf(rows)) : rows.map((r) => JSON.stringify(r) ?? "null").join("\n") + (rows.length ? "\n" : "");
   }
   const saved = writeNew(target, o.redactor.redact(text));
-  return { saved, rows: rows?.length ?? 0, columns: rows ? columnsOf(rows) : [], head: rows ? boundedHead(rows) : [] };
+  // The .json holds the whole answer; the length and head of a bare list inside it (timestamps) read as if only that were saved.
+  if (ext === ".json" && rows !== null && !rows.every(isObj) && isObj(o.data)) return { saved, rows: 0, columns: Object.keys(o.data), head: [], whole_answer: "the whole answer as it came, not only one list of it" };
+  const numbers = rows !== null && rows.every(isObj) ? numbersOf(rows) : undefined;
+  return { saved, rows: rows?.length ?? 0, columns: rows ? columnsOf(rows) : [], head: rows ? boundedHead(rows) : [], ...(numbers !== undefined ? { numbers } : {}), ...(inText !== undefined ? { rows_from: inText.from } : {}) };
 }

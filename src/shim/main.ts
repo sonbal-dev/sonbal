@@ -8,6 +8,7 @@ import { BRAND } from "../brand.js";
 import { homeDir, paths } from "../core/paths.js";
 import { controlKind, LineSplitter, type Resent } from "../daemon/wire.js";
 import { ensureDaemon, type DaemonLink } from "./client.js";
+import { errorText } from "../core/util.js";
 
 /** After stdin closes, requests still waiting get this long to be answered. */
 const STDIN_DRAIN_MS = 10_000;
@@ -44,7 +45,6 @@ const LIST_CHANGED = JSON.stringify({ jsonrpc: "2.0", method: "notifications/too
 
 const isPlain = (v: unknown): v is Message => typeof v === "object" && v !== null && !Array.isArray(v);
 const isId = (v: unknown): v is Id => typeof v === "string" || typeof v === "number";
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const keyOf = (id: Id): string => JSON.stringify(id);
 
 function log(text: string): void {
@@ -140,10 +140,11 @@ function connect(): void {
       outbox = [];
       for (const o of queued) write(l, o);
       link = l;
-      // A client initialized against another daemon version still holds that version's tool schemas (new arguments
-      // would be dropped): tell it to list again. Before initialized it lists on its own anyway.
-      if (before !== undefined && before !== daemonVersion && initializedLine !== undefined) {
-        log(`daemon version changed (${before} -> ${daemonVersion}); asking the client to list tools again`);
+      // A client initialized against the daemon before still holds its tools: another version's or build's schemas (new
+      // arguments would be dropped), or a list that daemon gave while its hub was away ("keys not registered" on every
+      // connector). Tell it to list again; the same list costs it nothing. Before initialized it lists on its own anyway.
+      if (before !== undefined && initializedLine !== undefined) {
+        log(`connected again (${before === daemonVersion ? daemonVersion : `${before} -> ${daemonVersion}`}); asking the client to list tools again`);
         toClient(LIST_CHANGED);
       }
       maybeExit();

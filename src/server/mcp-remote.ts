@@ -8,10 +8,11 @@ import { writeAtomic } from "../attach/mirror.js";
 import { BRAND } from "../brand.js";
 import type { Core } from "../core/index.js";
 import { type Effect, type Envelope, SonbalError, type SessionInfo } from "../core/types.js";
-import { MCP_CALL, MCP_CATALOG_MAX_BYTES, type HubCatalog, type HubCatalogServer } from "../attach/mcp-jobs.js";
+import { MCP_CALL, type HubCatalog, type HubCatalogServer } from "../attach/mcp-jobs.js";
 import type { ProgressUpdate } from "../core/pipeline.js";
 import type { JobHub } from "./jobs.js";
 import type { NodeRecord } from "./nodes.js";
+import { isRecord } from "../core/util.js";
 
 export interface RemoteTool {
   name: string; connector: string; tool: string; description: string; inputSchema: object; effect: Effect; listed: boolean;
@@ -25,8 +26,6 @@ export interface RemoteCallContext { session: SessionInfo; progress?: (p: Progre
 const JOB_GRACE_S = 15;
 const DEFAULT_TIMEOUT_S = 60;
 const STATE_FILE = "hub-mcp.json";
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** The catalog a PC sent, checked: the shape the hub relies on, nothing else kept. */
 export function parseCatalog(raw: unknown): HubCatalog {
@@ -233,4 +232,3 @@ export class HubMcp {
 }
 
 /** The largest catalog the hub's route reads. */
-export const HUB_MCP_CATALOG_MAX_BYTES = MCP_CATALOG_MAX_BYTES;

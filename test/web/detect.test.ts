@@ -90,6 +90,11 @@ describe("isLoginPage", () => {
     expect(isNotFoundPage("https://w.example.com/Error/NotFound?404;https://example.com/old.asp", "Error", "x")).toBe(true);
     expect(isNotFoundPage("https://example.com/404.html", undefined, "Oops")).toBe(true);
     expect(isNotFoundPage("https://example.com/a", "페이지 없음", "")).toBe(true);
+    // Sent to the site's error address, with its menus around the one sentence.
+    const menus = "이용안내 로그인 전체메뉴 ".repeat(80);
+    expect(isNotFoundPage("https://example.com/errorPage", "동행복권", `${menus} ERROR 404 페이지를 찾을 수 없습니다. ${menus.slice(0, 400)}`)).toBe(true);
+    expect(isNotFoundPage("https://example.com/errorPage", "동행복권", menus)).toBe(false);
+    expect(isNotFoundPage("https://example.com/help/errors", "Help", `${menus} 페이지를 찾을 수 없습니다`)).toBe(false);
     expect(isNotFoundPage("https://example.com/a", "Example", "요청하신 페이지를 찾을 수 없습니다.")).toBe(true);
     expect(isNotFoundPage("https://example.com/a", "404 Not Found", "nginx")).toBe(true);
     expect(isNotFoundPage("https://example.com/a", "Quote", "Price 404,000 won")).toBe(false);
@@ -222,7 +227,7 @@ describe("members-only notice judged on the body", () => {
   it("a phrase is not a notice when an offer or action word follows it in the same sentence, within 20 characters", () => {
     const short = (text: string): boolean => membersOnlyNotice({ loginHost: true, visibleChars: 200, bodyChars: text.length, bodyText: text, text });
     for (const t of ["회원 전용 혜택", "회원전용 특가 상품", "회원만 받는 적립금", "멤버만 쓰는 쿠폰", "로그인 후 댓글을 작성할 수 있습니다", "로그인이 필요한 찜 목록",
-      "로그인 후 장바구니에 담으세요", "Members only deals this week", "Subscribers only: 20% discount", "members-only price"]) expect(short(t), t).toBe(false);
+      "로그인 후 장바구니에 담으세요", "회원가입·로그인이 필요하지 않습니다", "로그인이 필요 없어요", "구글 로그인 후 이메일 입력", "Members only deals this week", "Subscribers only: 20% discount", "members-only price"]) expect(short(t), t).toBe(false);
     for (const t of ["회원 전용 게시물입니다", "로그인 후 이용해 주세요", "로그인이 필요합니다", "Sign in to view this post", "Log in to view the discount", "Members only. Deals are elsewhere",
       // An offer word after the sentence ends, or past 20 characters, does not count.
       "회원만 볼 수 있습니다. 할인 안내", "회원 전용 공간에 보관된 자료이며 정기 모임의 이벤트", "회원 전용 혜택 안내. 이 글은 회원만 볼 수 있습니다",

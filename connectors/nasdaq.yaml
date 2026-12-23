@@ -4,7 +4,7 @@ kind: http
 title: Nasdaq Data Link
 category: macro
 docs: https://docs.data.nasdaq.com/
-notes: "GET /api/v3/datatables/<publisher>/<table>.json?<filters> (free tables only unless subscribed), e.g. /api/v3/datatables/WIKI/PRICES.json?ticker=AAPL&qopts.per_page=10. Rows are datatable.data (lists in the order of datatable.columns); meta.next_cursor_id pages on (qopts.cursor_id). qopts.columns=a,b picks columns. Time series: /api/v3/datasets/<database>/<dataset>/data.json."
+notes: "GET /api/v3/datatables/<publisher>/<table>.json?<filters> (free tables only unless subscribed), e.g. /api/v3/datatables/WIKI/PRICES.json?ticker=AAPL&qopts.per_page=10. WIKI/PRICES ended on 2018-03-27: old prices only; for current ones use equity_ohlcv or yahoo_chart. Rows are datatable.data (lists in the order of datatable.columns); meta.next_cursor_id pages on (qopts.cursor_id). qopts.columns=a,b picks columns. Time series: /api/v3/datasets/<database>/<dataset>/data.json."
 
 hosts:
   default: https://data.nasdaq.com

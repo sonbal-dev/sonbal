@@ -11,7 +11,7 @@ export function getTool(core: Core): ToolSpec {
       + "all needs a connector that declares paginate (describe shows it).",
     input: {
       connector: { type: "string", required: true, description: "Connector id." },
-      path: { type: "string", required: true, description: "API path, e.g. /fred/series/observations." },
+      path: { type: "string", required: true, description: "The part of the API's address after the host, e.g. /fred/series/observations. describe(connector) lists the paths." },
       params: { type: "object", description: "Query parameters." },
       body: { type: ["object", "array", "string", "number", "boolean"], description: "Request body, for read requests that use POST." },
       headers: { type: "object", description: "Extra headers, only those the connector allows." },

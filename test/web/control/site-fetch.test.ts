@@ -66,7 +66,7 @@ beforeEach(async () => {
   tabAnswer = () => answer({ status: 200, headers: { "content-type": "application/json" }, body: Buffer.from('{"rows":[1]}').toString("base64"), url: "https://api.x.test/list/main", ms: 12 });
   backend.answer("Runtime.evaluate", (_tab, _s, p) => {
     const e = (p as { expression: string }).expression;
-    return e.includes("innerText") ? answer(pageText.includes(JSON.parse(/includes\((.*)\)$/.exec(e)![1]!) as string)) : tabAnswer();
+    return e.includes("innerText") ? answer(pageText.includes(JSON.parse(/\)\(("[^"]*")\)$/.exec(e)![1]!) as string)) : tabAnswer();
   });
 });
 afterEach(async () => {

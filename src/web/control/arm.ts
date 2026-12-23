@@ -103,17 +103,21 @@ export async function armRoot(send: ArmSend, o: Omit<EnableWaitOptions, "dialogO
 }
 
 /**
- * A child session (a frame, a worker, a pop-up the browser attached as it started): Page.enable and auto-attach go out back
- * to back (CDP keeps a session's order, so a client's run command cannot overtake them), Page.enable's answer is raced
- * against `stallMs`, and a session that waits is always run, even when arming failed. True when Page.enable answered in time.
+ * A child session (a frame, a worker, a pop-up the browser attached as it started): Page.enable, auto-attach and, for one
+ * that waits, the run command go out back to back (CDP keeps a session's order, so nothing in it runs before the first
+ * two), and Page.enable's answer is raced against `stallMs`. The run command does not wait for that answer: a new window
+ * in a process of its own (target=_blank) answers nothing until it is run, and was taken for one with a dialog open.
+ * True when Page.enable answered in time.
  */
 export async function armChild(send: ArmSend, waiting: boolean, stallMs = ARM_STALL_MS): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stalled = new Promise<false>((r) => { timer = setTimeout(() => r(false), stallMs); });
   const enabled = send("Page.enable").then(() => true, () => true);   // a worker has no Page domain
   void send("Target.setAutoAttach", AUTO_ATTACH).catch(() => undefined);
+  const run = waiting ? send("Runtime.runIfWaitingForDebugger").catch(() => undefined) : undefined;
   const ok = await Promise.race([enabled, stalled]);
   clearTimeout(timer);
-  if (waiting) await send("Runtime.runIfWaitingForDebugger").catch(() => undefined);
+  // A renderer held by a dialog answers this no more than the rest: it is not waited for then.
+  if (ok) await run;
   return ok;
 }

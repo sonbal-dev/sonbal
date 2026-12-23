@@ -1,5 +1,6 @@
 // Secret placeholders in text a browser command types ({{secret:demo.password}}), and the rule for where a secret may be typed.
 // Pure: the vault is passed in, nothing here touches a page.
+import { askKey } from "../../core/ask-key.js";
 import { inspect } from "node:util";
 import { parseTotp, totpCode } from "../../core/totp.js";
 import { SITE_NS, siteOrigins } from "../../core/site.js";
@@ -126,7 +127,7 @@ function valueOf(ref: SecretRef, deps: ResolveDeps): string {
     const right = ref.kind === "connector" ? namedByHost(`{{secret:${ref.name}}}`, vault) : undefined;
     if (right !== undefined) throw new SonbalError("bad_request", `a site is named by its stored name, not its address: write ${right} for "{{secret:${ref.name}}}"; nothing was typed.`);
     throw new SonbalError("secret_not_found", `No stored value for ${ref.name}.`, {
-      next_steps: [ref.kind === "site" ? `secret_request("site:${ref.site}")` : `secret_request("${connector}")`],
+      next_steps: [ref.kind === "site" ? `secret_request("site:${ref.site}")` : askKey(connector ?? "")],
       secret_ref: ref.kind === "site" ? { kind: "site", site: ref.site! } : { kind: "connector" },
     });
   }

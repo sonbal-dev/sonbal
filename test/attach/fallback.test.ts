@@ -20,7 +20,7 @@ import { AUDIT_UPLOAD_RECORDS } from "../../src/node-link.js";
 import { PROTOCOL, VERSION } from "../../src/version.js";
 import { fakeClock } from "../helpers/clock.js";
 import { nodeHub, PUBLIC, type NodeHub } from "../helpers/node-hub.js";
-import { ECHO2, testCore } from "../helpers/test-core.js";
+import { ECHO, ECHO2, testCore } from "../helpers/test-core.js";
 import { waitFor } from "../helpers/wait.js";
 
 vi.mock("../../src/core/durable.js", async (l) => (await import("../helpers/stuck-state.js")).stuckDurable(await l()));
@@ -338,14 +338,14 @@ describe("attached PC daemon in standalone mode", () => {
   type Line = any;
   interface LineClient { send(o: unknown): void; until(pred: (l: Line) => boolean): Promise<Line>; close(): void }
 
-  async function pcDaemon(h: NodeHub, token: string, o: { config?: string; fetch?: typeof fetch } = {}) {
-    const core = await testCore({ user: { "echo2.yaml": ECHO2 }, ...(o.config ? { config: o.config } : {}) });
+  async function pcDaemon(h: NodeHub, token: string, o: { config?: string; fetch?: typeof fetch; graceMs?: number } = {}) {
+    const core = await testCore({ user: { "echo2.yaml": ECHO2, "echo.yaml": ECHO }, ...(o.config ? { config: o.config } : {}) });
     cleanup.push(() => core.close());
     const toolset = new Toolset(core);
     registerCoreTools(toolset, core,
       { secretUrl: () => `${PUBLIC}/?t=keys`, open: async () => true, adminUrl: () => `${PUBLIC}/?t=admin`, approvalUrl: () => `${PUBLIC}/?t=approvals` },
       { pid: 1, version: VERSION, started: 0, sessions: () => [] });
-    const fallback = new Fallback({ paths: core.paths, clock: core.clock, audit: core.audit, upload: auditUploader({ hubBase: h.base, token: () => token }) });
+    const fallback = new Fallback({ paths: core.paths, clock: core.clock, audit: core.audit, upload: auditUploader({ hubBase: h.base, token: () => token }), ...(o.graceMs !== undefined ? { graceMs: o.graceMs } : {}) });
     const lifecycle = new Lifecycle({ idleMs: () => 60_000, alwaysOn: () => true, onIdle: () => {} });
     const sockets = new Set<Socket>();
     const server: Server = createServer((sock) => {
@@ -683,6 +683,48 @@ describe("attached PC daemon in standalone mode", () => {
     expect(back.notice).toBeUndefined();
     expect(h.core.requests.map((r) => r.url.pathname)).toEqual(["/before", "/after"]);
     expect(d.core.requests.map((r) => r.url.pathname)).toEqual(["/down"]);
+  });
+
+  it("a hub that is back within the grace answers the call itself; the calls sent meanwhile keep their order", async () => {
+    const h = await hub();
+    const pc = h.pair();
+    const g = tunnel();
+    const d = await pcDaemon(h, pc.device_token, { fetch: g.fetch, graceMs: 2_000 });
+    const c = await d.session();
+    g.status = 530;
+    d.fallback.enter("the hub closed the stream");
+    const one = d.call(c, "get", read("/one")), two = d.call(c, "get", read("/two"));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(d.core.requests).toHaveLength(0);
+    g.status = undefined;
+    await d.fallback.leave();
+    expect((await one).notice).toBeUndefined();
+    expect(await two).toMatchObject({ ok: true });
+    expect(h.core.requests.map((r) => r.url.pathname)).toEqual(["/one", "/two"]);
+    expect(d.core.requests).toHaveLength(0);
+  });
+
+  it("a hub that stays away is waited for once; a key it has is not called missing, and the tool list given meanwhile is renewed on the return", async () => {
+    const h = await hub();
+    const pc = h.pair();
+    const g = tunnel();
+    const d = await pcDaemon(h, pc.device_token, { fetch: g.fetch, graceMs: 300 });
+    const c = await d.session();
+    g.status = 530;
+    const started = Date.now();
+    const env = await d.call(c, "get", { connector: "echo", path: "/x" });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(290);
+    expect(env).toMatchObject({ ok: false, cause: "unreachable", error: expect.stringContaining("echo's keys are on the hub, which cannot be reached right now") });
+    const again = Date.now();
+    expect(await d.call(c, "get", read("/two"))).toMatchObject({ ok: true, notice: expect.stringContaining("on its own") });
+    expect(Date.now() - again).toBeLessThan(250);
+    c.send({ jsonrpc: "2.0", id: 9_001, method: "tools/list" });
+    await c.until((l) => l.id === 9_001);
+    g.status = undefined;
+    await d.fallback.leave();
+    const changed = c.until((l) => l.method === "notifications/tools/list_changed");
+    expect(await d.call(c, "get", read("/three"))).toMatchObject({ ok: true });
+    await changed;
   });
 
   it("going back to the hub lets go of the user's tabs this client's browser sessions took here", async () => {

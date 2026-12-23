@@ -12,19 +12,13 @@ import { captureTab } from "../../../web/control/shot.js";
 import type { LoginContext, ToolSession } from "../../../web/control/tool-session.js";
 import { untilAborted } from "../../../web/control/types.js";
 import type { ToolSpec } from "../../toolset.js";
+import { LOGIN_LIMIT_MS, LOGIN_WAIT_MARGIN_MS, WAIT_DEFAULT_S, WAIT_MAX_S } from "./limits.js";
 import { auditArgsOf, BROWSER_COMMON_INPUT, HUB_NO_SCREEN, runBrowserCall, type BrowserCallCtx, type BrowserResult } from "./common.js";
 
 /** What the tool calls outside this file; a test replaces them. */
 export interface LoginToolDeps { signIn: typeof signIn; judgeOnce: typeof judgeOnce; shot: typeof captureTab }
 const DEFAULT_DEPS: LoginToolDeps = { signIn, judgeOnce, shot: captureTab };
 
-/** The sign-in's own limit (a page load, a step, the judge, a code) when `timeout_ms` is not given. */
-export const LOGIN_LIMIT_MS = 120_000;
-/** `wait`: the default and the most `timeout_s` may be. */
-export const WAIT_DEFAULT_S = 120;
-export const WAIT_MAX_S = 600;
-/** What a wait's call limit holds beyond `timeout_s`: the last look, the screenshot, the answer. */
-export const LOGIN_WAIT_MARGIN_MS = 15_000;
 const WAIT_MARGIN_MS = LOGIN_WAIT_MARGIN_MS;
 /** The user's part of a needs_user answer, per what the page asks for. */
 const ASKS_TEXT: Record<LoginAsk, string> = {

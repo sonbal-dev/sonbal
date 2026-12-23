@@ -25,6 +25,7 @@ import { findDownloadsFolder } from "./downloads.js";
 import { CdpPipe, TargetClaims } from "./cdp-pipe.js";
 import { browserLaunchCommand, downloadsPlace, endRunAsBrowser, isAlive, LAUNCHED_BROWSER, RUN_AS_ENV, writeOwnFile } from "./run-as.js";
 import { findBrowser, type BrowserKind, type FoundBrowser } from "./find.js";
+import { errorText } from "../../core/util.js";
 
 export type { PwBrowser, PwContext };
 /** What this file uses of playwright-core (its type only: the module itself is loaded at run time). */
@@ -147,7 +148,6 @@ interface Running {
 /** The launched browser ended at once: on a locked profile it hands over to the browser holding it and exits. */
 class ExitedAtOnce extends SonbalError {}
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const within = (p: Promise<unknown>, ms: number): Promise<boolean> =>
   Promise.race([p.then(() => true, () => true), sleep(ms).then(() => false)]);
@@ -542,7 +542,6 @@ export class BrowserSession {
       },
     });
   }
-
 
   /**
    * The gate the reads connect through: the daemon's, else a private one (loopback, never keeping the process alive). The

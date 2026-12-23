@@ -3,6 +3,7 @@
 // it on the admin page. A hub filters what an attached PC read for it; the PC then leaves the text as it is.
 import type { Core } from "../core/index.js";
 import type { Envelope, SessionInfo } from "../core/types.js";
+import { filterAsides } from "./asides.js";
 import type { Removed } from "./remove.js";
 
 /** The tools whose answer is a page's text (data is Markdown). */
@@ -12,8 +13,9 @@ export const FILTERED_TOOLS: ReadonlySet<string> = new Set(["read_url", "browser
 const addressOf = (env: Envelope): string => (typeof env.final_url === "string" ? env.final_url : "");
 
 export async function filterAnswer(
-  core: Core, env: Envelope, session: SessionInfo, o: { signal?: AbortSignal; step?: (m: string) => void } = {},
+  core: Core, env: Envelope, session: SessionInfo, o: { /** The address asked for: a failed read names none. */ url?: string; signal?: AbortSignal; step?: (m: string) => void } = {},
 ): Promise<{ env: Envelope; removed: Removed[] }> {
+  if (session.via !== "hub") await beside(core, env, session, o);
   if (!env.ok || typeof env.data !== "string" || session.via === "hub" || core.filter.textRules(addressOf(env), session).length === 0) return { env, removed: [] };
   o.step?.("applying the context filter");
   const title = typeof env.title === "string" ? env.title : undefined;
@@ -30,6 +32,19 @@ export async function filterAnswer(
   }
   if (notes.length > 0) env.notes = notes;
   return { env, removed: r.removed };
+}
+
+/** What a failed read quotes of the page, and the notes and steps of any read. */
+async function beside(core: Core, env: Envelope, session: SessionInfo, o: { url?: string; signal?: AbortSignal }): Promise<void> {
+  // The title of a page that was read is judged with its text (below).
+  const { title } = env;
+  delete env.title;
+  const failed = await filterAsides(env, addressOf(env) || (o.url ?? ""), (url) => {
+    const rules = core.filter.textRules(url, session);
+    return rules.length === 0 ? undefined : { key: rules.map((r) => r.name).join("\n"), run: (texts) => core.filter.pieces({ texts, url, session, ...(o.signal ? { signal: o.signal } : {}) }) };
+  });
+  if (title !== undefined) env.title = title;
+  if (failed !== undefined) env.notes = [...(Array.isArray(env.notes) ? env.notes as unknown[] : []), failed];
 }
 
 /** Attached images whose place in the text was removed go too. */

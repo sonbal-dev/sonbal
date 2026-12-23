@@ -34,6 +34,7 @@ limits:
   enforce: "10/s"
   documented: "At most 1,000 rows per call; the real-time subway key 1,000 calls/day. data.seoul.go.kr Open API 소개 (checked 2026-12-14)"
 errors:
+  - { when: { eq: { RESULT.CODE: "INFO-200" } }, no_data: true, message: "Seoul {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
   - { when: { exists: RESULT.CODE }, message: "Seoul {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
   - { when: { exists: code }, message: "Seoul subway {{code}}: {{message}}" }
 health: { path: "/{key}/json/SearchInfoBySubwayNameService/1/1/" }
@@ -52,15 +53,15 @@ tools:
     description: "Real-time arrivals at one Seoul subway station (realtimeArrivalList: subwayId line, updnLine, trainLineNm, bstatnNm destination, arvlMsg2/arvlMsg3 status, barvlDt seconds, recptnDt when made). Needs the real-time subway key."
     input:
       station: { type: string, required: true, description: "Station name without 역, e.g. 서울, 강남; ALL for every station" }
-      start: { type: integer, default: 0 }
-      end: { type: integer, default: 10 }
+      start: { type: integer, default: 0, description: "First row, starting at 0." }
+      end: { type: integer, default: 10, description: "Last row." }
     request:
       path: "/api/subway/{subway_key}/json/realtimeStationArrival/{{start}}/{{end}}/{{station|path}}"
   - name: subway_position
     description: "Real-time positions of the trains on one Seoul subway line (realtimePositionList: trainNo, statnNm current station, statnTnm destination, trainSttus 0 entering 1 arrived 2 departed, updnLine 0 up/inner 1 down/outer, directAt express, recptnDt)."
     input:
       line: { type: string, required: true, description: "Line name, e.g. 1호선, 2호선, 신분당선, 경의중앙선" }
-      start: { type: integer, default: 0 }
-      end: { type: integer, default: 100 }
+      start: { type: integer, default: 0, description: "First row, starting at 0." }
+      end: { type: integer, default: 100, description: "Last row." }
     request:
       path: "/api/subway/{subway_key}/json/realtimePosition/{{start}}/{{end}}/{{line|path}}"

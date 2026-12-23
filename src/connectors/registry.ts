@@ -1,4 +1,5 @@
 // Connector registry: reads built-in and user folders, applies overrides, hot-reloads and supports add/remove.
+import { explained } from "./explain.js";
 import { parseWindows } from "../core/limiter.js";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, watch, type FSWatcher } from "node:fs";
@@ -35,6 +36,8 @@ export interface RegistryOptions {
   reservedToolNames?: string[];   // exposed names owned by core tools; a connector tool with the same name is not exposed
   /** The module of a kind: mcp connector (its tools come from the server's cached tool list); without it such a connector has no tools. */
   mcpModule?: (def: ConnectorDef) => ConnectorModule;
+  /** Whether the user signed in to a kind: mcp connector whose definition says it needs that (oauth.required). */
+  signedIn?: (id: string) => boolean;
 }
 
 /** `<dist>/connectors` next to the bundle, else `<repo>/connectors` when running from source. */
@@ -78,6 +81,23 @@ function readCatalog(file: string, id: string, errs: LoadError[]): { catalog: Ca
     errs.push({ source: path, id, message: `API list left out: ${(e as Error).message}` });
     return undefined;
   }
+}
+
+const frozen = <T>(v: T): T => {
+  if (typeof v === "object" && v !== null && !Object.isFrozen(v)) { Object.freeze(v); for (const x of Object.values(v)) frozen(x); }
+  return v;
+};
+/**
+ * The parsed form of each definition file by its text: a reload (one added connector reloads both folders) parses only
+ * what changed, instead of holding every other call for the time all of them take. Frozen, since registries share it.
+ */
+const PARSED = new Map<string, { text: string; parsed: ReturnType<typeof parseConnector> }>();
+function parsedOnce(file: string, text: string, id: string): ReturnType<typeof parseConnector> {
+  const known = PARSED.get(file);
+  if (known?.text === text) return known.parsed;
+  const parsed = frozen(parseConnector(text, id));
+  PARSED.set(file, { text, parsed });
+  return parsed;
 }
 
 /** Source files of one folder: `<id>.yaml` and `<id>/connector.yaml`. A plain file wins over a folder of the same id. */
@@ -284,6 +304,12 @@ export class Registry extends EventEmitter {
    * when at least one of its members is (members that are bundles count through their own members; a cycle counts
    * as not usable).
    */
+  /** An MCP server that does nothing before the user signs in, and they have not. */
+  needsSignIn(id: string): boolean {
+    const def = this.get(id)?.def;
+    return def?.kind === "mcp" && typeof def.oauth === "object" && def.oauth.required === true && this.o.signedIn?.(id) !== true;
+  }
+
   usable(id: string): boolean {
     return this.usableFrom(id, new Set());
   }
@@ -295,6 +321,7 @@ export class Registry extends EventEmitter {
       const next = new Set([...seen, id]);
       return (def.members ?? []).some((m) => this.usableFrom(m, next));
     }
+    if (this.needsSignIn(id)) return false;
     const required = Object.entries(def.credentials ?? {}).filter(([, c]) => c.required !== false).map(([f]) => f);
     if (required.length === 0) return true;
     const profiles = new Set([DEFAULT_PROFILE, ...this.o.vault.profiles(id)]);
@@ -362,7 +389,7 @@ export class Registry extends EventEmitter {
       errs.push({ source: file, id, message: `cannot read file: ${(e as Error).message}` });
       return undefined;
     }
-    const parsed = parseConnector(text, id);
+    const parsed = builtin ? parsedOnce(file, text, id) : parseConnector(text, id);
     if (!parsed.def) {
       for (const e of parsed.errors) errs.push({ source: file, id, ...(e.line !== undefined ? { line: e.line } : {}), message: e.message });
       return undefined;
@@ -437,13 +464,14 @@ export class Registry extends EventEmitter {
     if (!code) {
       // A definition without built-in code never renews params after approval (design 6.7: an approval covers one request).
       const { refresh: _never, ...plain } = decl as ConnectorModule;
-      return plain;
+      return { ...plain, tools: explained(plain.tools ?? {}) };
     }
     const softError = code.softError && decl.softError
       ? (data: unknown, res: Parameters<NonNullable<ConnectorModule["softError"]>>[1], info?: { profile: string }) => code.softError!(data, res, info) ?? decl.softError(data, res)
       : code.softError ?? decl.softError;
     return {
-      ...code, prepare: code.prepare ?? decl.prepare, softError, tools: { ...decl.tools, ...code.tools },
+      ...code, prepare: code.prepare ?? decl.prepare, softError, tools: explained({ ...decl.tools, ...code.tools }),
+      ...(code.noData === undefined && decl.noData !== undefined ? { noData: decl.noData } : {}),
       // oauth2: renewing an expired sign-in token, unless the code handles retries itself.
       ...(code.retryHint === undefined && decl.retryHint !== undefined ? { retryHint: decl.retryHint } : {}),
       ...(code.rejectedForSure === undefined && decl.rejectedForSure !== undefined ? { rejectedForSure: decl.rejectedForSure } : {}),

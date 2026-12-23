@@ -3,9 +3,9 @@
 // and OAuth 2 / OpenID Connect, where the user pastes a token they obtained); the API list gets every operation with its
 // required fields. Nothing here sends a request.
 import type { CatalogEntry } from "./api.js";
+import { isRecord } from "../core/util.js";
 
 const METHODS = ["get", "post", "put", "patch", "delete"] as const;
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
 export interface OpenApiResult {
@@ -23,11 +23,11 @@ function firstSentence(text: string | undefined, max = 300): string | undefined 
 
 /** The API's base address: servers[0] (variables at their defaults, a relative one resolved against the spec's address) or host + basePath. */
 function baseUrl(spec: Record<string, unknown>, specUrl: string | undefined): URL | undefined {
-  const servers = Array.isArray(spec.servers) ? spec.servers.filter(isObj) : [];
+  const servers = Array.isArray(spec.servers) ? spec.servers.filter(isRecord) : [];
   for (const s of servers) {
     let u = str(s.url);
     if (!u) continue;
-    if (isObj(s.variables)) for (const [k, v] of Object.entries(s.variables)) if (isObj(v) && v.default !== undefined) u = u.replaceAll(`{${k}}`, String(v.default));
+    if (isRecord(s.variables)) for (const [k, v] of Object.entries(s.variables)) if (isRecord(v) && v.default !== undefined) u = u.replaceAll(`{${k}}`, String(v.default));
     try { return new URL(u, specUrl); } catch { /* next */ }
   }
   const host = str(spec.host);
@@ -40,11 +40,11 @@ function baseUrl(spec: Record<string, unknown>, specUrl: string | undefined): UR
 
 /** How the API takes its key, from securitySchemes (OpenAPI 3) or securityDefinitions (Swagger 2). */
 function authOf(spec: Record<string, unknown>, notes: string[]): { credentials?: Record<string, unknown>; auth?: unknown[] } {
-  const comps = isObj(spec.components) ? spec.components : {};
-  const schemes = (isObj(comps.securitySchemes) ? comps.securitySchemes : isObj(spec.securityDefinitions) ? spec.securityDefinitions : {}) as Record<string, unknown>;
+  const comps = isRecord(spec.components) ? spec.components : {};
+  const schemes = (isRecord(comps.securitySchemes) ? comps.securitySchemes : isRecord(spec.securityDefinitions) ? spec.securityDefinitions : {}) as Record<string, unknown>;
   const used = new Set<string>();
-  for (const req of Array.isArray(spec.security) ? spec.security : []) if (isObj(req)) for (const k of Object.keys(req)) used.add(k);
-  const names = [...used].filter((n) => isObj(schemes[n])).concat(Object.keys(schemes).filter((n) => !used.has(n) && isObj(schemes[n])));
+  for (const req of Array.isArray(spec.security) ? spec.security : []) if (isRecord(req)) for (const k of Object.keys(req)) used.add(k);
+  const names = [...used].filter((n) => isRecord(schemes[n])).concat(Object.keys(schemes).filter((n) => !used.has(n) && isRecord(schemes[n])));
   for (const n of names) {
     const s = schemes[n] as Record<string, unknown>;
     const type = str(s.type)?.toLowerCase();
@@ -76,12 +76,12 @@ function authOf(spec: Record<string, unknown>, notes: string[]): { credentials?:
 /** Parameters of an operation (path-level ones first, an operation's own replacing them by name and place). */
 function paramsOf(pathItem: Record<string, unknown>, op: Record<string, unknown>, spec: Record<string, unknown>): Record<string, unknown>[] {
   const resolve = (p: unknown): Record<string, unknown> | undefined => {
-    if (!isObj(p)) return undefined;
+    if (!isRecord(p)) return undefined;
     const ref = str(p.$ref);
     if (!ref?.startsWith("#/")) return p;
     let cur: unknown = spec;
-    for (const k of ref.slice(2).split("/")) cur = isObj(cur) ? cur[k.replace(/~1/g, "/").replace(/~0/g, "~")] : undefined;
-    return isObj(cur) ? cur : undefined;
+    for (const k of ref.slice(2).split("/")) cur = isRecord(cur) ? cur[k.replace(/~1/g, "/").replace(/~0/g, "~")] : undefined;
+    return isRecord(cur) ? cur : undefined;
   };
   const out = new Map<string, Record<string, unknown>>();
   for (const list of [pathItem.parameters, op.parameters]) {
@@ -98,20 +98,20 @@ function paramsOf(pathItem: Record<string, unknown>, op: Record<string, unknown>
  * address and is named as the source; `today` (YYYY-MM-DD) dates the list.
  */
 export function fromOpenApi(spec: unknown, o: { id: string; specUrl?: string; today: string }): OpenApiResult {
-  if (!isObj(spec) || !(str(spec.openapi) || str(spec.swagger))) throw new Error("this is not an OpenAPI description (no \"openapi\" or \"swagger\" field)");
-  if (!isObj(spec.paths)) throw new Error("the OpenAPI description has no paths");
+  if (!isRecord(spec) || !(str(spec.openapi) || str(spec.swagger))) throw new Error("this is not an OpenAPI description (no \"openapi\" or \"swagger\" field)");
+  if (!isRecord(spec.paths)) throw new Error("the OpenAPI description has no paths");
   const notes: string[] = [];
   const base = baseUrl(spec, o.specUrl);
   if (!base || !/^https?:$/.test(base.protocol)) throw new Error("the OpenAPI description names no http(s) server address; add hosts by hand");
   const prefix = base.pathname.replace(/\/+$/, "");
-  const info = isObj(spec.info) ? spec.info : {};
-  const docs = str(isObj(spec.externalDocs) ? spec.externalDocs.url : undefined);
+  const info = isRecord(spec.info) ? spec.info : {};
+  const docs = str(isRecord(spec.externalDocs) ? spec.externalDocs.url : undefined);
   const apis: CatalogEntry[] = [];
   for (const [path, item] of Object.entries(spec.paths)) {
-    if (!isObj(item)) continue;
+    if (!isRecord(item)) continue;
     for (const m of METHODS) {
       const op = item[m];
-      if (!isObj(op)) continue;
+      if (!isRecord(op)) continue;
       const fields: Record<string, string> = {};
       for (const p of paramsOf(item, op, spec)) {
         if (p.in !== "query" && p.in !== "path") continue;
@@ -119,7 +119,7 @@ export function fromOpenApi(spec: unknown, o: { id: string; specUrl?: string; to
         const label = firstSentence(str(p.description), 80) ?? String(p.name);
         fields[String(p.name)] = required ? `${label}*` : label;
       }
-      const opDocs = str(isObj(op.externalDocs) ? op.externalDocs.url : undefined);
+      const opDocs = str(isRecord(op.externalDocs) ? op.externalDocs.url : undefined);
       apis.push({
         id: str(op.operationId) ?? `${m}_${path}`,
         method: m.toUpperCase(),

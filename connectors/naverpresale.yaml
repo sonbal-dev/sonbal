@@ -89,7 +89,7 @@ tools:
     description: "Pre-sales nationwide or in one region, newest or most popular first (result.list with build_dtl_cd, supp_cd, build_nm, address, min/max price, step; has_next_page, total_count)."
     input:
       region: { type: string, default: "0000000000", description: "법정동코드; 0000000000 = 전국, 1100000000 = 서울" }
-      sort: { type: string, default: "LATEST", enum: [LATEST, POPULARITY, PRESALE_STEP, NAME_ASC, HOUSE_DESC, PRICE_ASC, PRICE_DESC] }
+      sort: { type: string, default: "LATEST", enum: [LATEST, POPULARITY, PRESALE_STEP, NAME_ASC, HOUSE_DESC, PRICE_ASC, PRICE_DESC], description: "LATEST newest first, POPULARITY most viewed, PRESALE_STEP by stage of the sale, NAME_ASC by name, HOUSE_DESC most homes first." }
       page: { type: integer, default: 1 }
       limit: { type: integer, default: 10 }
     request:
@@ -105,7 +105,7 @@ tools:
       east: { type: string, required: true }
       south: { type: string, required: true, description: "south latitude, e.g. 37.45" }
       north: { type: string, required: true }
-      zoom: { type: string, default: "13" }
+      zoom: { type: string, default: "13", description: "Map zoom as text: 13 shows a district; larger is closer." }
     request:
       method: POST
       path: /api/map/complex

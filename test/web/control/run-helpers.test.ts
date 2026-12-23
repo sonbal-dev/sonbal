@@ -222,6 +222,14 @@ describe.skipIf(!browserPath)("collectScroll in a real browser (headless)", () =
     expect(await sonbal.collectScroll(".none", { key: "text" })).toEqual([]);
   });
 
+  it("a page that adds rows as its end comes into view, and keeps them all, is collected whole", async () => {
+    await page.setContent(`<!doctype html><div id="l"></div><div id="end">Loading</div><script>{
+      let n = 0; const more = () => { for (let i = 0; i < 20 && n < 137; i++) { const d = document.createElement("div"); d.className = "it"; d.style.height = "60px"; d.textContent = "Cup " + n++; l.append(d); } };
+      new IntersectionObserver((e) => { if (e[0].isIntersecting && n < 137) setTimeout(more, 300); }).observe(end); more();
+    }</script>`);
+    expect(await sonbal.collectScroll(".it")).toHaveLength(137);
+  }, 60_000);
+
   it("without a key the items are told apart by their text", async () => {
     await page.setContent(VIRTUAL(60));
     expect(await sonbal.collectScroll(".row")).toHaveLength(60);

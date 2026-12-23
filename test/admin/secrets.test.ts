@@ -1,4 +1,5 @@
 import { request, type Server } from "node:http";
+import { indexPage } from "../../src/admin/pages.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OwnerAccount } from "../../src/server/owner.js";
 import { createAdmin } from "../../src/admin/server.js";
@@ -189,7 +190,19 @@ describe("page entry for connector keys", () => {
   it("the key list tells a connector usable without its optional key from one whose key is registered, and can filter", async () => {
     const page = (await get("/")).body;
     expect(page).toContain('name="kf"');
-    expect(page).toMatch(/<tr data-state="(registered|optional|missing|none)">/);
+    expect(page).toMatch(/<tr data-state="(registered|optional|half|missing|none)" class="k[^"]*">/);
+  });
+
+  it("a service without keys is one to choose, not one that needs a look: only a half-entered or expiring key does", () => {
+    const row = (id: string, more: object) => ({ id, title: id, category: "macro", usable: true, hasKeys: true, needsKeys: true, ...more });
+    const page = indexPage("ko", [row("used", {}), row("unused", { usable: false, hasKeys: false }), row("half", { usable: false }), row("free", { needsKeys: false, hasKeys: false })], [], "n");
+    const part = (heading: string): string => page.slice(page.indexOf(heading), page.indexOf("</tbody>", page.indexOf(heading)));
+    expect(part("확인이 필요한 것")).toContain("/secrets/half");
+    expect(part("확인이 필요한 것")).not.toContain("unused");
+    expect(part("더 쓸 수 있는 서비스")).toContain("/secrets/unused");
+    expect(part("더 쓸 수 있는 서비스")).not.toMatch(/class="[^"]*\b(?:bad|now)\b/);
+    expect(page.indexOf("더 쓸 수 있는 서비스")).toBeGreaterThan(page.indexOf("/secrets/used"));
+    expect(indexPage("ko", [row("used", {}), row("unused", { usable: false, hasKeys: false })], [], "n")).not.toContain("확인이 필요한 것");
   });
 
   it("no tool writes _page_entry: the namespace is internal to the kv store", async () => {

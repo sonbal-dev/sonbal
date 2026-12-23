@@ -60,7 +60,7 @@ describe("bundle connectors (brief)", () => {
   it("bundle with no usable member: not_configured with secret_request for the first source", async () => {
     const s = await open({ user: { "echo.yaml": ECHO, "demo.yaml": bundle(["echo"]) } });
     const env = await call(s, "demo_pick");
-    expect(env).toMatchObject({ ok: false, cause: "not_configured", next_steps: ['secret_request("echo")'], alternatives: ["echo"] });
+    expect(env).toMatchObject({ ok: false, cause: "not_configured", next_steps: [expect.stringMatching(/^secret_request\("echo"\) opens a page/)], alternatives: ["echo"] });
     expect(env.error).toMatch(/echo/);
     expect(env.tried).toBeUndefined();
     expect(s.core.requests).toHaveLength(0);
@@ -70,7 +70,7 @@ describe("bundle connectors (brief)", () => {
     const s = await open({ user: ALL, secrets: KEY, respond: byHost({ "echo.test": 429 }) });
     const env = await call(s, "demo_pick");
     expect(env).toMatchObject({ ok: true, connector: "echo2", source: "Echo 2" });
-    expect(env.tried).toEqual([{ connector: "echo", cause: "rate_limited", error: "HTTP 429 from echo" }]);
+    expect(env.tried).toEqual([{ connector: "echo", cause: "rate_limited", error: "HTTP 429 from echo: no from echo.test" }]);
     expect(s.core.requests.map((r) => r.url.hostname)).toEqual(["echo.test", "echo2.test"]);
   });
 
@@ -79,8 +79,8 @@ describe("bundle connectors (brief)", () => {
     const env = await call(s, "demo_pick");
     expect(env).toMatchObject({ ok: false, cause: "upstream_error", connector: "echo2", http_status: 404 });
     expect(env.tried).toEqual([
-      { connector: "echo", cause: "rate_limited", error: "HTTP 429 from echo" },
-      { connector: "echo2", cause: "upstream_error", error: "HTTP 404 from echo2" },
+      { connector: "echo", cause: "rate_limited", error: "HTTP 429 from echo: no from echo.test" },
+      { connector: "echo2", cause: "upstream_error", error: "HTTP 404 from echo2: no from echo2.test" },
     ]);
   });
 
@@ -89,7 +89,7 @@ describe("bundle connectors (brief)", () => {
     const env = await call(s, "demo_pick");
     expect(s.core.requests.map((r) => r.url.hostname)).toEqual(["echo2.test", "echo.test"]);
     expect(env).toMatchObject({ ok: true, connector: "echo", source: "Echo" });
-    expect(env.tried).toEqual([{ connector: "echo2", cause: "upstream_error", error: "HTTP 404 from echo2" }]);
+    expect(env.tried).toEqual([{ connector: "echo2", cause: "upstream_error", error: "HTTP 404 from echo2: no from echo2.test" }]);
   });
 });
 
@@ -155,8 +155,8 @@ describe("bundle connectors (edges)", () => {
     const f = await open({ user: ALL, respond: byHost({ "echo2.test": 404 }) });
     const failed = await call(f, "demo_pick");
     expect(failed).toMatchObject({ ok: false, cause: "upstream_error", connector: "echo2" });
-    expect(failed.tried).toEqual([{ connector: "echo", cause: "not_configured" }, { connector: "echo2", cause: "upstream_error", error: "HTTP 404 from echo2" }]);
-    expect(failed.next_steps).toContain('secret_request("echo")');
+    expect(failed.tried).toEqual([{ connector: "echo", cause: "not_configured" }, { connector: "echo2", cause: "upstream_error", error: "HTTP 404 from echo2: no from echo2.test" }]);
+    expect(failed.next_steps).toContainEqual(expect.stringMatching(/^secret_request\("echo"\) opens a page/));
   });
 
   it("when every source fails, alternatives leave out the sources already tried", async () => {

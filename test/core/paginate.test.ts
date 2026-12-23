@@ -180,17 +180,21 @@ describe("paginate and all", () => {
     expect(r.pages).toBeUndefined();
   });
 
-  it("all on a connector without paginate is a bad_request naming the connector", async () => {
+  it("all on a connector without paginate is its one answer, with how to ask for more", async () => {
     const o = await tc();
     const r = parse(await o.call("get", { connector: "echo2", path: "/a", all: true }));
-    expect(r).toMatchObject({ ok: false, cause: "bad_request" });
-    expect(r.error).toMatch(/echo2/);
-    expect(r.error).toMatch(/paginate/);
-    const t = parse(await o.call("use", { tool: "echo_ping", args: { all: true } }));
-    expect(t).toMatchObject({ ok: false, cause: "bad_request" });
-    expect(t.error).toMatch(/\becho\b/);
-    expect(t.error).toMatch(/paginate/);
-    expect(o.core.requests).toHaveLength(0);
+    expect(r).toMatchObject({ ok: true, pages_note: expect.stringMatching(/^all had no effect: this is echo2's answer to one request.*describe\("echo2"\)/) });
+    expect(o.core.requests).toHaveLength(1);
+  });
+
+  it("a tool whose connector has no pages answers all: true with its one answer, and says so", async () => {
+    const o = await tc({ secrets: { "echo.default.token": "k" }, respond: () => ({ status: 200, json: { a: 1 } }) });
+    for (const args of [{ all: true }, { all: "true", max_pages: 5 }]) {
+      const t = parse(await o.call("use", { tool: "echo_ping", args }));
+      expect(t).toMatchObject({ ok: true, pages_note: expect.stringMatching(/^all had no effect: this is echo's answer to one request/) });
+    }
+    expect(o.core.requests).toHaveLength(1);   // the second from the cache
+    expect(parse(await o.call("use", { tool: "echo_ping", args: {} }))).not.toHaveProperty("pages_note");
   });
 
   it("an empty page ends the set as complete", async () => {
@@ -382,10 +386,10 @@ describe("paginate and all", () => {
     expect(r.data.rows).toBe(1500);
     expect(r.pages).toMatchObject({ fetched: 2, complete: true, stopped: "short_page" });
     expect(r.pages.note).toMatch(/weeks is ignored/);
-    // Without all, weeks is still the row count.
+    // Without all, weeks is the row count: two reports a week.
     const one = parse(await o.call("cftc_cot", { market: "088691", weeks: 2 }));
-    expect(seen.at(-1)).toEqual([null, "2", order]);
-    expect(one.data).toHaveLength(2);
+    expect(seen.at(-1)).toEqual([null, "4", order]);
+    expect(one.data.rows ?? one.data).toHaveLength(4);
   });
 
   it("get on cftc with all sends a stable $order=:id unless the caller gives an order", async () => {
@@ -517,7 +521,7 @@ describe("paginate and all", () => {
     expect(r.page.next_offset).toBeGreaterThan(0);
     expect(r.page.hint).toMatch(/pass save/);
     const small = parse(await o.call("get", { connector: "echo2", path: "/a", max_chars: 2000 }));
-    expect(small.page).toBeUndefined();
+    expect(small.page?.next_offset).toBeUndefined();
   });
 
   it("no new page starts after the caller aborts", async () => {
@@ -552,7 +556,7 @@ describe("paginate format", () => {
   });
 
   it("the built-in opendart, datagokr and cftc connectors declare paginate", () => {
-    for (const [id, file, type] of [["opendart", "opendart.yaml", "page"], ["datagokr", "datagokr.yaml", "page"], ["cftc", "cftc/connector.yaml", "offset"]] as const) {
+    for (const [id, file, type] of [["opendart", "opendart/connector.yaml", "page"], ["datagokr", "datagokr.yaml", "page"], ["cftc", "cftc/connector.yaml", "offset"]] as const) {
       const { def, errors } = parseConnector(readFileSync(`${REPO_CONNECTORS}/${file}`, "utf8"), id);
       expect(errors).toEqual([]);
       expect(def!.paginate?.type).toBe(type);

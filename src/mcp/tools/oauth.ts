@@ -24,7 +24,7 @@ export function oauthConnectTool(core: Core, links: AdminLinks): ToolSpec {
     async handler(a, t) {
       const id = String(a.connector);
       const def = signInDef(core, id);
-      if (!def) return unknownConnector(id);
+      if (!def) return unknownConnector(id, core);
       if (!core.oauth.signsIn(id)) return fail(`${id} does not declare oauth2 (and is not an MCP server that signs in); its keys are entered with secret_request("${id}").`, "bad_request");
       const account = typeof a.account === "string" ? a.account : undefined;
       if (account !== undefined && !PROFILE_PATTERN.test(account)) return fail(`Invalid account name "${account}": use letters, digits, "_" and "-".`, "bad_request");
@@ -77,7 +77,7 @@ export function oauthDisconnectTool(core: Core): ToolSpec {
     async handler(a) {
       const id = String(a.connector);
       const def = signInDef(core, id);
-      if (!def) return unknownConnector(id);
+      if (!def) return unknownConnector(id, core);
       if (!core.oauth.signsIn(id)) return fail(`${id} does not declare oauth2, so it has no sign-in.`, "bad_request");
       const account = typeof a.account === "string" ? a.account : DEFAULT_PROFILE;
       if (!PROFILE_PATTERN.test(account)) return fail(`Invalid account name "${account}": use letters, digits, "_" and "-".`, "bad_request");

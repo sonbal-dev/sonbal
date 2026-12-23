@@ -9,6 +9,7 @@ import { SonbalError } from "../core/types.js";
 import { configTool } from "../mcp/tools/config.js";
 import type { BackendRef } from "../server/browser-route.js";
 import { esc, layout, nav, type Lang } from "./pages.js";
+import { isRecord } from "../core/util.js";
 
 /** A refusal with the HTTP status the admin server answers it with. */
 export class BrowserControlError extends Error {
@@ -30,7 +31,7 @@ export interface BrowserControlView {
   limits: { block_admin: boolean; run_permissions: string; upload_dirs: string[]; check_origin: boolean; file_urls: string; cert_pass: string; popups: string };
 }
 
-const backendText = (ref: BackendRef): string => (ref.kind === "hub" ? "the hub's own browser" : `${ref.name} (attached PC)`);
+const backendText = (ref: BackendRef): string => (ref.kind === "hub" ? HUB_BROWSER : `${ref.name} (attached PC)`);
 
 export function browserControlView(core: Core, hub: boolean): BrowserControlView {
   const b = core.config.get().browser;
@@ -58,8 +59,6 @@ export function browserControlView(core: Core, hub: boolean): BrowserControlView
   };
 }
 
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
 /**
  * POST /api/browser-control {action, id?, sites?}. PC: `end` (a session), `popups_reset` (6.5, J6), `reload_extension`
  * (6.8, never forced). Hub: `release` (a binding; the PC's session ends there after 30 minutes without a call, a session
@@ -67,7 +66,7 @@ const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "obje
  * done, for the audit record the caller writes.
  */
 export async function changeBrowserControl(core: Core, hub: boolean, body: unknown): Promise<string> {
-  const b = isPlain(body) ? body : {};
+  const b = isRecord(body) ? body : {};
   const action = b.action;
   const id = typeof b.id === "string" ? b.id : undefined;
   const pcOnly = ["end", "popups_reset", "reload_extension"];
@@ -132,7 +131,7 @@ const T = {
     introHub: "The hub's browser sessions and the browser each one is bound to (an attached PC, or the hub's own browser). A binding lasts until the session ends it, chooses another browser, or makes no call for 30 minutes.",
     off: `Browser control is not running on this ${BRAND.product} (the CDP gate did not start).`,
     offHub: "This hub routes no browser sessions.",
-    sessions: "Sessions", noSessions: "No browser session is open.", tabs: "tabs", idle: "idle", s: "s", end: "End", release: "Release",
+    sessions: "Sessions", noSessions: "No browser session is open.", tabs: "tabs", idle: "last used", now: "just now", min: " min ago", h: " h ago", hubOwn: "the hub's own browser", pc: "PC", end: "End", release: "Release",
     usable: "Browsers a session can choose (browser_tabs use_node)", noneUsable: "none now",
     popups: "Pop-ups allowed by browser control", popupsHint: "Chrome's pop-up permission is per profile: you see these pop-ups too when you visit the site yourself.", noPopups: "None.",
     popupsReset: "Give back to the browser's own setting",
@@ -148,7 +147,7 @@ const T = {
     introHub: "허브의 브라우저 세션과 각 세션이 묶인 브라우저(붙은 PC 또는 허브 자신의 브라우저)입니다. 묶임은 세션이 끝내거나 다른 브라우저를 고르거나 30분 동안 호출이 없을 때까지 갑니다.",
     off: `이 ${BRAND.product}에서는 브라우저 제어가 돌고 있지 않습니다(CDP 문이 시작되지 않음).`,
     offHub: "이 허브는 브라우저 세션을 보내지 않습니다.",
-    sessions: "세션", noSessions: "열린 브라우저 세션이 없습니다.", tabs: "탭", idle: "유휴", s: "초", end: "끝내기", release: "풀기",
+    sessions: "세션", noSessions: "열린 브라우저 세션이 없습니다.", tabs: "탭", idle: "마지막 사용", now: "방금", min: "분 전", h: "시간 전", hubOwn: "허브 자신의 브라우저", pc: "PC", end: "끝내기", release: "풀기",
     usable: "세션이 고를 수 있는 브라우저(browser_tabs use_node)", noneUsable: "지금은 없음",
     popups: "브라우저 제어가 허용한 팝업", popupsHint: "Chrome의 팝업 허용은 프로필 전체에 걸립니다. 내가 그 사이트를 직접 볼 때도 팝업이 열립니다.", noPopups: "없음.",
     popupsReset: "브라우저 자체 설정으로 되돌리기",
@@ -185,6 +184,13 @@ const SCRIPT = `
 }
 `;
 
+const HUB_BROWSER = "the hub's own browser", ATTACHED = / \(attached PC\)$/;
+type Text = (typeof T)[Lang];
+const browserText = (t: Text, backend: string): string => (backend === HUB_BROWSER ? t.hubOwn : ATTACHED.test(backend) ? `${t.pc} ${backend.replace(ATTACHED, "")}` : backend);
+/** "attached|claude-code via Main": the app; the PC is said beside it. */
+const clientText = (client: string): string => client.replace(/^[\w-]+\|/, "").replace(/ via [^|]+$/, "");
+const ago = (t: Text, s: number): string => (s < 60 ? t.now : s < 3_600 ? `${Math.floor(s / 60)}${t.min}` : `${Math.floor(s / 3_600)}${t.h}`);
+
 /** The panel's HTML (no layout): a section of the PC's /browser page, or the body of a hub's. */
 export function browserControlSection(lang: Lang, v: BrowserControlView, full: boolean, heading = true): string {
   const t = T[lang];
@@ -198,9 +204,9 @@ export function browserControlSection(lang: Lang, v: BrowserControlView, full: b
   if (!v.running) out += `<p class="warn">${esc(hub ? t.offHub : t.off)}</p>`;
   out += `<h3>${esc(t.sessions)}</h3>`;
   out += v.sessions.length === 0 ? `<p class="mut">${esc(t.noSessions)}</p>` : v.sessions.map((s) => row(
-    `<p class="sum">${esc(s.name)} <span class="mut">${esc(s.client)}</span></p>`
-    + `<p class="mut">${esc(s.backend)}${s.tabs !== undefined ? ` · ${esc(String(s.tabs))} ${esc(t.tabs)}` : ""}${s.idle_s !== undefined ? ` · ${esc(t.idle)} ${esc(String(s.idle_s))} ${esc(t.s)}` : ""}</p>`
-    + `<div class="row"><button type="button" class="no" data-act="${hub ? "release" : "end"}"${off}>${esc(hub ? t.release : t.end)}</button></div>`, s.id)).join("");
+    `<div class="line"><div><strong>${esc(s.name)}</strong> <span class="mut">${esc(clientText(s.client))}</span>`
+    + `<div class="mut">${esc(browserText(t, s.backend))}${s.tabs !== undefined ? ` · ${esc(String(s.tabs))} ${esc(t.tabs)}` : ""}${s.idle_s !== undefined ? ` · ${esc(t.idle)} ${esc(ago(t, s.idle_s))}` : ""}</div></div>`
+    + `<button type="button" class="sec" data-act="${hub ? "release" : "end"}"${off}>${esc(hub ? t.release : t.end)}</button></div>`, s.id)).join("");
   if (hub) {
     out += `<p class="mut">${esc(t.usable)}: ${esc((v.usable ?? []).join(", ") || t.noneUsable)}</p>`;
   }

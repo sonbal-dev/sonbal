@@ -321,6 +321,17 @@ describe("DaemonLink", () => {
     expect(b.chrome.runtime.reload).toHaveBeenCalledOnce();
   });
 
+  it("reload waits for the work window to close, but not for long", async () => {
+    let closed!: () => void;
+    const ws = await started(new DaemonLink({ onRequest: () => {}, onReload: () => new Promise<void>((r) => { closed = r; }) }));
+    ws.receive({ op: "reload" });
+    await settle();
+    expect(b.chrome.runtime.reload).not.toHaveBeenCalled();
+    closed();
+    await settle();
+    expect(b.chrome.runtime.reload).toHaveBeenCalledOnce();
+  });
+
   it("hands requests to onRequest only while connected; answer sends the reply", async () => {
     const link = newLink();
     const ws = await started(link);

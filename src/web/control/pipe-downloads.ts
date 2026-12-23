@@ -23,6 +23,7 @@ import { safeFileName } from "../../core/save.js";
 import type { CdpPipe, PipeEvent, TargetClaims } from "../browser/cdp-pipe.js";
 import { openChecked, placeOpened } from "./safe-move.js";
 import type { BackendEvent } from "./types.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 /** How long a download whose frameId names no target waits for its tab session's Page.downloadWillBegin. */
 export const DOWNLOAD_HINT_MS = 1_000;
@@ -90,12 +91,10 @@ interface Rec {
   ended?: boolean;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const int = (v: unknown): number | undefined => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined);
 /** A download guid as Chrome makes them (a UUID): it names the file in the folder, so it is never a path. */
 const GUID = /^[A-Za-z0-9_-]{1,64}$/;
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** A checked download file (checkedFile): its path and the lstat that checked it (the move opens it and compares). */
 interface Checked { path: string; seen: { dev: number; ino: number } }
@@ -231,7 +230,7 @@ export class PipeDownloads {
   }
 
   private onPipe(m: PipeEvent): void {
-    const p = isObj(m.params) ? m.params : {};
+    const p = isRecord(m.params) ? m.params : {};
     if (m.sessionId !== undefined) {
       if (m.method !== "Page.downloadWillBegin") return;
       const guid = str(p.guid);

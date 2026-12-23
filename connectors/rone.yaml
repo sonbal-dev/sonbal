@@ -27,18 +27,23 @@ limits:
   enforce: "5/s"
   documented: "No call limit published on the Open API pages; at most 1,000 rows per call (pSize). Sonbal spaces calls at 5/s. R-ONE Open API (checked 2026-12-21)"
 errors:
+  - { when: { eq: { RESULT.CODE: "INFO-200" } }, no_data: true, message: "R-ONE {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
   - { when: { exists: RESULT.CODE }, message: "R-ONE {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
 health: { path: /r-one/openapi/SttsApiTbl.do, params: { pIndex: "1", pSize: "1" } }
 
 tools:
   - name: tables
-    description: "R-ONE statistics tables (SttsApiTbl[1].row: STATBL_ID, STATBL_NM, DTACYCLE_CD cycles, DATA_START_YY, DATA_END_YY, STATBL_CMMT). 770 or so; page through or look for a name like 매매가격지수."
+    description: "R-ONE statistics tables (rows: STATBL_ID, STATBL_NM, DTACYCLE_CD cycles, DATA_START_YY, DATA_END_YY, RPSTUI_NM base period). About 770: pass where {STATBL_NM: ~매매가격지수} (a part of the name) to get only the matching ones. DATA_END_YY is not kept up by the source: a table that says 2024 goes on to this month. Usual ones: T244183132827305 (주간 아파트 매매가격지수, cycle WK), A_2024_00045 (월간 아파트 매매가격지수, cycle MM)."
     input:
       page: { type: integer, default: 1, description: "pIndex" }
       rows: { type: integer, default: 1000, description: "pSize, at most 1000" }
     request:
       path: /r-one/openapi/SttsApiTbl.do
       params: { pIndex: "{{page}}", pSize: "{{rows}}" }
+    result:
+      rows: SttsApiTbl.1.row
+      total: SttsApiTbl.0.head.0.list_total_count
+      fields: [STATBL_ID, STATBL_NM, DTACYCLE_CD, DATA_START_YY, DATA_END_YY, RPSTUI_NM]
   - name: items
     description: "Items and classifications of one R-ONE table (SttsApiTblItm[1].row: ITM_ID, ITM_NM, CLS_ID region or class, CLS_NM, UI_NM unit)."
     input:

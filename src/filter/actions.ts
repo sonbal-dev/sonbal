@@ -129,7 +129,10 @@ export class ActionGate {
     const v: Verdict = verdict ?? {
       verdict: "ask", rule: rules[0]!.name, message: `"${p.name || p.kind}" could not be checked against the user's rules (no decision model answered), so it was not pressed`,
     };
-    return v.verdict === "ask" ? this.ask(key, p, v, session) : v;
+    // A locked rule's name stays out of what the caller and the approval say.
+    const said: Verdict = v.verdict !== "pass" && this.core.config.get().filters.locked
+      ? { ...v, rule: "locked", message: v.message.replace(`the user's rule "${v.rule}"`, "one of the user's rules") } : v;
+    return said.verdict === "ask" ? this.ask(key, p, said, session) : said;
   }
 
   private async look(p: Press, rules: readonly ActionFilterRule[], session: SessionInfo): Promise<Verdict | undefined> {

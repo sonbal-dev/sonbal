@@ -2,6 +2,7 @@
 // oauth2 in its definition; the user signs in once on the provider's page and Sonbal keeps and renews the tokens.
 // The refresh token is a vault field (oauth_refresh_token), the access token a vault kv entry with its expiry; neither
 // leaves this process (the hub, when a PC is attached). Values are registered with the redactor when stored.
+import { askKey } from "../core/ask-key.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { ConnectorDef } from "./schema.js";
 import type { HttpSender } from "../core/http.js";
@@ -78,7 +79,7 @@ export class OAuthManager {
         const field = name.slice("secret.".length);
         const v = this.d.vault.resolveField(connector, profile, field)?.value;
         if (v === undefined) {
-          throw new SonbalError("not_configured", `${connector} needs its ${field} key before signing in.`, { next_steps: [`secret_request("${connector}")`] });
+          throw new SonbalError("not_configured", `${connector} needs its ${field} key before signing in.`, { next_steps: [askKey(connector)] });
         }
         return v;
       }

@@ -1,5 +1,217 @@
 # Changelog
 
+## 0.1.18 (2026-12-24)
+
+The short version; every change is listed below it.
+
+- **Plain questions work better, also with a small model.** Some 570 everyday questions were put to one, the wrong and costly answers looked into, and their causes fixed: amounts come in words beside the number ("218억원"), long lists carry their sum, mean, lowest and highest, a list cut short says so, and the newest quarter is named when a source does not have it yet.
+- **New tools and calls:** rankings of whole markets (`kis_ranking`, `binance_ranking`, `upbit_ranking`, `bithumb_ranking`, `yahoo_ranking`), company results (`yahoo_financials`), one table of a page as a file (`read_url` with `table` and `save`), several calls as one CSV (`batch` with `save`), the weather by a place's name.
+- **Pages are read more completely:** tables of figures, recipes, formulas, feeds, attached files, front pages, very large pages; and with less around them (menus, repeated links, filter panels).
+- **The settings pages are laid out anew,** with a menu at the side, a search of the keys, and services without a key shown as ones you can add, not as problems.
+- **Context filter:** tab titles, dialogs and file names are filtered too, and a padlock hides the rules.
+- **Browser control:** links that open a new window work in the dedicated window; failures say which line failed and what to do.
+- Sonbal has a character: a mechanic platypus.
+
+All changes:
+
+- `batch` saved as a `.csv` writes one table of all the calls' rows, each row beginning with the arguments that tell the calls apart; an item of 30 rows or more carries the sums of its number columns.
+- Naver's old blog and cafe search addresses (`where=blog`, `where=article`), which show the search of everything now, are read at the pages that have the posts. A site rule can ask for query values (`match.query`).
+- A page of many pictures leaves out those without a description whose link is given in words beside them; a Naver blog search is half as long.
+- A list cut to its first part also gives the last row of the whole list (`page.last_row`) and says how many of its rows are here. A CSV answer (the ECB's) gives the sum, mean, lowest and highest of its number columns, as lists already did.
+- `kis_ranking` between about 07:00 and the first trade ranked by figures that were all zero; it gives the last close's ranking then.
+- `yahoo_financials` says when the newest quarter it has is not the latest one, and where that one is.
+- `opendart_key_accounts` takes `item` (영업이익, 매출액, ...) for one row of the report, and a name like that put in `account` is taken for it instead of being refused as an unknown key.
+- Browser control in the dedicated window: a new window opened by a link (target=_blank) was taken for one blocked by a dialog, and nothing could be done in it.
+- Ready calls for the rate on new time deposits (ECOS) and for the listing date of every Korean company (KIND).
+- `get` with `all: true` on a connector that does not page gives its one answer and says so, instead of refusing.
+- `read_url` no longer takes a public page for a members-only one because it says that no sign-in is needed, or names signing in as a step of something.
+- `read_url` reads pages of several megabytes (one with 943 events, 10 MB, ran out of time): half the time, and a limit that grows with the page.
+- `read_url`: a list drawn as a table (python.org's releases) that article extraction dropped is put back, as a table with its column names.
+- An argument a tool does not have, when it may be a column of the answer, is answered with the `where` that does it; a wrong `account` is told what `account` is.
+- `opendart_key_accounts` gives each amount in words under a name that says what it covers: `three_months`, `year_so_far`, `whole_year`, `at_period_end`. DART dates the quarter and the year so far alike.
+- The OpenDART tools say how to get a company's DART code from its stock code in one call.
+- Market values and traded amounts of Korean stocks come in words beside the number (`market_cap_eok_read`: "12조 5,754억원"), in `kis_ranking`, `kis_quote` and the public data portal's prices; connector files take `result.won` beside `result.man_won`.
+- `law_articles` finds the articles that answer a question in plain words; `law_get` takes `article` for one article.
+- `kis_ranking` before the market opens, when KIS has emptied it, gives the last close from the public data portal and says so.
+- `wikivoyage_guide` takes `section` ("Get in" for visa and entry rules, "Eat", ...), and `openmeteo_forecast` has the weather now, with the felt temperature.
+- `imf_data` over many countries keeps its figures: the IMF's long remarks on each series are left out then (they could take the whole answer).
+- An index's prices are no longer said to include dividends: `equity_ohlcv` and `yahoo_chart` say that a price index leaves them out and name ^SP500TR.
+- Ready calls of `imf_data` for the gold and the unemployment of every country.
+- A list shortened inside a `batch` carries the sum, mean, lowest and highest of all its rows (`page.numbers`), as a single call does.
+- Apartment sales and rents carry each amount in words too (`dealAmount_read`: 218억원); connectors can do so with `result.man_won`.
+- Ready calls for unsold homes (KOSIS), the jeonse ratio (KB), foreigners' share and PER (`kis_quote`), the German 10-year yield by day. KOSIS error 20 says which argument is missing.
+- When a provider's own server fails (HTTP 5xx), the answer says what to do next and names other sources.
+- `binance_ranking`: every Binance market of a quote asset by traded value, price change or funding rate (brought to eight hours, as intervals differ).
+- `kis_ranking`: KOSPI and KOSDAQ stocks by market value, won or shares traded, rise or fall. `krx_stock_daily` says that a day's values come the next morning.
+- A numbered list laid out as a table (Hacker News) is saved as one row per entry.
+- `kosis_data` names the table and codes for exports of semiconductors, displays, phones and computers by month.
+- `read_url` takes `table`: words of a table's heading or columns, or its number, give only that table (with `save: "x.csv"` as a file); when none fits, the list of the page's tables.
+- The `save` argument, `read_url` and `find("write file")` say plainly that a file needs no other tool.
+- `save: "<name>.csv"` (or `.ndjson`) of a page writes its largest table as rows, and names the other tables; a provider's CSV text is written as rows too. Before, only a list of records could be saved so.
+- `find` puts `imf_data` first for inflation, `kis_daily` for foreigners' net buying, `kosis_data` for the trade balance. The example series of `macro_series` and `dbnomics_series` is one that is still updated.
+- Reading a GitHub repository: no "Repository navigation" menu, no "Permalink" lines, each file name once (a table column that repeats the one before it is dropped).
+- `all: true` on a tool whose connector has no pages is no longer refused: the tool answers and `pages_note` says that this is the one answer there is.
+- `find` shows, for its three best matches, the part of a long description that has the words asked for, not only the description's start.
+- `yahoo_chart`: the summary of a chart of up to 31 bars lists each close by its date, and says what day a weekly or monthly bar carries; for the year to date by months it says that Yahoo leaves January out.
+- Ready calls: net buying by foreigners and institutions (`kis_daily`'s description), the largest shareholder from the newest report (`opendart_company`), Korea's trade balance (`kosis_data`).
+- An answer cut to `fields` that leaves out the rows' date says which column has it (`date_left_out`). The usual ECB series keys are in `ecb_series`' own description.
+- Ready calls: monthly inflation of any country (`imf_data`), Korea's employment and unemployment rates in one KOSIS table; `datagokr_holidays` says which of the three days of 설날 and 추석 is the day itself.
+- `browser_run`: an action on a hidden element (a search field folded away in a narrow window) fails with what to do: take the shown match, open it with its button, or go to the address.
+- Reading a page leaves out its filter panel (a list box of tab lists), an error text it keeps hidden, and "opens in a new window" inside links: a Naver news search is a third shorter and starts with the news. `describe` of a category names its connectors.
+- `yahoo_chart` has a `summary` beside the unchanged chart: the first, last, highest and lowest close with their dates, the latest price and the change in percent. `openmeteo_climate` and a forecast of a week or more have one with the average high and low, the warmest and coldest day and the precipitation. `numbers` has the median.
+- A list of 30 rows or more from a provider comes with `page.numbers`: the count, sum, mean, lowest and highest (and when) of its number columns, over all rows that matched. A saved answer's summary has the same as `numbers`.
+- `binance_funding_history` with a `start` fetches the whole period, not its first 100 or 1,000 rows, and says so when a `limit` cut it. `kosis_data` names the codes of births, deaths, marriages and the fertility rate.
+- `browser_read` and `browser_shot` take `url`: the address is opened in a new tab first, also when no session is open. `browser_open` says that the browser tools do not act on the tab it shows. Code that fetches "/path" outside the page is told to do it inside `page.evaluate`.
+- `ecos_series` says how late its newest figures come and that a call takes one item.
+- The weather tools take a place by its name (`openmeteo_forecast({place: "부산"})`), find it themselves and say which place they used; each day's weather comes in words beside its code. Dates given to the forecast no longer go out together with a number of days.
+- A country's name is taken where a two-letter code is asked for (태국, Japan, USA).
+- `bls_series` with only `start_year` asks up to this year; the service refused it before. Connector files: `default_days` takes `with`, and gives a year for an integer.
+- `kosis_data` and `ecos_series` name the usual tables in their own descriptions, where a model reads them before it searches (exchange rates, bond yields, GDP, reserves, household credit and others, each read live).
+- KOSIS and R-ONE carry the table numbers of the usual figures (prices, unemployment, births, population, household income, weekly and monthly apartment prices), each checked live; the KOSIS table given as the example no longer existed.
+- `cftc_cot` finds a currency, an index or a coin without `report` again (it answered "no rows"), and a name that matches several contracts gets every week of each. The Treasury's average interest rates are at their current address in the notes. `fields` no longer pick a dictionary of column names instead of the rows.
+- The ECB notes give ready calls (inflation, policy rate, exchange rates, bond yield) and name `HICP`: the older `ICP`, which the tool recommended, ended with December 2025. `macro_series` says so when nothing lies after `start`.
+- `read_url`: a drop-down list with many choices (every month since 1995, four times over) is told by its first and last and its length; shorter ones no longer run together. Mode full keeps them all.
+- The IMF notes give ready calls (foreign exchange reserves, prices, growth, debt, current account), found by Korean words too; `fields` that name the keys of a shorter list pick that list.
+- `yahoo_ranking` (largest US-listed companies, today's biggest rises and falls, most traded) and `yahoo_financials` (revenue, gross profit, operating income and net income by quarter or year, Korean companies too), both without a key. The Yahoo notes say which addresses refuse without a sign-in.
+- A batch item cut to its share keeps the rows its `fields` or `where` picked, not a longer list beside them.
+- `dbnomics_series` points to `macro_series`, which says when a series is no longer updated.
+- An answer too long to show one row of its longest list is shown from its start instead of one row from its middle; `naverland_complex` leaves out the coordinates of every building.
+- `sonbal.collectScroll` collected 40 rows of a page that had 137: on a list that keeps its rows it stopped after two scrolls with nothing new. It now goes on to the end, and no longer waits at every step.
+- `read_url` says when a list on a page is only the part loaded so far, and gives the call that collects all of it; a path of this computer is answered with what can be done with a file.
+- `help()` says when to open each topic instead of its bare title, and `help("phone")` or `help("키")` finds the topic that answers it.
+- `openmeteo_air`: fine dust now and for the next 24 hours, with the grade Korea uses worked out.
+- A long answer in a `batch` no longer hides the ones after it: long items are shortened to an equal part of the room and say how to get the rest. `fields` that name the rows of a smaller list in an answer now act on that list.
+- `naverland_complex` and `kbland_types` group a complex's types by the size people say (전용 84㎡): the sites name a type after its supply area, and their "84A" of 59.96 m² was compared as an 84. `crypto_ohlcv` gives a coin's price history over any span as rows, in one call and one file. A `where` that matches nothing says when rows contain the words; `max_chars` inside a batch item no longer fails it; a `.json` save says it holds the whole answer. Flights can be read without a sign-in, and Korean inflation without a key.
+- A missing key now comes with what works without it: the Bank of Korea's page of base-rate changes, FRED's CSV, a law's article on law.go.kr, Naver's news search, today's DART filings, a BLS table (`without_key` in a connector). An address that names one article of a Korean law (`/법령/민법/제750조`) answers with that article, not the whole law.
+- `upbit_ranking` and `bithumb_ranking` rank every market of the exchange by traded value or price change; before, a "most traded" answer covered only the coins the model thought of. `macro_series` says when a series has stopped being updated. The instructions point to the text filter and to use from a phone. `describe` takes a query, `find` takes max_results.
+- Asked of a small model, sixteen plain questions in different fields showed what still went wrong: the instructions now begin with "answer from these tools, not from memory"; `nagerdate_holidays` puts back Korean holidays that fall on a weekend and names the substitute days; `defillama_ranking` lists the largest protocols, on one chain or over all; LetsFG, Otto, SlickTrip and Tineo count as usable only after the user signs in, and find says how.
+- Calls guessed a little wrong go through: `use` and batch items take `name` and `arguments`, `get` takes a whole address (the connector is found by its host), `read_url` an address without https://. A wrong connector or tool name answers with the nearest ones; a missing key, a code the provider does not have and a site that does not exist say in full what to do next. Argument names are put right before a token's rules are judged.
+- Written for an AI that knows nothing: every input of every built-in tool is explained (77 tools had one without a word: a complex number without where to get it, codes like `detc` or `72hh-3qpy`), and a test keeps it so. The instructions say to look things up instead of answering from memory, and never to ask for a key in the chat. An international series about Korea names, in its answer, the Korean source with the newer figure.
+- Services without a key: the instructions name the kinds that only need a key (brokers, filings, official statistics ...) when none of that kind is in use, and find says so when such a service fits a search best, so the AI can tell you once when it matters.
+- `cftc_cot_search` looks through every market (it had commodities only, so YEN or BITCOIN found nothing) and answers one row a contract with its code and latest report; `cftc_cot` without a report also tries the financial one.
+- `openmeteo_place`: a Korean city by its everyday name (부산, 서울, 강릉) is found; the service answered a hill, a hamlet or nothing, so a forecast could be for the wrong place. Larger places come first, and an answer with only small places says so.
+- `read_url`: `links: "none"` and `images: "none"` also take out links and pictures whose text has square brackets ("[특별보고서 I] ...").
+- `read_url`: a search or list page opened without a question that counts nothing as sent ("0 results", "{count} results", an empty place for the results) is opened in a browser; the Bank of England's news read as "0 results" instead of 3,923.
+- A service without keys is one to choose, not a problem: the key page lists it last under "More services you can add", without red marks; only a half-entered or expiring key asks for a look. The AI's lists (instructions, `find` and its description) leave such services out and say how many there are; asked for by name, one is still found.
+- `read_url`: a page with an empty place its script mounts a list in (NBER's working papers) is opened in a browser; it read as the text around the list, without a word that the list was missing.
+- `find`: "일정" (schedule) brings up the calendars only when the query is about nothing else, so "ETF 분배금 일정" leads to price and depository data; 분배금 and 공모주 are understood.
+- `read_url`: an Excel sheet is shown to 5,000 rows (200 before, with no way to the rest), up to 200,000 cells in a workbook; with several sheets the answer names them with their rows, and a cut one says that `save_original` keeps the file.
+- `read_url`: a list whose closed pop-ups hold long summaries is read as the list, not as one of the summaries (KDI's reports); the answer says how many pop-ups were left out.
+- `read_url`: a page's hidden loading sign and the hidden pattern of its list no longer appear as an empty list after the real one (the Bank of Korea's press releases).
+- `read_url`: a GitHub issue keeps its description (the comments' own dates were taken for a table of contents, and only the comments came back). `find` knows brokers, futures, options and charts in Korean.
+- The admin page is laid out anew: a menu with icons at the side (a row on a phone), the key list by subject with what needs you first and names before ids, connected apps and PCs with plain names and dates, one look on every page in light and dark.
+- The work window and the admin page show the new logo in their tabs right after an update (Chrome kept the old one).
+- `read_url`: a title that opens by a script with the address in it (`javascript:open('/board.es?no=1')`, common on Korean public boards) is a link to that address.
+- An optional argument under its plural or another word for it (symbol for base, kind for type, countries for country) is taken as it when only one can be meant.
+- `read_url`: a page that shows "Loading.." is waited for while its requests go on, up to 15 seconds (35 while files it had not asked for before keep coming), and the answer says so when it still had not finished; a page with only an empty box for its scripts (the ECB's lists) is opened in a browser; a card whose title is plain text under a covering link keeps that link (the Bundesbank's press releases).
+- `opendart_filings` without a start looks back 89 days and says so; DART's own default is a single day, so a company with many filings answered "nothing". A connector declares such a start with `default_days`.
+- `naverland_search`: a complex name with 아파트 after it is searched without it when it finds nothing.
+- FRED, ECOS, World Bank and Treasury tools say when the provider has more rows than the answer ("3 of the 947 rows"); a connector declares it with `result.total`. `kosis_search` and `rone_tables` keep the columns that name and locate a table.
+- `find` gives the start of a very long tool description instead of all of it (an external server's can be 1,500 characters); `describe` has the rest.
+- `find` understands everyday words, Korean ones too: "원달러 환율", "미국 실업률", "내일 비 와?" and "김치 프리미엄" used to find nothing and now lead to the tools that answer them. It points to `read_url` and the browser tools for work on websites, and says what to do next when nothing matches. A lone Korean syllable no longer counts as a match, and a tool the hub has itself is not listed again for each PC.
+- A name, its price and the change, set apart only by the page's style, no longer run together (`日経平均60,196.63-816.97`).
+- A wiki page's list of other languages and its tool menus no longer stand before the text of a long page.
+- A discussion drawn as an indented table (Hacker News) reads as one: what is discussed with its link, then each comment with who and when, which level of reply it is, and its own paragraphs. They used to run together in table cells.
+- A manual's own section titled "Comments" is no longer taken for the page's comments and dropped.
+- Two counts that only the page's style sets apart no longer run together (`4,693,327 ratings97,241 reviews`).
+- A page that comes up empty behind a warning such as "unusual activity was detected" is a refusal: the read says what the warning said and does not open the page again in the next browser. What an empty page's dialog said is no longer lost when another browser, or the server's HTML, answers after it.
+- Recipes: the list of ingredients with their amounts, and the steps, come back from the page's own data when article extraction dropped them, and a note says so.
+- A date at the start of a table's cell is no longer escaped (`2024\. 12. 3.`).
+- A page read in the browser no longer waits up to 10 seconds for its load event when its text is already there: with 3,000 characters or more that stay the same for 1.5 seconds, the read goes on. A web rule with a `wait` of its own waits as before.
+- A page whose counter or clock keeps changing (by 1% of its text or less) counts as settled, so its read no longer starts the wait over.
+- Reading: the help that shows while the pointer rests on a button is left out, and the headline is the page's own, without the site's name its title adds.
+- A character: a mechanic platypus, drawn by hand in code. It is the icon of the settings pages' tabs, of the browser extension, of the desktop bundle and in an MCP client's list of servers, and it stands in the README's pictures. Its pictures from every side, its poses and the code that draws them are in `assets/brand/character`.
+- Reading: Korean documents: a name spread over its cell in a PDF table ("반   도   체") is one name in one column, a cell as wide as its HWPX table is said once, and HWP cells no longer begin with blank lines.
+- Reading: Korean public posts: the files attached to a post are listed when the text leaves them out, a post kept in one cell of a table keeps its own tables, the headline is found where the page's title is only the site's name, and a notice pasted as one line is broken at its □ and ○.
+- Reading: the copies a slide show makes of its own slides are left out.
+- Reading: an app's page (App Store, Google Play) comes with its rating, downloads, reviews and versions, not the description alone.
+- Reading: when a site answers "too many requests" and asks for a wait of up to 5 seconds, the read waits that long and tries once more.
+- Browser: a snapshot a little shorter than `max_chars` comes as readable text, no longer as a cut piece of escaped JSON.
+- Tools: a period's `start` and `end` are taken by the World Bank tool too (as its range of years), and `dataflow` by the ECB tool (its `flow`).
+- Reading: a template's unfilled places ("{{ article.title }}") are left out of the text; in code they stay.
+- Reading: a table that says "no data" before anything was asked, or whose numbered rows are empty, is read in the browser, where the scripts fill it (the Korean film council's box office).
+- Reading: a site that sends a missing page to its error address with status 200 is said to have no such page, and the header of an older site (its logo a heading) goes with its menu.
+- Reading: an answer that is only a message box and a step back is said in its own words (common on Korean public sites), a site's "too many visitors" page is no longer taken for content, and the posts of the board many public sites share (tax service, customs, schools) carry their address.
+- Reading: the figures a page keeps in a table for readers without scripts are read (the UK statistics office's series came out as an empty table); a short page whose table is still empty in the browser says so (KRX's holidays need a button). More cookie notices are left out.
+- Reading: a table opened inside another outside any cell, as old sites write it, is no longer lost (EIA's price histories). `days` is taken for a tool's one argument of that unit (`forecast_days`).
+- Reading: a table inside a page's one-row frame stays a table (the BLS release schedule came out as one line of slashes); a short page that is a list of links keeps them (Berkshire Hathaway's letters); a page whose table is still loading is read in a browser (the US Treasury's daily rates).
+- Filter tab: a padlock hides the rules and what they took out from the page, the `config` and `audit_query` tools and the messages about a held press, while the filter works on (`filters.locked`). It opens with a button on the page, without a password; the button does nothing in a tab an AI drives.
+- A provider's short text error (also JSON it broke) is said in the error itself, not only "HTTP 500".
+- `where` on a name no row has says so (`missing_where`) instead of answering an empty list, and `use_instead` names where an absent field or condition does stand (`cause` -> `result.cause`).
+- A wrong argument name gets the names the tool takes; a wrong type of a choice gets the choices.
+- `browser_run`: a failed action's call log keeps each line once (it repeated every retry), and says what covers an element that could not be clicked.
+- `audit_query` takes `tool`; `fred_series` takes `limit` and `sort_order`.
+- `read_url` reads a YouTube video from the data in the server's page (channel, date, views, captions, the whole description): about a second instead of nine, without the player's own words. `render: "always"` still shows the page with its comments.
+- A site this network cannot even connect to fails in under a minute (it took up to a minute and a half).
+- The audit keeps how long a `read_url` waited for its turn on the site, fetched and rendered.
+- A provider's JSON error that no rule of its connector reads says its own words too (`detail`, `message`, ...), and a 404 about an unknown code no longer sounds as if the address had moved.
+- An answer with nothing in it says so and what to try: a place, coin or BLS series that does not exist. Connector format: `result.empty_when_absent`, `empty_note`, `note_from`.
+- DBnomics' `latest` releases work (the redirect to the release is followed).
+- A number sent where text is needed is refused with the way to send it (leading zeros would be lost).
+- Adding or changing a connector no longer parses every built-in definition again.
+- `read_url` leaves out what a page repeats around its text: a site's whole menu (public sites keep it two or three times, hidden), links already given, the same icon over and over, addresses that only run the page's script. A press list of 72,000 characters is 14,000. `mode: full` keeps everything, and the note says what was left out.
+- A site's front page is read as one: its headlines are all there (a news site's lost a third of them without a word), also where the "skip to the content" link leads to its first block only.
+- A provider's "no data" code (ECOS, KOSIS, OpenDART, data.go.kr, Seoul, Gyeonggi, R-ONE) is an empty list with the provider's words, no longer a failure. Connector format: `no_data: true` on an `errors` rule.
+- Calls waiting for a rate limit go in the order they came, and one whose turn cannot come within 30 seconds is told at once when to try again (it waited the 30 seconds first).
+- **A PDF's tables of numbers are read as tables, with their empty cells.** An empty cell used to vanish and the numbers after it slid into the wrong column (a projection's missing long-run value read as the next group's first). Turned pages too. Dotted leaders are one "…": a jobs report of 162,000 characters is 133,000.
+- **A PC whose hub link drops for a moment no longer says the hub's keys are missing.** After a restart, or when the link moves to the home network, the link is down for a second or two: requests now wait up to 3 s for it instead of being answered by the PC, which has none of the keys. While the hub is really away, a call that needs a key says the keys are on the hub, which cannot be reached; and a tool list the PC gave meanwhile (every connector marked "keys not registered") is renewed once the hub is back. It had stayed with the AI for the rest of the conversation.
+- Context filter: the page's words beside a result are filtered too: tab titles (and an address that spells the title), what dialogs say, downloaded files' names, a field's value, and what a failure quotes of the page. audit_query no longer shows what the filter asked its model.
+- Browser snapshots leave out the nameless pictures other extensions draw over every page.
+- A page's refusal (404 and the like) is quoted without the site's menu and without code of its pictures.
+- Connector tools take the usual names of a period's start and end and of a number of rows for one another (from, since, startDate for start; limit, page_size, count for rows), and dataset or path for an endpoint, when only one can be meant.
+- Connector tools check the form of codes and dates (`pattern` in an input): a country's name where its code is wanted, or a stock code where DART's company code is, is refused with what to give instead of answering "nothing found". 2026-12-22 is taken where 20261222 is wanted.
+- Reading pages: a table the site draws as two (a fixed first column beside the scrolled rest, or heads over a scrolled body) is given as one, so each row has its name (ESPN standings, iShares returns).
+- Reading pages: a page whose figures its scripts are still to fill in (Air Korea's table, TradingView's price) is read in the browser. A recipe's times and amount are given.
+- Reading pages: sections the page's own table of contents lists are no longer lost without a word when its links spell out the page's address or lead to a section or an empty mark (the summary of a ClinicalTrials.gov study, the cast on Rotten Tomatoes).
+- Reading pages: a shop's page (a book, a product) is shown from its name and price on instead of its longest review, also when it has a main part or no heading (Steam, Aladin); side bars and closed menus go; a law's opening text cut up by links is no longer lost (Cornell's US Code); a manual's long table of contents and a closed site map no longer stand before the text; icons in headings are no part of them.
+- Tool arguments: `code` or `ticker` is taken for `symbol`, `query` for `name` and the like, when it is the one wrong name and the one missing argument.
+- Browser: in `snapshot -i`, several controls with one name (a shop's "Add to cart") each say which row they stand in; a @ref the page no longer has comes with what to do. browser_read leaves out the steps of a form that are not shown now, and says so.
+- browser_run failures: the line of the code that failed (`code_at`) instead of a stack that repeats the message, and what to do when a selector matches several elements, matches nothing in time, or the code calls `require`.
+- Tool arguments: true and false are taken for a choice with a word for off (read_url `render: true` is always, `links: false` is none). An old Office file (.xls, .doc, .ppt) is named as one when it cannot be read.
+- Restarting: a PC that stops finishes the browser calls it was given (up to 10 s) before it closes the browser sessions, and the hub holds a call for a PC that is starting again for up to 15 s instead of failing it. A call that was never handed over says that nothing ran. A hub that stops still takes the PCs' last answers.
+- Reading pages: long hidden boxes above a page's heading (forms and offers waiting for a click) are left out, as is a table row holding only sort buttons.
+- Reading pages: a footer named only by a test attribute is no longer taken for the article (Investing.com's lists showed only the legal text); big menus with longer words and the page's own footer are left out of pages that are no article; figures still drawn as dashes ("-.---%") send the page to the browser.
+- Reading pages: names left without their figures (a fund page's "Net assets" with no number) count as lost too, and the whole page is shown.
+- Reading pages: a page whose parts load only when they are seen, and did not because other windows covered the browser, is read again in the next browser (the dedicated one always draws); if none does better, a note says parts are missing.
+- Reading pages: a large frame that is still empty when the page has settled (CME FedWatch) is waited for, up to 5 s; a frame or embedded video that could not be read leaves its address in the text.
+- Reading pages: tables drawn with divs (Nasdaq, AG Grid) come out as tables, with a note when the page holds more rows than it drew; a page its scripts filled in late is scrolled through once more, so its lazy sections load.
+- Reading pages: when the article extraction keeps figures but loses their names (a stock's key figures), the whole page is shown instead; a page that says "Data is currently not available" or is assembled by scripts is read in the browser; grey loading pictures are left out.
+- Site rules: `extract.links` says which address a link's script stands for; KIND's filing titles now lead to the filings. A link that only runs a script (`#`) is shown as its words.
+- Reading pages: code in a box with a "Copy" button keeps its lines and language (Stack Overflow); a list inside an old layout table keeps its rows and links (Hacker News); the part a page names its contents is shown without the menus around it; a list of identical pattern rows is read in the browser (Bank of Korea). KIND (kind.krx.co.kr) is read in the browser, where its filings are.
+- An answer with several lists shows each as a table (`page.other_tables` says where), not only the largest. Realtime events carry their source, so they come as a table too.
+- A read tool takes an argument name that is almost the missing one (`series` for `series_id`, `symbols` for `symbol`).
+- `realtime_subscribe` with `collect_s` takes `fields`, `where`, `fmt`, `max_chars` and `save`, and its events come as a table (three seconds of one busy stock were 50,000 characters). A key nothing came for is named (`no_events_for`): a misspelt market looked like a quiet one. A connector without channels is told which ones stream.
+- Smaller, clearer answers: `kbland_search` without the site's own search columns, `restcountries_country` asks for the useful facts only, `kakao_search` and `wikivoyage_search` texts without tags, `defillama_tvl` says its unit, `treasury_dataset` says that rows come oldest first without `sort`. New in the connector format: `result.plain`.
+- `cftc_cot`: the CFTC publishes twice a week since 2026-12-14; answers say so (they said weekly, Tuesday positions), `weeks` counts weeks, and the note warns that `change_*` spans differ across that date.
+- `imf_data` answers rows (dimension, period, value) with the series' names, units and last non-forecast year, instead of the API's XML.
+- The browser extension closes its work window before it loads newer files: each restart of the background service could leave an empty "new tab" window behind.
+- Browser: `wait --text`, a sign-in's "text shown" check and `get text` in quiet mode also see text inside web components (a site's search box or dialog in a shadow root); before, the wait ran out though the words were on the screen.
+- `browser_tabs close` without a tab says which tab it would not close and why; without a session it answers that there is nothing to close.
+- `read_url`: a page with a main part comes without its closed layers (search panel, voice prompt, layer menu); bold inside bold is written once.
+- `batch`: a provider's rows inside an item come as a table when that is shorter, as they do in an answer of their own; rows where only some have a key can be a table too (null then means the row has no such key).
+- `batch` takes an item written as `use("<read tool>", {args})`; `audit_query` takes a span for since and until (`2d`, `3h`) like the CLI.
+- `read_url`: an empty page that showed a dialog ("no such table") is given up after 2 seconds instead of 8.
+- `equity_ohlcv`: Yahoo's separate row for the day being traded joins its week's or month's bar (the current month came twice); days Yahoo leaves empty and missing closes are named in `gaps`; `as_of.unfinished` says when the last bar's day, week or month is not over (Yahoo and Korean stocks).
+- Settings pages: the key list can be searched by name; on a phone the menu shows the page you are on; browser sessions are one line each, with the app, the PC and "29 min ago" in words; times are shown to the minute.
+- An unknown tool of a known connector is answered with that connector's tools, and a missing argument with what it is.
+- After the background service restarts, the AI is always told to list the tools again; before, only when the version had changed, so an old list stayed.
+- A read whose provider lets a whole time-out pass is tried once more, not twice (one dead provider held a batch for over a minute).
+- Reading: a pop-up the page did not show is no longer taken for its article (a statistics site's terms of use), a page with no text that said something in a dialog fails with what it said, and what a site puts around a headline (a language list, words under its logo, "¶") does not come with it.
+- **A connector tool takes the provider's own names for its arguments** (`observation_start` for `start`, `bgn_de`, `LAWD_CD`, ...): 70 tools of 26 connectors, taken from their definitions. They were refused as unknown. A year, month or day sent as a number is taken as its text.
+- **Formulas are read as TeX** (`$\frac{1}{2}\sigma^2$`), from Wikipedia, arXiv, KaTeX, MathJax or plain MathML: as text they had lost their fractions and powers ("12σ2").
+- **A link address with brackets in it is whole again** (`Security_(finance)` came out as `Security_/(finance/`, on every encyclopedia page).
+- Left out of an article-mode read: a search form's long lists of boxes to tick (said in the notes), closed dialogs, "[edit]" at every heading, links without words (an icon's label becomes its text).
+- Spreadsheets and Korean documents: rows and columns with nothing in them are left out of the tables (a fifth of the columns in two real workbooks).
+- **A web page's tables of figures are put back together.** US filings keep "$", the number and "%" in cells of their own with empty ones between: each number is whole again, a year's numbers stand in one column, and rows and columns with nothing in them go (a 10-K is 14% shorter).
+- A page's own document in a frame a script gave its address (KRX KIND's disclosures) is read; it was dropped without a word.
+- law.go.kr's statutes, administrative rules and ordinances are read in a browser: the page as sent has no text of the law in it, and nothing said so.
+- A DART filing is read as its list of parts with the address of each (they had none), without a browser. EDGAR's inline XBRL viewer address reads the filing itself.
+- Site rules: a `rewrite` may take a whole path right after the host (`https://www.sec.gov{doc}`).
+- An RSS or Atom feed is read as its entries (title and link, date, author, text) instead of its XML: a central bank's 394,000 characters are 47,000. `mode: full` gives the XML.
+- `sonbal <command> --help` prints that command's usage.
+- `call_result` with `save` or `offset` on a call that saved its own answer names that file instead of saving its summary; `audit_query` pages its records, not a list inside one.
+- The issues report counts a page command that found nothing to press as the caller's, and a capture that never came as Sonbal's.
+
 ## 0.1.17 (2026-12-23)
 
 - **A personal token can now be blocked from a few things and keep the rest.** On the Remote page choose "Everything except what I list": orders and transfers (`trades`), everything that changes something (`writes`), a whole connector, one API path, or tools by name (`browser*`). The rules are checked again on the request that goes out, so `send`, `batch`, `use` or a tool that combines several sources does not get around them, and a blocked trade never asks for approval. `sonbal server tokens --new <name> --deny "trades; browser*"` does the same on the hub.

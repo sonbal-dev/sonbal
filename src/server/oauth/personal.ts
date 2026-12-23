@@ -4,6 +4,7 @@ import type { AuditInput, AuditLog } from "../../core/audit.js";
 import type { Logger } from "../../core/log.js";
 import type { TokenLimits } from "./scope.js";
 import { clientLabel, PERSONAL_DAYS, type OAuthStore } from "./store.js";
+import { errorText } from "../../core/util.js";
 
 /** What the audit note says of a scope (never the token): its rule count and calls a minute. */
 export const scopeNote = (l: TokenLimits | null | undefined): string =>
@@ -13,8 +14,6 @@ export const scopeNote = (l: TokenLimits | null | undefined): string =>
 export type IssueResult =
   | { ok: true; token: string; id: string; client: string; expires: number; days: number }
   | { ok: false; cause: "bad_request" | "not_saved"; message: string };
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * Issues a personal token for `name`, valid `days` (default 365). A bad name or number of days writes nothing and

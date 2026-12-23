@@ -5,7 +5,7 @@ import { WebRuleError } from "../../web/rules.js";
 import { fail } from "./common.js";
 
 const HELP = "A rule has: id, match { hosts, paths (path templates: literal segments, {name} = one captured segment, * = one segment, ** = the rest, last only; e.g. /{blogId}/{logNo}) }, rewrite (\"https://m.example.com/{name}\", filled from {name} captures or query parameters of the same name), "
-  + "extract { main, title, image_attr, drop, last }, render (never|auto|always), wait { until, extra_ms }, min_text, login, format, browser { recipes, login, dialogs, quiet } (for the browser tools: tips for the AI, sign-in hints, dialog policies; the web reader ignores it).";
+  + "extract { main, title, image_attr, drop, last, links [{ onclick, href }] }, render (never|auto|always), wait { until, extra_ms }, min_text, login, format, browser { recipes, login, dialogs, quiet } (for the browser tools: tips for the AI, sign-in hints, dialog policies; the web reader ignores it).";
 
 export function webRuleAddTool(core: Core): ToolSpec {
   return {

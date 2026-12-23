@@ -4,8 +4,11 @@ kind: mcp
 title: SlickTrip (flights, hotels, price alerts)
 category: travel
 docs: https://slicktrip.com
+without_key: "read_url(\"https://www.google.com/travel/flights?q=Flights from ICN to NRT on 2027-01-10 one way&hl=ko&curr=KRW\") lists the flights of a day with times and prices: put the airports and the date there."
 transport: http
 url: https://mcp.slicktrip.com/mcp
+# Nothing works before the user signs in (oauth_connect), so it is not counted as usable until then.
+oauth: { required: true }
 # The main search tools are listed; find and use reach every other tool of the server.
 list: ["search_flights", "search_hotels", "price_calendar"]
 notes: "SlickTrip's MCP server, signed in with the user's SlickTrip account (oauth_connect): flight search with flexible dates and multi-city, return-flight pairing, price calendar, hotel search, seat availability, and price-drop alerts (track_flight, track_hotel, bucket lists). Prices are USD unless currency is given (USD, CAD, EUR, GBP, ILS, INR, JPY)."

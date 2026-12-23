@@ -6,16 +6,18 @@
 // kbland_listings: a complex's 매물 list, sent from the user's signed-in kbland.kr tab (the connector's session block;
 // design 2026-12-18-browser-session-requests), with the body the site itself sends (confirmed in a signed-in Chrome on
 // 2026-12-18: without 중복타입 the server answers 30500, without the token it resets the connection).
+import { bySpokenSize } from "../../src/connectors/korean-sizes.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import { RAW_BYTES, type Envelope } from "../../src/core/types.js";
 import { convert } from "../../src/web/convert/index.js";
+import { isRecord } from "../../src/core/util.js";
 
 const INPUT: Record<string, InputField> = {
   cycle: { type: "string", default: "weekly", enum: ["weekly", "monthly"], description: "weekly: 주간 아파트 시계열; monthly: 월간 주택 (or officetel) 시계열" },
   kind: { type: "string", default: "housing", enum: ["housing", "officetel"], description: "monthly only: housing (월간 주택 시계열) or officetel (월간 오피스텔 시계열)" },
-  sheet: { type: "string", default: "매매지수", description: "Part of the sheet name, e.g. weekly 매매지수, 전세지수, 매수우위, 매매증감; monthly 매매APT, 전세APT, 매매종합, PIR, 매수우위, 평균매매, 중위매매, 전월세전환율; officetel 매매가격지수, 임대수익률. A wrong name lists the sheets." },
+  sheet: { type: "string", default: "매매지수", description: "Part of the sheet name, e.g. weekly 매매지수, 전세지수, 매수우위, 매매증감; monthly 매매APT, 전세APT, 매매종합, PIR, 매수우위, 평균매매, 중위매매, 전월세전환율, 아파트매매전세비 (전세가율: jeonse in percent of the price); officetel 매매가격지수, 임대수익률. A wrong name lists the sheets." },
   columns: { type: "string", default: "전국", description: "Comma-separated parts of column labels, e.g. 전국,서울,강남구 or 서울 / 매수우위지수. Each picks every column whose label contains it (labels join the header rows with /)." },
   from: { type: "string", description: "First date, YYYY-MM-DD (weekly) or YYYY-MM (monthly)" },
   to: { type: "string", description: "Last date" },
@@ -33,7 +35,6 @@ const LISTINGS_MAX = 50;
 
 const MAX_COLUMNS = 40;
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const clean = (s: string): string => s.replace(/\s+/g, " ").trim();
 const pad = (n: number): string => String(n).padStart(2, "0");
 
@@ -51,7 +52,7 @@ async function latestFile(ctx: ConnectorContext, cycle: string, kind: string): P
     params: { "주월간구분": cycle === "weekly" ? "0" : "1", "기준년월시작일": day(from), "기준년월종료일": day(today) },
   });
   if (!env.ok) return env;
-  const body = isObj(env.data) && isObj(env.data.dataBody) && isObj(env.data.dataBody.data) ? env.data.dataBody.data : {};
+  const body = isRecord(env.data) && isRecord(env.data.dataBody) && isRecord(env.data.dataBody.data) ? env.data.dataBody.data : {};
   const series = (Array.isArray(body["시계열"]) ? body["시계열"] : []) as FileEntry[];
   const want = cycle === "weekly" ? (e: FileEntry) => /주간/.test(`${e.자료구분 ?? ""}${e.제목 ?? ""}${e.원본파일명}`)
     : kind === "officetel" ? (e: FileEntry) => /오피스텔/.test(`${e.자료구분 ?? ""}${e.원본파일명}`)
@@ -68,7 +69,7 @@ async function download(ctx: ConnectorContext, f: FileEntry): Promise<Uint8Array
     params: { urlpath: `${f.파일경로}/${f.파일명}`, filename: f.원본파일명 }, cacheTtl: 0,
   });
   if (!env.ok) return env;
-  const bytes = isObj(env.data) ? (env.data as Record<PropertyKey, unknown>)[RAW_BYTES] : undefined;
+  const bytes = isRecord(env.data) ? (env.data as Record<PropertyKey, unknown>)[RAW_BYTES] : undefined;
   if (!(bytes instanceof Uint8Array)) return { ok: false, cause: "upstream_error", error: `KB부동산 did not send ${f.원본파일명} as a file.` };
   if (files.size >= 3) files.delete(files.keys().next().value!);
   files.set(f.파일명, bytes);
@@ -204,7 +205,7 @@ async function fromJson(ctx: ConnectorContext, a: Record<string, unknown>): Prom
     params: { "기간": "5", "매매전세코드": code, "매물종별구분": "01", "월간주간구분코드": "02", "지역코드": "", "조회시작일자": "", "조회종료일자": "", type: "false", "메뉴코드": "1" },
   });
   if (!env.ok) return env;
-  const body = isObj(env.data) && isObj(env.data.dataBody) && isObj(env.data.dataBody.data) ? env.data.dataBody.data : {};
+  const body = isRecord(env.data) && isRecord(env.data.dataBody) && isRecord(env.data.dataBody.data) ? env.data.dataBody.data : {};
   const dates = (Array.isArray(body["날짜리스트"]) ? body["날짜리스트"] : []).map((d) => `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6, 8)}`);
   const regions = (Array.isArray(body["데이터리스트"]) ? body["데이터리스트"] : []) as Array<{ 지역명: string; dataList: number[] }>;
   const asked = String(a.columns).split(",").map(clean).filter(Boolean);
@@ -235,7 +236,7 @@ async function listings(args: Record<string, unknown>, ctx: ConnectorContext): P
     },
   });
   if (!env.ok) return env;
-  const data = isObj(env.data) && isObj(env.data.dataBody) && isObj(env.data.dataBody.data) ? env.data.dataBody.data : undefined;
+  const data = isRecord(env.data) && isRecord(env.data.dataBody) && isRecord(env.data.dataBody.data) ? env.data.dataBody.data : undefined;
   if (data === undefined || !Array.isArray(data.propertyList)) {
     return { ...env, ok: false, cause: "upstream_error", error: "KB부동산 answered without dataBody.data.propertyList (the site may have changed its answer)." };
   }
@@ -244,6 +245,20 @@ async function listings(args: Record<string, unknown>, ctx: ConnectorContext): P
 
 export const kbland: ConnectorModule = {
   tools: {
+    types: {
+      description: "The complex's 주택형: sizes (each size people say, such as 전용 84㎡, with its 면적일련번호 as area) and types with the current KB시세 of each (면적일련번호, 공급/전용면적, 매매/전세 일반·상한·하한가 in 만원, 매물 건수).",
+      input: { complex: { type: "integer", required: true, description: "단지기본일련번호 (from kbland_search)" } },
+      async handler(args, ctx) {
+        const v = validateInput({ complex: { type: "integer", required: true } }, args);
+        if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
+        const env = await ctx.get("kbland", "/land-complex/complex/mpriByType", { params: { 단지기본일련번호: String(v.value.complex) } });
+        const body = isRecord(env.data) && isRecord(env.data.dataBody) ? env.data.dataBody.data : undefined;
+        if (!env.ok || !Array.isArray(body)) return env;
+        const rows = body.filter(isRecord);
+        const spoken = bySpokenSize(rows.map((r) => ({ id: r.면적일련번호, name: `${Math.floor(Number(r.공급면적))}${String(r.주택형타입내용 ?? "")}`, exclusive: Number(r.전용면적), households: Number(r.세대수) || 0 })), "area");
+        return { ...env, data: { ...(spoken ? { sizes: spoken.sizes } : {}), types: rows }, ...(spoken ? { note: spoken.note } : {}) };
+      },
+    },
     listings: {
       description: "매물 (listings) of a complex as kbland.kr shows them to a signed-in user, one page as {page, pages, rows}. "
         + "Sent from the user's own kbland.kr tab in Chrome (their KB sign-in). Signed out, Sonbal signs in with the user's Naver sign-in in Chrome and sends again; when that needs the user it answers needs_user, they sign in there and you call again. "

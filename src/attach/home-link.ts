@@ -10,6 +10,7 @@ import type { TLSSocket } from "node:tls";
 import { HOME_KEY_BYTES, HOME_SEAL_SLOT, HOME_TLS } from "../home-tls.js";
 import { NODE_PREFIX, NODE_PUSH_PATH } from "../node-link.js";
 import { seal, sealContext, type TransportPublic } from "../server/transport-key.js";
+import { errorText } from "../core/util.js";
 
 /** The home address must answer within this; the public one takes over then. */
 export const HOME_CONNECT_MS = 1_000;
@@ -38,8 +39,6 @@ export interface HomeLinkOptions {
 
 /** The connection never came up, so the hub got nothing of the request. */
 class NotConnected extends Error {}
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class HomeLink {
   private address: string | undefined;

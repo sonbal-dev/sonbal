@@ -5,9 +5,9 @@ import { normalizePath } from "../../src/core/effects.js";
 import type { TradeDescription, TradeKind } from "../../src/core/trade-describe.js";
 import { SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Envelope, PreparedRequest } from "../../src/core/types.js";
+import { asObject } from "../../src/connectors/helpers.js";
 
 const upper = (v: unknown): string => String(v).toUpperCase();
-const asObject = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 // The profile connector.yaml maps to a testnet host (so it never borrows the live keys); profiles named testnet_<x> or
 // testnet-<x> are of its family (ctx.profileHost names the testnet host for all of them). Each live host has its testnet here; Portfolio Margin has none

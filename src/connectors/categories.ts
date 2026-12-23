@@ -15,6 +15,18 @@ export const CATEGORY_INFO: Readonly<Record<string, string>> = {
   "travel-info": "weather forecasts and history, holidays, travel guides, country facts; Korea travel data: korea-public",
 };
 
+/** The same in a few words, for the kinds of service nothing is in use of (they only need a key). */
+const SHORT: Readonly<Record<string, string>> = {
+  ai: "other AI models",
+  equity: "global stock prices",
+  equity_kr: "Korean brokers' accounts and orders, DART filings",
+  "korea-portal": "maps, transit routes, Kakao, Naver",
+  "korea-public": "Korean government data, subway arrivals, laws",
+  "korea-stats": "Korean official statistics",
+};
+
+export const categoryShort = (cat: string, titles: readonly string[]): string => SHORT[cat] ?? categoryInfo(cat, titles);
+
 const MAX_FALLBACK = 100;
 
 /** A category's line: its own description, or its connectors' titles when it has none (a user's own category). */

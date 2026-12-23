@@ -25,42 +25,42 @@ Travel MCP servers (trivago, kiwi, slicktrip, letsfg, tineo, otto) are the provi
 | massive | Massive (formerly Polygon.io) | equity | yes | massive_bars, massive_previous_close |
 | tiingo | Tiingo | equity | yes | tiingo_daily, tiingo_meta |
 | twelvedata | Twelve Data | equity | yes | twelvedata_time_series, twelvedata_quote |
-| yahoo | Yahoo Finance (unofficial endpoints) | equity | no | yahoo_chart |
-| kis | Korea Investment & Securities Open API | equity_kr | yes | kis_quote, kis_daily, kis_balance, kis_order_status, kis_order, kis_cancel |
+| yahoo | Yahoo Finance (unofficial endpoints) | equity | no | yahoo_chart, yahoo_ranking (largest US companies, biggest rises and falls), yahoo_financials (quarterly or annual results) |
+| kis | Korea Investment & Securities Open API | equity_kr | yes | kis_quote, kis_ranking, kis_daily, kis_balance, kis_order_status, kis_order, kis_cancel |
 | dbsec | DB Securities Open API | equity_kr | yes | dbsec_quote, dbsec_balance, dbsec_order_status, dbsec_order, dbsec_cancel (orders are trades on every profile: real and paper share one address) |
 | kiwoom | Kiwoom Securities REST API | equity_kr | yes | kiwoom_quote, kiwoom_balance, kiwoom_order_status, kiwoom_order, kiwoom_cancel (effect by api-id; paper on the mock host) |
 | nhplug | NH Investment & Securities PLUG (Namuh, N2) | equity_kr | yes | nhplug_quote, nhplug_balance, nhplug_accounts, nhplug_order (act_no from the profile; paper on the mock host) |
 | krx | KRX Data Marketplace OPEN API | equity_kr | yes | krx_stock_daily, krx_index_daily |
-| datagokr | Public Data Portal (data.go.kr) | korea-public | yes | datagokr_stock_price, datagokr_apt_trades, datagokr_apt_rents, datagokr_travel_alert, datagokr_entry_visa, datagokr_holidays, datagokr_tour_search |
+| datagokr | Public Data Portal (data.go.kr) | korea-public | yes | datagokr_stock_price, datagokr_index_price, datagokr_listed_items, datagokr_product_price (ETF, ETN, ELW), datagokr_bond_price, datagokr_derivative_price, datagokr_commodity_price (gold, oil, emissions), datagokr_apt_trades, datagokr_apt_rents, datagokr_travel_alert, datagokr_entry_visa, datagokr_holidays, datagokr_tour_search |
 | opendart | OpenDART (FSS electronic disclosure) | equity_kr | yes | opendart_filings, opendart_company, opendart_key_accounts |
-| binance | Binance | crypto | optional (public market data without) | binance_ticker, binance_depth, binance_funding_history, binance_premium_index, binance_open_interest, binance_index_constituents, binance_account_commission, binance_leverage_bracket, binance_pm_account, binance_order_status, binance_order, binance_cancel |
-| bithumb | Bithumb (public API; private API 2.0 with keys) | crypto | optional | bithumb_ticker, bithumb_candles; with keys bithumb_balance, bithumb_order_status, bithumb_order, bithumb_cancel (orders and cancels are trades; withdrawals refused) |
+| binance | Binance | crypto | optional (public market data without) | binance_ticker, binance_ranking, binance_depth, binance_funding_history, binance_premium_index, binance_open_interest, binance_index_constituents, binance_account_commission, binance_leverage_bracket, binance_pm_account, binance_order_status, binance_order, binance_cancel |
+| bithumb | Bithumb (public API; private API 2.0 with keys) | crypto | optional | bithumb_ticker, bithumb_candles, bithumb_ranking; with keys bithumb_balance, bithumb_order_status, bithumb_order, bithumb_cancel (orders and cancels are trades; withdrawals refused) |
 | bybit | Bybit (v5 API) | crypto | optional (account tools) | bybit_tickers, bybit_funding_history, bybit_balance, bybit_positions, bybit_open_orders |
 | cmc | CoinMarketCap | crypto | yes | cmc_quotes, cmc_listings |
 | coingecko | CoinGecko | crypto | optional (Demo or Pro key, set by the profile field plan) | coingecko_price, coingecko_market_chart |
-| defillama | DefiLlama (free API) | crypto | no | defillama_chains, defillama_tvl, defillama_prices |
+| defillama | DefiLlama (free API) | crypto | no | defillama_chains, defillama_ranking, defillama_tvl, defillama_prices |
 | deribit | Deribit (public API v2) | crypto | no | deribit_book_summary, deribit_index_price |
 | hyperliquid | Hyperliquid (info API) | crypto | no (a wallet address for the account tool) | hyperliquid_info (metaAndAssetCtxs is merged into one row per perp), hyperliquid_account |
 | okx | OKX (v5 API) | crypto | optional (account tools) | okx_funding_rate, okx_ticker, okx_balance, okx_positions, okx_open_orders |
-| upbit | Upbit (quotation API; exchange API with keys) | crypto | optional | upbit_ticker, upbit_candles, upbit_orderbook; with keys upbit_balance, upbit_order_status, upbit_order, upbit_cancel (orders and cancels are trades; withdrawals refused) |
+| upbit | Upbit (quotation API; exchange API with keys) | crypto | optional | upbit_ticker, upbit_candles, upbit_orderbook, upbit_ranking; with keys upbit_balance, upbit_order_status, upbit_order, upbit_cancel, upbit_pockets, upbit_pocket_transfer, upbit_lendings, upbit_lending (orders, cancels, pocket transfers and lending are trades; withdrawals refused) |
 | culture | 문화공공데이터광장 (한국문화정보원 Open API) | korea-public | yes | culture_data |
 | eshare | 공유누리 (행정안전부 공공개방자원 Open API) | korea-public | yes | eshare_resources |
 | gateio | Gate (v4 API) | crypto | optional (account tools) | gateio_ticker, gateio_funding_rate, gateio_balance, gateio_spot_accounts, gateio_positions, gateio_open_orders |
 | gyeonggi | Gyeonggi Data Dream (경기데이터드림) | korea-public | yes | gyeonggi_data |
 | indexgo | Indicator Nuri (지표누리, e-나라지표, 국가데이터처) | korea-stats | yes | indexgo_table, indexgo_meaning |
 | kakao | Kakao (Daum 검색·카카오맵 로컬·카카오 로그인 API) | korea-portal | yes (sign-in for account tools) | kakao_search, kakao_address, kakao_places, kakao_profile, kakao_calendars, kakao_calendar_events, kakao_calendar_add, kakao_memo_send |
-| kbland | KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial) | korea-realestate | no (kbland_listings and the signed-in pages are sent from the user's kbland.kr tab; when it is signed out, Sonbal presses KB's Naver sign-in once and goes on) | kbland_files, kbland_search, kbland_complex, kbland_types, kbland_price, kbland_price_history, kbland_trades, kbland_volume, kbland_asking, kbland_listings (매물, sent from the signed-in kbland.kr tab), kbland_asking_chart (호가 차트), kbland_dongs, kbland_public_price, kbland_redevelopment, kbland_schools, kbland_agents, kbland_regions, kbland_dong_complexes, kbland_map, kbland_region_price |
+| kbland | KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial) | korea-realestate | no (kbland_listings and the signed-in pages are sent from the user's kbland.kr tab; when it is signed out, Sonbal presses KB's Naver sign-in once and goes on) | kbland_series, kbland_files, kbland_search, kbland_complex, kbland_types, kbland_price, kbland_price_history, kbland_trades, kbland_volume, kbland_asking, kbland_listings (매물, sent from the signed-in kbland.kr tab), kbland_asking_chart (호가 차트), kbland_dongs, kbland_public_price, kbland_redevelopment, kbland_schools, kbland_agents, kbland_regions, kbland_dong_complexes, kbland_map, kbland_region_price |
 | naverland | 네이버페이 부동산 (단지·매물·실거래가·시세; unofficial, signed-in Chrome) | korea-realestate | no (every tool, and get/send by default, is sent from the user's fin.land.naver.com tab; a signed-in path answering `"isLogin":false` makes Sonbal fill the Naver sign-in form once; public data needs no sign-in) | naverland_search, naverland_complex, naverland_listing_stats, naverland_listings, naverland_article, naverland_trades, naverland_prices, naverland_price_now, naverland_area_listings, naverland_redevelopment, naverland_realtors; describe(naverland, search) lists 315 site addresses |
 | naverpresale | 네이버페이 부동산 분양 (pre.land.naver.com; unofficial) | korea-realestate | no (recent is sent from the user's pre.land.naver.com tab) | naverpresale_search, naverpresale_detail, naverpresale_schedule, naverpresale_types, naverpresale_nearby, naverpresale_schedule_list, naverpresale_map, naverpresale_recent; describe(naverpresale, search) lists 30 site addresses |
 | kosis | KOSIS (국가통계포털, 국가데이터처) | korea-stats | yes | kosis_search, kosis_data |
-| law | 국가법령정보 공동활용 (법제처 Open API) | korea-public | yes | law_search, law_get |
+| law | 국가법령정보 공동활용 (법제처 Open API) | korea-public | yes | law_search, law_articles, law_get |
 | naver | Naver Open API (네이버 데이터랩 검색어트렌드·로그인 API) | korea-portal | yes (sign-in for account tools) | naver_search_trend, naver_profile, naver_cafe_join, naver_cafe_post, naver_calendar_add |
 | rone | R-ONE (한국부동산원 부동산통계정보) | korea-realestate | yes | rone_tables, rone_items, rone_data |
 | seibro | SEIBro 오픈플랫폼 (한국예탁결제원 증권정보) | equity_kr | yes | seibro_call |
 | seoul | Seoul Open Data Plaza (서울 열린데이터광장) | korea-public | yes | seoul_data, seoul_subway_arrival, seoul_subway_position |
 | skopenapi | SK open API (TMAP, TMAP 대중교통) | korea-portal | yes | skopenapi_places, skopenapi_coord_convert, skopenapi_transit_routes |
 | openrouter | OpenRouter (AI models of many providers; decision models) | ai | yes | openrouter_models, openrouter_decide, openrouter_chat (a write: it spends credits and is sent once), openrouter_usage |
-| openmeteo | Open-Meteo (weather forecast, history, place search; worldwide) | travel-info | no | openmeteo_place, openmeteo_forecast (16 days), openmeteo_climate (past years) |
+| openmeteo | Open-Meteo (weather forecast, history, place search; worldwide) | travel-info | no | openmeteo_place, openmeteo_forecast (16 days), openmeteo_climate (past years), openmeteo_air (fine dust); each takes a place by its name |
 | nagerdate | Nager.Date (public holidays, long weekends; 100+ countries) | travel-info | no | nagerdate_holidays, nagerdate_long_weekends |
 | restcountries | REST Countries v5 (currency, languages, time zones, calling code) | travel-info | yes (free account key) | restcountries_country |
 | wikivoyage | Wikivoyage, English edition (travel guides) | travel-info | no | wikivoyage_search, wikivoyage_guide |
@@ -114,6 +114,7 @@ Many providers issue keys that stop working after a set time (often a year). Eve
 - From `policy.key_expiry_warn_days` days before the date (default 14), and after it, every answer of that connector carries `key_expiry` with a message saying when the keys expire and how to renew them. Requests are still sent: a provider may extend the same keys.
 - The admin page lists connectors whose keys expire soon or have expired first, in red.
 - Entering new keys without a date clears the old date (it belonged to the old keys). Entering a date alone keeps the keys.
+- A connector may declare `without_key: <text>`: what works while the user has no key, written as a call to make. `find` and the answer about the missing key say it.
 - A connector may declare `key_expiry: { renew: <URL>, note: ... }`; the message then names where to renew.
 
 ## Sign-in (OAuth 2)
@@ -203,6 +204,7 @@ A bundle (`kind: bundle`) combines connectors that serve the same kind of data. 
 | macro | macro_series | fred, ecos, bls, dbnomics, chosen by the shape of `series_id`; no fallback to another source, except that a BLS-shaped id is read from fred when bls has no keys and fred has (`provider_note` says so) | `data: [{date, value}]`, `series`, `as_of.latest_observation`. BEA stays a `get` |
 | equity | equity_ohlcv | A 6-digit Korean code (005930, 005930.KS): kis, then yahoo (`.KS` or `.KQ`). Anything else: yahoo, tiingo, twelvedata, massive | `data: [{date, open, high, low, close, volume}]`, `adjusted`, `frequency`, `timezone`, `as_of.latest_bar`, `coverage` (listing date, history depth) |
 | crypto | crypto_funding_compare | binance, bybit, okx, hyperliquid, asked in parallel (not first-wins) | One row per venue (`funding_rate` per interval, `interval_hours`, `next_funding_time`, `mark_price`), `computed.rate_8h_equiv` and `computed.annualized_pct`; a failing venue is a row with `ok: false` and `cause` |
+| crypto | crypto_ohlcv | binance (USDT pairs) or upbit (won), chosen by `exchange` | `data: [{time, open, high, low, close, volume, quote_volume}]` over any span, oldest first |
 
 `describe(<bundle id>)` lists the members and the tool. Yahoo is an unofficial endpoint: answers that came from it carry `unofficial: true`.
 

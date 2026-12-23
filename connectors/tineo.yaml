@@ -4,8 +4,11 @@ kind: mcp
 title: Tineo (trip itineraries, Airbnb, hotel and flight prices)
 category: travel
 docs: https://tineo.ai
+without_key: "read_url(\"https://www.google.com/travel/flights?q=Flights from ICN to NRT on 2027-01-10 one way&hl=ko&curr=KRW\") lists the flights of a day with times and prices: put the airports and the date there."
 transport: http
 url: https://api.tineo.ai/mcp/claude
+# Nothing works before the user signs in (oauth_connect), so it is not counted as usable until then.
+oauth: { required: true }
 # The main search tools are listed; find and use reach every other tool of the server.
 list: ["search_flight_prices", "search_hotels", "trips_list", "trip_details", "flight_status_lookup"]
 notes: "Tineo's MCP server, signed in with the user's Tineo account (oauth_connect): the user's trips and itineraries (flights, hotels, activities, checklists, expenses, sharing), importing bookings, flight status, hotel and Google Flights price search, Airbnb search, attractions, tours, weather and packing lists."

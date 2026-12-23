@@ -37,7 +37,7 @@ describe("jobFailureExtra: final", () => {
 
 describe("parseWireEnvelope", () => {
   it("keeps what a list of commands had done before its failure, and what code threw", () => {
-    const failed = { ok: false, cause: "upstream_error", error: "command 2 of 3 failed", ran: 1, stopped_at: 1, results: [{ i: 0, cmd: "get url", ok: true, output: { url: "u" } }], error_name: "TypeError", stack: "at x", stderr_tail: ["l"] };
+    const failed = { ok: false, cause: "upstream_error", error: "command 2 of 3 failed", ran: 1, stopped_at: 1, results: [{ i: 0, cmd: "get url", ok: true, output: { url: "u" } }], error_name: "TypeError", code_at: "line 1: x()", stack: "at x", stderr_tail: ["l"] };
     expect(parseWireEnvelope(failed)).toEqual(failed);
     expect(() => parseWireEnvelope({ ...failed, results: "no" })).toThrow();
   });

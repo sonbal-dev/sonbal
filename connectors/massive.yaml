@@ -35,8 +35,8 @@ tools:
       symbol: { type: string, required: true, description: "e.g. AAPL" }
       from: { type: string, required: true, description: "YYYY-MM-DD" }
       to: { type: string, required: true, description: "YYYY-MM-DD" }
-      timespan: { type: string, default: day, enum: [minute, hour, day, week, month, quarter, year] }
-      multiplier: { type: integer, default: 1 }
+      timespan: { type: string, default: day, enum: [minute, hour, day, week, month, quarter, year], description: "Unit of one bar." }
+      multiplier: { type: integer, default: 1, description: "How many units make one bar: 5 with timespan minute is a 5-minute bar." }
       adjusted: { type: boolean, default: true, description: "Split-adjusted" }
     request:
       path: "/v2/aggs/ticker/{{symbol|upper}}/range/{{multiplier}}/{{timespan}}/{{from}}/{{to}}"

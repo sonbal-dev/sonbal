@@ -9,6 +9,7 @@ import { LOOP_COUNT, LOOP_WINDOW_MS } from "./dialogs.js";
 import type { Control, CdpGate } from "./gate.js";
 import { LINK_DOWN, type ControlSession } from "./session.js";
 import type { ControlSessions } from "./sessions.js";
+import { errorText } from "../../core/util.js";
 
 export type TabState =
   | "ok" | "blocked_by_dialog" | "dialog_loop" | "interstitial" | "hidden" | "unresponsive"
@@ -36,7 +37,6 @@ export const PROBE_MS = 1000;
 const VISIBILITY = "document.visibilityState";
 
 const secs = (ms: number): string => `${Math.round(ms / 100) / 10} s`.replace(/\.0 s$/, " s");
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** The control of a PC's daemon: the gate and sessions, what status needs of the core, and the engine layer's registry. */
 export function makeControl(core: Pick<Core, "queue" | "extension">, gate: CdpGate, sessions: ControlSessions): Control {

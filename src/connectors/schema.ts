@@ -19,7 +19,9 @@ export type Cond = {
 export type InputType = "string" | "number" | "integer" | "boolean" | "array" | "object";
 export interface InputItems { type: InputType | readonly InputType[]; enum?: readonly unknown[] }
 export interface InputField {
-  type: InputType | readonly InputType[]; required?: boolean; description?: string; enum?: readonly unknown[]; default?: unknown;
+  type: InputType | readonly InputType[]; required?: boolean; description?: string; pattern?: string; enum?: readonly unknown[]; default?: unknown;
+  /** Left out: the day (YYYYMMDD, for an integer its year) this many days before `before`, or today; with `with`, only when that one is given. The answer says so. */
+  default_days?: { days: number; before?: string; with?: string };
   items?: InputItems;      // element type of an array argument (any element when omitted)
 }
 /** A rate limit of one group of a provider's functions (design 2026-12-21): the first group whose match fits a request applies. */
@@ -34,7 +36,7 @@ export interface ToolDecl {
   /** session: sent from a tab of the user's browser on the connector's session site (a read only). */
   via?: "session";
   request: { method?: string; path: string; params?: Record<string, string>; headers?: Record<string, string>; json?: unknown; /** A form body (application/x-www-form-urlencoded); needs content-type in headers_allowed. */ form?: Record<string, string> };
-  result?: { rows?: string; fields?: string[]; drop?: string[]; meta?: Record<string, unknown> };
+  result?: { rows?: string; /** Where the provider says how many rows there are in all. */ total?: string; empty_when_absent?: boolean; note_from?: string; empty_note?: string; fields?: string[]; /** Row fields whose tags and character references are turned into plain text. */ plain?: string[]; man_won?: string[]; /** The same for amounts in won. */ won?: string[]; drop?: string[]; meta?: Record<string, unknown> };
 }
 export interface CredentialDecl { label: string; required?: boolean; secret?: boolean; help?: string; profiles?: boolean; env?: string[] }
 /**
@@ -51,6 +53,8 @@ export interface PaginateDecl {
 }
 export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
   id: string; kind: "http" | "plugin" | "mcp" | "bundle"; title: string; category?: string; docs?: string; notes?: string;
+  /** What works while the user has no key, as a call to make; said wherever the missing key is. */
+  without_key?: string;
   hosts: Record<string, string>; routes?: Array<{ prefix: string; host: string }>; profiles?: Record<string, { host?: string }>;
   credentials?: Record<string, CredentialDecl>;
   key_expiry?: { renew?: string; note?: string };   // design 8 section 7: where keys are renewed
@@ -64,7 +68,7 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
     paths?: string[]; header?: string; prefix?: string; expired_status?: number[];
   };
   defaults?: { params?: Record<string, string>; headers?: Record<string, string> }; headers_allowed?: string[];
-  cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string>; groups?: LimitGroup[]; back_off_by?: string }; errors?: Array<{ when: Cond; message: string }>;
+  cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string>; groups?: LimitGroup[]; back_off_by?: string }; errors?: Array<{ when: Cond; message: string; no_data?: boolean }>;
   health?: { path: string; params?: Record<string, string>; headers?: Record<string, string>; method?: string; account?: string; json?: unknown };
   effects?: EffectRule[]; money?: boolean; redirects?: "none" | "same_host"; tools?: ToolDecl[]; paginate?: PaginateDecl;
   /** Requests sent from a tab of the user's own browser on this site (design 2026-12-18-browser-session-requests). */
@@ -75,7 +79,7 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
   url?: string; headers?: Record<string, string>; list?: string[]; exclude?: string[];
   timeout_s?: number; idle_minutes?: number; remote?: boolean;
   /** http only: the OAuth sign-in (design 2026-12-18-mcp-oauth); false turns it off. */
-  oauth?: false | { scopes?: string[]; client_id?: string; client_secret?: string };
+  oauth?: false | { required?: boolean; scopes?: string[]; client_id?: string; client_secret?: string };
   members?: string[];                                                                             // kind: bundle
 }
 export interface FormatError { line?: number; message: string }
@@ -96,6 +100,9 @@ const typeSpec = z.union([inputType, z.array(inputType).min(1)], { error: "must 
 const inputField = z.strictObject({
   type: typeSpec, required: z.boolean().optional(), description: str.optional(),
   enum: z.array(z.unknown()).optional(), default: z.unknown().optional(),
+  default_days: z.strictObject({ days: z.number().int().min(0), before: str.optional(), with: str.optional() }).optional(),
+  // The form a text must have (a country code, a date): many APIs answer "nothing found" to any other.
+  pattern: str.refine((s) => { try { new RegExp(s, "u"); return true; } catch { return false; } }, { error: "must be a regular expression" }).optional(),
   items: z.strictObject({ type: typeSpec, enum: z.array(z.unknown()).optional() }).optional(),
 });
 
@@ -111,7 +118,7 @@ const toolDecl = z.strictObject({
   name: idString, description: str, input: z.record(z.string(), inputField).optional(), effect: effect.optional(),
   via: z.literal("session").optional(),
   request: z.strictObject({ method: str.optional(), path: str, params: strMap.optional(), headers: strMap.optional(), json: z.unknown().optional(), form: strMap.optional() }),
-  result: z.strictObject({ rows: str.optional(), fields: z.array(str).optional(), drop: z.array(str.min(1)).optional(), meta: z.record(z.string(), z.unknown()).optional() }).optional(),
+  result: z.strictObject({ rows: str.optional(), total: str.optional(), empty_when_absent: z.boolean().optional(), note_from: str.optional(), empty_note: str.optional(), fields: z.array(str).optional(), plain: z.array(str.min(1)).optional(), man_won: z.array(str.min(1)).optional(), won: z.array(str.min(1)).optional(), drop: z.array(str.min(1)).optional(), meta: z.record(z.string(), z.unknown()).optional() }).optional(),
 });
 
 const paginate = z.strictObject({
@@ -148,7 +155,7 @@ const credential = z.strictObject({
 const SCHEMA = z.strictObject({
   [BRAND.formatKey]: z.literal(1),
   id: idString, kind: z.enum(["http", "plugin", "mcp", "bundle"]), title: str.optional(),
-  category: str.optional(), docs: str.optional(), notes: str.optional(),
+  category: str.optional(), docs: str.optional(), notes: str.optional(), without_key: str.optional(),
   hosts: z.record(z.string(), z.string().regex(/^https?:\/\/[^/?#\s]+$/i, "must be an http(s) address without a path")).default({}),
   routes: z.array(z.strictObject({ prefix: str, host: str })).optional(),
   profiles: z.record(z.string(), z.strictObject({ host: str.optional() })).optional(),
@@ -170,7 +177,7 @@ const SCHEMA = z.strictObject({
   headers_allowed: z.array(str).optional(),
   cache: z.strictObject({ ttl: z.number().nonnegative() }).optional(),
   limits: z.strictObject({ enforce: str.optional(), documented: str.optional(), hosts: strMap.optional(), groups: z.array(limitGroup).optional(), back_off_by: str.min(1).optional() }).optional(),
-  errors: z.array(z.strictObject({ when: cond, message: str })).optional(),
+  errors: z.array(z.strictObject({ when: cond, message: str, no_data: z.boolean().optional() })).optional(),
   health: z.strictObject({ path: str, params: strMap.optional(), headers: strMap.optional(), method: str.optional(), account: str.optional(), json: z.unknown().optional() }).optional(),
   effects: z.array(effectRule).optional(), money: z.boolean().optional(), redirects: z.enum(["none", "same_host"]).optional(),
   tools: z.array(toolDecl).optional(), paginate: paginate.optional(), session: siteSession.optional(),
@@ -179,7 +186,7 @@ const SCHEMA = z.strictObject({
   env: strMap.optional(), cwd: str.optional(), url: str.optional(), headers: strMap.optional(),
   list: z.array(str).optional(), exclude: z.array(str).optional(), timeout_s: z.number().optional(), idle_minutes: z.number().optional(),
   remote: z.boolean().optional(), expose: z.unknown().optional(),
-  oauth: z.union([z.literal(false), z.strictObject({ scopes: z.array(str).optional(), client_id: str.optional(), client_secret: str.optional() })]).optional(),
+  oauth: z.union([z.literal(false), z.strictObject({ required: z.boolean().optional(), scopes: z.array(str).optional(), client_id: str.optional(), client_secret: str.optional() })]).optional(),
   members: z.array(idString).optional(),
 });
 

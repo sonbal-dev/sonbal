@@ -24,6 +24,7 @@ import { parseAddress, refuseAdminPage } from "../read.js";
 import { findDownloadsFolder } from "./downloads.js";
 import { LocalRenderer } from "./renderer.js";
 import { BrowserSession, type BrowserHandle } from "./session.js";
+import { errorText } from "../../core/util.js";
 
 /** What browser_open answers once the window shows the page (followed by where downloads go). */
 export const OPENED_NOTE = "opened; sign in or pass the check, then close the tab or window. When signing in, choose \"keep me signed in\" "
@@ -53,7 +54,6 @@ export interface DedicatedWindowOptions {
   findDownloads?: () => Promise<{ dir: string; fallback: boolean }>;
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const within = (p: Promise<unknown>, ms: number): Promise<void> =>
   Promise.race([p.then(() => {}, () => {}), new Promise<void>((r) => { const t = setTimeout(r, ms); t.unref?.(); })]);
 const cookieKey = (c: { name: string; domain: string; path: string }): string => `${c.name}\u0000${c.domain}\u0000${c.path}`;

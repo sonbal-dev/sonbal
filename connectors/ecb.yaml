@@ -4,7 +4,7 @@ kind: http
 title: ECB Data Portal (SDMX)
 category: macro
 docs: https://data.ecb.europa.eu/help/api/overview
-notes: "No key. GET /service/data/<flow>/<key>?startPeriod=2026-01-01, e.g. /service/data/EXR/D.USD.EUR.SP00.A. Default format=csvdata&detail=dataonly (TIME_PERIOD, OBS_VALUE per line; about 4x smaller than SDMX-JSON and pages cleanly by lines); pass format=jsondata or detail=full for metadata."
+notes: "No key. Ready calls of ecb_series(flow, key, last: 12). Euro area inflation, % over a year (유로존 물가상승률): HICP, M.U2.N.000000.4D0.ANR; without energy and food: HICP, M.U2.N.XEF000.4D0.ANR; one country: DE, FR, IT, ES in place of U2. ECB deposit rate, the policy rate (유럽 기준금리): FM, D.U2.EUR.4F.KR.DFR.LEV. Euro exchange rates (유로 환율), units per euro: EXR, D.USD+KRW+JPY.EUR.SP00.A. 10-year government bond yield of the AAA countries: YC, B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y. The flow ICP ended with 2025-12: do not use it. Raw: GET /service/data/<flow>/<key>?startPeriod=2026-01-01, e.g. /service/data/EXR/D.USD.EUR.SP00.A. Default format=csvdata&detail=dataonly (TIME_PERIOD, OBS_VALUE per line; about 4x smaller than SDMX-JSON and pages cleanly by lines); pass format=jsondata or detail=full for metadata."
 
 hosts:
   default: https://data-api.ecb.europa.eu
@@ -20,10 +20,10 @@ health: { path: /service/data/EXR/D.USD.EUR.SP00.A, params: { lastNObservations:
 
 tools:
   - name: series
-    description: "Observations of one ECB series as CSV (KEY, FREQ, ..., TIME_PERIOD, OBS_VALUE per line)."
+    description: "Euro area inflation and policy rate, euro exchange rates, bond yields: observations of one ECB series as CSV (KEY, FREQ, ..., TIME_PERIOD, OBS_VALUE per line). Yield of one country's 10-year government bond, by month: flow IRS, key M.DE.L.L40.CI.0000.EUR.N.Z (FR, IT, ES, ...). The German 10-year Bund by day is not at the ECB: read_url(\"https://api.statistiken.bundesbank.de/rest/download/BBSIS/D.I.ZST.ZI.EUR.S1311.B.A604.R10XX.R.A.A._Z._Z.A?format=csv&lang=en&lastNObservations=5\")."
     input:
-      flow: { type: string, required: true, description: "Dataflow, e.g. EXR (exchange rates), FM (financial markets), ICP (inflation)" }
-      key: { type: string, required: true, description: "Series key, e.g. D.USD.EUR.SP00.A; '+' joins values (D.USD+JPY.EUR.SP00.A)" }
+      flow: { type: string, required: true, description: "Dataflow, e.g. EXR (exchange rates), FM (financial markets), HICP (inflation; the older ICP ended with 2025-12)" }
+      key: { type: string, required: true, description: "Series key. Ready ones, flow then key: inflation % over a year HICP M.U2.N.000000.4D0.ANR (core: M.U2.N.XEF000.4D0.ANR; a country: DE, FR, IT, ES for U2); policy (deposit) rate FM D.U2.EUR.4F.KR.DFR.LEV; euro exchange rates EXR D.USD+KRW+JPY.EUR.SP00.A; 10-year yield YC B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y. '+' joins values" }
       start: { type: string, description: "startPeriod, e.g. 2026-01-01, 2026-01, 2026-Q1" }
       end: { type: string, description: "endPeriod" }
       last: { type: integer, description: "Only the last N observations (lastNObservations)" }

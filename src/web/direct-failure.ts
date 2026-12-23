@@ -61,7 +61,8 @@ function decodedHead(raw: RawResponse, limit = ERROR_HEAD_BYTES): string | undef
     .replace(/<!--[\s\S]*?-->/g, " ")
     // One the head's limit cut before its end: its code is not the page's text either.
     .replace(/<(script|style|noscript|template)(?=[\s/>])[\s\S]*$/i, " ")
-    .replace(/<!--[\s\S]*$/, " ");
+    .replace(/<!--[\s\S]*$/, " ")
+    .replace(/<[a-z/][^>]*$/i, " ");
 }
 
 const textOfHtml = (html: string): string =>
@@ -92,7 +93,10 @@ export function htmlPageSummary(body: string, contentType: string | null): { pag
 /** The first `max` characters (200 for a message, 2500 for judging) of an error page's text, tags and scripts left out; "" for a binary answer. */
 export function errorText(raw: RawResponse, max = ERROR_TEXT_CHARS): string {
   const html = decodedHead(raw);
-  return html === undefined ? "" : textOfHtml(html).slice(0, max);
+  if (html === undefined) return "";
+  // The short message is the page's title and what it says, not the site's menu (Apple's "Page Not Found" after 200 letters of it).
+  const said = max > ERROR_TEXT_CHARS ? "" : textOfHtml(html.replace(/<(svg|nav|header|footer)(?=[\s/>])[\s\S]*?<\/\1\s*>/gi, " ").replace(/<svg(?=[\s/>])[\s\S]*$/i, " "));
+  return (said !== "" ? said : textOfHtml(html)).slice(0, max);
 }
 
 const pageTitle = (html: string): string | undefined => {

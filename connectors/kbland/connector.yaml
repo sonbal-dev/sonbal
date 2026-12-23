@@ -80,20 +80,17 @@ tools:
     request:
       path: /land-complex/serch/intgraSerch
       params: { "검색설정명": SRC_NTOTAL, "검색키워드": "{{query}}", "출력갯수": "{{size}}", "페이지설정값": "{{page}}" }
+    result:
+      drop: [dataBody.data.data.HSCM.data.OBJ_IDNFR, dataBody.data.data.HSCM.data.SLND_PERTY_CD, dataBody.data.data.HSCM.data.SLND_PERTY_ORD, dataBody.data.data.HSCM.data.HSCM_NM_EXT, dataBody.data.data.HSCM.data.BUBADDR_SHORT, dataBody.data.data.HSCM.data.ARNO, dataBody.data.data.HSCM.data.TOTALADDRESS, dataBody.data.data.HSCM.data.TOTALARNO, dataBody.data.data.HSCM.data.SQRMSR_SCOP_FSQ, dataBody.data.data.HSCM.data.HSCM_TAG, dataBody.data.data.HSCM.data.HSCM_HASH_TAG, dataBody.data.data.HSCM.data.SELOT_PSNM, dataBody.data.data.HSCM.data.COLLECTION, dataBody.data.data.HSCM.data.RPSNT_SQRMSR_NO, dataBody.data.data.VILLA.data.OBJ_IDNFR, dataBody.data.data.VILLA.data.SLND_PERTY_CD, dataBody.data.data.VILLA.data.SLND_PERTY_ORD, dataBody.data.data.VILLA.data.HSCM_NM_EXT, dataBody.data.data.VILLA.data.BUBADDR_SHORT, dataBody.data.data.VILLA.data.ARNO, dataBody.data.data.VILLA.data.TOTALADDRESS, dataBody.data.data.VILLA.data.TOTALARNO, dataBody.data.data.VILLA.data.SQRMSR_SCOP_FSQ, dataBody.data.data.VILLA.data.HSCM_TAG, dataBody.data.data.VILLA.data.HSCM_HASH_TAG, dataBody.data.data.VILLA.data.SELOT_PSNM, dataBody.data.data.VILLA.data.COLLECTION, dataBody.data.data.VILLA.data.RPSNT_SQRMSR_NO, dataBody.data.fltrMap]
   - name: complex
     description: "A complex's basic facts: 준공, 세대수, 동수, 주소, 용적률, 재건축여부, 난방, 주차..."
     input: { complex: { type: integer, required: true, description: "단지기본일련번호 (from kbland_search)" } }
     request: { path: /land-complex/complex/main, params: { "단지기본일련번호": "{{complex}}" } }
-  - name: types
-    description: "The complex's 주택형 with the current KB시세 of each (면적일련번호, 공급/전용면적, 매매/전세 일반·상한·하한가 in 만원, 매물 건수)."
-    input: { complex: { type: integer, required: true } }
-    request: { path: /land-complex/complex/mpriByType, params: { "단지기본일련번호": "{{complex}}" } }
-    result: { rows: dataBody.data }
   - name: price
     description: "Current KB시세 of one 주택형 (시세: 매매/전세 일반·상한·하한가, 변동, 시세기준년월일; 매물 평균; 만원)."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true, description: "면적일련번호 (from kbland_types)" }
+      area: { type: integer, required: true, description: "면적일련번호 (from kbland_types: sizes[].area for a size people say, 84 = 전용 84㎡)" }
     request: { path: /land-price/price/BasePrcInfoNew, params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}" } }
   - name: price_history
     description: "Monthly KB시세 of one 주택형 for a year (기준년월, 매매/전세 일반·상한·하한가, 월세; 만원). Years available: GET /land-price/price/QuotBaseYear."
@@ -118,8 +115,8 @@ tools:
     description: "Monthly number of trades in the complex (기준년월, 매매/전세/월세거래량)."
     input:
       complex: { type: integer, required: true }
-      from: { type: string, required: true, description: "조회시작일, YYYYMMDD" }
-      to: { type: string, required: true, description: "조회종료일, YYYYMMDD" }
+      from: { type: string, pattern: '^\d{8}$', required: true, description: "조회시작일, YYYYMMDD" }
+      to: { type: string, pattern: '^\d{8}$', required: true, description: "조회종료일, YYYYMMDD" }
     request: { path: /land-price/price/complex/volumeTrendChart, params: { "단지기본일련번호": "{{complex}}", "조회시작일": "{{from}}", "조회종료일": "{{to}}" } }
     result: { rows: dataBody.data.거래량 }
   - name: asking
@@ -137,9 +134,9 @@ tools:
     description: "호가 차트 of one 주택형: the 매물 asking-price range over time as the site's chart draws it (차트최소값·최대값, 매물매매·전세 최고/최저가, 시세 by month, 거래량, 전세가율; 만원), from (조회시작일) to (조회종료일). Read directly; the site shows it without a sign-in."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true, description: "면적일련번호 (from kbland_types); without it KB answers No Data (31210)" }
-      from: { type: string, required: true, description: "조회시작일, YYYYMMDD (the site asks for the last 5 years)" }
-      to: { type: string, required: true, description: "조회종료일, YYYYMMDD" }
+      area: { type: integer, required: true, description: "면적일련번호 (from kbland_types: sizes[].area for a size people say, 84 = 전용 84㎡); without it KB answers No Data (31210)" }
+      from: { type: string, pattern: '^\d{8}$', required: true, description: "조회시작일, YYYYMMDD (the site asks for the last 5 years)" }
+      to: { type: string, pattern: '^\d{8}$', required: true, description: "조회종료일, YYYYMMDD" }
     request:
       path: /land-price/price/complex/preSaleChart
       params: { "단지기본일련번호": "{{complex}}", "거래구분": "0", "조회구분": "2", "면적그룹여부": "0", "면적일련번호": "{{area}}", "조회시작일": "{{from}}", "조회종료일": "{{to}}" }
@@ -161,7 +158,7 @@ tools:
     description: "Schools around the complex: 학교과정분류구분 01 어린이집, 02 유치원, 03 초등, 04 중학교, 05 고등학교."
     input:
       complex: { type: integer, required: true }
-      level: { type: string, enum: ["01", "02", "03", "04", "05"], default: "03" }
+      level: { type: string, enum: ["01", "02", "03", "04", "05"], default: "03", description: "Kind of school: 01 daycare, 02 kindergarten, 03 elementary, 04 middle, 05 high school." }
     request:
       path: /land-complex/complexSchool/list
       params: { "단지기본일련번호": "{{complex}}", "학교과정분류구분": "{{level}}", "페이지사용여부": "N", "현재페이지": "1", "페이지갯수": "50" }

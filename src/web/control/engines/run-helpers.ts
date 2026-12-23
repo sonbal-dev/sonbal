@@ -3,6 +3,7 @@
 // needs); goto, fetchFile, events, dialog and screenshot are the daemon's (run-protocol.ts DAEMON_HELPERS), asked over
 // IPC. run-child.ts binds each method to its call: one step per helper, the call's abort, and nothing once the call ended.
 import { EDITOR_HINT, sameEditorText, setEditorTextInPage, type EditorPageResult, type KnownEditor } from "../editor.js";
+import { isRecord } from "../../../core/util.js";
 
 // Playwright's page, reached through the module loaded at run time (see run-child.ts).
 type Pw = any;
@@ -52,7 +53,6 @@ const COLLECT_RENDER_WAIT_MS = 2_000;
 /** The longest item text collectScroll keeps. */
 const ITEM_TEXT_MAX = 2_000;
 
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 /** The names of the `{{secret:<name>}}` placeholders in `text` (the step shows these, never a value). */
 const secretNames = (text: unknown): string[] => (typeof text === "string" ? [...new Set([...text.matchAll(/\{\{\s*secret\s*:\s*([^}\s]*)\s*\}\}/gi)].map((m) => m[1] || "?"))] : []);
@@ -76,9 +76,9 @@ export const HOLD_CLICK_MS = 120;
 /** The step each helper reports (never the text it types). */
 export const HELPER_STEPS: Record<keyof SonbalHelpers, (a: unknown[]) => string> = {
   fill: (a) => `sonbal.fill ${(() => { try { return String(a[0]); } catch { return "element"; } })()} (secret ${secretNames(a[1]).join(", ")})`,
-  setEditorText: (a) => `sonbal.setEditorText${isPlain(a[1]) && typeof a[1].selector === "string" ? ` ${a[1].selector}` : ""} ${chars(a[0])}`,
+  setEditorText: (a) => `sonbal.setEditorText${isRecord(a[1]) && typeof a[1].selector === "string" ? ` ${a[1].selector}` : ""} ${chars(a[0])}`,
   collectScroll: (a) => `sonbal.collectScroll ${str(a[0])}`,
-  keys: (a) => `sonbal.keys (${isPlain(a[0]) && a[0].mode === "physical" ? "physical" : "text"}, ${isPlain(a[0]) && a[0].combo !== undefined ? "combo" : count(isPlain(a[0]) ? a[0].text : "")})`,
+  keys: (a) => `sonbal.keys (${isRecord(a[0]) && a[0].mode === "physical" ? "physical" : "text"}, ${isRecord(a[0]) && a[0].combo !== undefined ? "combo" : count(isRecord(a[0]) ? a[0].text : "")})`,
   paste: (a) => `sonbal.paste (${count(a[0])})`,
   holdClick: (a) => `sonbal.holdClick ${typeof a[2] === "number" ? a[2] : HOLD_CLICK_MS} ms`,
   goto: (a) => `sonbal.goto ${str(a[0])}`,
@@ -93,7 +93,7 @@ export const HELPER_STEPS: Record<keyof SonbalHelpers, (a: unknown[]) => string>
  * scroll box the items are in (the nearest scrollable ancestor of the first item, else the page); then, once the page had
  * a moment to render, the items under `selector` with their key (the `key` attribute, or their text). Self-contained.
  */
-export async function collectStepInPage(a: { selector: string; key: string; step: number; top: boolean; stay?: boolean; textMax: number }): Promise<{ items: { key: string; text: string }[]; moved: boolean }> {
+export async function collectStepInPage(a: { selector: string; key: string; step: number; top: boolean; stay?: boolean; textMax: number }): Promise<{ items: { key: string; text: string }[]; moved: boolean; shown: boolean; end: boolean }> {
   const first = document.querySelector(a.selector);
   const page = (document.scrollingElement ?? document.documentElement) as HTMLElement;
   let box: HTMLElement = page;
@@ -111,12 +111,16 @@ export async function collectStepInPage(a: { selector: string; key: string; step
   for (let i = 0; i < 2; i++) await Promise.race([new Promise((r) => requestAnimationFrame(() => r(undefined))), new Promise((r) => setTimeout(r, 1_000))]);
   await new Promise((r) => setTimeout(r, 50));
   const items: { key: string; text: string }[] = [];
+  const view = box === page ? { top: 0, bottom: window.innerHeight } : box.getBoundingClientRect();
+  let shown = false;
   for (const el of Array.from(document.querySelectorAll(a.selector))) {
+    // Down to the lower edge: rows left from before a scroll fill only the upper part of a list that draws late.
+    if (!shown) { const r = el.getBoundingClientRect(); shown = r.height > 0 && r.top < view.bottom && r.bottom > view.bottom - 1.5 * r.height; }
     const text = ((el instanceof HTMLElement ? el.innerText : el.textContent) ?? "").trim().slice(0, a.textMax);
     const attr = a.key === "text" ? null : el.getAttribute(a.key);
     items.push({ key: attr ?? text, text });
   }
-  return { items, moved };
+  return { items, moved, shown, end: box.scrollTop + visible >= box.scrollHeight - 2 };
 }
 
 /** The `sonbal` object of one call (see the file head). */
@@ -136,7 +140,7 @@ export function makeSonbal(d: SonbalDeps): SonbalHelpers {
     async fill(locator, text, o = {}) {
       if (typeof locator?.fill !== "function" || typeof locator?.page !== "function") throw bad("sonbal.fill needs a locator as its first argument");
       if (typeof text !== "string" || !hasPlaceholder(text)) throw bad("sonbal.fill types secrets: write {{secret:<name>}} in the text (use locator.fill for plain text)");
-      if (!isPlain(o) || (o.mode !== undefined && o.mode !== "insert" && o.mode !== "keys")) throw bad('sonbal.fill\'s options are {mode?: "insert" | "keys"}');
+      if (!isRecord(o) || (o.mode !== undefined && o.mode !== "insert" && o.mode !== "keys")) throw bad('sonbal.fill\'s options are {mode?: "insert" | "keys"}');
       // Focuses the field and clears it (the wrapped fill); the daemon then types the names' values into the focused field.
       await locator.fill("");
       const targetId = await d.targetOf(locator.page());
@@ -146,7 +150,7 @@ export function makeSonbal(d: SonbalDeps): SonbalHelpers {
 
     async setEditorText(text, o = {}) {
       if (typeof text !== "string") throw bad("sonbal.setEditorText needs the text as a string");
-      if (!isPlain(o) || (o.selector !== undefined && typeof o.selector !== "string")) throw bad("sonbal.setEditorText's options are {selector?: string}");
+      if (!isRecord(o) || (o.selector !== undefined && typeof o.selector !== "string")) throw bad("sonbal.setEditorText's options are {selector?: string}");
       const selector = o.selector ?? null;
       // A secret never goes through the page here: the daemon resolves it, judges its origin and sets the editor itself.
       if (hasPlaceholder(text)) {
@@ -173,7 +177,7 @@ export function makeSonbal(d: SonbalDeps): SonbalHelpers {
 
     async collectScroll(selector, o) {
       if (typeof selector !== "string" || selector === "") throw bad("sonbal.collectScroll needs a selector (a string)");
-      o = { key: "text", ...(isPlain(o) ? o : {}) };
+      o = { key: "text", ...(isRecord(o) ? o : {}) };
       if (typeof o.key !== "string" || o.key === "") throw bad('sonbal.collectScroll\'s key is an attribute name, or "text" (the default); each item comes as {key, text}');
       const max = o.max ?? COLLECT_MAX;
       if (typeof max !== "number" || !Number.isInteger(max) || max < 1) throw bad("collectScroll's max must be a whole number above 0");
@@ -185,7 +189,7 @@ export function makeSonbal(d: SonbalDeps): SonbalHelpers {
       let stay = false;
       let waitSince = 0;
       for (let top = true; out.length < max; top = false) {
-        const r = (await page.evaluate(collectStepInPage, { selector, key: o.key, step, top, stay, textMax: ITEM_TEXT_MAX })) as { items: CollectedItem[]; moved: boolean };
+        const r = (await page.evaluate(collectStepInPage, { selector, key: o.key, step, top, stay, textMax: ITEM_TEXT_MAX })) as { items: CollectedItem[]; moved: boolean; shown: boolean; end: boolean };
         let added = 0;
         for (const it of r.items) {
           if (seen.has(it.key)) continue;
@@ -195,6 +199,9 @@ export function makeSonbal(d: SonbalDeps): SonbalHelpers {
           if (out.length >= max) break;
         }
         if (added > 0) { idle = 0; stay = false; waitSince = 0; continue; }
+        // Rows that are there and known already (a list that keeps its rows, longer than the window): on to the next part.
+        // Counted as nothing new, two of these ended a list of 137 at the 40 it had loaded.
+        if (r.moved && r.shown && !r.end) { idle = 0; stay = false; waitSince = 0; continue; }
         if (r.moved || stay) {
           // Scrolled, nothing new yet: read again in place until the page has rendered (bounded), then scroll on.
           if (waitSince === 0) waitSince = Date.now();
@@ -208,7 +215,7 @@ export function makeSonbal(d: SonbalDeps): SonbalHelpers {
     },
 
     async keys(o) {
-      if (!isPlain(o)) throw bad("sonbal.keys needs an object {text or combo, mode}");
+      if (!isRecord(o)) throw bad("sonbal.keys needs an object {text or combo, mode}");
       return d.ask("input", { tab: await target("sonbal.keys"), keys: o });
     },
 
@@ -225,7 +232,7 @@ export function makeSonbal(d: SonbalDeps): SonbalHelpers {
 
     goto(url, o = {}) {
       const u = needUrl("goto", url);
-      if (!isPlain(o) || (o.waitForChallenge !== undefined && typeof o.waitForChallenge !== "boolean")) throw bad("sonbal.goto's options are {waitForChallenge?: boolean}");
+      if (!isRecord(o) || (o.waitForChallenge !== undefined && typeof o.waitForChallenge !== "boolean")) throw bad("sonbal.goto's options are {waitForChallenge?: boolean}");
       return d.ask("goto", { url: u, ...(o.waitForChallenge !== undefined ? { waitForChallenge: o.waitForChallenge } : {}) });
     },
 
@@ -238,12 +245,12 @@ export function makeSonbal(d: SonbalDeps): SonbalHelpers {
     },
 
     dialog(policy) {
-      if (!isPlain(policy)) throw bad('sonbal.dialog needs a policy per dialog kind, e.g. {alert: "accept", confirm: "dismiss"}');
+      if (!isRecord(policy)) throw bad('sonbal.dialog needs a policy per dialog kind, e.g. {alert: "accept", confirm: "dismiss"}');
       return d.ask("dialog", { policy });
     },
 
     screenshot(o = {}) {
-      if (!isPlain(o)) throw bad("sonbal.screenshot's options are {fullPage?, clip?, format?, scale?}");
+      if (!isRecord(o)) throw bad("sonbal.screenshot's options are {fullPage?, clip?, format?, scale?}");
       return d.ask("screenshot", { ...o });
     },
   };

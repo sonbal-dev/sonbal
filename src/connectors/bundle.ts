@@ -1,6 +1,7 @@
 // Bundle connectors (kind: bundle): one tool over several sources of the same kind of data. The source order comes
 // from the code (or config `sources`), and every source that failed or was skipped before the answer is named in
 // `tried`, so a value from another source is never passed off as the first one's.
+import { askKey } from "../core/ask-key.js";
 import type { Envelope } from "../core/types.js";
 import type { ConnectorContext } from "./api.js";
 import type { ConnectorDef } from "./schema.js";
@@ -73,7 +74,7 @@ export async function firstOk(ctx: ConnectorContext, order: string[], call: (con
     return {
       ok: false, cause: "not_configured",
       error: `No source can be used: ${order.join(", ")} ${order.length === 1 ? "needs keys that are" : "need keys that are"} not registered.`,
-      next_steps: [`secret_request("${order[0]}")`],
+      next_steps: [askKey(order[0]!)],
       alternatives: order,
       ...extra,
     };
@@ -106,7 +107,7 @@ export async function firstOk(ctx: ConnectorContext, order: string[], call: (con
     const rest = (out.alternatives as unknown[]).filter((a) => typeof a === "string" && !done.has(a));
     if (rest.length) out.alternatives = rest; else delete out.alternatives;
   }
-  const next = [...(Array.isArray(out.next_steps) ? out.next_steps as unknown[] : []), ...skipped.map((id) => `secret_request("${id}")`)];
+  const next = [...(Array.isArray(out.next_steps) ? out.next_steps as unknown[] : []), ...skipped.map((id) => askKey(id))];
   if (next.length) out.next_steps = next;
   return out;
 }

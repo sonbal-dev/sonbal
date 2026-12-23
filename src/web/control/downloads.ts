@@ -15,6 +15,7 @@ import { SonbalError } from "../../core/types.js";
 import { openChecked, placeOpened } from "./safe-move.js";
 import type { ToolSession } from "./tool-session.js";
 import type { BackendEvent, DownloadDone } from "./types.js";
+import { errorText } from "../../core/util.js";
 
 type DownloadEvent = Extract<BackendEvent, { kind: "download" }>;
 
@@ -30,7 +31,6 @@ const DECIDED_MAX = 500;
 /** The longest a wait sleeps before it looks again (an event wakes it sooner). */
 const SLICE_MS = 250;
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const seconds = (ms: number): number => Math.max(1, Math.round(ms / 1000));
 
 function inside(dir: string, target: string): boolean {

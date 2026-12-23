@@ -4,7 +4,7 @@
 // as written and the Markdown stays well formed. Only a rule with do: mark writes a note, beside what it keeps.
 import type { Block, Doc, Unit } from "./segment.js";
 
-export interface RuleView { name: string; do: "remove" | "mark"; removeAt: number; unsureAt: number }
+export interface RuleView { name: string; /** Said in a note in the text instead of the name. */ shown?: string; do: "remove" | "mark"; removeAt: number; unsureAt: number }
 /** Unit id -> the probability per rule (by the rule's index; a hole or undefined: not judged). */
 export type Scores = ReadonlyMap<number, ReadonlyArray<number | undefined>>;
 export interface Removed { rule: string; text: string; p?: number }
@@ -96,7 +96,7 @@ export function applyFilter(doc: Doc, rules: readonly RuleView[], scores: Scores
   const { text, blocks, units } = doc;
   const p = plan(doc, rules, scores, orphans);
   const korean = rules.some((r) => /[가-힣]/.test(r.name));
-  const names = (of: Iterable<number>): string => [...new Set(of)].sort((a, b) => a - b).map((i) => inMarker(rules[i]!.name)).join("·");
+  const names = (of: Iterable<number>): string => [...new Set(of)].sort((a, b) => a - b).map((i) => inMarker(rules[i]!.shown ?? rules[i]!.name)).join("·");
 
   // Which blocks are gone as a whole. A block without a removed piece is not, one with a piece left is not either.
   const rows = (b: Block): Unit[] => (b.kind === "table" ? b.units.slice(2) : b.units).map((id) => units[id]!);

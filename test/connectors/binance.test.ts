@@ -114,6 +114,26 @@ describe("built-in connector binance", () => {
     expect(core.requests.at(-1)!.url.pathname).toBe("/fapi/v1/premiumIndex");
   });
 
+  it("binance_ranking orders every market of the quote asset, and funding by what eight hours cost", async () => {
+    const t = (symbol: string, quoteVolume: string, priceChangePercent: string, count = 5) => ({ symbol, lastPrice: "2", quoteVolume, priceChangePercent, count, closeTime: 1_700_000_000_000 });
+    const p = (symbol: string, lastFundingRate: string, next = 1_700_003_600_000) => ({ symbol, markPrice: "2", lastFundingRate, nextFundingTime: next, time: 1_700_000_000_000 });
+    const core = await bn({ respond: (r) => ({ status: 200, json: r.url.pathname.endsWith("premiumIndex") ? [p("AUSDT", "0.0010"), p("BUSDT", "0.0008"), p("OLDUSDT", "0.09", 0), p("CUSDT", "-0.0030")]
+      : r.url.pathname.endsWith("fundingInfo") ? [{ symbol: "BUSDT", fundingIntervalHours: 4 }] : [t("AUSDT", "10", "1"), t("BUSDT", "900", "-7"), t("ABTC", "9999", "50"), t("HALTUSDT", "0", "0", 0)] }) });
+    const tool = core.registry.get("binance")!.module.tools!.ranking!;
+    const ctx = core.pipeline.context("binance", undefined, GET);
+    const top = await tool.handler({}, ctx);
+    expect(core.requests.at(-1)!.url.pathname).toBe("/api/v3/ticker/24hr");
+    expect(top.data).toEqual([{ symbol: "BUSDT", price: 2, change_pct: -7, value_24h: 900 }, { symbol: "AUSDT", price: 2, change_pct: 1, value_24h: 10 }]);
+    expect((await tool.handler({ market: "um", by: "gainers", limit: 1 }, ctx)).data).toMatchObject([{ symbol: "AUSDT" }]);
+    expect(core.requests.at(-1)!.url.pathname).toBe("/fapi/v1/ticker/24hr");
+    expect((await tool.handler({ by: "funding_high" }, ctx)).data).toEqual([
+      { symbol: "BUSDT", funding_pct: 0.08, interval_hours: 4, funding_8h_pct: 0.16, year_pct: 175.2, price: 2 },
+      { symbol: "AUSDT", funding_pct: 0.1, interval_hours: 8, funding_8h_pct: 0.1, year_pct: 109.5, price: 2 },
+      { symbol: "CUSDT", funding_pct: -0.3, interval_hours: 8, funding_8h_pct: -0.3, year_pct: -328.5, price: 2 },
+    ]);
+    expect((await tool.handler({ by: "funding_low", limit: 1 }, ctx)).data).toMatchObject([{ symbol: "CUSDT" }]);
+  });
+
   it("binance_ticker picks the endpoint by market and upper-cases the symbol", async () => {
     const core = await bn();
     const tool = core.registry.get("binance")!.module.tools!.ticker!;
@@ -301,6 +321,25 @@ describe("built-in connector binance", () => {
       expect(bad).toMatchObject({ ok: false, cause: "bad_request" });
       expect(String(bad.error)).toMatch(/YYYY-MM-DD/);
       expect(core.requests.length).toBe(before);
+    });
+
+    it("funding_history fetches a whole period given by its start, and says when a limit cut it", async () => {
+      const all = Array.from({ length: 2300 }, (_, i) => ({ fundingTime: T0 + i * 28_800_000, fundingRate: "0.0001" }));
+      const core = await bn({ respond: (r) => {
+        const q = r.url.searchParams, from = Number(q.get("startTime") ?? 0);
+        return { status: 200, json: all.filter((x) => x.fundingTime >= from).slice(0, Number(q.get("limit"))) };
+      } });
+      const whole = await run(core, "funding_history", { symbol: "BTCUSDT", start: T0 });
+      expect((whole.data as unknown[]).length).toBe(2300);
+      expect(new Set((whole.data as Array<{ fundingTime: number }>).map((x) => x.fundingTime)).size).toBe(2300);
+      expect(core.requests.length).toBe(3);
+      expect(whole.note).toBeUndefined();
+      const cut = await run(core, "funding_history", { symbol: "BTCUSDT", start: T0, limit: 50 });
+      expect((cut.data as unknown[]).length).toBe(50);
+      expect(cut.note).toMatch(/first 50.*leave limit out/);
+      const latest = await run(core, "funding_history", { symbol: "BTCUSDT" });
+      expect(last(core).url.searchParams.get("limit")).toBe("100");
+      expect(latest.note).toBeUndefined();
     });
 
     it("premium_index upper-cases the symbol, lists all when omitted, and supports cm", async () => {

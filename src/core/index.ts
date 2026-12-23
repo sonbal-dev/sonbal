@@ -53,6 +53,7 @@ import type { Control } from "../web/control/gate.js";
 import type { ToolSessions } from "../web/control/tool-session.js";
 import type { SiteSender } from "./site-request.js";
 import { FakeRenderer, fakeRendererSelected } from "../web/fake-renderer.js";
+import { errorText } from "./util.js";
 
 export interface CoreOptions {
   paths: Paths; fetch?: FetchLike; lookup?: LookupFn; clock?: Clock; masterKey?: MasterKeyProvider; notifier?: Notifier;
@@ -173,8 +174,6 @@ export const APPROVAL_WAIT_MS = 45_000;
 export const APPROVAL_PROGRESS_MS = 5_000;
 const CACHE_ENTRIES = 512;
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 function configNotice(e: ConfigError): string {
   const kind = e.severity === "warning" ? "warning: " : "";
   return e.line !== undefined ? `config.yaml line ${e.line}: ${kind}${e.message}` : `config.yaml: ${kind}${e.message}`;
@@ -248,6 +247,7 @@ export async function createCore(o: CoreOptions): Promise<Core> {
     reservedToolNames: o.reservedToolNames ?? [],
     // Read lazily: the registry loads before the core exists; its MCP tools appear once the catalog is in place.
     mcpModule: (def) => mcpModule(def, () => coreRef),
+    signedIn: (id) => coreRef?.oauth.status(id, "default").connected === true,
   });
   vault.setBorrowRule((connector, profile, field) => registry!.borrowsDefault(connector, profile, field));
   registry.watch();

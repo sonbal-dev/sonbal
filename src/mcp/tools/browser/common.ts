@@ -16,6 +16,7 @@ import { probeVisibility, PROBE_MS } from "../../../web/control/diagnose.js";
 import type { DialogPolicy, OpenDialog } from "../../../web/control/dialogs.js";
 import { filterValue } from "../../../filter/value.js";
 import { FILTER_REMOVED } from "../../../core/audit.js";
+import { filterAsides } from "../../../filter/asides.js";
 import { condense, hintsFor, type ControlEvent } from "../../../web/control/events.js";
 import { callDetail, limitSignal, type RunningCall } from "../../../web/control/queue.js";
 import { findBrowser, type FoundBrowser } from "../../../web/browser/find.js";
@@ -24,9 +25,9 @@ import type { ToolSession } from "../../../web/control/tool-session.js";
 import { ExtensionFailure } from "../../../web/extension/hub.js";
 import { CMDS_MAX } from "../../../web/control/engines/ab-command.js";
 import { RUN_ABORT_GRACE_MS } from "../../../web/control/engines/run-host.js";
-import { LOGIN_LIMIT_MS, LOGIN_WAIT_MARGIN_MS, WAIT_DEFAULT_S, WAIT_MAX_S } from "./login.js";
-import { RUN_TIMEOUT_DEFAULT_S, RUN_TIMEOUT_MAX_S } from "./run.js";
+import { LOGIN_LIMIT_MS, LOGIN_WAIT_MARGIN_MS, RUN_TIMEOUT_DEFAULT_S, RUN_TIMEOUT_MAX_S, WAIT_DEFAULT_S, WAIT_MAX_S } from "./limits.js";
 import { ACCOUNT_AUDIT } from "../../../web/control/login.js";
+import { errorText, isRecord } from "../../../core/util.js";
 
 /** What a hub says where the user would have to see a window: its own browser has none. */
 export const HUB_NO_SCREEN = "the hub's browser has no screen; turn on a PC with your browser";
@@ -280,6 +281,8 @@ export interface BrowserCallOptions {
   needsTab: boolean;
   /** With needsTab: the call opens a page itself, so a session without a tab gets an empty one. */
   opensPage?: () => boolean;
+  /** The call names an address: opens it in a new tab (now current) that the call then acts on; needs no session beforehand. */
+  openFirst?: (x: BrowserCallCtx) => Promise<{ tab: number; hint?: string }>;
   /** The call's whole limit (status shows it); `timeout_ms` when not given. A tool of n commands passes n × timeout_ms. */
   limitMs?: number;
   /** on_dialog "code" is accepted (browser_run, P14); refused with bad_request elsewhere. */
@@ -341,8 +344,6 @@ export function auditArgsOf(tool: string, a: Record<string, unknown>): Record<st
 interface CommonArgs { session?: string; tab?: number; onDialog?: DialogPolicy; onDialogCode?: true; timeoutMs: number; hint?: string }
 
 const bad = (message: string, next?: string[]): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`, next ? { next_steps: next } : {});
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 function commonArgs(a: Record<string, unknown>, o: BrowserCallOptions): CommonArgs {
   const out: CommonArgs = { timeoutMs: COMMAND_TIMEOUT_DEFAULT_MS };
@@ -362,7 +363,7 @@ function commonArgs(a: Record<string, unknown>, o: BrowserCallOptions): CommonAr
     else if (d === "code") {
       if (o.dialogCode !== true) throw bad('on_dialog "code" works with browser_run only (its code answers the dialogs)', ['Pass "accept", "dismiss", "ask" or {"text": "..."}.']);
       out.onDialogCode = true;
-    } else if (isPlain(d) && typeof d.text === "string" && Object.keys(d).length === 1) out.onDialog = { text: d.text };
+    } else if (isRecord(d) && typeof d.text === "string" && Object.keys(d).length === 1) out.onDialog = { text: d.text };
     else throw bad(`on_dialog must be "accept", "dismiss", "ask" or {"text": "..."} (got ${JSON.stringify(d)})`);
   }
   if (a.timeout_ms !== undefined) {
@@ -401,7 +402,7 @@ function browserAnswerOf(e: unknown): { code?: number; message: string } | undef
   if (!(e instanceof ExtensionFailure) || e.extensionCause !== "cdp_error") return undefined;
   try {
     const j: unknown = JSON.parse(e.message);
-    if (isPlain(j) && typeof j.message === "string") return { ...(typeof j.code === "number" ? { code: j.code } : {}), message: j.message };
+    if (isRecord(j) && typeof j.message === "string") return { ...(typeof j.code === "number" ? { code: j.code } : {}), message: j.message };
   } catch { /* the text is the message itself */ }
   return { message: e.message };
 }
@@ -481,6 +482,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
   let queuedAt: number | undefined;
   /** A call without a settle list (no toolset around it): the session's values are let go when this runner returns. */
   let unpinLater: (() => void) | undefined;
+  const clean = (e: Envelope): Promise<void> => filterBeside(core, ts, tab, e);
   try {
     const args = commonArgs(a, o);
     o.check?.();
@@ -489,7 +491,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
     if (!tools) throw new SonbalError("no_browser", NO_BROWSER_HERE, { next_steps: [...NO_BROWSER_STEPS] });
     const { key, hint } = sessionKeyOf(t.session, args.session, t.meta, liveUseOf(core), Date.now(), t.browserKey);
     // A session kept from before a daemon restart is not missing: the call opens it, which takes its tabs back (FC-15).
-    if (o.whenMissing !== undefined && o.opensPage?.() !== true && tools.get(key) === undefined && !tools.kept(key)) {
+    if (o.whenMissing !== undefined && o.openFirst === undefined && o.opensPage?.() !== true && tools.get(key) === undefined && !tools.kept(key)) {
       result = o.whenMissing();
       const missing: Envelope = {
         ok: true, data: result.data, hints: [...(result.hints ?? [])],
@@ -523,7 +525,11 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
       try {
         // Quiet mode (B4): a tab that is quiet now (an engine's navigation into a quiet site, a changed config) is entered before the call acts.
         await opened.quiet.sweep();
-        if (o.needsTab) {
+        if (o.openFirst !== undefined) {
+          const first = await o.openFirst({ ts: opened, running, deadline, t });
+          tab = first.tab;
+          if (first.hint !== undefined) lead.push(first.hint);
+        } else if (o.needsTab) {
           // Code that opens its own page needs no tab beforehand.
           if (o.opensPage?.() === true && args.tab === undefined && s.ownedTabs().length === 0) opened.use((await s.openTab("about:blank")).tabId);
           const r = opened.resolveTab(args.tab);
@@ -562,6 +568,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
           ask_timeout_s: Math.round(core.config.get().browser.dialogs.ask_timeout_ms / 1000),
           next_steps: ["browser_dialog answer {dialog_id, accept}"],
         };
+        await clean(asked);
         // Without a call handle (the CLI) the question is the answer; the work goes on in the line (P3).
         if (t.answerNow === undefined) env = asked;
         else {
@@ -592,6 +599,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
   } catch (e) {
     env = failure(e, { ts, ran, startSeq, ...(visibility !== undefined ? { visibility } : {}), lead });
   }
+  await clean(env);
   const url = result?.audit?.url ?? (tab !== undefined ? ts?.session.owned().find((x) => x.tabId === tab)?.url : undefined) ?? "";
   if (unpinLater !== undefined) queueMicrotask(unpinLater);
   const removed = ts?.session.takeFiltered() ?? [];
@@ -608,6 +616,18 @@ export async function filterRead(x: BrowserCallCtx, tab: number | undefined, val
   if (run === undefined) return { value };
   x.running.step("applying the context filter");
   return filterValue(value, run);
+}
+
+/** Tab titles, dialog texts and the page's words in a failure, without what the user's context filter takes out. */
+async function filterBeside(core: Core, ts: ToolSession | undefined, tab: number | undefined, env: Envelope): Promise<void> {
+  if (ts === undefined || core.filter === undefined) return;
+  const s = ts.session;
+  const url = s.owned().find((t) => t.tabId === (tab ?? ts.current()))?.url ?? "";
+  const failed = await filterAsides(env, url, (at) => {
+    const run = s.filterAt(at);
+    return run === undefined ? undefined : { key: core.filter.textRules(at).map((r) => r.name).join("\n"), run };
+  });
+  if (failed !== undefined) env.hints = [...(Array.isArray(env.hints) ? env.hints as unknown[] : []), failed];
 }
 
 /** The answer of a call that did its work. */

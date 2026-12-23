@@ -4,7 +4,8 @@ kind: http
 title: "국가법령정보 공동활용 (법제처 Open API)"
 category: korea-public
 docs: https://open.law.go.kr/LSO/openApi/guideList.do
-notes: "Korean statutes, administrative rules, local ordinances, court precedents, Constitutional Court decisions, legal interpretations, treaties and legal terms. law_search (GET /DRF/lawSearch.do) lists by target: law 현행법령, eflaw 시행일 법령, admrul 행정규칙, ordin 자치법규, prec 판례, detc 헌재결정례, expc 법령해석례, decc 행정심판례, trty 조약, lstrm 법령용어, elaw 영문법령 (and committee targets on the guide); query searches names (search=2 searches the body). law_get (GET /DRF/lawService.do) returns one item by ID (or MST for laws). The key is the OC value chosen at sign-up, and every call must come from the server IP or domain registered for it on open.law.go.kr (마이페이지 > API 신청 정보): otherwise the answer is {result: 사용자 정보 검증에 실패하였습니다}. Cite 법제처 국가법령정보센터 as the source; legal effect is the official gazette's."
+without_key: "read_url(\"https://www.law.go.kr/법령/민법/제750조\") reads one article: put the law's Korean name and the article there; without the article, the whole law."
+notes: "Korean statutes, administrative rules, local ordinances, court precedents, Constitutional Court decisions, legal interpretations, treaties and legal terms. law_search (GET /DRF/lawSearch.do) lists by target: law 현행법령, eflaw 시행일 법령, admrul 행정규칙, ordin 자치법규, prec 판례, detc 헌재결정례, expc 법령해석례, decc 행정심판례, trty 조약, lstrm 법령용어, elaw 영문법령 (and committee targets on the guide); query searches names (search=2 searches the body). law_articles finds articles by a question in plain words. law_get (GET /DRF/lawService.do) returns one item by ID (or MST for laws). The key is the OC value chosen at sign-up, and every call must come from the server IP or domain registered for it on open.law.go.kr (마이페이지 > API 신청 정보): otherwise the answer is {result: 사용자 정보 검증에 실패하였습니다}. Cite 법제처 국가법령정보센터 as the source; legal effect is the official gazette's."
 hosts:
   default: https://www.law.go.kr
 credentials:
@@ -30,19 +31,32 @@ tools:
     description: "Search one kind of Korean legal text (LawSearch: totalCnt, page, and a list such as law[] with 법령명한글, 법령ID, 법령일련번호(MST), 공포일자, 시행일자, 소관부처명; prec[] with 사건명, 사건번호, 판례일련번호, 선고일자, 법원명)."
     input:
       query: { type: string, required: true, description: "Search words, e.g. 자동차관리법, 임대차" }
-      target: { type: string, default: law, enum: [law, eflaw, admrul, ordin, prec, detc, expc, decc, trty, lstrm, elaw], description: "Kind of text" }
+      target: { type: string, default: law, enum: [law, eflaw, admrul, ordin, prec, detc, expc, decc, trty, lstrm, elaw], description: "Kind of text: law statutes (default), eflaw statutes by effective date, admrul administrative rules, ordin local ordinances, prec court precedents, detc Constitutional Court decisions, expc legal interpretations, decc administrative appeal decisions, trty treaties, lstrm legal terms, elaw statutes in English." }
       search: { type: string, default: "1", enum: ["1", "2"], description: "1 names, 2 body text" }
       page: { type: integer, default: 1 }
       display: { type: integer, default: 20, description: "At most 100" }
     request:
       path: /DRF/lawSearch.do
       params: { target: "{{target}}", query: "{{query}}", search: "{{search}}", page: "{{page}}", display: "{{display}}" }
+  - name: articles
+    description: "Articles of the laws in force that answer a question in plain words (법제처 지능형 검색): the text of each article (조문내용) with the law's name (법령명), its number (조문번호 0008 = 제8조, 조문가지번호 03 = 의3) and since when it is in force (시행일자). Use it first for \"what does the law say about ...\": the amount, the period, the penalty stand in the text itself."
+    input:
+      query: { type: string, required: true, description: "The question's words in Korean, e.g. 종합부동산세 공제 금액, 계약갱신요구권 거절 사유, 연차휴가 일수" }
+    request:
+      path: /DRF/lawSearch.do
+      params: { target: aiSearch, search: "0", query: "{{query}}" }
+    result:
+      rows: aiSearch.법령조문
+      empty_when_absent: true
+      empty_note: "no article matched: use other or fewer words, or law_search for the law's name and law_get with article"
+      fields: [법령명, 조문번호, 조문가지번호, 조문제목, 조문내용, 시행일자, 법령ID, 법령종류명]
   - name: get
     description: "One law, rule, precedent or decision in full (articles, 조문, 부칙, 판시사항, 판결요지, 전문...)."
     input:
-      target: { type: string, default: law, enum: [law, eflaw, admrul, ordin, prec, detc, expc, decc, trty, lstrm, elaw] }
+      target: { type: string, default: law, enum: [law, eflaw, admrul, ordin, prec, detc, expc, decc, trty, lstrm, elaw], description: "Kind of text, the same as in law_search: law statutes, eflaw statutes by effective date, admrul administrative rules, ordin local ordinances, prec court precedents, detc Constitutional Court decisions, expc legal interpretations, decc administrative appeal decisions, trty treaties, lstrm legal terms, elaw statutes in English." }
       id: { type: string, description: "ID (법령ID, 판례일련번호, ...) from law_search" }
       mst: { type: string, description: "법령일련번호 (MST) for law/eflaw; one of id or mst" }
+      article: { type: string, pattern: '^\d{6}$', description: "One article only (law and eflaw; a whole law is long): 4 digits for 조 and 2 for 의, so 제8조 is 000800, 제6조의3 is 000603, 제750조 is 075000" }
     request:
       path: /DRF/lawService.do
-      params: { target: "{{target}}", ID: "{{id}}", MST: "{{mst}}" }
+      params: { target: "{{target}}", ID: "{{id}}", MST: "{{mst}}", JO: "{{article}}" }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { HIDDEN_ATTR } from "../../src/web/page-snapshot.js";
 import { htmlToMarkdown } from "../../src/web/convert/html.js";
 import { TurndownService } from "../../src/web/deps.js";
 
@@ -127,11 +128,183 @@ describe("htmlToMarkdown", () => {
     expect(r.notes.some((n) => n.includes("#nope"))).toBe(true);
   });
 
+  describe("formulas", () => {
+    const full = (body: string): string => htmlToMarkdown(`<html><body>${body}</body></html>`, { baseUrl: "https://x.test/f", mode: "full" }).markdown.trim();
+    const half = '<mfrac><mn>1</mn><mn>2</mn></mfrac>';
+    it("are their TeX, from the annotation or the alternative text, once", () => {
+      expect(full(`<p>So <span class="mwe-math-element"><span style="display: none;"><math alttext="{\\displaystyle {\\frac {1}{2}}\\sigma ^{2}}"><semantics>${half}<annotation encoding="application/x-tex">{\\displaystyle {\\frac {1}{2}}\\sigma ^{2}}</annotation></semantics></math></span><img src="/m.svg" alt="{\\displaystyle x}"></span> holds.</p>`)).toBe("So ${\\frac {1}{2}}\\sigma ^{2}$ holds.");
+      expect(full(`<p><math alttext="d_{k}">${half}</math> and <span class="katex"><span class="katex-mathml"><math><semantics>${half}<annotation encoding="application/x-tex">a_b*c</annotation></semantics></math></span><span class="katex-html">ab*c</span></span></p>`)).toBe("$d_{k}$ and $a_b*c$");
+      expect(full(`<p>Text <span class="math-container">$\\mu_1 [x](y)$</span> more</p>`)).toBe("Text $\\mu_1 [x](y)$ more");
+    });
+    it("a formula on its own line is a block; in a table its bars do not break the row; one without TeX gets it from its structure", () => {
+      expect(full(`<p>A</p><math display="block" alttext="x=1">${half}</math><p>B</p>`)).toBe("A\n\n$$x=1$$\n\nB");
+      expect(full(`<table><tr><th>n</th></tr><tr><td><math alttext="|x|">${half}</math></td></tr></table>`)).toBe("| n |\n| --- |\n| $\\vert x\\vert $ |");
+      expect(full(`<p><math><mi>q</mi><mo>=</mo>${half}<msup><mi>σ</mi><mn>2</mn></msup><msqrt><msub><mi>S</mi><mi>t</mi></msub></msqrt><mi>exp</mi></math></p>`)).toBe("$q=\\frac{1}{2}σ^{2}\\sqrt{S_{t}}\\mathrm{exp}$");
+      expect(full(`<p><math data-mw='{"name":"math","body":{"extsrc":"S_a = 1"}}'>${half}</math></p>`)).toBe("$S_a = 1$");
+    });
+  });
+
+  describe("small things in the way of the text", () => {
+    const text = "<p>" + "The ratio measures the return of an investment against its risk, and is named after its author. ".repeat(6) + "</p>";
+    const art = (body: string) => htmlToMarkdown(`<html><head><title>T</title></head><body><main>${body}</main></body></html>`, { baseUrl: "https://x.test/f/list", mode: "article" });
+    it("an encyclopedia's edit links and links without words go; one with a label keeps it", () => {
+      const r = art(`<h1>Ratio</h1><h2>Use<span class="mw-editsection">[<a href="/edit">edit</a>]</span></h2>${text}<p><a href="/t/1"></a><a href="/d/2" aria-label="Download"><svg></svg></a></p>${text}`).markdown;
+      expect(r).not.toMatch(/edit|\/t\/1/);
+      expect(r).toContain("[Download](https://x.test/d/2)");
+    });
+    it("a dialog that is closed is left out; an open one stays", () => {
+      const r = art(`<h1>Q</h1>${text}<aside role="dialog" aria-hidden="true"><p>Join us, by signing up you agree to our terms.</p></aside><dialog><p>Pick a plan to go on.</p></dialog><dialog open><p>The site closes on Friday.</p></dialog>${text}`).markdown;
+      expect(r).not.toMatch(/Join us|Pick a plan/);
+      expect(r).toContain("closes on Friday");
+    });
+    it("a pop-up that is closed is never the article: by its framework's class, or marked as not shown by the browser", () => {
+      const terms = `<p>${"These terms govern the use of the statistics that this site gives to its visitors. ".repeat(12)}</p>`;
+      const page = (attrs: string, hiddenMarks: boolean) => htmlToMarkdown(`<html><head><title>Stats</title></head><body><div id="root"><div class="content"><h2>Indicators</h2><p>Growth 1.1%</p><p>Won per dollar 1,337.60</p></div><div class="modal ${attrs}"><div class="modal-body">${terms}</div></div></div></body></html>`, { baseUrl: "https://x.test/stats", mode: "article", hiddenMarks }).markdown;
+      expect(page('fade"', false).replace(/"/g, "")).not.toContain("These terms");
+      expect(page(`off" ${HIDDEN_ATTR}="`, true)).not.toContain("These terms");
+      expect(page('fade show', false)).toContain("These terms");
+    });
+    it("the sign that links to a heading's own place is no part of the heading", () => {
+      const r = art(`<h1>Lib<a class="headerlink" href="#lib">¶</a></h1>${text}<h2>Use C#<a href="#use">#</a></h2>${text}`).markdown;
+      expect(r).toContain("## Use C#\n");
+      expect(r).not.toMatch(/¶|#use/);
+    });
+    it("a search form's long list of boxes to tick is left out and said; a short one, or a list with links, stays", () => {
+      const box = (n: number, w: string): string => `<ul>${Array.from({ length: n }, (_, i) => `<li><input type="checkbox" id="${w}${i}"><label for="${w}${i}">${w} ${i}</label></li>`).join("")}</ul>`;
+      const rows = `<ul>${Array.from({ length: 12 }, (_, i) => `<li><input type="checkbox"><a href="/n/${i}">Release number ${i} of the ministry</a></li>`).join("")}</ul>`;
+      const r = art(`<h1>Releases</h1><form>${box(20, "Office")}${box(3, "Period")}</form>${rows}`);
+      expect(r.markdown).not.toContain("Office 7");
+      expect(r.markdown).toContain("Period 2");
+      expect(r.markdown).toContain("Release number 11");
+      expect(r.notes.join()).toContain("20 choices of a form");
+    });
+  });
+
+  describe("tables of figures", () => {
+    const td = (...c: string[]): string => `<tr>${c.map((x) => (x.startsWith("2:") ? `<td colspan="2">${x.slice(2)}</td>` : `<td>${x}</td>`)).join("")}</tr>`;
+    const md = (rows: string): string => htmlToMarkdown(`<html><body><table>${rows}</table></body></html>`, { baseUrl: "https://x.test/f", mode: "full" }).markdown.trim();
+
+    it("a filing's signs and spacing cells: each number whole, all of a year in one column", () => {
+      const rows = td("", "", "", "", "", "", "", "") + td("", "2:2026", "", "2:Change", "", "2:2025") + td("Americas", "$", "198,083", "", "11", "%", "", "$", "178,353")
+        + td("Europe", "2:127,604", "", "(4", ")%", "", "2:111,032") + td("Other", "$", "—", "", "2:n/a", "", "$", "(5)");
+      expect(md(rows)).toBe(["|  | 2026 | Change | 2025 |", "| --- | --- | --- | --- |", "| Americas | $198,083 | 11% | $178,353 |", "| Europe | 127,604 | (4)% | 111,032 |", "| Other | $— | n/a | $(5) |"].join("\n"));
+    });
+    it("a column with a heading, a picture or a field is no spacing; an empty table goes", () => {
+      expect(md(`<tr><th>Name</th><th>Note</th><th>Icon</th></tr>${td("a", "", '<img src="/i.png" alt="">')}`)).toContain("| Name | Note | Icon |");
+      expect(md(td("", "") + td(" ", "&nbsp;"))).toBe("");
+    });
+    it("a sign beside words stays where it is", () => {
+      expect(md(td("Unit", "$", "Dollars") + td("Rate", "%", "of all"))).toBe(["| Unit | $ | Dollars |", "| --- | --- | --- |", "| Rate | % | of all |"].join("\n"));
+    });
+  });
+
+  describe("what a page that is no article leaves out", () => {
+    const menu = (n: number, prefix = "Menu"): string => Array.from({ length: n }, (_, i) => `<li><a href="/m/${i}">${prefix} ${i}</a></li>`).join("");
+    const rows = Array.from({ length: 12 }, (_, i) => `<tr><td>${i}</td><td><a href="/view/${i}">Notice number ${i}</a></td><td>2026-12-${10 + i}</td></tr>`).join("");
+    const board = (around: string): string => `<html><body>${around}<main><table><tr><th>No</th><th>Title</th><th>Date</th></tr>${rows}</table></main></body></html>`;
+
+    it("a public site's whole menu, in the header, for phones and as a site map: the board is what is left", () => {
+      const r = htmlToMarkdown(board(`<div class="gnb-wrap"><ul>${menu(150)}</ul></div><div id="mobile-nav"><ul>${menu(150)}</ul></div><div class="modal all-menu"><ul>${menu(150)}</ul></div>`), { baseUrl: "https://x.test/board/list", mode: "article" });
+      expect(r.markdown).toContain("Notice number 11");
+      expect(r.markdown).not.toContain("Menu 7");
+      expect(r.notes.join()).toContain("left out: 3 menus (mode full keeps them)");
+      expect(htmlToMarkdown(board(`<div class="gnb-wrap"><ul>${menu(150)}</ul></div>`), { baseUrl: "https://x.test/board/list", mode: "full" }).markdown).toContain("Menu 7");
+    });
+
+    it("an app's page keeps its rating, downloads and reviews beside the long description", () => {
+      const app = `<html><head><title>Talk - Apps on Play</title><script type="application/ld+json">{"@type":"SoftwareApplication","name":"Talk"}</script></head><body><div><a href="/games">Games</a></div><div class="top"><h1>Talk</h1><div>Kakao Corp.</div><div>4.4 star</div><div>3.25M reviews</div><div>100M+ Downloads</div></div><div class="d">${"<p>Talk is a messenger for friends, family and work, with calls, groups and files, free of charge.</p>".repeat(12)}</div><div class="r"><h2>Ratings and reviews</h2><div>Jane</div><div>Too many ads since the update.</div></div></body></html>`;
+      const md = htmlToMarkdown(app, { baseUrl: "https://apps.test/details?id=talk", mode: "article" }).markdown;
+      for (const s of ["4.4 star", "100M+ Downloads", "Too many ads"]) expect(md).toContain(s);
+    });
+
+    it("a public notice: its files are listed, its headline found, its one long line broken at its marks", () => {
+      const text = `보도참고자료 보도 시점 2026. 12. 23. ${Array.from({ length: 14 }, (_, i) => `□제${i}조 청년 근로자가 꼭 알아야 할 취업·주거·혼인 관련 공제와 감면을 안내한다. ○또한, 제도를 알지 못해 혜택을 받지 못하는 일이 없도록 가이드를 발간하고 누리집에 올린다. 필요한 서류를 회사에 내면 된다.`).join(" ")}`;
+      const r = htmlToMarkdown(`<html><head><title>국세청</title></head><body><nav><a href="/f/brochure.pdf">안내.pdf</a></nav><div class="view"><h3>청년이 받는 알짜 세금 혜택 안내</h3><ul><li>담당부서 원천세과</li></ul><div class="cont"><div>${text}</div></div><div class="files"><dl><dt>첨부파일</dt><dd><ul><li><a href="/down.do?key=1">261223 세금 혜택.hwpx&nbsp;</a></li><li><a href="/down.do?key=2">261223 세금 혜택.pdf [2 MB]</a></li></ul></dd></dl></div></div></body></html>`, { baseUrl: "https://tax.test/view.do?id=1", mode: "article" });
+      expect(r.markdown).toContain("[261223 세금 혜택.hwpx](https://tax.test/down.do?key=1)");
+      expect(r.markdown).toContain("down.do?key=2");
+      expect(r.markdown).not.toContain("brochure");
+      expect(`${r.title}\n${r.markdown}`).toContain("알짜 세금 혜택 안내");
+      expect(r.markdown).toContain("\n\n□제3조");
+    });
+
+    it("a post shown as a table: its text and the tables in it stand on their own", () => {
+      const inner = `<table><tr><td>구분</td><td>2025년</td><td>2026년</td></tr>${["수출", "수입", "무역수지"].map((n, i) => `<tr><td>${n}</td><td>42,97${i}</td><td>78,85${i}</td></tr>`).join("")}</table>`;
+      const md = htmlToMarkdown(`<html><body><h1>수출입 현황</h1><table><tr><th>작성자</th><td>이준</td><th>등록일</th><td>2026.12.21</td></tr><tr><td colspan="4"><p>${"수출은 789억 달러로 늘었다. ".repeat(10)}</p>${inner}<p>끝.</p></td></tr><tr><th>첨부파일</th><td colspan="3"><a href="/a.hwpx">현황.hwpx</a></td></tr></table></body></html>`, { baseUrl: "https://c.test/view.do?id=1", mode: "article" }).markdown;
+      expect(md).toMatch(/\| 작성자 \| 이준 \| 등록일 \| 2026\.12\.21 \|/);
+      expect(md).toMatch(/\| 구분 \| 2025년 \| 2026년 \|\n\| --- \| --- \| --- \|\n\| 수출 \| 42,970 \| 78,850 \|/);
+      expect(md).toContain("현황.hwpx");
+    });
+
+    it("a slide show's own copies of its slides are read once", () => {
+      const slide = (n: string, c = ""): string => `<div class="item ${c}"><h2>${n}</h2><p>${n} is the slide that shows ten films with their sales and the number of people who saw them.</p></div>`;
+      const md = htmlToMarkdown(`<html><body><h1>Films</h1><div class="slider">${slide("Abroad", "bx-clone")}${slide("Daily")}${slide("Abroad")}${slide("Daily", "bx-clone")}</div><p>${"More about the films of this week. ".repeat(12)}</p></body></html>`, { baseUrl: "https://film.test/", mode: "article" }).markdown;
+      expect(md.match(/## Daily/g)).toHaveLength(1);
+      expect(md.match(/## Abroad/g)).toHaveLength(1);
+    });
+
+    it("a template's unfilled places are left out, code that shows them is not", () => {
+      const md = htmlToMarkdown(`<html><body><h1>News</h1><div><img src="/i.svg" alt="mark"> {{ articles[0].section }}<h3>{{ articles[0].title }}</h3></div>${"<p>The first story of the day, told in some words so that it is a page. </p>".repeat(8)}<p>Write <code>{{ name }}</code> in the text {{ here }} to fill it.</p></body></html>`, { baseUrl: "https://n.test/", mode: "article" }).markdown;
+      expect(md).not.toContain("articles");
+      expect(md).toContain("`{{ name }}`");
+      expect(md).toContain("{{ here }}");
+    });
+
+    it("an older site's <div id=header> goes with its menu though the logo in it is an <h1>", () => {
+      const menu = Array.from({ length: 20 }, (_, i) => `<li><a href="/m${i}.do">메뉴 항목${i}</a></li>`).join("");
+      const rows = Array.from({ length: 40 }, (_, i) => `<tr><td>${i + 1}</td><td>영화 제목 ${i + 1}</td><td>관객 ${1000 - i}명, 스크린 ${900 - i}개</td></tr>`).join("");
+      const logo = htmlToMarkdown(`<html><head><title>박스오피스</title></head><body><div id="header"><h1><a href="/film/main/main.do"><img src="/logo.png" alt="KOBIS"></a></h1><ul>${menu}</ul></div><div class="wrap"><h2>일별 박스오피스</h2><table><tr><th>순위</th><th>영화</th><th>관객</th></tr>${rows}</table></div></body></html>`, { baseUrl: "https://film.test/stat/daily.do", mode: "article" }).markdown;
+      expect(logo).not.toContain("메뉴 항목3");
+      expect(logo).toContain("영화 제목 5");
+    });
+
+    it("a menu with no telling name is given once, not three times", () => {
+      const r = htmlToMarkdown(board(`<div class="a"><ul>${menu(150)}</ul></div><div class="b"><ul>${menu(150)}</ul></div><div class="c"><ul>${menu(150)}</ul></div>`), { baseUrl: "https://x.test/board/list", mode: "article" });
+      expect(r.markdown.match(/Menu 7\]/g)).toHaveLength(1);
+      expect(r.notes.join()).toContain("300 links given before");
+    });
+
+    it("a section's own header in the main part, and a list of headlines, are no menus", () => {
+      const heads = Array.from({ length: 9 }, (_, i) => `<li><a href="/n/${i}">A headline of some length, number ${i}, on the news of the day</a></li>`).join("");
+      const html = `<html><body><main><div class="teaser-header"><h2>Winter</h2><ul>${menu(9, "Idea")}</ul></div><div class="gnb"><ul>${heads}</ul></div><p>${"Text of the page. ".repeat(30)}</p></main></body></html>`;
+      const r = htmlToMarkdown(html, { baseUrl: "https://x.test/", mode: "article" });
+      for (const t of ["Winter", "Idea 3", "number 8, on the news"]) expect(r.markdown).toContain(t);
+    });
+
+    it("the same icon over and over (a rating's stars) is shown once; its words stay", () => {
+      const reviews = Array.from({ length: 30 }, (_, i) => `<li>Review ${i} was good ${'<img src="/star.png">'.repeat(5)}<img src="/new.png" alt="new"></li>`).join("");
+      const r = htmlToMarkdown(`<html><body><div><ul>${reviews}</ul></div></body></html>`, { baseUrl: "https://x.test/r", mode: "article" });
+      expect(r.markdown.match(/star\.png/g)).toHaveLength(1);
+      expect(r.markdown).toMatch(/Review 29 was good\s+new/);
+      expect(r.notes.join()).toContain("178 repeats of the same icons");
+    });
+
+    it("a link that runs the page's script keeps its words, not the script", () => {
+      const html = `<html><body><div><p>${"Some words of the page. ".repeat(20)}</p><a href="javascript:openMap(1,2)">Open the map</a></div></body></html>`;
+      const r = htmlToMarkdown(html, { baseUrl: "https://x.test/a", mode: "article" });
+      expect(r.markdown).toContain("Open the map");
+      expect(r.markdown).not.toContain("openMap");
+    });
+
+    it("a front page whose skip link leads to its first block only is shown whole", () => {
+      const block = (k: number): string => `<div id="s${k}"><h2>Block ${k}</h2><ul>${Array.from({ length: 8 }, (_, i) => `<li><a href="/b${k}/${i}">Service ${k}-${i}</a> what it is for, in a few words</li>`).join("")}</ul></div>`;
+      const html = `<html><body><a href="#s1">본문 바로가기</a>${[1, 2, 3, 4, 5].map(block).join("")}</body></html>`;
+      const r = htmlToMarkdown(html, { baseUrl: "https://agency.test/home/main.do", mode: "article" });
+      for (const k of [1, 3, 5]) expect(r.markdown).toContain(`Service ${k}-7`);
+    });
+
+    it("a news site's front page keeps every headline", () => {
+      const story = (i: number): string => `<li><a href="/a/${i}"><strong>Headline ${i} of the front page</strong></a>${i < 6 ? `<p>${`The story ${i} goes on, with commas, and more words. `.repeat(6)}</p>` : ""}</li>`;
+      const html = `<html><body><div class="top"><ul>${[0, 1, 2, 3, 4, 5].map(story).join("")}</ul></div>${[1, 2, 3, 4].map((k) => `<section><h2>Part ${k}</h2><ul>${Array.from({ length: 10 }, (_, i) => story(k * 10 + i)).join("")}</ul></section>`).join("")}</body></html>`;
+      const r = htmlToMarkdown(html, { baseUrl: "https://news.test/", mode: "article" });
+      for (const n of [0, 5, 10, 25, 49]) expect(r.markdown).toContain(`Headline ${n} of the front page`);
+    });
+  });
+
   it("keeps the whole page when article extraction would lose most of it", () => {
     const story = `<article><p>${"A short featured story, with a few commas, and some words. ".repeat(5)}</p></article>`;
     const list = (i: number) => `<section><h2>Topic ${i}</h2><ul>${Array.from({ length: 12 }, (_, j) => `<li><a href="/t${i}/${j}">Headline number ${j} of topic ${i} with several words in it</a></li>`).join("")}</ul></section>`;
     const html = `<html><body>${story}${Array.from({ length: 6 }, (_, i) => list(i)).join("")}</body></html>`;
-    const r = htmlToMarkdown(html, { baseUrl: "https://example.com/", mode: "article" });
+    const r = htmlToMarkdown(html, { baseUrl: "https://example.com/topics", mode: "article" });
     expect(r.notes.some((n) => /^article extraction kept \d+ of \d+ characters; whole page shown$/.test(n))).toBe(true);
     expect(r.markdown).toContain("Topic 5");
     expect(r.markdown).toContain("A short featured story");
@@ -214,6 +387,23 @@ describe("htmlToMarkdown", () => {
     expect(wide.markdown.split(/\r?\n/).filter((l) => l.startsWith("|"))).toEqual(["| A | B | C |", "| --- | --- | --- |", "| all |  |  |"]);
   });
 
+  it("joins a table drawn as two: a fixed first column (ESPN), heads over a scrolled body", () => {
+    const rows = (t: string) => htmlToMarkdown(`<html><body><h1>Standings</h1><p>East</p>${t}</body></html>`, { baseUrl: BASE, mode: "full" }).markdown.split(/\r?\n/).filter((l) => l.startsWith("|"));
+    const teams = ["BOS", "MIA", "PHI", "ATL"];
+    const fixed = `<table><thead><tr><th></th></tr></thead><tbody>${teams.map((t) => `<tr><td>${t}</td></tr>`).join("")}</tbody></table>`;
+    const scores = (n: number, first = ""): string => `<table><thead><tr>${first && "<th></th>"}<th>W</th><th>L</th><th>PCT</th></tr></thead><tbody>${teams.slice(0, n).map((t, i) => `<tr>${first && `<td>${t}</td>`}<td>2${i}</td><td>${i}</td><td>.7${i}</td></tr>`).join("")}</tbody></table>`;
+    const joined = ["|  | W | L | PCT |", "| --- | --- | --- | --- |", "| BOS | 20 | 0 | .70 |", "| MIA | 21 | 1 | .71 |", "| PHI | 22 | 2 | .72 |", "| ATL | 23 | 3 | .73 |"];
+    expect(rows(`<div class="flex">${fixed}<div class="scroll">${scores(4)}</div></div>`)).toEqual(joined);
+    // The copy of a column the wide table has as well (DataTables' FixedColumns) goes.
+    expect(rows(`<div>${fixed}<div>${scores(4, "x")}</div></div>`)).toEqual(joined);
+    // Heads in a table of their own over the rows.
+    expect(rows(`<div><div><table><tr><th>Name</th><th>W</th><th>L</th></tr></table></div><div><table><tr><td>BOS</td><td>21</td><td>8</td></tr><tr><td>MIA</td><td>20</td><td>9</td></tr></table></div></div>`))
+      .toEqual(["| Name | W | L |", "| --- | --- | --- |", "| BOS | 21 | 8 |", "| MIA | 20 | 9 |"]);
+    // Other numbers of rows, or words between them: two tables.
+    expect(rows(`<div>${fixed}${scores(3)}</div>`)[0]).not.toContain("W");
+    expect(rows(`<div>${fixed}<p>West</p>${scores(4)}</div>`)[0]).not.toContain("W");
+  });
+
   it("shows the part holding the sections a table of contents lists when the article extraction missed them", () => {
     // namu.wiki's shape: each paragraph six divs deep, few commas; the footnotes are one flat block full of commas.
     const deep = (s: string): string => "<div>".repeat(6) + s + "</div>".repeat(6);
@@ -227,6 +417,70 @@ describe("htmlToMarkdown", () => {
     for (const n of names) expect(r.markdown).toContain(n);
     expect(r.markdown).toContain("geography section body");
     expect(r.notes).toContain("article extraction missed the sections the table of contents lists; the part holding them is shown");
+  });
+
+  it("the summary in one of a list's closed pop-ups is not taken for the page (KDI's reports)", () => {
+    const n = [101, 102, 103, 104];
+    const list = n.map((i) => `<li><a href="/view?no=${i}">Report ${i} on the economy of the regions</a><span>2026.12.${i - 90}</span></li>`).join("");
+    const summary = (i: number) => `<div class="popup_slide summary_view${i}"><button>Close</button><div class="conts"><div>${`<p>Summary ${i} says at length, with commas, what the report found, how it was measured, and what follows from it for policy.</p>`.repeat(8)}</div></div></div>`;
+    const html = `<html><head><title>Reports</title></head><body><div id="content"><h2>Reports</h2><ul>${list}</ul></div>${n.map(summary).join("")}</body></html>`;
+    const r = htmlToMarkdown(html, { baseUrl: "https://kdi.example/research/reportList", mode: "article" });
+    for (const i of n) expect(r.markdown).toContain(`Report ${i} on the economy`);
+    expect(r.markdown).not.toContain("Summary 101 says");
+    expect(r.notes.join()).toContain("4 pop-ups");
+  });
+
+  it("a hidden loading sign and the hidden pattern of a list are left out, a hidden tab stays (Bank of Korea)", () => {
+    const row = "<li><span>조회수0</span> <span>등록일1999.01.01</span></li>";
+    const html = `<html><head><title>News</title></head><body><main><h1>News</h1><ul>${[1, 2, 3].map((n) => `<li><a href="/v/${n}">Price index of month ${n}</a></li>`).join("")}</ul>`
+      + `<div id="skeletonDiv" style="display:none"><p>총 0건</p><ul>${row.repeat(10)}</ul></div><div class="loading" id="loading" style="display:none;"><p>Loading<span>.</span><span>.</span></p></div>`
+      + `<div class="tab lazy-loading" style="display:none"><p>The second tab says more.</p></div></main></body></html>`;
+    const r = htmlToMarkdown(html, { baseUrl: BASE, mode: "article" });
+    expect(r.markdown).toContain("Price index of month 2");
+    expect(r.markdown).not.toMatch(/1999|총 0건|Loading/);
+    expect(r.markdown).toContain("The second tab says more.");
+    expect(r.toFill).toBeDefined();   // the page as sent is still read in a browser
+  });
+
+  it("the dates of comments that link to themselves are no table of contents: the issue above them stays (GitHub)", () => {
+    const url = "https://github.example/o/r/issues/1";
+    const deep = (x: string): string => "<div>".repeat(6) + x + "</div>".repeat(6);
+    const comment = (n: number) => `<div id="c-${n}">${deep(`<h3>user${n} commented</h3><a href="${url}#c-${n}">on Oct ${n}, 2024</a>`)}${deep(`<div>${`Reply ${n} says what happened here in words. `.repeat(12)}</div>`)}</div>`;
+    const steps = `<div><h2>Description</h2>${"<p>Run it and press the key, wait a second, then look at the window, which stays open, as before.</p>".repeat(4)}</div>`;
+    const html = `<html><head><title>It hangs</title></head><body><main><h1>It hangs</h1>${steps}<div>${[1, 2, 3, 4].map(comment).join("")}</div></main></body></html>`;
+    const r = htmlToMarkdown(html, { baseUrl: url, mode: "article" });
+    expect(r.markdown).toContain("Run it and press the key");
+    expect(r.markdown).toContain("Reply 4 says");
+    expect(r.notes.join()).not.toContain("table of contents");
+  });
+
+  it("knows a table of contents by links that spell out the page's own address and lead to sections (ClinicalTrials.gov)", () => {
+    const names = ["Overview", "Contacts", "Criteria", "Design"];
+    const toc = `<div>${names.map((n) => `<div><a href="/a/b#${n.toLowerCase()}">${n}</a></div>`).join("")}</div>`;
+    const card = (n: string, inner: string): string => `<div id="${n.toLowerCase()}"><h2>${n}</h2><section-body><div><div>${inner}</div></div></section-body></div>`;
+    const cards = names.map((n) => card(n, n === "Design"
+      ? Array.from({ length: 12 }, (_, i) => `<p>Arm ${i}, a dose, a placebo, a time frame, and what is measured, with commas, and more words to score well, ${"again, ".repeat(20)}</p>`).join("")
+      : `<div>${n} words of the study</div><div>short</div>`)).join("");
+    const r = htmlToMarkdown(`<html><head><title>Study</title></head><body>${toc}<div class="panel">${cards}</div></body></html>`, { baseUrl: "https://example.com/a/b", mode: "article" });
+    for (const n of names) expect(r.markdown).toContain(`## ${n}`);
+    expect(r.markdown).toContain("Overview words of the study");
+    // The same links to another page are no table of contents of this one.
+    const other = htmlToMarkdown(`<html><head><title>Study</title></head><body>${toc.replaceAll("/a/b#", "/c#")}<div class="panel">${cards}</div></body></html>`, { baseUrl: "https://example.com/a/b", mode: "article" });
+    expect(other.notes.join(" ")).not.toContain("table of contents");
+  });
+
+  it("does not take the table of contents itself for the sections, and follows a link to an empty mark before one (Rotten Tomatoes)", () => {
+    const names = ["Where to Watch", "Cast and Crew", "Photos", "Reviews"];
+    const id = (n: string): string => n.toLowerCase().replaceAll(" ", "-");
+    const toc = `<p>${names.map((n) => `<a href="#${id(n)}">${n}</a>`).join(", ")}, and more words, with commas, so that this line stays in the text</p>`;
+    const reviews = toc + Array.from({ length: 12 }, (_, i) => `<p>Review ${i}: a fine film, well made, well acted, and long, with commas, ${"more words, ".repeat(15)}</p>`).join("");
+    const part = (n: string): string => `<div id="${id(n)}"></div><div class="${id(n)}"><h2>${n}</h2><part-body><div><div>${n === "Reviews" ? reviews : `<div>${n} words of the film</div><div>short</div>`}</div></div></part-body></div>`;
+    // The site's own menu links to a heading of its own (FRED): not a section.
+    const menu = `<header><a href="#apps">Apps</a><div id="apps"><h2>Explore our apps</h2></div></header>`;
+    const r = htmlToMarkdown(`<html><head><title>Film</title></head><body>${menu}<div class="panel">${names.map(part).join("")}</div></body></html>`, { baseUrl: BASE, mode: "article" });
+    expect(r.markdown).not.toContain("Explore our apps");
+    expect(r.markdown).toContain("Cast and Crew words of the film");
+    expect(r.markdown).toContain("Review 4");
   });
 
   it("keeps the article extraction when it holds the sections its table of contents lists", () => {
@@ -265,6 +519,64 @@ describe("htmlToMarkdown", () => {
     expect(lines[3]).toBe("| **Area** |  | 605 km² |  |");
   });
 
+  it("a table inside the one-row frame of a page keeps its rows, also when it is the smaller part of the text", () => {
+    const row = (a: string, b: string): string => `<tr><td>${a}</td><td>${b}</td></tr>`;
+    const inner = `<table><thead><tr><th>Reference Month</th><th>Release Date</th></tr></thead><tbody>${row("October 2026", "Nov. 10, 2026")}${row("November 2026", "Dec. 10, 2026")}${row("December 2026", "Jan. 13, 2027")}</tbody></table>`;
+    const frame = `<table><tr><td><ul><li><a href="/m">BY MONTH</a></li></ul></td><td><h2>Schedule of Releases</h2>${inner}<p>${"How to subscribe to the calendar with a recent program. ".repeat(12)}</p></td></tr></table>`;
+    const { markdown } = htmlToMarkdown(`<html><head><title>Schedule</title></head><body>${frame}</body></html>`, { baseUrl: "https://a.test/", mode: "article" });
+    expect(markdown).toContain("| October 2026 | Nov. 10, 2026 |");
+    expect(markdown).not.toContain("October 2026 / Nov.");
+    expect(markdown).not.toMatch(/BY MONTH[^]*December 2026/);   // the frame's menu comes last
+  });
+  it("a short page that is a list of links keeps them, whatever sentence stands under it", () => {
+    const years = Array.from({ length: 30 }, (_, i) => `<a href="${1995 + i}ltr.pdf">${1995 + i}</a><br>`).join("\n");
+    const { markdown } = htmlToMarkdown(`<html><head><title>Letters</title></head><body><div class="WordSection1"><p align="center"><b>BERK</b></p><div align="center"><table class="MsoNormalTable" border="1"><tr><td><p align="center">${years}</p></td></tr></table></div><table><tr><td><p><b>For shareholders and others who are interested, a book that compiles the full unedited versions of each of the letters is available for sale at <a href="https://shop.test/">this link</a>.</b></p></td></tr></table></div></body></html>`, { baseUrl: "https://a.test/letters/", mode: "article" });
+    for (const y of [1995, 2010, 2024]) expect(markdown).toContain(`[${y}](https://a.test/letters/${y}ltr.pdf)`);
+    expect(markdown).toContain("a book that compiles");
+  });
+  it("a page whose table has neither heads nor rows and that says it is loading is read in a browser", () => {
+    const page = (status: string): string => `<html><head><title>Rates</title><script src="/a.js"></script></head><body><main><h1>Daily Rates</h1><div role="status">${status}</div><div hidden><table><caption>Rates</caption><thead></thead><tbody></tbody></table></div><p>${"These rates are read from the yield curve at fixed maturities. ".repeat(20)}</p></main></body></html>`;
+    const o = { baseUrl: "https://a.test/rates", mode: "article" } as const;
+    expect(htmlToMarkdown(page("Loading selected rates."), o).toFill).toBeTruthy();
+    expect(htmlToMarkdown(page("3 rows"), o).toFill).toBeUndefined();
+  });
+  it("a table opened inside another outside a cell stands on its own, as a browser has it", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => `<tr><td>${1986 + i}</td><td>${(22.93 + i).toFixed(2)}</td><td>${(15.46 + i).toFixed(2)}</td></tr>`).join("");
+    const html = `<html><head><title>Spot Price</title></head><body><table><tr><td>View History</td></tr></table>`
+      + `<table summary="x" width="600"><table width="675"><table class="FloatTitle"><thead><tr><th>Year</th><th>Jan</th><th>Feb</th></tr></thead><tbody>${rows}</tbody></table><br><table><tr><td>Release Date: 12/16/2026</td></tr></table></body></html>`;
+    for (const mode of ["article", "full"] as const) {
+      const { markdown } = htmlToMarkdown(html, { baseUrl: "https://a.test/x?f=M", mode });
+      expect(markdown).toContain("| 1986 | 22.93 | 15.46 |");
+      expect(markdown).toContain("| 1997 | 33.93 | 26.46 |");
+      expect(markdown).toContain("Release Date: 12/16/2026");
+    }
+  });
+  it("the table a page keeps for readers without scripts takes the place of the empty one the scripts fill", () => {
+    const rows = Array.from({ length: 6 }, (_, i) => `<tr><td>2026 ${i + 1}</td><td>${3 + i / 10}</td></tr>`).join("");
+    const head = "<thead><tr><th>Period</th><th>Value</th></tr></thead>";
+    const page = (drawn: string): string => `<html><head><title>CPI</title></head><body><form id="global-cookie-message" class="cookies-banner"><h3>Cookies on a.test</h3><p>Cookies are small files stored on your device.</p></form><h1>CPI annual rate</h1>`
+      + `<div><h2>Chart</h2><table>${head}<tbody>${drawn}</tbody></table></div><noscript><div><h2>Table</h2><table>${head}<tbody>${rows}</tbody></table></div></noscript><p>Release date: 16 December 2026</p></body></html>`;
+    const o = { baseUrl: "https://a.test/cpi", mode: "article" } as const;
+    const { markdown } = htmlToMarkdown(page(""), o);
+    expect(markdown).toContain("| 2026 6 | 3.5 |");
+    expect(markdown.match(/Period/g)).toHaveLength(1);
+    expect(markdown).not.toContain("Cookies are small");
+    // Drawn by the scripts already: once.
+    expect(htmlToMarkdown(page(rows), o).markdown.match(/2026 6/g)).toHaveLength(1);
+  });
+  it("a public board's titles that open by a script get their address from the number they carry", () => {
+    const list = (attrs: string): string => `<html><body><table>${[1, 2, 3].map((i) => `<tr><td>${i}</td><td><a href="javascript:;" data-id="135686${i}" ${attrs} class="nttInfoBtn">보도자료 제목 ${i}</a></td></tr>`).join("")}</table></body></html>`;
+    const url = "https://www.tax.test/nts/na/ntt/selectNttList.do?mi=2201&bbsId=1028";
+    expect(htmlToMarkdown(list(""), { baseUrl: url, mode: "article" }).markdown).toContain("[보도자료 제목 2](https://www.tax.test/nts/na/ntt/selectNttInfo.do?mi=2201&bbsId=1028&nttSn=1356862)");
+    expect(htmlToMarkdown(list('data-mi="9" data-bbs="8" data-url="ab12"'), { baseUrl: url, mode: "article" }).markdown).toContain("selectNttInfo.do?mi=9&bbsId=8&nttSn=1356861&nttSnUrl=ab12)");
+    expect(htmlToMarkdown(list(""), { baseUrl: "https://www.tax.test/other.do?mi=1", mode: "article" }).markdown).not.toContain("selectNttInfo");
+  });
+  it("a short page with a table nothing was put in says so", () => {
+    const page = `<html><head><title>휴장일</title></head><body><h1>휴장일</h1><p>연도를 고르고 조회를 누르세요.</p><button>조회</button><table id="grid1"></table></body></html>`;
+    const o = { baseUrl: "https://a.test/days", mode: "article" } as const;
+    expect(htmlToMarkdown(page, { ...o, hiddenMarks: true }).notes.join(" ")).toContain("a table on the page is empty");
+    expect(htmlToMarkdown(page.replace('<table id="grid1"></table>', "<table><tr><td>1월 1일</td></tr></table>"), { ...o, hiddenMarks: true }).notes.join(" ")).not.toContain("is empty");
+  });
   it("flattens a nested table to text in full and article mode", () => {
     const inner = `<table><tr><td>inner-a</td><td>inner-b</td></tr></table>`;
     const html = `<html><head><title>T</title></head><body><article><p>${"Some prose, with commas, to read. ".repeat(20)}</p>
@@ -306,4 +618,86 @@ describe("htmlToMarkdown", () => {
     expect(r.visibleChars).toBe(r.text.length);
     expect(r.markdown).toContain("## Hi");
   });
+
+  it("two counts side by side, set apart only by the page's style, do not run together", () => {
+    const read = (inner: string): string => htmlToMarkdown(`<html><body><h1>The Hobbit</h1><p>${inner}</p><p>${"A hobbit goes on a journey. ".repeat(20)}</p></body></html>`, { baseUrl: "https://books.test/1", mode: "full" }).markdown;
+    expect(read('<span>4,693,327<!-- -->&nbsp;<!-- -->ratings</span><span class="dot">97,241<!-- -->&nbsp;<!-- -->reviews</span>')).toMatch(/ratings 97,241/);
+    expect(read("<span>조회 1,204</span><span>댓글 31</span>")).toContain("조회 1,204 댓글 31");
+    expect(read("<b>2시간</b><b>30분</b>")).not.toContain("시간30");
+    // Parts of one word or number stay one.
+    expect(read("<span>1,2</span><span>34</span>")).toContain("1,234");
+    expect(read("<span>Hel</span><span>lo</span> <span>H</span><span>2</span><span>O</span>")).toMatch(/Hello H2O/);
+  });
+
+  it("a thread drawn as a table with spacer cells keeps its paragraphs, who wrote what and what answers what", () => {
+    const row = (depth: number, who: string, paragraphs: string[]): string =>
+      `<tr class="athing comtr"><td><table border="0"><tr><td class="ind" indent="${depth}"><img src="s.gif" height="1" width="${depth * 40}"></td><td class="votelinks"><a href="vote?id=1"><div title="upvote"></div></a></td>`
+      + `<td class="default"><div><span class="comhead"><a href="user?id=${who}">${who}</a> <span class="age"><a href="item?id=9">on April 5, 2007</a></span> <span class="navs"> | <a href="#1" aria-hidden="true">parent</a> <a class="togg" href="javascript:void(0)">[–]</a></span></span></div><br>`
+      + `<div class="comment"><div class="commtext">${paragraphs.join("<p>")}</div><div class="reply"><p><font size="1"></font></div></div></td></tr></table></td></tr>`;
+    const long = "Many people want something that they can plug in and then simply use at once. ".repeat(4);
+    const html = `<html><head><title>My app</title></head><body><center><table id="hnmain"><tr><td><table class="fatitem"><tr class="athing"><td>My app (example.com)</td></tr><tr><td class="subtext">104 points by dhouston on April 4, 2007 | 71 comments</td></tr></table>`
+      + `<table class="comment-tree">${row(0, "brandon", ["I have a few qualms with this app:", `1. ${long}`, `2. ${long}`])}${row(1, "dhouston", [`Re the first part: ${long}`, "Second paragraph."])}${row(0, "brett", [long])}</table></td></tr></table></center></body></html>`;
+    for (const mode of ["article", "full"] as const) {
+      const md = htmlToMarkdown(html, { baseUrl: "https://news.test/item?id=1", mode }).markdown;
+      expect(md).toContain("qualms with this app:\n\n1\\. Many");
+      expect(md).toMatch(/dhouston.*on April 5, 2007.*reply, level 1\n\nRe the first part/);
+      expect(md).toMatch(/brett.*on April 5, 2007\S*\n\nMany/);
+      expect(md).toContain("104 points by dhouston");
+      expect(md).not.toMatch(/\[–\]|parent|^\|/m);
+    }
+  });
+
+  it("a document's own section about comments is not called left out", () => {
+    const text = (n: number): string => `<p>Rule ${n}: write what the <a href="#c${n}">code</a> does not say by itself, in <em>whole</em> sentences, and keep it true when the code changes.</p>`;
+    const r = htmlToMarkdown(`<html><body><article><h1>Style guide</h1>${[1, 2, 3, 4, 5].map(text).join("")}<section id="comments"><h2>Comments</h2>${[6, 7, 8, 9, 10].map(text).join("")}</section></article></body></html>`, { baseUrl: "https://docs.test/style", mode: "article" });
+    expect(r.markdown).toContain("Rule 8");
+    expect(r.notes.join(" ")).not.toContain("comments");
+  });
+
+  it("a price, its name and its change, set apart only by the page's style, do not run together", () => {
+    const li = (...parts: string[]): string => `<li><a href="/q"><span>${parts[0]}</span><span>${parts[1]}</span><span class="icon"><svg><path d="M0 0"/></svg></span><span>${parts[2]}</span></a></li>`;
+    const md = htmlToMarkdown(`<html><body><h1>Markets</h1><ul>${li("日経平均", "60,196.63", "-816.97")}${li("ドル円", "161.71-73", "+0.19円安")}${li("長期金利", "2.725", "+0.015")}</ul><p><span>2024</span><span>-12</span> and <span>v</span><span>2.0</span></p></body></html>`, { baseUrl: "https://m.test/", mode: "full" }).markdown;
+    expect(md).toMatch(/日経平均 60,196\.63 \\?-816\.97/);
+    expect(md).toContain("ドル円 161.71-73 +0.19円安");
+    expect(md).toContain("長期金利 2.725 +0.015");
+    expect(md.replaceAll("\\", "")).toContain("2024-12 and v2.0");
+  });
+
+  it("a wiki page starts with its text, not with the list of its other languages", () => {
+    const langs = Array.from({ length: 40 }, (_, i) => `<li class="interlanguage-link"><a href="https://l${i}.wiki.test/x">Language ${i}</a></li>`).join("");
+    const html = `<html><head><meta name="generator" content="MediaWiki 1.45"><title>12.3 - Wiki</title></head><body><a class="mw-jump-link" href="#bodyContent">Skip</a><main><header><h1 id="firstHeading">12.3</h1><div id="p-lang-btn" class="vector-dropdown mw-portlet mw-portlet-lang"><input type="checkbox"><label>40 languages</label><div><ul>${langs}</ul></div></div></header>`
+      + `<div id="mw-content-text"><table class="infobox"><tr><th>Date</th><td>December 3</td></tr></table><p>What happened.</p><ul>${Array.from({ length: 30 }, (_, i) => `<li><a href="/w/${i}">Entry number ${i} of the list</a></li>`).join("")}</ul></div></main></body></html>`;
+    const md = htmlToMarkdown(html, { baseUrl: "https://ko.wiki.test/x", mode: "article" }).markdown;
+    expect(md).toContain("What happened.");
+    expect(md).toContain("December 3");
+    expect(md).not.toMatch(/Language 7|40 languages|Skip/);
+    expect(htmlToMarkdown(html, { baseUrl: "https://ko.wiki.test/x", mode: "full" }).markdown).toContain("Language 7");
+  });
+});
+
+describe("a list that goes on loading as it is scrolled", () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => `<div class="it">Cup ${i} 3,000</div>`).join("");
+  const notes = (body: string) => htmlToMarkdown(`<html><body><h1>Shop</h1>${body}</body></html>`, { baseUrl: BASE, mode: "article" }).notes.filter((n) => n.includes("NOT whole"));
+  it("is said to be a part, with the call that gets all of it", () => {
+    for (const said of ["불러오는 중…", "상품을 불러오는 중입니다", "Loading more...", "로딩 중"]) {
+      const [n] = notes(`<div id="l">${rows(40)}</div><div class="foot"><span>${said}</span></div>`);
+      expect(n, said).toContain("40 rows were loaded");
+      expect(n).toContain('sonbal.collectScroll("div.it")');
+    }
+  });
+  it("a finished list, a loading word with no list before it and prose that has the words say nothing", () => {
+    expect(notes(`<div>${rows(40)}</div><div>마지막 상품입니다</div>`)).toEqual([]);
+    expect(notes(`<p>One line.</p><div>Loading...</div><div>${rows(40)}</div>`)).toEqual([]);
+    expect(notes(`<div>${rows(40)}</div><p>Loading cargo onto a ship takes days.</p>`)).toEqual([]);
+  });
+});
+
+it("a drop-down list's choices are told apart, a long list by its ends and its length", () => {
+  const opts = (t: string[]) => t.map((x) => `<option>${x}</option>`).join("\n");
+  const months = Array.from({ length: 360 }, (_, i) => `${1995 + Math.floor(i / 12)}/${String((i % 12) + 1).padStart(2, "0")}`);
+  const html = `<html><body><h1>Exports</h1><div>Period <select>${opts(["Year", "Quarter", "Month"])}</select> from <select>${opts(months)}</select></div><p>${"Exports rose in the month. ".repeat(20)}</p></body></html>`;
+  const md = htmlToMarkdown(html, { baseUrl: BASE, mode: "article" }).markdown;
+  expect(md).not.toContain("1995/02");
+  expect(md).not.toContain("YearQuarter");
+  expect(htmlToMarkdown(html, { baseUrl: BASE, mode: "full" }).markdown).toContain("1995/02");
 });

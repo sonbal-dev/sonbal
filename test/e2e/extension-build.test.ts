@@ -12,7 +12,7 @@ const read = (f: string): string => readFileSync(new URL(f, dir), "utf8");
 
 describe("built extension", () => {
   it("has exactly its files, a filled-in manifest and a build id of VERSION plus a content hash", () => {
-    expect(readdirSync(dir).sort()).toEqual(["background.js", BUILD_FILE, "dialogs.js", "hook-bridge.js", "hook.js", "manifest.json", "offscreen.html", "offscreen.js", "popup.html", "popup.js", "work.html", "work.js"].sort());
+    expect(readdirSync(dir).sort()).toEqual(["background.js", BUILD_FILE, "dialogs.js", "hook-bridge.js", "hook.js", "icon-128.png", "icon-16.png", "icon-32.png", "icon-48.png", "manifest.json", "offscreen.html", "offscreen.js", "popup.html", "popup.js", "work.html", "work.js"].sort());
     const manifest = JSON.parse(read("manifest.json")) as Record<string, unknown>;
     expect(manifest).toMatchObject({ manifest_version: 3, name: BRAND.product, key: EXTENSION_PUBLIC_KEY });
     expect((JSON.parse(read(BUILD_FILE)) as { build: string }).build).toMatch(new RegExp(`^${VERSION.replace(/[.+]/g, "\\$&")}\\+[0-9a-f]{12}$`));

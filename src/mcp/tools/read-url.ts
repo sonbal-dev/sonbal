@@ -1,5 +1,6 @@
 // read_url: one web address read into Markdown (design 5.1), in character pages, with images attached as image
 // blocks when asked and the received file saved when asked. The read itself is src/web/read.ts.
+import { tablesAsked } from "../../core/text-rows.js";
 import { LINKS_DESCRIPTION, LINKS_MODES, shortenLinks, type LinksMode } from "../../web/links.js";
 import { BRAND } from "../../brand.js";
 import type { Core } from "../../core/index.js";
@@ -138,15 +139,16 @@ export async function attachImages(core: Core, r: ReadResult, max: number, t: To
 export function readUrlTool(core: Core): ToolSpec {
   return {
     name: "read_url",
-    description: "Read a web page or document (HTML, PDF, HWPX, DOCX, XLSX, JSON, text) at an http(s) address into Markdown, "
+    description: "Read a web page or document (HTML, PDF, HWPX, DOCX, XLSX, JSON, text) at an http(s) address into Markdown (it only reads: to click, right-click, hover, type or drag and see what the page does then, use browser_run or browser instead, never guess it from the text), "
       + "from this machine with its own network. data is the Markdown; long results come in character parts: while page.next_offset is set, "
       + "call again with offset=next_offset (later parts come from a 5-minute cache). steps lists every attempt; notes say what to keep in mind "
-      + "(cut results, fallbacks, a page that needs a browser). Page frames are read in place. save: \"page.md\" writes the whole Markdown to a file.",
+      + "(cut results, fallbacks, a page that needs a browser). Page frames are read in place. To give the user a file, no other tool is needed: save: \"page.md\" writes the whole Markdown, save: \"table.csv\" the largest table of the page.",
     input: {
       url: { type: "string", required: true, description: "http(s) address, at most 4096 characters." },
       render: { type: "string", enum: ["auto", "always", "never"], description: "auto (default): a browser when the page needs one (JavaScript only, a bot check, a sign-in page): the user's own Chrome or Edge when its extension is paired, else this computer's dedicated browser. If the browser read fails, the server HTML comes back with a note." },
       via: { type: "string", description: "auto (default); for diagnosis, force one route: direct (no browser), browser or local (the browser at once, no direct read); pc (hub: render on an attached PC only; an attached session's own PC fetches too); server (hub: the hub's own browser only); plugin:<id> (only that installed renderer plugin; in auto installed ones also follow the built-in renderers)." },
       mode: { type: "string", enum: ["article", "full"], description: "article (default): the main text only; full: the whole page." },
+      table: { type: "string", description: "Only this table of the page, not its text: words of its heading or column names (\"population by year\"), or its number. With save: \"x.csv\" it goes to a file. No table fits: the list of the page's tables." },
       images: { type: "string", enum: ["links", "none", "attach"], description: "links (default): Markdown image links; none; attach: image blocks as well." },
       links: { type: "string", enum: [...LINKS_MODES], description: LINKS_DESCRIPTION },
       max_images: { type: "integer", description: `With images: "attach", how many of the first images: 1-${MAX_IMAGES} (default ${DEFAULT_IMAGES}).` },
@@ -156,7 +158,7 @@ export function readUrlTool(core: Core): ToolSpec {
     readOnly: true,
     view: true,
     viewOmit: ["fields", "where", "fmt"],
-    auditArgs: ["url", "render", "via", "mode", "images", "links"],
+    auditArgs: ["url", "render", "via", "mode", "table", "images", "links"],
     async handler(a, t) {
       const offset = t.view?.offset ?? 0;
       const maxImages = a.max_images === undefined ? DEFAULT_IMAGES : Number(a.max_images);
@@ -199,7 +201,15 @@ export function readUrlTool(core: Core): ToolSpec {
         else attached = await attachImages(core, r, maxImages, t, notes);
       }
       const links = (LINKS_MODES as readonly string[]).includes(String(a.links)) ? (a.links as LinksMode) : "short";
-      const markdown = shortenLinks(r.markdown, links).markdown;
+      let markdown = shortenLinks(r.markdown, links).markdown;
+      if (typeof a.table === "string" && a.table.trim() !== "") {
+        const asked = tablesAsked(markdown, a.table);
+        if (asked.of === 0) notes.push(`the page has no table as it was read, so its text is shown${args.mode === "article" ? "; mode: \"full\" or render: \"always\" may bring one" : ""}`);
+        else {
+          markdown = asked.text;
+          notes.push(asked.found > 0 ? `only the ${asked.found === 1 ? "table" : `${asked.found} tables`} asked for, of ${asked.of} on the page` : `no table of the page has the words asked for: this is the list of its ${asked.of} tables; call again with table: "<its number>"`);
+        }
+      }
       const env: Envelope = {
         ok: true, source: "web", final_url: r.final_url, ...(r.title !== undefined ? { title: r.title } : {}), format: r.format, via: r.via,
         retrieved_at: stamp(r.fetchedAt, core.config.get().timezone), cached: r.cached === true, steps: r.steps, notes,

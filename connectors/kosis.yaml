@@ -4,7 +4,8 @@ kind: http
 title: "KOSIS (국가통계포털, 국가데이터처)"
 category: korea-stats
 docs: https://kosis.kr/openapi/devGuide/devGuide_0201List.do
-notes: "Find a table with kosis_search (statisticsSearch.do, searchNm=...): it gives ORG_ID and TBL_ID. Then kosis_data (Param/statisticsParameterData.do) needs orgId, tblId, itmId (item, ALL for every item), objL1..objL8 (classification codes, ALL for all; objL1 required), prdSe (Y year, H half, Q quarter, M month, D day, IR irregular) and startPrdDe/endPrdDe (e.g. 202401) or newEstPrdCnt (latest N periods). The KOSIS table screen (LINK_URL) shows which classifications a table has. Rows: TBL_NM, C1..C8 and C1_NM.., ITM_ID, ITM_NM, UNIT_NM, PRD_SE, PRD_DE, DT (value), LST_CHN_DE. Lists: statisticsList.do?vwCd=MT_ZTITLE&parentListId=... format=json and jsonVD=Y are added to every call. Error answers {err, errMsg} (e.g. 30 no data, 31 too many cells: narrow the request) are reported as errors."
+without_key: "imf_data({dataflow: \"CPI\", key: \"KOR.CPI._T.YOY_PCH_PA_PT.M\"}) gives Korea's consumer prices, change on a year in percent, by month."
+notes: "Ready calls of kosis_data, all with org 101 (checked 2026-12-24). 소비자물가지수 (monthly, 2025=100): table DT_1M25003, obj1 T10 (전국; ALL: every city), cycle M. 고용률, 실업률, 취업자수, 경제활동참가율 (one table, monthly): DT_1DA7004S, obj1 00 (전국), cycle M. 합계출산율, 출생아수, 사망자수, 혼인, 이혼, 기대수명 (yearly): DT_1B8000F, cycle Y. 주민등록 인구수: DT_1B040A3, obj1 00 (전국), cycle M. 가구당 월평균 소득과 지출 (2인 이상): DT_1L9V101, cycle Q. 수출, 수입, 무역수지 (monthly, thousand US dollars): org 134, DT_134001_001, cycle M. 반도체 수출액 (monthly, US dollars): org 127, DT_092_115_2009_S023, obj1 13102131003A.AF11100000, cycle M; the other IT items are in the same table (obj1 ALL lists them). latest: 13 gives the last 13 periods. A table is replaced when its base year changes: on error 21 (no such table) search again. Another figure: find a table with kosis_search (statisticsSearch.do, searchNm=...): it gives ORG_ID and TBL_ID. Then kosis_data (Param/statisticsParameterData.do) needs orgId, tblId, itmId (item, ALL for every item), objL1..objL8 (classification codes, ALL for all; objL1 required), prdSe (Y year, H half, Q quarter, M month, D day, IR irregular) and startPrdDe/endPrdDe (e.g. 202401) or newEstPrdCnt (latest N periods). The KOSIS table screen (LINK_URL) shows which classifications a table has. Rows: TBL_NM, C1..C8 and C1_NM.., ITM_ID, ITM_NM, UNIT_NM, PRD_SE, PRD_DE, DT (value), LST_CHN_DE. Lists: statisticsList.do?vwCd=MT_ZTITLE&parentListId=... format=json and jsonVD=Y are added to every call. Error answers {err, errMsg} (e.g. 30 no data, 31 too many cells: narrow the request) are reported as errors."
 
 hosts:
   default: https://kosis.kr
@@ -27,26 +28,30 @@ limits:
   enforce: "5/s"
   documented: "No public call limit found; one data request returns at most 40,000 cells (error 31 when larger). kosis.kr/openapi devGuide (checked 2026-12-14)"
 errors:
+  - { when: { eq: { err: "30" } }, no_data: true, message: "KOSIS {{err}}: {{errMsg}}" }
+  - { when: { eq: { err: "20" } }, message: "KOSIS {{err}}: {{errMsg}} When it names objL, the table has one more classification than was given: call again with obj2: ALL too, then obj3: ALL." }
   - { when: { exists: err }, message: "KOSIS {{err}}: {{errMsg}}" }
 health: { path: /openapi/statisticsSearch.do, params: { searchNm: "소비자물가지수", resultCount: "1" } }
 
 tools:
   - name: search
-    description: "KOSIS full-text search for statistics tables (rows: ORG_ID, ORG_NM, TBL_ID, TBL_NM, STAT_NM, STRT_PRD_DE, END_PRD_DE, LINK_URL, CONTENTS)."
+    description: "KOSIS full-text search for statistics tables (rows: ORG_ID, ORG_NM, TBL_ID, TBL_NM, STAT_NM, STRT_PRD_DE, END_PRD_DE, MT_ATITLE where it is filed, LINK_URL). For a figure of Korea take a table of 국가데이터처 or a ministry, not one filed under 국제기구별 통계 or 국제통계연감 (copies of other bodies' data, often listed first). describe(\"kosis\") has the table numbers of the usual figures."
     input:
       query: { type: string, required: true, description: "Search words, e.g. 소비자물가지수" }
       org: { type: string, description: "Organization ID (orgId), e.g. 101 for 국가데이터처" }
-      sort: { type: string, default: RANK, enum: [RANK, DATE] }
+      sort: { type: string, default: RANK, enum: [RANK, DATE], description: "RANK: best match first. DATE: newest table first." }
       page: { type: integer, default: 1 }
       rows: { type: integer, default: 20 }
     request:
       path: /openapi/statisticsSearch.do
       params: { searchNm: "{{query}}", orgId: "{{org}}", sort: "{{sort}}", startCount: "{{page}}", resultCount: "{{rows}}" }
+    result:
+      fields: [ORG_ID, ORG_NM, TBL_ID, TBL_NM, STAT_NM, MT_ATITLE, STRT_PRD_DE, END_PRD_DE, LINK_URL]
   - name: data
-    description: "Values of one KOSIS table (rows: C1..C8 codes and C1_NM.. names, ITM_NM, UNIT_NM, PRD_DE period, DT value, LST_CHN_DE last change)."
+    description: "Official Korean statistics: prices, jobs, births, population, household income, trade, exports of semiconductors and unsold homes need no search, their tables are named in the argument table. Values of one KOSIS table (rows: C1..C8 codes and C1_NM.. names, ITM_NM, UNIT_NM, PRD_DE period, DT value, LST_CHN_DE last change)."
     input:
       org: { type: string, required: true, description: "orgId, e.g. 101" }
-      table: { type: string, required: true, description: "tblId, e.g. DT_1J22003" }
+      table: { type: string, required: true, description: "tblId. Usual ones, with org 101; no search is needed: 소비자물가지수 DT_1M25003 (obj1 T10, cycle M); 고용률·실업률·취업자수·경제활동참가율 in one table DT_1DA7004S (obj1 00, cycle M); 합계출산율·출생·사망·혼인·이혼·기대수명 by year DT_1B8000F (cycle Y; obj1 30 합계출산율, 11 출생아수, 12 사망자수, 41 혼인, 51 이혼, 61 기대수명; from 1970), by month DT_1B8000G (obj1 00, obj2 ALL, cycle M); 주민등록 인구 DT_1B040A3 (obj1 00, cycle M); 가구 소득과 지출 DT_1L9V101 (cycle Q). With org 134 (관세청): 수출·수입·무역수지 of all goods DT_134001_001 (cycle M, thousand US dollars: 87,522,900 is 875억 달러). With org 127 (과학기술정보통신부), monthly exports in US dollars by item DT_092_115_2009_S023 (cycle M): obj1 13102131003A.AF11100000 반도체, AF11111000 메모리, AF11112000 시스템반도체, AF11200000 디스플레이, AF12000000 컴퓨터, AF13121100 휴대폰, each after the same 13102131003A. With org 116 (국토교통부): 미분양 주택 DT_MLTM_2082 (obj1 ALL, obj2 13102871087B.0001 계, cycle M): one row a 시도 and no row for the whole country, which is their sum. Others: kosis_search" }
       items: { type: string, default: ALL, description: "itmId: item IDs separated by spaces (with a trailing space), or ALL" }
       obj1: { type: string, default: ALL, description: "objL1: first classification codes, or ALL" }
       obj2: { type: string, description: "objL2" }

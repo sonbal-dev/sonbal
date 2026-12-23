@@ -1,6 +1,7 @@
 // An API that answers an error with an HTML page (a firewall, gateway or proxy page) instead of its own answer: the
 // envelope carries the page's title and a short piece of its text, not the HTML, and says what to try next.
 import { describe, expect, it } from "vitest";
+import { providerSaid } from "../../src/core/pipeline.js";
 import { ECHO, ECHO2, GET, testCore } from "../helpers/test-core.js";
 
 const STYLE = `<style>${".x{color:red}".repeat(4000)}</style>`;
@@ -49,10 +50,36 @@ describe("an HTML error page from an API", () => {
     expect(env.data).toEqual({ page_text: "Service Unavailable" });
   });
 
-  it("a JSON or plain-text error is left as it was", async () => {
+  it("a short plain-text error is said in the error, and the data is left as it was", async () => {
     const c = await core(500, "internal error", { "content-type": "text/plain" });
     const env = await c.pipeline.call({ connector: "echo", method: "GET", path: "/v1/items" }, GET);
-    expect(env.error).toBe("HTTP 500 from echo");
+    expect(env.error).toBe("HTTP 500 from echo: internal error");
+    expect((env.next_steps as string[]).join(" ")).toContain("own server failed");      // and what to do then
+    expect((env.next_steps as string[]).join(" ")).toContain("find(");
     expect(env.data).toBe("internal error");
+  });
+
+  it("JSON the provider broke still says why; a long text is not copied into the error", async () => {
+    const broken = '{rt_cd:"1","msg1":"not a subscribed account","msg_cd":"EGW00553"}';
+    const c = await core(500, broken, { "content-type": "application/json" });
+    expect((await c.pipeline.call({ connector: "echo", method: "GET", path: "/v1/items" }, GET)).error).toBe(`HTTP 500 from echo: ${broken}`);
+    const long = await core(500, "x".repeat(900), { "content-type": "text/plain" });
+    expect((await long.pipeline.call({ connector: "echo", method: "GET", path: "/v1/items" }, GET)).error).toBe("HTTP 500 from echo");
+  });
+
+  it("a JSON error no rule reads says the provider's own words, wherever they commonly are", () => {
+    expect(providerSaid({ title: "Unknown country code", status: 404, detail: "The country code is invalid." })).toBe("The country code is invalid.");
+    expect(providerSaid({ _meta: {}, message: "Could not find A" })).toBe("Could not find A");
+    expect(providerSaid({ error: { code: 3, message: "bad key" } })).toBe("bad key");
+    expect(providerSaid({ errors: [{ message: "first" }] })).toBe("first");
+    expect(providerSaid({ code: 5 })).toBeUndefined();
+    expect(providerSaid("<html>")).toBeUndefined();
+  });
+
+  it("an HTML redirect page says where it leads", async () => {
+    const c = await core(302, "<html><title>Redirecting...</title></html>", { "content-type": "text/html", location: "/v2/items" });
+    const env = await c.pipeline.call({ connector: "echo", method: "GET", path: "/v1/items" }, GET);
+    expect(env.error).toContain("(redirect to /v2/items not followed)");
+    expect((env.next_steps as string[])[0]).toContain("moved this address to /v2/items");
   });
 });

@@ -30,8 +30,9 @@ health: { path: /countries/v5/codes.alpha_2/KR, params: { response_fields: "name
 
 tools:
   - name: country
-    description: "Facts about one country: names (Korean included), capital, region, currencies, languages, time zones, calling code, driving side, population, borders, flag."
+    description: "Facts about one country: names (Korean included), capital, region, currencies, languages, time zones, calling code, driving side, population, borders, flag. get with the same path and no response_fields answers everything (names in 25 languages, economy, memberships, ...)."
     input:
-      code: { type: string, required: true, description: "ISO 3166 alpha-2 code, e.g. JP, VN" }
+      code: { type: string, pattern: '^[A-Za-z]{2}$', required: true, description: "ISO 3166 alpha-2 code, e.g. JP, VN" }
     request:
       path: "/countries/v5/codes.alpha_2/{{code|path}}"
+      params: { response_fields: "names.common,names.official,names.native,names.translations.kor,codes.alpha_2,codes.alpha_3,capitals.name,region,subregion,area.kilometers,population,currencies,languages.name,languages.bcp47,timezones,calling_codes,cars.driving_side,borders,government_type,memberships,postal_code.format,units,flag.emoji,links.official" }

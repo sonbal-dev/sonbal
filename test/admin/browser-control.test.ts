@@ -13,6 +13,7 @@ import type { Control } from "../../src/web/control/gate.js";
 import { fakeClock } from "../helpers/clock.js";
 import { nodeHub, type NodeHub } from "../helpers/node-hub.js";
 import { testCore } from "../helpers/test-core.js";
+import { browserControlSection } from "../../src/admin/browser-control.js";
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -76,6 +77,14 @@ async function local(o: { control?: boolean } = {}): Promise<Local> {
 }
 
 describe("admin: browser control (local)", () => {
+  it("a session's line says the app, the browser and when it was last used in plain words", () => {
+    const v = { mode: "hub", own: false, running: true, sessions: [{ id: "a", name: "shop", client: "attached|claude-code via Desk", backend: "Desk (attached PC)", idle_s: 1_747 }, { id: "b", name: "x", client: "claude-code", backend: "the hub's own browser", idle_s: 5 }],
+      usable: [], popups: {}, quiet_sites: [], limits: { block_admin: false, run_permissions: "off", upload_dirs: [], check_origin: true, file_urls: "allow", cert_pass: "ask", popups: "allow" } } as never;
+    const plain = browserControlSection("ko", v, true).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(plain).toContain("shop claude-code PC Desk · 마지막 사용 29분 전");
+    expect(plain).toContain("허브 자신의 브라우저 · 마지막 사용 방금");
+  });
+
   it("shows the sessions, the pop-up sites, the quiet sites and the limits under the extension page", async () => {
     const l = await local();
     const page = await l.get("/browser");
@@ -214,7 +223,7 @@ describe("admin: browser control (hub)", () => {
     const key = { client: "claude-ai|r1", name: "default" };
     browsers.bind(key, remote);
     const page = await (await s.api("GET", "/browser")).text();
-    expect(page).toContain('aria-current="page">Browser control');
+    expect(page).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Browser control<\/span>/);
     expect(page).toContain("default");
     expect(page).toContain("the hub&#39;s own browser");
     expect(page).toContain('data-act="release"');

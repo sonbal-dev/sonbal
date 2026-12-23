@@ -10,6 +10,7 @@ import { hello, HUB_NS } from "./attach.js";
 import type { Fallback } from "./fallback.js";
 import type { HomeState } from "./home-link.js";
 import type { JobClientState } from "./jobs.js";
+import { errorText } from "../core/util.js";
 
 export interface HubStatus {
   state: "attached" | "standalone" | "not attached";
@@ -52,8 +53,6 @@ export interface StatusSources {
   fetch?: typeof fetch;
   timeoutMs?: number;
 }
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Why a daemon with hub.url set is not attached, and what to do; undefined when hub.url is not set. */
 function notAttachedNote(core: Core, base: string): string {

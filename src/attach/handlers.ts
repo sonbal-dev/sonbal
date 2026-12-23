@@ -10,6 +10,7 @@ import { READ_FILE_MAX_BYTES } from "../node-link.js";
 import type { Notice } from "../core/notices.js";
 import type { OriginalSaveResult, SaveResult, TextSaveResult } from "../core/save.js";
 import { readUserFile, UserFileError } from "../core/user-file.js";
+import { isRecord } from "../core/util.js";
 
 export { READ_FILE_MAX_BYTES };
 const NOTICE_MAX_CHARS = 2000;
@@ -74,8 +75,6 @@ export interface JobHandlerDeps {
   /** This PC's Sonbal home: `read_file` never reads under it. */
   home: string;
 }
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function argsOf(v: unknown, kind: string): Record<string, unknown> {
   if (!isRecord(v)) throw new Error(`${kind}: the arguments must be an object.`);

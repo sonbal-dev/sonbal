@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
+import { validateInput } from "../../src/connectors/input.js";
 import { GET, REPO_CONNECTORS, testCore } from "../helpers/test-core.js";
 import type { FakeReply, Recorded } from "../helpers/fake-fetch.js";
 
 const cftc = (respond?: (r: Recorded) => FakeReply | undefined) => testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, respond });
 type TestCore = Awaited<ReturnType<typeof cftc>>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const run = async (core: TestCore, args: Record<string, unknown>): Promise<any> =>
-  core.registry.get("cftc")!.module.tools!.cot!.handler(args, core.pipeline.context("cftc", undefined, GET));
+const run = async (core: TestCore, args: Record<string, unknown>): Promise<any> => {
+  const tool = core.registry.get("cftc")!.module.tools!.cot!;
+  // As the server calls it: the declared defaults are filled in before the handler sees the arguments.
+  const v = validateInput(tool.input ?? {}, args);
+  return tool.handler(v.ok ? v.value : args, core.pipeline.context("cftc", undefined, GET));
+};
 
 const row = (name: string, date: string, extra: Record<string, unknown> = {}) => ({
   report_date_as_yyyy_mm_dd: `${date}T00:00:00.000`, market_and_exchange_names: name, cftc_contract_market_code: "067651",
@@ -27,7 +32,7 @@ describe("cftc_cot", () => {
     const q = core.requests[0]!.url.searchParams;
     expect(q.get("$where")).toBe("cftc_contract_market_code='13874A'");
     expect(q.get("$order")).toBe("report_date_as_yyyy_mm_dd DESC,:id");   // :id breaks date ties (stable paging)
-    expect(q.get("$limit")).toBe("12");
+    expect(q.get("$limit")).toBe("24");   // up to two reports a week
   });
 
   it("a name queries by upper-cased fragment; six letters without a digit are a name; quotes are stripped", async () => {
@@ -58,10 +63,18 @@ describe("cftc_cot", () => {
     }
   });
 
+  it("weeks counts weeks, not reports: two a week since the CFTC's schedule changed, one before", async () => {
+    const days = ["2026-12-16", "2026-12-14", "2026-12-08", "2026-12-01", "2026-11-24", "2026-11-17"];
+    const core = await cftc(ok(days.map((d) => row("GOLD - COMMODITY EXCHANGE INC.", d))));
+    const dates = async (weeks: number) => (await run(core, { market: "088691", weeks })).data.map((r: Record<string, string>) => r.report_date_as_yyyy_mm_dd!.slice(0, 10));
+    expect(await dates(1)).toEqual(["2026-12-16", "2026-12-14"]);
+    expect(await dates(3)).toEqual(["2026-12-16", "2026-12-14", "2026-12-08", "2026-12-01"]);
+  });
+
   it("weeks is clamped to 1..260", async () => {
     const core = await cftc(ok(DIS));
     for (const w of [999, 0, 52]) await run(core, { market: "067651", weeks: w });
-    expect(core.requests.map((r) => r.url.searchParams.get("$limit"))).toEqual(["260", "1", "52"]);
+    expect(core.requests.map((r) => r.url.searchParams.get("$limit"))).toEqual(["520", "2", "104"]);
   });
 
   it("disaggregated: default columns only, computed net managed money as an integer, annotations", async () => {
@@ -75,8 +88,8 @@ describe("cftc_cot", () => {
     });
     expect(env.data[1].computed_net_managed_money).toBe(-30);
     expect("computed_net_managed_money" in env.data[2]).toBe(false);          // unparsable long: no computed value
-    expect(env.as_of).toEqual({ positions_date: "2026-11-10", timezone: "US/Eastern, Tuesday positions" });
-    expect(env).toMatchObject({ frequency: "weekly", dataset: "72hh-3qpy" });
+    expect(env.as_of).toEqual({ positions_date: "2026-11-10", timezone: "US/Eastern" });
+    expect(env).toMatchObject({ frequency: expect.stringContaining("twice a week from 2026-12-14"), dataset: "72hh-3qpy" });
     expect(env.unit).toMatch(/contracts.*long - short/);
     expect(env.markets_matched).toEqual(["CRUDE OIL, LIGHT SWEET - ICE FUTURES EUROPE", "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE"]);
   });
@@ -132,6 +145,21 @@ describe("cftc_cot", () => {
     const env = await run(core, { market: "  " });
     expect(env).toMatchObject({ ok: false, cause: "bad_request" });
     expect(core.requests).toHaveLength(0);
+  });
+
+  it("a financial contract is found without naming its report, and the search looks through every market", async () => {
+    const yen = [row("JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE", "2026-12-16", { cftc_contract_market_code: "097741", lev_money_positions_long_all: "1", lev_money_positions_long: "30", lev_money_positions_short: "50" })];
+    const core = await cftc((r) => ({ status: 200, json: r.url.pathname.includes("gpe5-46if") ? yen : [] }));
+    const a = await run(core, { market: "yen" });
+    expect(a).toMatchObject({ ok: true, dataset: "gpe5-46if", markets_matched: ["JAPANESE YEN - CHICAGO MERCANTILE EXCHANGE"] });
+    expect(a.note).toMatch(/tff/);
+    expect(a.data[0].computed_net_leveraged_funds).toBe(-20);
+    expect((await run(core, { market: "yen", report: "disaggregated" })).ok).toBe(false);   // asked for: no other is tried
+    const before = core.requests.length;
+    await core.registry.get("cftc")!.module.tools!.cot_search!.handler({ name: "yen" }, core.pipeline.context("cftc", undefined, GET));
+    const q = core.requests[before]!.url;
+    expect(q.pathname).toBe("/resource/6dca-aqww.json");   // legacy: commodities and financials
+    expect(q.searchParams.get("$group")).toBe("market_and_exchange_names,cftc_contract_market_code");
   });
 
   it("cot_search (YAML) still works and the module's cot replaces the YAML cot", async () => {

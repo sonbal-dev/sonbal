@@ -119,6 +119,31 @@ describe("page scripts", () => {
     expect(s.html).toContain("<p>Hello");
   });
 
+  it("snapshot: says a page is loading by its words when they are drawn, or by its main part showing its title alone", () => {
+    const loading = (body: string, drawn = 1): boolean | undefined => {
+      const { document } = parseHTML(`<html><body>${body}</body></html>`);
+      for (const e of Array.from(document.querySelectorAll("*")) as unknown as { getClientRects: () => unknown[] }[]) e.getClientRects = () => Array(drawn);
+      vi.stubGlobal("document", Object.assign(document, { contentType: "text/html" }));
+      vi.stubGlobal("location", { href: "https://news.example.com/l" });
+      vi.stubGlobal("getComputedStyle", () => ({ visibility: "visible", display: "block", getPropertyValue: () => "" }));
+      return snapshot().loading;
+    };
+    expect(loading("<p>Some text</p><div>Loading..</div>")).toBe(true);
+    expect(loading("<p>Some text</p><div>Loading..</div>", 0)).toBe(false);
+    expect(loading("<p>Loading... is what a page says while it waits for its data.</p>")).toBe(false);
+    // The ECB's list: its title alone is seen while the rest is put together in hidden boxes.
+    const main = (seen: string): string => `<main><h1>All news</h1><div>hidden parts</div></main><script></script><!--${seen}-->`;
+    const at = (seen: string): boolean | undefined => {
+      const { document } = parseHTML(`<html><body>${main(seen)}</body></html>`);
+      for (const [e, value] of [[document.querySelector("main"), seen], [document.querySelector("h1"), "All news"]] as const) Object.defineProperty(e, "innerText", { value });
+      Object.defineProperty(document, "scripts", { value: [1], configurable: true });
+      vi.stubGlobal("document", Object.assign(document, { contentType: "text/html" }));
+      return snapshot().loading;
+    };
+    expect(at("All news\n")).toBe(true);
+    expect(at("All news\n1. A press release")).toBe(false);
+  });
+
   it("snapshot: a page nested far deeper than the call stack allows is still read, in document order", () => {
     const { document } = parseHTML("<html><head><title>Deep</title></head><body><p>first</p></body></html>");
     let at = document.body as unknown as { appendChild(n: unknown): unknown };

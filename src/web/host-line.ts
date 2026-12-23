@@ -6,6 +6,7 @@
 // one HTTP request (with its redirects), never across a whole read, so a read's frame fetches never wait on the read.
 // One line per core (Core.webLine). get and connector calls do not join it: connectors declare their own limits.
 // Addresses on this machine or its own network (loopback, private IPs, PC-side names) skip it (fetchRaw).
+import { timed } from "../core/phases.js";
 import { SonbalError, type Clock } from "../core/types.js";
 
 /** The least time between the starts of two requests to one host. */
@@ -42,7 +43,7 @@ export class HostLine {
 
   /** Runs `fn` (one HTTP request) when it is this host's turn; the line is free again when `fn` settles. */
   async run<T>(host: string, fn: () => Promise<T>, o: LineOptions = {}): Promise<T> {
-    const release = await this.enter(lineKey(host), host, o);
+    const release = await timed("site_wait", () => this.enter(lineKey(host), host, o));
     try {
       return await fn();
     } finally {

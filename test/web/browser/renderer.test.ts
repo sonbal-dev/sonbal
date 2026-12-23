@@ -410,7 +410,7 @@ describe.skipIf(!findBrowser())("LocalRenderer with the installed browser", () =
     const took = Date.now() - t0;
     expect(e).toMatchObject({ cause: "unreachable" });
     expect((e as Error).message).toMatch(/^the page stopped responding within \d+ s$/);
-    expect(took).toBeLessThan(40_000);   // 2 s + 0.3 s + 1 s + 10 s (load after a check) + 8 s (thin page) + 2 s (scroll) + 10 s margin
+    expect(took).toBeLessThan(47_000);   // 2 s + 0.3 s + 1 s + 10 s (load after a check) + 15 s (a page that says it is loading) + 2 s (scroll) + 10 s margin
     const r = await renderer.render(req(`${s.base}/js`));   // same host, the only tab
     expect(r.html).toContain("inserted by script");
   }, 60_000);

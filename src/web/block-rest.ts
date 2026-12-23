@@ -14,6 +14,7 @@ import { RESET_HEADERS } from "../core/limiter.js";
 import { stamp } from "../core/time.js";
 import { Cooldowns } from "./cooldown.js";
 import { lineKey } from "./host-line.js";
+import { errorText } from "../core/util.js";
 
 /** The kv namespace of the rests (a Cooldowns table keyed "network|host"), and the key of their reasons in it. */
 export const BLOCK_NS = "web.blocked";
@@ -107,7 +108,6 @@ export function blockFailure(rest: Rest, timeZone: string, resting = true, pcHol
 }
 
 const keyOf = (network: string, host: string): string => `${network}|${lineKey(host)}`;
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Whys = Record<string, { why: string; until: number }>;
 
 /**

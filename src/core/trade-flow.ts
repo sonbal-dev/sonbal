@@ -14,7 +14,9 @@ import { checkPolicy } from "./policy.js";
 import { stamp } from "./time.js";
 import { describeTrade, detailsLine, type TradeDescription } from "./trade-describe.js";
 import { SonbalError, type CallerRequest, type ElicitAnswer, type Envelope, type PreparedRequest, type SessionInfo } from "./types.js";
-import { deepFreeze, Done, errorText, maskedFieldsOf, redactDeep, type CallOptions, type Flow, type Pipeline } from "./pipeline.js";
+import { deepFreeze, Done, maskedFieldsOf, redactDeep } from "./flow-parts.js";
+import type { CallOptions, Flow, Pipeline } from "./pipeline.js";
+import { errorText } from "./util.js";
 
 /** How long a notify job to a PC waits for its answer. */
 const NOTIFY_JOB_DEADLINE_MS = 10_000;

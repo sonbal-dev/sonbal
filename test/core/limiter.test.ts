@@ -130,6 +130,60 @@ describe("limiter", () => {
     await expect(lim.acquire(5000)).rejects.toThrow(/needs/);
     await expect(lim.acquire()).resolves.toBeGreaterThanOrEqual(20_000);
   });
+  describe("many calls at once", () => {
+    /** A clock whose sleepers wake in the order of their time, as real timers do. */
+    function lineClock() {
+      let t = 0;
+      const due: { at: number; go: () => void }[] = [];
+      return {
+        now: () => t,
+        sleep: (ms: number) => new Promise<void>((go) => { due.push({ at: t + ms, go }); }),
+        async run() {
+          for (;;) {
+            for (let i = 0; i < 50; i++) await Promise.resolve();
+            if (due.length === 0) return;
+            due.sort((a, b) => a.at - b.at);
+            const d = due.shift()!;
+            t = Math.max(t, d.at);
+            d.go();
+          }
+        },
+      };
+    }
+    it("go in the order they came, and one whose turn cannot come in time is told at once, with when", async () => {
+      const clock = lineClock();
+      const lim = new RateLimiter(parseWindows("2/s"), "demo", { clock });
+      const went: number[] = [], refused: { i: number; at: number; retry: number }[] = [];
+      const all = Array.from({ length: 80 }, (_, i) => lim.acquire().then(() => { went.push(i); }, (e: RateLimited) => { refused.push({ i, at: clock.now(), retry: e.retryInS }); }));
+      await clock.run();
+      await Promise.all(all);
+      expect(went).toEqual(Array.from({ length: went.length }, (_, i) => i));
+      expect(went.length).toBeGreaterThanOrEqual(60);
+      expect(refused.length).toBe(80 - went.length);
+      for (const x of refused) { expect(x.at).toBe(0); expect(x.retry).toBeGreaterThan(29); }
+    });
+    it("a call that comes later does not go before those already waiting", async () => {
+      const clock = lineClock();
+      const lim = new RateLimiter(parseWindows("1/s"), "demo", { clock });
+      const went: string[] = [];
+      const calls = ["a", "b", "c"].map((n) => lim.acquire().then(() => { went.push(n); if (n === "b") void lim.acquire().then(() => { went.push("late"); }); }));
+      await clock.run();
+      await Promise.all(calls);
+      expect(went).toEqual(["a", "b", "c", "late"]);
+    });
+    it("calls waiting at their own group's limit do not hold up the others", async () => {
+      const clock = lineClock();
+      const all = new RateLimiter(parseWindows("10/s"), "demo", { clock }), slow = new RateLimiter(parseWindows("1/5s"), "slow", { clock });
+      const at: Record<string, number> = {};
+      const run = (n: string, l: { acquire(): Promise<number> }) => l.acquire().then(() => { at[n] = clock.now(); });
+      const calls = [run("s1", new LimiterChain([all, slow])), run("s2", new LimiterChain([all, slow])), run("s3", new LimiterChain([all, slow])), run("free", new LimiterChain([all]))];
+      await clock.run();
+      await Promise.all(calls);
+      expect(at.free).toBeLessThan(500);
+      expect(at.s2).toBeGreaterThanOrEqual(5000);
+      expect(at.s3).toBeGreaterThanOrEqual(10_000);
+    });
+  });
   it("fails fast while blocked and survives a restart", async () => {
     const clock = fakeClock(); const file = join(tmpHome().limits, "demo.json");
     new RateLimiter(parseWindows("10/s"), "demo", { file, clock }).blockUntil(120, "HTTP 429 from demo");

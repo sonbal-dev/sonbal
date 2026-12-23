@@ -27,7 +27,7 @@ tools:
     description: "Summary of every instrument of a currency and kind: mark price, mark_iv (options), open interest, volume, funding (perpetuals)."
     input:
       currency: { type: string, required: true, description: "BTC, ETH, USDC, ..." }
-      kind: { type: string, enum: [future, option, spot, future_combo, option_combo] }
+      kind: { type: string, enum: [future, option, spot, future_combo, option_combo], description: "future (perpetuals too), option, spot, or combinations of them; left out: every kind." }
     request:
       path: /api/v2/public/get_book_summary_by_currency
       params: { currency: "{{currency|upper}}", kind: "{{kind}}" }

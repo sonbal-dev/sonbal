@@ -1,11 +1,13 @@
 // macro_series: one date/value shape over FRED, ECOS, BLS and DBnomics. The source follows the shape of the series
 // id (or the `provider` argument); the id formats differ per source, so a failure is never retried on another one.
+import { askKey } from "../../src/core/ask-key.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import { msStamp, num, parseDay } from "../../src/core/annotate.js";
 import { SonbalError } from "../../src/core/types.js";
 import type { Envelope } from "../../src/core/types.js";
+import { asObject } from "../../src/connectors/helpers.js";
 
 type Provider = "fred" | "ecos" | "bls" | "dbnomics";
 type Obs = { date: string; value: number | null } & Record<string, unknown>;
@@ -18,7 +20,7 @@ const ECOS_MAX_ROWS = 100000;
 const INPUT: Record<string, InputField> = {
   series_id: {
     type: "string", required: true,
-    description: "fred: DGS10. ecos: STAT_CODE/CYCLE/ITEM1[/ITEM2...], e.g. 722Y001/D/0101000. bls: CUUR0000SA0. dbnomics: provider/dataset/series, e.g. IMF/IFS/M.KR.PCPI_IX.",
+    description: "fred: DGS10. ecos: STAT_CODE/CYCLE/ITEM1[/ITEM2...], e.g. 722Y001/D/0101000. bls: CUUR0000SA0. dbnomics: provider/dataset/series, e.g. ECB/EXR/M.USD.EUR.SP00.A (its copies of IMF and BIS series mostly stopped in 2025: inflation of any country is in imf_data).",
   },
   provider: {
     type: "string", enum: ["auto", "fred", "ecos", "bls", "dbnomics"], default: "auto",
@@ -29,7 +31,6 @@ const INPUT: Record<string, InputField> = {
   params: { type: "object", description: "Extra query parameters for the source (fred, bls, dbnomics; ecos takes none)." },
 };
 
-const asObject = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const first = (v: unknown): Record<string, unknown> => asObject(Array.isArray(v) ? v[0] : undefined);
 const text = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const bad = (error: string, provider?: Provider): Envelope => ({ ok: false, cause: "bad_request", error, ...(provider ? { provider_chosen: provider } : {}) });
@@ -49,6 +50,21 @@ const segments = (id: string): string => id.split("/").map(encodeURIComponent).j
 /** The answer of the data call with the normalised parts; the failure of that call comes back as it is. */
 function shaped(env: Envelope, provider: Provider, data: Obs[], series: Record<string, unknown>): Envelope {
   return { ...env, provider_chosen: provider, data, series, as_of: { latest_observation: data.length ? data[data.length - 1]!.date : null } };
+}
+
+const DAY_MS = 86_400_000;
+/** Months after which a series of this rhythm is late, by the shape of its newest period. */
+const LATE_MONTHS = (d: string): number => (/^\d{4}$/.test(d) || /-M13$/.test(d) ? 30 : /Q[1-4]$|-S[12]$/.test(d) ? 12 : 6);
+
+/** A copy that is no longer updated answers like a live one, and its last value was given as today's. */
+export function stoppedNote(latest: unknown, now: number): string | undefined {
+  const d = String(latest ?? "");
+  const m = /^(\d{4})(?:-?Q([1-4])|-?(0[1-9]|1[0-2]))?/.exec(d);
+  if (m === null) return undefined;
+  const end = Date.UTC(Number(m[1]), m[2] !== undefined ? Number(m[2]) * 3 : m[3] !== undefined ? Number(m[3]) : 12, 1);
+  const months = Math.floor((now - end) / (30.44 * DAY_MS));
+  if (months < LATE_MONTHS(d)) return undefined;
+  return `the newest value is from ${d}, about ${months} months before today: this series may no longer be updated here. Do not give it as the current value; look for another source (find, or read_url on the publisher's own page) and tell the user the date`;
 }
 
 /** A failed data call, marked with its source. The pipeline's alternatives stay; the handler adds the next steps. */
@@ -180,10 +196,15 @@ export const macro: ConnectorModule = {
             return withNote({
               ok: false, cause: "not_configured", provider_chosen: provider,
               error: `macro_series needs ${provider} for this series, and its keys are not registered.`,
-              next_steps: [`secret_request("${provider}")`],
+              next_steps: ctx.unusableReason(provider)?.next_steps ?? [askKey(provider)],
             });
           }
           const env = await RUN[provider](a, ctx);
+          const stopped = env.ok && a.end === undefined ? stoppedNote((env.as_of as { latest_observation?: unknown } | undefined)?.latest_observation, ctx.now()) : undefined;
+          if (stopped !== undefined) return withNote({ ...env, note: stopped });
+          if (env.ok && a.start !== undefined && Array.isArray(env.data) && env.data.length === 0) {
+            return withNote({ ...env, note: `no values from ${a.start} on: this series may have ended before that. Call again without start to see its last value; for a current one look for another source (find, or read_url on the publisher's own page)` });
+          }
           if (env.ok !== false || env.cause === "bad_request") return withNote(env);
           const others = (["fred", "ecos", "bls", "dbnomics"] as Provider[]).filter((p) => p !== provider).join(", ");
           const steps = [

@@ -39,7 +39,7 @@ export function secretSetTool(core: Core, hub = false): ToolSpec {
         return fail(`A site sign-in is stored with connector "site" with account "${name}": secret_set("site", "${field}", value, account: "${name}").`, "bad_request");
       }
       const creds = credentialsOf(core, id);
-      if (!creds) return unknownConnector(id);
+      if (!creds) return unknownConnector(id, core);
       const declared = Object.keys(creds.credentials);
       const decl = Object.hasOwn(creds.credentials, field) ? creds.credentials[field] : undefined;
       if (!decl) {

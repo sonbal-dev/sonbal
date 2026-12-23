@@ -5,12 +5,11 @@ import { binanceRealtime } from "./realtime.js";
 import { CLIENT_ID_MAX_PM, CLIENT_ORDER_ID, describeTrade, marketOf, ORDER_ID, ORDER_MARKET, ORDER_PATH, orderLookupHint, orderRef, placeOrder, TESTNET_HOSTS, TESTNET_OF, TESTNET_PROFILE, type OrderMarket } from "./orders.js";
 import { createHmac, randomBytes } from "node:crypto";
 import type { ConnectorContext, ConnectorModule, PrepareResult, UpstreamResponse } from "../../src/connectors/api.js";
-import { validateInput } from "../../src/connectors/input.js";
-import type { InputField } from "../../src/connectors/schema.js";
 import { msStamp, num, toMs, type Stamp } from "../../src/core/annotate.js";
 import { splitPath } from "../../src/connectors/paths.js";
 import { SonbalError } from "../../src/core/types.js";
-import type { CallerRequest, Effect, Envelope, PreparedRequest, QueryPairs } from "../../src/core/types.js";
+import type { CallerRequest, Envelope, PreparedRequest, QueryPairs } from "../../src/core/types.js";
+import { asObject, bad, tool } from "../../src/connectors/helpers.js";
 
 const HOSTS: Array<[prefix: string, host: string]> = [
   ["/papi/", "papi"],
@@ -35,7 +34,6 @@ const OFFSET_TTL_MS = 600_000;
 
 // Query params renewed by refresh after an approval; everything else stays as approved.
 const VOLATILE = ["timestamp", "signature"];
-
 
 // Public market-data endpoints (no signature). Everything else is treated as USER_DATA and signed.
 const PUBLIC = new RegExp(
@@ -189,7 +187,6 @@ function usageOf(res: UpstreamResponse): Record<string, string> {
 // frequency to a successful answer. A failed answer passes through unchanged.
 
 type Market = "spot" | "um" | "cm";
-type Handler = (args: Record<string, unknown>, ctx: ConnectorContext) => Promise<Envelope>;
 type AsOf = Stamp | { note: string } | undefined;
 
 const MARKET_ALL = { type: "string", enum: ["spot", "um", "cm"], default: "um", description: "spot, um (USDS-M futures) or cm (COIN-M futures, e.g. BTCUSD_PERP)" } as const;
@@ -198,31 +195,8 @@ const SYMBOL = { type: "string", required: true, description: "e.g. BTCUSDT (cm:
 const SYMBOL_OPT = { type: "string", description: "e.g. BTCUSDT; all symbols when omitted" } as const;
 
 const upper = (v: unknown): string => String(v).toUpperCase();
-const bad = (error: string): Envelope => ({ ok: false, cause: "bad_request", error });
-const asObject = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const firstOf = (data: unknown): Record<string, unknown> => asObject(Array.isArray(data) ? data[0] : data);
 const lastOf = (data: unknown): Record<string, unknown> => asObject(Array.isArray(data) ? data[data.length - 1] : data);
-
-/** Tool input is checked first, so a bad argument costs no request. `effect` declares a tool that is not a read. */
-function tool(
-  input: Record<string, InputField>, description: string,
-  run: (a: Record<string, unknown>, ctx: ConnectorContext) => Promise<Envelope>,
-  effect?: Effect,
-): { description: string; input: Record<string, InputField>; effect?: Effect; handler: Handler } {
-  return {
-    description, input, ...(effect !== undefined ? { effect } : {}),
-    async handler(args, ctx) {
-      const v = validateInput(input, args);
-      if (!v.ok) return bad(v.errors.join("; "));
-      try {
-        return await run(v.value, ctx);
-      } catch (e) {
-        if (e instanceof SonbalError && e.cause === "bad_request") return bad(e.message);
-        throw e;
-      }
-    },
-  };
-}
 
 function annotate(env: Envelope, ctx: ConnectorContext, o: { asOfMs?: unknown; asOf?: AsOf; unit?: string; frequency?: string }): Envelope {
   if (!env.ok) return env;
@@ -246,17 +220,54 @@ const PM_SECTIONS: Record<string, string> = {
   account: "/papi/v1/account", balance: "/papi/v1/balance", um_positions: "/papi/v1/um/positionRisk",
   cm_positions: "/papi/v1/cm/positionRisk", um_account: "/papi/v2/um/account", cm_account: "/papi/v1/cm/account",
 };
+/** Requests of one funding_history call: some nine years of 8-hour rates. */
+const FUNDING_PAGES = 10;
 const STATE_NOTE = { note: "current account setting at retrieved_at" };
 
 const tools: NonNullable<ConnectorModule["tools"]> = {
   ticker: tool(
-    { symbol: SYMBOL, market: MARKET_ALL }, "24-hour ticker of a symbol.",
+    { symbol: SYMBOL, market: MARKET_ALL }, "24-hour ticker of a symbol. For the most traded or the biggest movers of all markets: binance_ranking.",
     async (a, ctx) => {
       const env = await ctx.get("binance", PATH.ticker![a.market as Market]!, { params: { symbol: upper(a.symbol) } });
       return annotate(env, ctx, {
         asOfMs: firstOf(env.data).closeTime, frequency: "rolling 24h window",
         unit: "prices in quote asset; volume in base asset, quoteVolume in quote asset",
       });
+    },
+  ),
+  ranking: tool(
+    {
+      by: { type: "string", enum: ["value", "gainers", "losers", "funding_high", "funding_low"], default: "value", description: "value: most traded in the last 24 hours; gainers, losers: price change in 24 hours; funding_high, funding_low: the highest and the lowest funding rate (futures)" },
+      market: { type: "string", enum: ["spot", "um"], default: "spot", description: "spot, or um (USDS-M futures); funding is always um" },
+      quote: { type: "string", default: "USDT", description: "Quote asset: USDT, USDC, BTC, ..." },
+      limit: { type: "integer", default: 20, description: "How many (1-300)" },
+    },
+    "Binance: every market of one quote asset ranked by 24 h traded value (거래대금 상위), by price change up or down, or by funding rate (펀딩비 높은 코인). Use it for any \"top N on Binance\"; no list has to be read or sorted.",
+    async (a, ctx) => {
+      const by = String(a.by), quote = upper(a.quote).trim(), limit = Math.max(1, Math.min(Number(a.limit), 300));
+      const ours = (r: Record<string, unknown>): boolean => String(r.symbol).endsWith(quote);
+      const round = (v: number): number => Number(v.toFixed(4));
+      if (by.startsWith("funding")) {
+        const [env, info] = await Promise.all([ctx.get("binance", "/fapi/v1/premiumIndex"), ctx.get("binance", "/fapi/v1/fundingInfo", { cacheTtl: 3600 })]);
+        if (!env.ok) return env;
+        if (!info.ok) return info;   // without the intervals the order would be wrong
+        const hours = new Map((Array.isArray(info.data) ? info.data : []).map((r) => [String(asObject(r).symbol), Number(asObject(r).fundingIntervalHours)]));
+        // A contract with an end date and one no longer traded have no next funding.
+        const rows = (Array.isArray(env.data) ? env.data : []).map(asObject).filter((r) => ours(r) && Number(r.nextFundingTime) > Number(r.time)).map((r) => {
+          const pct = Number(r.lastFundingRate) * 100, h = hours.get(String(r.symbol)) || 8;
+          return { symbol: r.symbol, funding_pct: round(pct), interval_hours: h, funding_8h_pct: round(pct * 8 / h), year_pct: Number((pct * 24 / h * 365).toFixed(1)), price: Number(r.markPrice) };
+        }).sort((x, y) => (by === "funding_high" ? y.funding_8h_pct - x.funding_8h_pct : x.funding_8h_pct - y.funding_8h_pct));
+        return annotate({ ...env, data: rows.slice(0, limit), note: `${Math.min(limit, rows.length)} of all ${rows.length} ${quote} perpetuals, ordered by funding_8h_pct, as the intervals differ; year_pct repeats this rate for a year without compounding; above 0 longs pay shorts` },
+          ctx, { asOfMs: firstOf(env.data).time, frequency: "snapshot", unit: "percent; price in quote asset" });
+      }
+      const env = await ctx.get("binance", PATH.ticker![a.market as Market]!, { cacheTtl: 10 });
+      if (!env.ok) return env;
+      const all = (Array.isArray(env.data) ? env.data : []).map(asObject).filter((r) => ours(r) && Number(r.count) > 0);
+      if (all.length === 0) return bad(`Binance ${String(a.market)} has no market in ${quote}; try USDT, USDC or BTC`);
+      const rows = all.map((r) => ({ symbol: r.symbol, price: Number(r.lastPrice), change_pct: Number(r.priceChangePercent), value_24h: Math.round(Number(r.quoteVolume)) }))
+        .sort((x, y) => (by === "gainers" ? y.change_pct - x.change_pct : by === "losers" ? x.change_pct - y.change_pct : y.value_24h - x.value_24h));
+      return annotate({ ...env, data: rows.slice(0, limit), note: `${Math.min(limit, rows.length)} of all ${rows.length} ${quote} markets (${String(a.market)}), by ${by === "value" ? "24 h traded value" : by}` },
+        ctx, { asOfMs: all[0]!.closeTime, frequency: "rolling 24h window", unit: `price and value_24h in ${quote}; change_pct in percent` });
     },
   ),
   depth: tool(
@@ -274,16 +285,32 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
   ),
   funding_history: tool(
     {
-      symbol: SYMBOL, market: MARKET_FUT, limit: { type: "integer", default: 100, description: "up to 1000" },
+      symbol: SYMBOL, market: MARKET_FUT, limit: { type: "integer", description: "At most this many (up to 1000), from the start of the period. Left out: the whole period when start is given, else the latest 100" },
       start: { type: ["string", "number"], description: "YYYY-MM-DD (UTC), ISO date-time or epoch ms" },
       end: { type: ["string", "number"], description: "YYYY-MM-DD (UTC), ISO date-time or epoch ms" },
     },
-    "Funding rate history of a perpetual.",
+    "Funding rate history of a perpetual, oldest first; with start, the whole period to end or now (a year is about 1,095 rows).",
     async (a, ctx) => {
-      const params: Record<string, unknown> = { symbol: upper(a.symbol), limit: a.limit };
+      const whole = a.limit === undefined && a.start !== undefined;
+      const limit = whole ? 1000 : Number(a.limit ?? 100);
+      const params: Record<string, unknown> = { symbol: upper(a.symbol), limit };
       if (a.start !== undefined) params.startTime = toMs(a.start as string | number);
       if (a.end !== undefined) params.endTime = toMs(a.end as string | number);
-      const env = await ctx.get("binance", `${FUT[a.market as string]}/fundingRate`, { params, cacheTtl: 30 });
+      const path = `${FUT[a.market as string]}/fundingRate`;
+      let env = await ctx.get("binance", path, { params, cacheTtl: 30 });
+      let note: string | undefined;
+      const full = (rows: unknown): boolean => Array.isArray(rows) && rows.length === limit;
+      if (env.ok && a.start !== undefined && !whole && full(env.data)) note = `only the first ${limit} of the period: leave limit out for all of it`;
+      for (let page = env.data, n = 1; whole && env.ok && full(page); n++) {
+        const next = await ctx.get("binance", path, { params: { ...params, startTime: Number(lastOf(page).fundingTime) + 1 }, cacheTtl: 30 });
+        if (!next.ok || n === FUNDING_PAGES) {
+          note = `the period is not complete: it ends at the last row (${next.ok ? `${n * limit} rows are the most of one call` : String(next.error)}); go on with start = its fundingTime + 1`;
+          break;
+        }
+        page = next.data;
+        env = { ...env, data: [...(env.data as unknown[]), ...(page as unknown[])] };
+      }
+      if (note !== undefined) env = { ...env, note };
       return annotate(env, ctx, {
         asOfMs: lastOf(env.data).fundingTime,
         unit: "fundingRate = decimal fraction per funding interval (0.0001 = 0.01%); markPrice in quote asset",
@@ -293,7 +320,7 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
   ),
   premium_index: tool(
     { symbol: SYMBOL_OPT, market: MARKET_FUT },
-    "Mark price, index price, last funding rate and next funding time (all symbols when symbol is omitted).",
+    "Mark price, index price, last funding rate and next funding time (all symbols when symbol is omitted; for the highest or lowest funding rates: binance_ranking).",
     async (a, ctx) => {
       const params = a.symbol !== undefined ? { symbol: upper(a.symbol) } : {};
       const env = await ctx.get("binance", `${FUT[a.market as string]}/premiumIndex`, { params });
@@ -376,7 +403,7 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
     {
       symbol: SYMBOL,
       side: { type: "string", required: true, enum: ["BUY", "SELL"] },
-      type: { type: "string", required: true, enum: ["MARKET", "LIMIT"] },
+      type: { type: "string", required: true, enum: ["MARKET", "LIMIT"], description: "LIMIT: only at the given price or better. MARKET: at once, at whatever the price is." },
       quantity: { type: ["string", "number"], required: true, description: "order quantity in the base asset (cm, pm_cm: contracts), e.g. \"0.010\"; numbers are rounded to 15 significant digits; pass a string to send it exactly" },
       price: { type: ["string", "number"], description: "limit price in the quote asset; required for LIMIT, not allowed for MARKET; numbers are rounded to 15 significant digits; pass a string to send it exactly" },
       time_in_force: { type: "string", enum: ["GTC", "IOC", "FOK", "GTX"], description: "LIMIT only: GTC (default), IOC, FOK, or GTX (post only, futures)" },

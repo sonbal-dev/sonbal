@@ -7,7 +7,7 @@ import { dirname } from "node:path";
 import { DEFAULT_CONFIG, editConfigText, type FilterRule } from "../core/config.js";
 import { writeDurable } from "../core/durable.js";
 import type { Core } from "../core/index.js";
-import type { ModelChoice } from "../filter/judge.js";
+import { UNLOCK_PATH } from "../filter/lock.js";
 import type { MonthStats } from "../filter/stats.js";
 import { esc, layout, nav, type Lang } from "./pages.js";
 
@@ -18,6 +18,8 @@ export interface FilterView {
   /** The whole filter's list of apps, and the apps there are to choose from. */
   apps: string[]; known: KnownApp[];
   rules: FilterRule[]; models: Array<{ id: string; free_only?: boolean }>; edit: "chat" | "owner"; on_error: "show" | "hide"; monthly_usd: number; spent_usd: number;
+  /** The user's padlock: rules and recent are empty then, count says how many rules there are and how many are on. */
+  locked: boolean; count: { all: number; on: number };
   /** The hub decides for an attached PC: its page is the one to use. */
   attached: boolean;
   key: boolean;
@@ -30,31 +32,37 @@ export interface KnownApp { name: string; pc?: true }
 export function filterView(core: Core, connected: readonly KnownApp[] = []): FilterView {
   const f = core.config.get().filters;
   // The names in the settings stay on the page also while that app is away.
-  const named = [...f.apps, ...f.rules.flatMap((r) => r.apps ?? [])].map((a) => a.replace(/^!/, "").trim()).filter((a) => a !== "*" && a !== "");
+  const named = [...f.apps, ...(f.locked ? [] : f.rules.flatMap((r) => r.apps ?? []))].map((a) => a.replace(/^!/, "").trim()).filter((a) => a !== "*" && a !== "");
   const known = new Map<string, KnownApp>();
   for (const a of [...connected, ...[...core.filter.seen, ...named].map((name): KnownApp => ({ name }))]) if (!known.has(a.name.toLowerCase())) known.set(a.name.toLowerCase(), a);
   let key = false;
   try { key = core.vault.has("openrouter", "default"); } catch { /* a locked vault: shown as no key */ }
   return {
-    enabled: f.enabled, apps: f.apps, known: [...known.values()], stats: core.filter.judge.stats.month(), rules: f.rules, models: f.models, edit: f.edit, on_error: f.on_error, monthly_usd: f.monthly_usd,
-    spent_usd: core.filter.judge.spentUsd(), attached: core.filter.remote !== undefined, key, recent: core.filter.recent.slice(-20).reverse(),
+    enabled: f.enabled, apps: f.apps, known: [...known.values()], stats: core.filter.judge.stats.month(), rules: f.locked ? [] : f.rules,
+    locked: f.locked, count: { all: f.rules.length, on: f.rules.filter((r) => r.enabled !== false).length }, models: f.models, edit: f.edit, on_error: f.on_error, monthly_usd: f.monthly_usd,
+    spent_usd: core.filter.judge.spentUsd(), attached: core.filter.remote !== undefined, key, recent: f.locked ? [] : core.filter.recent.slice(-20).reverse(),
   };
 }
 
 /**
  * POST /api/filter {enabled?, apps?, rules?, models?, on_error?, monthly_usd?} or {switch: {name, enabled}} for one rule: writes
- * them into config.yaml; a bad value changes nothing.
+ * them into config.yaml; a bad value changes nothing. {locked: true} closes the padlock; only `unlock` (its own address,
+ * UNLOCK_PATH, which browser control refuses) opens it.
  */
-export function saveFilter(core: Core, body: unknown): string {
+export function unlockFilter(core: Core): string { return saveFilter(core, { locked: false }, true); }
+
+export function saveFilter(core: Core, body: unknown, unlock = false): string {
   const b = typeof body === "object" && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : {};
   if (core.filter.remote !== undefined) throw new FilterError(409, "This PC follows its hub's rules: change them on the hub's page. Nothing was changed.");
+  if (b.locked !== undefined && b.locked !== !unlock) throw new FilterError(400, "The lock is opened with its own button on the Filter page. Nothing was changed.");
+  if (core.config.get().filters.locked && (b.rules !== undefined || b.switch !== undefined)) throw new FilterError(409, "The rules are locked: open the lock first. Nothing was changed.");
   const one = b.switch as { name?: unknown; enabled?: unknown } | undefined;
   if (one !== undefined) {
     const rules = core.config.get().filters.rules;
     if (typeof one !== "object" || one === null || typeof one.enabled !== "boolean" || !rules.some((r) => r.name === one.name)) throw new FilterError(404, "There is no such rule (any more): reload the page. Nothing was changed.");
     b.rules = rules.map((r) => { if (r.name !== one.name) return r; const { enabled: _, ...rest } = r; return one.enabled === true ? rest : { ...rest, enabled: false }; });
   }
-  const keys = (["enabled", "apps", "rules", "models", "on_error", "monthly_usd"] as const).filter((k) => b[k] !== undefined);
+  const keys = (["enabled", "apps", "rules", "models", "on_error", "monthly_usd", "locked"] as const).filter((k) => b[k] !== undefined);
   if (keys.length === 0) throw new FilterError(400, 'Send {"rules": [...]}, {"enabled": true} or another setting of the filter.');
   const file = core.paths.config;
   let text = "";
@@ -105,6 +113,8 @@ const T = {
     modelHint: "Tried in this order: the next model is asked only when the one before fails or does not answer. A free one is no longer used once it costs money. The recommended ones were measured on Korean text; others may take out too much or too little.",
     stats: "This month's use", model: "Model", calls: "Calls", failed2: "Failed", avg: "Average time", questions: "Questions", usd: "Cost", noStats: "No model was asked this month.",
     pages: "Pages judged", removed: "Pieces taken out", added: "Time added per page", sec: "{s} s",
+    lock: "Lock", unlock: "Open the lock", lockedTitle: "The rules are locked", lockedText: "{m} rules, {n} on. The filter works as before; what the rules say and what they took out is hidden from this page and from the AI.", lockFirst: "Save or undo your changes before locking.",
+    lockHint: "Hides the rules on this page and from the AI", byAi: "An AI is using this tab, so the lock stays closed. Open it in another tab yourself.",
     keysOnly: "This page was opened from a link an assistant was given, so it cannot change the rules.", empty: "Rule {n}: write what to take out or not to press.", badsite: "Rule {n}: the site \"{s}\" is not an address such as example.com.", working: "Working...", failed: "Not done", unreachable: "no answer", saved: "Saved",
   },
   ko: {
@@ -125,6 +135,8 @@ const T = {
     modelHint: "번호 순서대로 씁니다. 앞 모델이 실패하거나 답하지 않을 때만 다음 모델에 묻습니다. 무료 모델은 유료로 바뀌면 자동으로 쓰지 않습니다. 추천 모델은 한국어 글로 정확도를 재 본 것이고, 다른 모델은 덜 지우거나 더 지울 수 있습니다.",
     stats: "이번 달 사용 통계", model: "모델", calls: "호출", failed2: "실패", avg: "평균 응답", questions: "질문 수", usd: "요금", noStats: "이번 달에 부른 모델이 없습니다.",
     pages: "판단한 페이지", removed: "지운 조각", added: "페이지당 추가 시간", sec: "{s}초",
+    lock: "잠그기", unlock: "잠금 열기", lockedTitle: "규칙이 잠겨 있습니다", lockedText: "규칙 {m}개 중 {n}개가 켜져 있고, 필터는 그대로 작동합니다. 규칙 내용과 지운 문장은 이 화면과 AI에게 보이지 않습니다.", lockFirst: "바꾼 내용을 저장하거나 되돌린 뒤에 잠가 주세요.",
+    lockHint: "이 화면과 AI에게 규칙 내용을 숨깁니다", byAi: "AI가 쓰고 있는 탭이라 잠금을 열지 않았습니다. 다른 탭에서 직접 열어 주세요.",
     keysOnly: "이 페이지는 어시스턴트에게 준 링크로 열려 규칙을 바꿀 수 없습니다.", empty: "{n}번째 규칙에 뺄 내용을 적어 주세요", badsite: "{n}번째 규칙의 사이트 \"{s}\"은(는) example.com 같은 주소가 아닙니다", working: "처리 중...", failed: "하지 못함", unreachable: "응답 없음", saved: "저장했습니다",
   },
 } as const;
@@ -143,9 +155,9 @@ const SCRIPT = `
     if (d.selectedOptions[0].disabled) d.value = act ? "ask" : "remove";
   };
   const count = () => {
-    none.hidden = list.children.length > 0;
-    const all = [...list.querySelectorAll("[name=on]")];
-    F.querySelector("#state").textContent = master.checked ? D.count.replace("{n}", all.filter((x) => x.checked).length).replace("{m}", all.length) : D.off;
+    if (none) none.hidden = list.children.length > 0;
+    const all = [...list.querySelectorAll("[name=on]")], n = data.locked || { on: all.filter((x) => x.checked).length, all: all.length };
+    F.querySelector("#state").textContent = master.checked ? D.count.replace("{n}", n.on).replace("{m}", n.all) : D.off;
   };
   // The bar at the bottom: what is not saved yet, or for a moment what just happened.
   let changed = false, timer;
@@ -157,13 +169,13 @@ const SCRIPT = `
   };
   const dirty = () => { changed = true; tell("", D.unsaved); };
   addEventListener("beforeunload", (e) => { if (changed) e.preventDefault(); });
-  const post = async (body, done) => {
+  const post = async (body, done, to = "/api/filter") => {
     tell(" mut", D.working);
     try {
-      const r = await fetch("/api/filter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const r = await fetch(to, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
-      if (r.ok && body.rules) changed = false;
-      if (r.ok) tell(" ok", done, true); else tell(" bad", D.failed + ": " + (j.error || ("HTTP " + r.status)));
+      if (r.ok && body.models) changed = false;
+      if (r.ok) tell(" ok", done, true); else tell(" bad", j.driven ? D.byai : D.failed + ": " + (j.error || ("HTTP " + r.status)));
       return r.ok;
     } catch (err) { tell(" bad", D.failed + ": " + D.unreachable); return false; }
   };
@@ -236,8 +248,17 @@ const SCRIPT = `
   };
   data.rules.forEach((r) => add({ ...r, saved: r.name }));
   count();
-  F.querySelector("[name=add]").addEventListener("click", () => { add({}).querySelector("[name=name]").focus(); dirty(); });
-  F.querySelector("[name=example]").addEventListener("change", (e) => { const x = data.examples[Number(e.target.value)]; e.target.value = ""; if (x) { add(x); dirty(); } });
+  const lock = F.querySelector("[name=lock]"), unlock = F.querySelector("[name=unlock]");
+  if (lock) lock.addEventListener("click", async () => {
+    if (changed) { tell(" bad", D.lockfirst); return; }
+    if (await post({ locked: true }, D.switched)) location.reload();
+  });
+  if (unlock) unlock.addEventListener("click", async () => {
+    if (changed) { tell(" bad", D.lockfirst); return; }
+    if (await post({}, D.switched, data.unlock)) location.reload();
+  });
+  if (!data.locked) F.querySelector("[name=add]").addEventListener("click", () => { add({}).querySelector("[name=name]").focus(); dirty(); });
+  if (!data.locked) F.querySelector("[name=example]").addEventListener("change", (e) => { const x = data.examples[Number(e.target.value)]; e.target.value = ""; if (x) { add(x); dirty(); } });
   F.querySelector("[name=revert]").addEventListener("click", () => { changed = false; location.reload(); });
   F.querySelector("[name=save]").addEventListener("click", async (e) => {
     const v = (row, n) => row.querySelector("[name=" + n + "]").value.trim();
@@ -257,7 +278,7 @@ const SCRIPT = `
     });
     const models = [...new Set(slots.map((s) => s.value).filter(Boolean))].map((id) => ({ id, ...(known.get(id).free_only ? { free_only: true } : {}) }));
     if (!models.length) wrong = wrong || D.pick;
-    const body = { rules, models, on_error: F.querySelector("[name=hide]").value, monthly_usd: Number(F.querySelector("[name=usd]").value) };
+    const body = { ...(data.locked ? {} : { rules }), models, on_error: F.querySelector("[name=hide]").value, monthly_usd: Number(F.querySelector("[name=usd]").value) };
     if (wrong) { tell(" bad", wrong); return; }
     e.target.disabled = true;
     // The server puts a name on one line: the switch needs it as it was stored.
@@ -266,6 +287,9 @@ const SCRIPT = `
   });
 }
 `;
+
+/** A padlock, in the text's colour. */
+const LOCK = '<svg class="lock" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>';
 
 /** JSON inside a script element: "<" cannot end it. */
 const inScript = (v: unknown): string => JSON.stringify(v).replace(/</g, "\\u003c");
@@ -296,26 +320,28 @@ export function filterPage(lang: Lang, v: FilterView, nonce: string, o: { pendin
     + `<div class="f"><b>${esc(t.apps)}</b><div class="chips apps"></div></div></div></details></div>`;
   const attrs = Object.entries({
     empty: t.empty, badsite: t.badsite, working: t.working, failed: t.failed, unreachable: t.unreachable, saved: t.saved, switched: t.switched, unsaved: t.unsaved, nomodel: t.noModel, free: t.free, per: t.per, percall: t.perCall,
-    others: t.others, all: t.all, noapp: t.noApp, except: t.except, only: t.only, standard: t.standard, pick: t.pick, count: t.count, off: t.masterOff, allsites: t.allSites,
+    others: t.others, all: t.all, noapp: t.noApp, except: t.except, only: t.only, standard: t.standard, pick: t.pick, count: t.count, lockfirst: t.lockFirst, byai: t.byAi, off: t.masterOff, allsites: t.allSites,
   }).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
   const when = (ms: number): string => new Date(ms).toLocaleString(lang === "ko" ? "ko-KR" : "en-US", { dateStyle: "short", timeStyle: "short" });
   const head = (title: string, more = ""): string => `<div class="head sect"><h2>${esc(title)}</h2>${more}</div>`;
-  const body = `<h1>${esc(t.title)}</h1>${nav(lang, "/filter", o.pending, o.hub ?? false)}<div id="cf"${attrs}><p class="mut">${esc(t.intro)}</p>`
+  const body = `<h1>${esc(t.title)}</h1>${nav(lang, "/filter", o.pending, o.hub ?? false)}<div id="cf"${attrs}><p class="sub">${esc(t.intro)}</p>`
     + (o.full === false ? `<p class="warn" role="alert">${esc(t.keysOnly)}</p>` : "")
     + (v.attached ? `<p class="warn">${esc(t.attached)}</p>` : !v.key ? `<p class="warn">${esc(t.noKey)}</p>` : "")
     + `<div class="card"><label class="line"><div><b>${esc(t.master)}</b><span class="hint" id="state"></span></div><input type="checkbox" class="sw" name="master"${v.enabled ? " checked" : ""}${off}></label>`
     + `<div class="line top" id="apps"><div class="f"><div><b>${esc(t.apps)}</b><span class="hint which"></span></div><div class="chips apps"></div></div></div></div>`
-    + head(t.rules, `<select name="example" aria-label="${esc(t.example)}"${off}><option value="">${esc(t.example)}</option>${EXAMPLES[lang].map((x, i) => option(String(i), x.name)).join("")}</select><button type="button" class="sec" name="add"${off}>+ ${esc(t.add)}</button>`)
-    + `<div id="rules"></div><p class="mut" id="none">${esc(t.none)}</p><p class="hint">${esc(t.privacy)}</p>`
+    + (v.locked
+      ? head(t.rules) + `<div id="rules"></div><div class="card locked">${LOCK}<div><b>${esc(t.lockedTitle)}</b><span class="hint">${esc(t.lockedText.replace("{m}", String(v.count.all)).replace("{n}", String(v.count.on)))}</span></div><button type="button" class="sec" name="unlock"${off}>${esc(t.unlock)}</button></div>`
+      : head(t.rules, `<select name="example" aria-label="${esc(t.example)}"${off}><option value="">${esc(t.example)}</option>${EXAMPLES[lang].map((x, i) => option(String(i), x.name)).join("")}</select><button type="button" class="sec" name="add"${off}>+ ${esc(t.add)}</button><button type="button" class="sec" name="lock" title="${esc(t.lockHint)}"${off}>${LOCK}${esc(t.lock)}</button>`)
+        + `<div id="rules"></div><p class="mut" id="none">${esc(t.none)}</p><p class="hint">${esc(t.privacy)}</p>`)
     + head(t.models)
-    + `<div class="card"><div class="two">${Array.from({ length: Math.max(4, v.models.length) }, (_, i) => `<label class="order"><i>${i + 1}</i><select name="model" aria-label="${esc(t.model)} ${i + 1}"${off}></select></label>`).join("")}</div><p class="hint" style="margin-top:.8rem">${esc(t.modelHint)}</p>`
+    + `<div class="card"><div class="models">${Array.from({ length: Math.max(4, v.models.length) }, (_, i) => `<label class="order"><i>${i + 1}</i><select name="model" aria-label="${esc(t.model)} ${i + 1}"${off}></select></label>`).join("")}</div><p class="hint" style="margin-top:.8rem">${esc(t.modelHint)}</p>`
     + `<label class="line" style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)"><div><b>${esc(t.limit)}</b><span class="hint">${esc(t.cost.replace("{c}", v.spent_usd.toFixed(3)))}</span></div><span class="money">$ <input name="usd" type="number" min="0" max="1000" step="0.5" value="${esc(String(v.monthly_usd))}"${off}></span></label>`
     + `<label class="line stack"><div><b>${esc(t.hide)}</b></div><select name="hide"${off}>${option("show", t.hideNo, undefined, v.on_error === "show")}${option("hide", t.hideYes, undefined, v.on_error === "hide")}</select></label></div>`
     + statsPart(t, v.stats)
-    + head(t.recent, `<span class="hint">${esc(t.recentHint)}</span>`)
+    + (v.locked ? "" : head(t.recent, `<span class="hint">${esc(t.recentHint)}</span>`)
     + (v.recent.length === 0 ? `<p class="mut">${esc(t.nothing)}</p>` : `<div class="card recent">${v.recent.map((r) => `<details><summary>${esc(when(r.at))} · ${esc(r.url.slice(0, 120))} <span class="badge">${r.removed.length}</span></summary><ul class="det">`
-      + r.removed.map((x) => `<li><b>${esc(x.rule)}</b> <span class="mut">${x.p !== undefined ? `${Math.round(x.p * 100)}%` : esc(t.with)}</span> ${esc(x.text.slice(0, 400))}</li>`).join("") + `</ul></details>`).join("")}</div>`)
+      + r.removed.map((x) => `<li><b>${esc(x.rule)}</b> <span class="mut">${x.p !== undefined ? `${Math.round(x.p * 100)}%` : esc(t.with)}</span> ${esc(x.text.slice(0, 400))}</li>`).join("") + `</ul></details>`).join("")}</div>`))
     + `<div class="bar" hidden><p class="st" role="status"></p><button type="button" class="sec" name="revert">${esc(t.revert)}</button><button type="button" name="save"${off}>${esc(t.save)}</button></div>`
-    + `</div><template id="rule">${row}</template><script type="application/json" id="cf-data" nonce="${esc(nonce)}">${inScript({ off: off !== "", apps: v.apps, known: v.known, rules: v.rules, examples: EXAMPLES[lang], models: v.models, standard: DEFAULT_CONFIG.filters.models })}</script>`;
+    + `</div><template id="rule">${row}</template><script type="application/json" id="cf-data" nonce="${esc(nonce)}">${inScript({ off: off !== "", ...(v.locked ? { locked: v.count, unlock: UNLOCK_PATH } : {}), apps: v.apps, known: v.known, rules: v.rules, examples: EXAMPLES[lang], models: v.models, standard: DEFAULT_CONFIG.filters.models })}</script>`;
   return layout(lang, t.title, body, nonce, SCRIPT);
 }

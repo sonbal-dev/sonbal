@@ -7,6 +7,7 @@ import { BRAND } from "../brand.js";
 import { SonbalError } from "./types.js";
 import type { SecretSource, Vault } from "./vault.js";
 import { isInternalNs } from "./vault.js";
+import { isRecord } from "./util.js";
 
 export const BACKUP_FORMAT = `${BRAND.cli}-key-backup`;
 /** A passphrase shorter than this is refused: the file may travel, and scrypt only slows guessing down. */
@@ -17,8 +18,6 @@ export const BACKUP_MAX_BYTES = 8 * 1024 * 1024;
 
 export interface BackupEntry { connector: string; profile: string; field: string; value: string; secret: boolean }
 export interface RestoreResult { added: number; replaced: number; kept: number; created_at: string }
-
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export function checkPassphrase(p: unknown): string {
   if (typeof p !== "string" || p.length < PASSPHRASE_MIN) {
@@ -61,7 +60,7 @@ export function openBackup(text: string, passphrase: string): { created_at: stri
   if (text.length > BACKUP_MAX_BYTES) throw new SonbalError("bad_request", "This file is too large to be a key backup.");
   let f: unknown;
   try { f = JSON.parse(text); } catch { throw new SonbalError("bad_request", "This file is not a key backup (not JSON)."); }
-  if (!isObj(f) || f.format !== BACKUP_FORMAT || f.v !== 1 || !isObj(f.kdf) || f.kdf.name !== "scrypt"
+  if (!isRecord(f) || f.format !== BACKUP_FORMAT || f.v !== 1 || !isRecord(f.kdf) || f.kdf.name !== "scrypt"
     || typeof f.kdf.salt !== "string" || typeof f.iv !== "string" || typeof f.tag !== "string" || typeof f.data !== "string") {
     throw new SonbalError("bad_request", `This file is not a ${BRAND.product} key backup.`);
   }
@@ -76,8 +75,8 @@ export function openBackup(text: string, passphrase: string): { created_at: stri
   } catch {
     throw new SonbalError("bad_request", "The backup did not open: the passphrase is wrong, or the file was changed.");
   }
-  if (!isObj(plain) || !Array.isArray(plain.entries)) throw new SonbalError("bad_request", "The backup opened but holds no key list.");
-  const entries = plain.entries.filter((e): e is BackupEntry => isObj(e)
+  if (!isRecord(plain) || !Array.isArray(plain.entries)) throw new SonbalError("bad_request", "The backup opened but holds no key list.");
+  const entries = plain.entries.filter((e): e is BackupEntry => isRecord(e)
     && typeof e.connector === "string" && typeof e.profile === "string" && typeof e.field === "string"
     && typeof e.value === "string" && typeof e.secret === "boolean" && !isInternalNs(e.connector));
   return { created_at: typeof plain.created_at === "string" ? plain.created_at : "", entries };

@@ -23,6 +23,7 @@ import { navigateTab, showsBotCheck } from "../../../web/control/navigate.js";
 import { enterSecret, refuseSiteOffDevice, resolveFresh, siteWhere } from "../../../web/control/secret-input.js";
 import { settled } from "../../../web/control/settled.js";
 import { chooseTarget, exactFirst, hiddenStep, parseFind, shownFrames } from "../../../web/control/find-target.js";
+import { withoutOverlays, withRows } from "../../../web/control/whose.js";
 import { alike, fieldsLine, missedText } from "../../../web/control/alike.js";
 import { emulate, type Device } from "../../../web/control/viewport.js";
 import { loadPlaywright } from "../../../web/browser/session.js";
@@ -37,13 +38,13 @@ import { quietRefusal } from "../../../web/control/quiet.js";
 import { quietOpen, runQuiet } from "../../../web/control/quiet-commands.js";
 import { answerDialog } from "./dialog.js";
 import { closeTab, listTabs, navigationResult, newTab, quietNavigationResult, useTab } from "./tabs.js";
+import { isRecord } from "../../../core/util.js";
 
 /** The fields of an engine output that hold its text, in the order they are looked for (snapshot, get text, get html, eval). */
 const TEXT_KEYS = ["snapshot", "text", "html", "result", "value"] as const;
 /** Fields of an output beside its text that a paged answer keeps only up to this size (JSON characters). */
 const DOC_REST_MAX = 2_000;
 const STATUS_STEP = "browser_tabs status shows the session's line and tabs.";
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** How long a clicked button may take to ask for a file. */
 const CHOOSER_MS = 1_500;
 /** The tabs where `frame <sel>` chose a frame for the engine's commands. */
@@ -227,10 +228,10 @@ class Runner {
           const typable = [...filled].length <= TYPED_MAX && !/[\n\r\t]/.test(filled);
           const now = await this.afterFill(cx, filled, typable, tab, ms);
           if (now?.suggests === true) await this.keys(cx, filled, tab, ms);
-          else if (now?.differs === true && isObj(ran.output) && typeof ran.output.filled === "string") {
+          else if (now?.differs === true && isRecord(ran.output) && typeof ran.output.filled === "string") {
             // The focused field may be another one (a date field takes no focus): the filled one itself is asked.
             const held = await this.engine(cx, ["get", "value", p.c.verb === "fill" ? p.c.argv[1]! : ran.output.filled], tab, ms).catch(() => undefined);
-            if (isObj(held) && typeof held.value === "string" && held.value !== filled) return { ...ran, output: { ...ran.output, value_now: held.value.slice(0, 200) } };
+            if (isRecord(held) && typeof held.value === "string" && held.value !== filled) return { ...ran, output: { ...ran.output, value_now: held.value.slice(0, 200) } };
           }
         }
         return ran;
@@ -371,14 +372,18 @@ class Runner {
       const named = /none match name "([^"]+)"/.exec(r.error ?? "")?.[1];
       const finding = parseFind(argv);
       const hidden = finding === undefined ? undefined : await hiddenStep(cx.ts, tab, finding, ALIKE_MS);
-      const steps = COVERED_BY_STYLE.test(r.error ?? "") ? [COVERED_STEP] : /is disabled, so the click/.test(r.error ?? "") ? [disabledStep(argv[1])] : options !== undefined ? [options] : hidden !== undefined ? [hidden] : want !== undefined ? [...(like !== undefined ? [like] : []), "snapshot -i lists the page's controls with their @refs."] : named !== undefined ? [`A control's name can differ from the text it shows: find text ${JSON.stringify(named)} click goes by the text.`, "snapshot -i lists the page's controls with their names."] : / is not visible, so the click/.test(r.error ?? "") ? ["What was found is hidden: it may be in a closed menu (hover or click what opens it), or not on the page yet (scroll until \"<text>\"). screenshot shows what is there."] : /^Element not found/.test(r.error ?? "") ? ["snapshot -i lists the page's controls with their @refs."] : lostAnswerSteps(r.error);
+      const steps = /^(?:Unknown|Stale) ref/.test(r.error ?? "") ? [REF_STEP] : COVERED_BY_STYLE.test(r.error ?? "") ? [COVERED_STEP] : /is disabled, so the click/.test(r.error ?? "") ? [disabledStep(argv[1])] : options !== undefined ? [options] : hidden !== undefined ? [hidden] : want !== undefined ? [...(like !== undefined ? [like] : []), "snapshot -i lists the page's controls with their @refs."] : named !== undefined ? [`A control's name can differ from the text it shows: find text ${JSON.stringify(named)} click goes by the text.`, "snapshot -i lists the page's controls with their names."] : / is not visible, so the click/.test(r.error ?? "") ? ["What was found is hidden: it may be in a closed menu (hover or click what opens it), or not on the page yet (scroll until \"<text>\"). screenshot shows what is there."] : /^Element not found/.test(r.error ?? "") ? ["snapshot -i lists the page's controls with their @refs."] : lostAnswerSteps(r.error);
       throw new SonbalError("upstream_error", r.error ?? "the command failed", steps ? { next_steps: steps } : {});
     }
     if (argv[0] === "frame") { if (argv[1] === "main") framesOf(cx.ts).delete(tab); else framesOf(cx.ts).add(tab); }
     if (NEW_PAGE_VERBS.has(argv[0]!)) framesOf(cx.ts).delete(tab);
     const out = r.data ?? {};
+    if (argv[0] === "snapshot" && isRecord(out) && typeof out.snapshot === "string") {
+      const page = withoutOverlays(out.snapshot);
+      return { ...out, snapshot: argv.some((x) => /^-\w*i|^--interactive$/.test(x)) ? await withRows(cx.ts, tab, page, ALIKE_MS) : page };
+    }
     // A recording or a PDF is named as it was asked for: where it is, is the workspace.
-    if ((argv[0] === "pdf" || argv[0] === "record") && isObj(out) && typeof out.path === "string" && !isAbsolute(out.path)) return { ...out, path: join(this.core.paths.workspace, out.path) };
+    if ((argv[0] === "pdf" || argv[0] === "record") && isRecord(out) && typeof out.path === "string" && !isAbsolute(out.path)) return { ...out, path: join(this.core.paths.workspace, out.path) };
     return out;
   }
 
@@ -406,7 +411,7 @@ class Runner {
   private async afterFill(cx: BrowserCallCtx, text: string, typable: boolean, tab: number, ms: number): Promise<{ suggests?: boolean; differs?: boolean } | undefined> {
     try {
       const r = await cx.ts.session.command(tab, "Runtime.evaluate", { expression: `${AFTER_FILL}(${JSON.stringify(text)}, ${typable})`, returnByValue: true }, { timeoutMs: Math.min(ms, FIND_CHOOSE_MS) }) as { result?: { value?: unknown } };
-      return isObj(r.result?.value) ? r.result.value : undefined;
+      return isRecord(r.result?.value) ? r.result.value : undefined;
     } catch { return undefined; }
   }
 
@@ -449,7 +454,7 @@ class Runner {
         try {
           for (const a of exactFirst(argv)) {
             const r = await run(a);
-            if (r.ok) return { output: { ...(isObj(r.data) ? r.data : { done: true }), in_frame: css } };
+            if (r.ok) return { output: { ...(isRecord(r.data) ? r.data : { done: true }), in_frame: css } };
             if (!NOT_SHOWN.test(r.error ?? "")) throw new SonbalError("upstream_error", `in the frame ${css}: ${r.error}`);
           }
         } finally { await run(["frame", "main"]); }
@@ -468,7 +473,7 @@ class Runner {
       if (t.otherwise === undefined || !(e instanceof SonbalError) || !NOT_FOUND.test(e.message)) throw e;
       return { output: await this.engine(cx, t.otherwise, tab, ms) };
     }
-    if (t.chosen !== undefined && isObj(output)) {
+    if (t.chosen !== undefined && isRecord(output)) {
       // A long path says nothing the name does not.
       const path = Object.keys(output).find((k) => /^(?:clicked|filled|hovered|checked)$/.test(k) && String((output as Record<string, unknown>)[k]).length > PATH_MAX);
       output = path !== undefined ? { ...output, [path]: t.chosen } : { ...output, found: t.chosen };
@@ -480,7 +485,7 @@ class Runner {
   private async optionsOf(cx: BrowserCallCtx, selector: string, tab: number, ms: number): Promise<string | undefined> {
     try {
       const r = await agentBrowserOf(cx.ts, this.core).run(["get", "html", selector], { timeoutMs: ms, tab, signal: this.x.running.signal });
-      const html = isObj(r.data) ? r.data.html : undefined;
+      const html = isRecord(r.data) ? r.data.html : undefined;
       if (!r.ok || typeof html !== "string") return undefined;
       const all = [...html.matchAll(/<option[^>]*>([^<]*)/g)].map((m) => decodeEntities(m[1]!).replace(/\s+/g, " ").trim()).filter((t) => t !== "");
       if (all.length === 0) return undefined;
@@ -542,6 +547,8 @@ function textOf(output: unknown): { text: string; key?: string; rest?: Record<st
   return { text: text as string, key, rest };
 }
 
+/** What stands around the output in an answer (ids, hints, the browser's name): with it, an output just under max_chars was cut as one string of escaped JSON. */
+const ANSWER_AROUND = 1000;
 /**
  * One command's answer: {cmd, output}; when that is longer than the call's max_chars and the output holds a text (a
  * snapshot, a page's text), the text is the answer's data, paged like a document (page.next_offset; the next part comes
@@ -556,7 +563,7 @@ function oneAnswer(x: BrowserCallCtx, line: string, ran: Ran, hints: string[]): 
   const all = [...hints, ...(ran.hints ?? [])];
   const limit = Math.min(x.t.view?.max_chars || DEFAULT_MAX_CHARS, HARD_MAX_CHARS);
   const t = textOf(ran.output);
-  if (t === undefined || JSON.stringify({ cmd: line, output: ran.output }).length <= limit) {
+  if (t === undefined || JSON.stringify({ cmd: line, output: ran.output }).length <= limit - ANSWER_AROUND) {
     return { data: { cmd: line, output: ran.output }, ...extras, ...(all.length > 0 ? { hints: all } : {}) };
   }
   const rest = { ...t.rest };
@@ -575,7 +582,7 @@ function oneAnswer(x: BrowserCallCtx, line: string, ran: Ran, hints: string[]): 
 
 /** A snapshot without its refs map: every ref, its role and name are in its text, and the map doubled the answer. */
 function lean(ran: Ran): Ran {
-  if (!isObj(ran.output) || typeof ran.output.snapshot !== "string" || !("refs" in ran.output)) return ran;
+  if (!isRecord(ran.output) || typeof ran.output.snapshot !== "string" || !("refs" in ran.output)) return ran;
   const { refs: _refs, removedRefs, ...rest } = ran.output;
   rest.snapshot = withoutRepeats(ran.output.snapshot);
   return { ...ran, output: { ...rest, ...(Array.isArray(removedRefs) && removedRefs.length > 0 ? { removedRefs } : {}) } };
@@ -615,6 +622,8 @@ const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"'
 const decodeEntities = (s: string): string => s.replace(/&(amp|lt|gt|quot|nbsp);/g, (_, e: string) => ENTITIES[e]!);
 /** Text up to this long is typed key by key. */
 const TYPED_MAX = 200;
+/** A @ref the page no longer has: it was drawn again, or a later snapshot counted anew. */
+const REF_STEP = "@refs come from the last snapshot -i, and go when the page draws that part again: run snapshot -i and use its new ref, or find by text or role (find text \"...\" click), which looks at the page as it is.";
 /** The text a `find ... fill <text>` puts in. */
 const filledBy = (argv: string[]): string | undefined => { const f = parseFind(argv); return f?.action === "fill" ? f.text : undefined; };
 const IN_CODE_EDITOR = `(function () {
@@ -657,10 +666,10 @@ async function runOne(x: BrowserCallCtx, runner: Runner, p: Planned, cx: Browser
   try {
     const ran = lean(await filtered(x, p, await runner.run(p, cx, ms)));
     const now = await leaving?.arrived({ deadline: cx.deadline, signal: cx.running.signal });
-    if (await chooser?.asked() !== undefined && isObj(ran.output)) {
+    if (await chooser?.asked() !== undefined && isRecord(ran.output)) {
       return { ...ran, output: { ...ran.output, file_window: "asked for, not opened" }, hints: [...(ran.hints ?? []), "The click asks for a file: give it with upload <the same button> <file> (the file window was kept off the user's screen)."] };
     }
-    if (now === undefined || !isObj(ran.output) || ran.output.url !== undefined) return ran;
+    if (now === undefined || !isRecord(ran.output) || ran.output.url !== undefined) return ran;
     const check = leaving!.newPage() && await showsBotCheck(x.ts.session, tab!, BOT_CHECK_MS);
     return { ...ran, output: { ...ran.output, now_at: now }, ...(check ? { hints: [...(ran.hints ?? []), "The page it led to is a bot check: Sonbal does not solve it. The user can pass it in the tab (browser_tabs show), or another source has the same."] } : {}) };
   } finally { leaving?.stop(); await chooser?.stop(); }

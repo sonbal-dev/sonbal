@@ -1,10 +1,9 @@
 // $ref for `sequence`: {"$ref": "<i>.<path>"} stands for a value of an earlier step's (unredacted) envelope.
 import { SonbalError, type Envelope } from "../../core/types.js";
+import { isRecord } from "../../core/util.js";
 
 const REF = /^(\d+)((?:\.[^.[\]]+|\[\d+\])*)$/;
 const SEGMENT = /\.([^.[\]]+)|\[(\d+)\]/g;
-
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
  * Replaces every object that is exactly {"$ref": string} in `args` (at any depth) with the value it points to.
@@ -13,7 +12,7 @@ const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "obje
  */
 export function resolveRefs(args: unknown, results: ReadonlyArray<Envelope | undefined>, at: number, onValue?: (value: unknown, ref: string) => void): unknown {
   if (Array.isArray(args)) return args.map((v) => resolveRefs(v, results, at, onValue));
-  if (!isPlain(args)) return args;
+  if (!isRecord(args)) return args;
   const keys = Object.keys(args);
   if (keys.length === 1 && keys[0] === "$ref" && typeof args.$ref === "string") {
     // A copy: the step gets no shared reference into an earlier answer.
@@ -37,7 +36,7 @@ function lookup(ref: string, results: ReadonlyArray<Envelope | undefined>, at: n
   if (cur === undefined) throw bad(`step ${i} has not run.`);
   for (const s of (m[2] ?? "").matchAll(SEGMENT)) {
     if (s[1] !== undefined) {
-      if (!isPlain(cur) || !Object.hasOwn(cur, s[1])) throw bad(`step ${i} has no "${s[1]}" at this point of the path.`);
+      if (!isRecord(cur) || !Object.hasOwn(cur, s[1])) throw bad(`step ${i} has no "${s[1]}" at this point of the path.`);
       cur = cur[s[1]];
     } else {
       const n = Number(s[2]);

@@ -32,10 +32,11 @@ tools:
     description: "Current TVL of every chain (name, tvl in USD, tokenSymbol, gecko_id)."
     request: { path: /v2/chains }
   - name: tvl
-    description: "Current TVL in USD of one protocol (a single number)."
+    description: "Current TVL in USD of one protocol, over all its chains (a single number). To find the largest, or one chain's: defillama_ranking."
     input:
       protocol: { type: string, required: true, description: "Protocol slug, e.g. aave, uniswap, lido" }
     request: { path: "/tvl/{{protocol|lower}}" }
+    result: { meta: { unit: USD } }
   - name: prices
     description: "Current prices of tokens (coins.price, symbol, timestamp, confidence)."
     input:

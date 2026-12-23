@@ -2,8 +2,9 @@
 // audit, redaction), so a failing item fails alone. The list of results is what the view options page over.
 import type { Envelope } from "../../core/types.js";
 import { stepCall, withMain, type ToolSpec, type Toolset } from "../toolset.js";
-import { fail, isPlain } from "./common.js";
-import { DEFAULT_MAX_CHARS, narrow, whereProblem } from "../../core/envelope.js";
+import { fail } from "./common.js";
+import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, numbersIn, rowsOf, tabled, whereProblem } from "../../core/envelope.js";
+import { isRecord } from "../../core/util.js";
 
 const VIEW_KEYS = ["offset", "fields", "where", "fmt", "max_chars", "save"];
 /** View options an item may carry: they narrow that item's own rows (its answer is not paged on its own). */
@@ -26,6 +27,13 @@ const READS_ONLY = "batch runs reads only; use send or the tool itself";
 const DROP = new Set(["ok", "data", "endpoint", "params", "retrieved_at", "elapsed_ms", "cached", "upstream", "effect", "http_status", "paging", "_images"]);
 const NO_IMAGES = "image blocks are returned only when read_url or read_image is called on its own, not inside batch";
 
+/** An item written as use("<tool>", {args}) is that tool's own item: judged and narrowed under its own name. */
+function named(c: unknown): unknown {
+  if (!isRecord(c) || c.tool !== "use" || !isRecord(c.args) || typeof c.args.tool !== "string" || (c.args.args !== undefined && !isRecord(c.args.args))) return c;
+  const { tool, args, ...beside } = c.args;
+  return { ...c, tool, args: { ...beside, ...(args as Record<string, unknown> | undefined) } };
+}
+
 export function batchTool(toolset: Toolset): ToolSpec {
   return {
     name: "batch",
@@ -37,7 +45,7 @@ export function batchTool(toolset: Toolset): ToolSpec {
       + "the results list is paged by whole items (offset, max_chars, fmt, save go next to calls, not inside a call; fields and where next to calls act on the results list); "
       + "a read_url item is cut to a part of its text: its own max_chars and offset in its args, else an equal share of the batch's max_chars, with its own page.next_offset; "
       + "each page reruns the calls (cheap for cached reads). all: true (and max_pages) go inside a call's args: that item fetches every page and carries pages. "
-      + "For large sets pass save (a .csv, .json or .ndjson file name) next to calls: the results list goes to the workspace and only a summary comes back.",
+      + "For large sets pass save (a .csv, .json or .ndjson file name) next to calls: the results list goes to the workspace and only a summary comes back; in a .csv the rows of all the calls are one table, each row beginning with the arguments that differ between the calls. An item of 30 rows or more has numbers: the sum, mean, lowest and highest of its columns.",
     input: {
       calls: {
         type: "array", required: true, items: { type: "object" },
@@ -48,19 +56,26 @@ export function batchTool(toolset: Toolset): ToolSpec {
     view: true,
     auditArgs: [],             // calls carry the inner tools' arguments; the inner calls are audited on their own
     async handler(a, t) {
-      const calls = a.calls as unknown[];
+      const calls = (a.calls as unknown[]).map(named);
       if (calls.length < 1 || calls.length > BATCH_MAX) {
         return fail(`batch takes 1 to ${BATCH_MAX} calls, got ${calls.length}.`, "bad_request", {
           next_steps: [`Split the calls into groups of at most ${BATCH_MAX}.`],
         });
       }
-      const documents = calls.filter((c) => isPlain(c) && typeof c.tool === "string" && DOCUMENT_TOOLS.has(c.tool)).length;
-      const share = Math.floor((t.view?.max_chars || DEFAULT_MAX_CHARS) / Math.max(1, documents));
-      const items = await Promise.all(calls.map(async (c, i) => {
-        const tool = isPlain(c) && typeof c.tool === "string" ? c.tool : undefined;
+      const documents = calls.filter((c) => isRecord(c) && typeof c.tool === "string" && DOCUMENT_TOOLS.has(c.tool)).length;
+      // The other items together count as one more document, so that a long page leaves room for them.
+      const share = Math.floor((t.view?.max_chars || DEFAULT_MAX_CHARS) / Math.max(1, documents + (documents > 0 && documents < calls.length ? 1 : 0)));
+      // As on its own, a provider's rows come as a table when shorter; a file and options that name row keys get the rows.
+      const v = t.view;
+      const tables = t.via === undefined && v?.fmt !== "json" && !v?.save && !v?.fields?.length && Object.keys(v?.where ?? {}).length === 0;
+      const whole = await Promise.all(calls.map(async (c, i) => {
+        const tool = isRecord(c) && typeof c.tool === "string" ? c.tool : undefined;
         if (tool === undefined) return stepItem(i, "", fail(`Call ${i} needs a "tool" name.`, "bad_request"));
-        const args = isPlain(c) ? c.args : undefined;
-        if (args !== undefined && !isPlain(args)) return stepItem(i, tool, fail(`Call ${i}: "args" must be an object.`, "bad_request"));
+        const all = isRecord(c) ? c.args : undefined;
+        // How long and in what form an item is shown is the whole batch's: a guess at it inside an item costs no answer.
+        const loose = isRecord(all) && !DOCUMENT_TOOLS.has(tool) ? ["max_chars", "fmt"].filter((k) => Object.hasOwn(all, k)) : [];
+        const args = loose.length > 0 ? Object.fromEntries(Object.entries(all as Record<string, unknown>).filter(([k]) => !loose.includes(k))) : all;
+        if (args !== undefined && !isRecord(args)) return stepItem(i, tool, fail(`Call ${i}: "args" must be an object.`, "bad_request"));
         // batch itself is read-only but would nest without a bound; every other tool is judged by its own read-only status.
         if (tool === "batch" || toolset.readOnlyOf(tool) === false) return stepItem(i, tool, fail(READS_ONLY, "bad_request"));
         if (tool === "secret_request") {
@@ -84,11 +99,16 @@ export function batchTool(toolset: Toolset): ToolSpec {
         const run = await toolset.run(tool, inner, { ...t, mode: "get", via: "batch", ...stepCall(t, `item ${i + 1}/${calls.length}: ${tool}`) });
         const env = document ? run : narrow(run, args?.fields as string[] | undefined, args?.where as Record<string, unknown> | undefined);
         if (typeof args?.save === "string" && args.save.trim() !== "") return stepItem(i, tool, await toolset.saveItem(env, args.save, t));
-        if (!document) return stepItem(i, tool, env);
+        const numbers = document || v?.save ? undefined : numbersIn(env);
+        if (!document) return { ...stepItem(i, tool, tables ? tabled(env) : env), ...(numbers !== undefined ? { numbers } : {}), ...(loose.length > 0 ? { batch_note: `${loose.join(", ")} not used here: it goes next to calls, for the whole batch` } : {}) };
         const own = (k: string): number | undefined => (typeof args?.[k] === "number" ? args[k] as number : undefined);
         return stepItem(i, tool, toolset.documentPart(env, { offset: own("offset") ?? 0, max_chars: own("max_chars") ?? share }));
       }));
+      const items = v?.save || v?.offset || v?.fields?.length || Object.keys(v?.where ?? {}).length > 0 ? whole
+        : fitItems(whole, Math.min(v?.max_chars || DEFAULT_MAX_CHARS, HARD_MAX_CHARS), (x, max) => toolset.itemPart(x, max));
       const ok = items.some((x) => x.ok);
+      const flat = ok && /\.csv$/i.test(v?.save?.trim() ?? "") ? oneTable(items, calls) : undefined;
+      if (flat !== undefined) return withMain({ ok, data: flat.rows, ...(flat.note !== undefined ? { note: flat.note } : {}) }, []);
       // The item list is the collection the view options page over, whatever its items hold.
       return withMain({
         ok,
@@ -97,6 +117,58 @@ export function batchTool(toolset: Toolset): ToolSpec {
       }, []);
     },
   };
+}
+
+/**
+ * The rows of every item under one heading, for a .csv: the list of items has each answer's rows in one cell, which is no
+ * table. A row starts with the arguments that tell the items apart (region, month, symbol). Undefined when an answer
+ * that worked has no rows; the items that failed are named in the note.
+ */
+function oneTable(items: Array<Record<string, unknown>>, calls: unknown[]): { rows: Record<string, unknown>[]; note?: string } | undefined {
+  const argsOf = (c: unknown): Record<string, unknown> => (isRecord(c) && isRecord(c.args) ? { ...(isRecord(c.args.params) ? c.args.params : {}), ...c.args } : {});
+  const args = calls.map(argsOf);
+  const keys = [...new Set(args.flatMap((a) => Object.keys(a)))].filter((k) => !ITEM_KEYS.includes(k)
+    && args.every((a) => a[k] === undefined || typeof a[k] !== "object") && new Set(args.map((a) => a[k])).size > 1);
+  const rows: Record<string, unknown>[] = [];
+  const failed: string[] = [];
+  for (const [n, item] of items.entries()) {
+    if (item.ok !== true) { failed.push(`call ${n} (${String(item.tool)}): ${String(item.error ?? "failed").slice(0, 200)}`); continue; }
+    const own = rowsOf({ ok: true, data: item.data } as Envelope);
+    if (own === undefined) return undefined;
+    const label = Object.fromEntries(keys.filter((k) => args[n]![k] !== undefined).map((k) => [k, args[n]![k]]));
+    for (const r of own) rows.push({ ...(keys.length > 0 ? label : { call: n }), ...r });
+  }
+  return { rows, ...(failed.length > 0 ? { note: `not in the file: ${failed.join("; ")}` } : {}) };
+}
+
+const ITEM_MIN = 2000;
+
+/**
+ * Items that do not fit together: the long ones are cut to an equal part of the room, so that every item is seen. The
+ * list was cut after the first long item before, and an answer that was there read as one that was not asked for.
+ */
+export function fitItems(items: Array<Record<string, unknown>>, max: number, cut: (item: Record<string, unknown>, max: number) => Record<string, unknown>): Array<Record<string, unknown>> {
+  const sizes = items.map((x) => JSON.stringify(x).length), room = Math.floor(max * 0.97) - 300;
+  if (sizes.reduce((a, b) => a + b, 0) <= room) return items;
+  // The equal part grows by what the short items (and the pages of read_url, cut already) leave.
+  let long = items.map((_, i) => i).filter((i) => items[i]!.data !== undefined && !(typeof items[i]!.data === "string" && items[i]!.page !== undefined)), part = 0;
+  for (;;) {
+    const rest = room - sizes.reduce((a, b, i) => a + (long.includes(i) ? 0 : b), 0);
+    part = Math.floor(rest / Math.max(1, long.length));
+    const next = long.filter((i) => sizes[i]! > part);
+    if (next.length === long.length || next.length === 0) break;
+    long = next;
+  }
+  if (part < ITEM_MIN) return items;   // too many long ones for one answer: paged by whole items, as before
+  return items.map((x, i) => {
+    if (!long.includes(i) || sizes[i]! <= part) return x;
+    const { page, truncated, ...rest } = cut(x, part - 200) as { page?: Record<string, unknown>; truncated?: Record<string, unknown> } & Record<string, unknown>;
+    const at = typeof page?.next_offset === "number" ? ` with offset: ${page.next_offset}` : "";
+    return {
+      ...rest, ...(page ? { page: { list_path: page.list_path, returned: page.returned, total: page.total, ...(page.numbers !== undefined ? { numbers: page.numbers } : {}) } } : {}), ...(truncated ? { truncated: { chars_returned: truncated.chars_returned, chars_total: truncated.chars_total } } : {}),
+      cut: `shortened so that every item of this batch is seen${page?.numbers !== undefined ? "; page.numbers has the sum, mean, lowest and highest of all its rows" : ""}. The rest: call ${String(x.tool)} on its own${at}, or batch with fields inside its args, or a larger max_chars`,
+    };
+  });
 }
 
 export function stepItem(i: number, tool: string, env: Envelope): Record<string, unknown> {

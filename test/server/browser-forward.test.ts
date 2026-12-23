@@ -194,6 +194,13 @@ describe("hubBrowserCall", () => {
     expect(local).not.toHaveBeenCalled();
   });
 
+  it("a call for a PC that is not connected says that nothing ran", async () => {
+    const s = await setup([node("a")], new SonbalError("unreachable", "the PC did not answer (last signal 20 s ago): it is not connected, so nothing was sent", { not_sent: true }));
+    const env = await hubBrowserCall(s.core, s.t, "browser_run", { code: "1" }, local);
+    expect(env).toMatchObject({ ok: false, cause: "node_unavailable", error: expect.stringContaining("nothing ran") });
+    expect(String(env.error)).not.toContain("may have run");
+  });
+
   it("an attached session no longer gets no_browser: it goes to its own PC", async () => {
     const info: SessionInfo = { id: "s2", client: "claude-code via pc-a", route: "attached", node: "a", capabilities: {} };
     const s = await setup([node("a"), node("b")], { ok: true, data: "fine" }, info);

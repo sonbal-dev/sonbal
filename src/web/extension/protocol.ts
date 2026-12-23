@@ -5,20 +5,20 @@ import { EXTENSION_PUBLIC_KEY, extensionIdOf } from "./key.js";
 import {
   ASSIST_KINDS, BROWSER_NAMES, DOWNLOAD_STATES, isNonce, USER_AGENT_MAX, type ExtEvent, isWorkNonce, isProof, proofInput, PUT_BACK_MAX, type Assist, type AssistNote, type BrowserName, type FileHeader, type Hello, type ProofRole, type Prove,
 } from "./wire.js";
+import { isRecord } from "../../core/util.js";
 
 export * from "./wire.js";
 
 /** The extension ids allowed as `chrome-extension://<id>` Origin: the repo key's (a store build's id joins later). */
 export const EXTENSION_IDS: readonly string[] = [extensionIdOf(EXTENSION_PUBLIC_KEY)];
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 
 /** The frame as an object, or undefined when it is not a JSON object. */
 export function parseFrame(text: string): Record<string, unknown> | undefined {
   try {
     const v: unknown = JSON.parse(text);
-    return isObj(v) ? v : undefined;
+    return isRecord(v) ? v : undefined;
   } catch { return undefined; }
 }
 
@@ -32,7 +32,7 @@ const BUILD = /^[0-9A-Za-z.+_-]{1,200}$/;
  * prove, once the daemon proved itself): one that does is an older extension's and is refused.
  */
 export function asHello(m: Record<string, unknown>): Hello | undefined {
-  if (m.op !== "hello" || !isNonce(m.nonce) || !isStr(m.build) || !BUILD.test(m.build) || !isObj(m.browser) || m.token !== undefined) return undefined;
+  if (m.op !== "hello" || !isNonce(m.nonce) || !isStr(m.build) || !BUILD.test(m.build) || !isRecord(m.browser) || m.token !== undefined) return undefined;
   const { name, version } = m.browser;
   if (!isStr(name) || !(BROWSER_NAMES as readonly string[]).includes(name) || !isStr(version) || !BROWSER_VERSION.test(version)) return undefined;
   const ua = m.userAgent;
@@ -65,7 +65,7 @@ export function proofMatches(proof: string, secret: string, role: ProofRole, ext
 
 /** The file header in a read result, or undefined when there is none or it is malformed. */
 export function asFileHeader(v: unknown): FileHeader | undefined {
-  if (!isObj(v) || !isStr(v.name) || !isStr(v.mime)) return undefined;
+  if (!isRecord(v) || !isStr(v.name) || !isStr(v.mime)) return undefined;
   const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
   if (!whole(v.size) || !whole(v.chunks)) return undefined;
   return { name: v.name, mime: v.mime, size: v.size, chunks: v.chunks };
@@ -100,10 +100,10 @@ const SESSION_ID = /^[0-9a-f]{12}$/;
 const DIALOG_TYPES: readonly unknown[] = ["alert", "confirm", "prompt", "beforeunload"];
 
 function isDialog(v: unknown): boolean {
-  return isObj(v) && DIALOG_TYPES.includes(v.type) && isStr(v.message) && isStr(v.frameUrl);
+  return isRecord(v) && DIALOG_TYPES.includes(v.type) && isStr(v.message) && isStr(v.frameUrl);
 }
 function isTab(v: unknown): boolean {
-  return isObj(v) && int(v.tabId) && int(v.windowId) && isStr(v.url) && isStr(v.title) && typeof v.muted === "boolean" && typeof v.active === "boolean" && typeof v.attachable === "boolean";
+  return isRecord(v) && int(v.tabId) && int(v.windowId) && isStr(v.url) && isStr(v.title) && typeof v.muted === "boolean" && typeof v.active === "boolean" && typeof v.attachable === "boolean";
 }
 
 /** The event in `m` (an `op: "ev"` frame), or undefined when its kind is unknown or a field has the wrong type. */

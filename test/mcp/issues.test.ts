@@ -91,6 +91,15 @@ describe("issueReport", () => {
       .toEqual([[["usage", 1], ["usage", 1]], [["sonbal", 1]], [["provider", 1]], [["setup", 1]], [["usage", 3]]]);
   });
 
+  it("a page command that found nothing to press is the caller's; a capture that never came is Sonbal's", () => {
+    const r = issueReport([
+      rec({ id: "p1", tool: "browser", result: { ok: false, cause: "upstream_error", error: "Element '@e10' is not visible" } }),
+      rec({ id: "p2", tool: "browser_shot", result: { ok: false, cause: "unreachable", error: "the capture did not finish within 15 s" } }),
+      rec({ id: "p3", tool: "get", connector: "kis", result: { ok: false, cause: "upstream_error", error: "HTTP 400 from kis" } }),
+    ], "a", "b");
+    expect(r.by_category).toEqual({ usage: 1, sonbal: 1, provider: 1, setup: 0 });
+  });
+
   it("a scoped token's refusal is the caller's, not Sonbal's", () => {
     const r = issueReport([rec({ id: "k1", tool: "get", connector: "kis", result: { ok: false, cause: "token_scope", error: "get on kis /uapi/x is not in this token's scope; nothing was sent" } })], "a", "b");
     expect(r.by_category).toEqual({ usage: 1, sonbal: 0, provider: 0, setup: 0 });

@@ -276,7 +276,7 @@ describe("browser_open in the user's own browser (extension connected)", () => {
     expect(r).toEqual({
       ok: true, data: { opened: "https://nid.naver.com/nidlogin.login#x", window: "your browser", browser: "Chrome 157" },
       note: OWN_BROWSER_NOTE("your Chrome"),
-      next_steps: ["When the user says they are done, read the page again with read_url (fresh: true)."],
+      next_steps: ["When the user says they are done, read the page again with read_url (fresh: true).", expect.stringMatching(/do not act on this tab.*browser_tabs/)],
     });
     expect(OWN_BROWSER_NOTE("your Chrome")).toBe("opened in a new tab of your Chrome; sign in or pass the check there. The sign-in stays in that browser, "
       + "which read_url reads with, so read the page again afterwards");

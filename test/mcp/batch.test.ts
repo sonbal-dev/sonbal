@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import type { FetchLike } from "../../src/core/types.js";
@@ -79,7 +80,7 @@ describe("batch", () => {
     let offset: number | undefined;
     let pages = 0;
     for (;;) {
-      const r = parse(await o.call("batch", { calls, max_chars: 2000, ...(offset !== undefined ? { offset } : {}) }));
+      const r = parse(await o.call("batch", { calls, fmt: "json", max_chars: 2000, ...(offset !== undefined ? { offset } : {}) }));
       pages++;
       expect(r.page.list_path).toBe("data");
       expect(r.data.length).toBeGreaterThan(0);
@@ -131,20 +132,58 @@ describe("batch", () => {
     expect(String(r.data[0].data.saved)).toMatch(/a\.csv$/);
     expect(String(r.data[1].data.saved)).toMatch(/b\.json$/);
     expect(r.data[1].data.head.length).toBeLessThanOrEqual(5);
-    expect(r.data[2].data).toEqual({ result: { list: rows } });
+    // the item kept in the answer has its rows as a table, as it would on its own; fmt: "json" keeps them as they are
+    expect(r.data[2]).toMatchObject({ data: { result: { list: { columns: ["sym", "px"], rows: rows.map((x) => [x.sym, x.px]) } } }, format: expect.stringContaining("table") });
+    const plain = parse(await o.call("batch", { calls: [{ tool: "get", args: { connector: "echo2", path: "/c" } }], fmt: "json" }));
+    expect(plain.data[0].data).toEqual({ result: { list: rows } });
   });
 
-  it("batch refuses paging options inside an item's args", async () => {
+  it("a batch saved as .csv is one table of all the calls' rows, each with what tells its call apart; long items have sums", async () => {
+    const rows = Array.from({ length: 40 }, (_, i) => ({ sym: `S${i}`, px: i }));
+    const fetch: FetchLike = async (u) => (String(u).includes("month=3") ? reply(500, { error: "down" }) : reply(200, { result: { list: rows } }));
+    const o = await tc({ fetch });
+    const calls = [1, 2, 3].map((month) => ({ tool: "get", args: { connector: "echo2", path: "/a", params: { month } } }));
+    const r = parse(await o.call("batch", { calls, save: "all.csv" }));
+    expect(r.data).toMatchObject({ rows: 80, columns: ["month", "sym", "px"] });
+    expect(JSON.stringify(r)).toContain("not in the file: call 2");
+    expect(readFileSync(String(r.data.saved), "utf8").replace(/^\uFEFF/, "").split(/\r?\n/).slice(0, 2)).toEqual(["month,sym,px", "1,S0,0"]);
+    const shown = parse(await o.call("batch", { calls: calls.slice(0, 2) }));
+    expect(shown.data[1].numbers).toMatchObject({ of: "all 40 rows", px: { count: 40, sum: 780, mean: 19.5 } });
+  });
+
+  it("max_chars inside an item's args is left out and said; an offset there is refused, since the first rows would pass for the asked ones", async () => {
     const o = await tc();
     const r = parse(await o.call("batch", { calls: [
-      { tool: "get", args: { connector: "echo2", path: "/x", fields: ["a"], max_chars: 2000 } },
-      { tool: "get", args: { connector: "echo2", path: "/ok" } },
+      { tool: "get", args: { connector: "echo2", path: "/x", offset: 5 } },
+      { tool: "get", args: { connector: "echo2", path: "/ok", max_chars: 2000 } },
     ] }));
     expect(r.data[0]).toMatchObject({ ok: false, cause: "bad_request" });
-    expect(r.data[0].error).toMatch(/max_chars.*whole batch/);
-    expect(r.data[0].error).toMatch(/^Call 0: max_chars in an item/);
-    expect(r.data[1].ok).toBe(true);
+    expect(r.data[0].error).toMatch(/^Call 0: offset in an item.*whole batch/);
+    expect(r.data[1]).toMatchObject({ ok: true, batch_note: expect.stringContaining("max_chars not used here") });
     expect(o.core.requests.map((q) => q.url.pathname)).toEqual(["/ok"]);
+  });
+
+  it("a long answer leaves room for the ones after it, and says what it left out and how to get it", async () => {
+    const rows = Array.from({ length: 400 }, (_, i) => ({ i, name: `row ${i}`, pad: "x".repeat(60) }));
+    const fetch: FetchLike = async (url) => reply(200, String(url).includes("/long") ? rows : { small: true });
+    const o = await tc({ fetch });
+    const get = (path: string) => ({ tool: "get", args: { connector: "echo2", path } });
+    const r = parse(await o.call("batch", { calls: [get("/a"), get("/long1"), get("/b"), get("/long2"), get("/c")], max_chars: 12_000 }));
+    expect(r.data).toHaveLength(5);
+    expect(r.page?.next_offset).toBeUndefined();
+    expect(r.data[4].data).toEqual({ small: true });
+    for (const i of [1, 3]) {
+      expect(r.data[i].page).toMatchObject({ total: 400 });
+      expect(r.data[i].page.returned).toBeGreaterThan(20);
+      expect(r.data[i].cut).toContain(`on its own with offset: ${r.data[i].page.returned}`);
+      expect(r.data[i].page.numbers).toMatchObject({ of: `all ${r.data[i].page.total} rows` });      // the sums of all of them, also those left out
+      expect(r.data[i].endpoint).toBeUndefined();
+    }
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(12_000);
+    // What fits is not touched, and too many long ones are still paged by whole items.
+    expect(parse(await o.call("batch", { calls: [get("/a"), get("/long1")], max_chars: 100_000 })).data[1].cut).toBeUndefined();
+    const many = parse(await o.call("batch", { calls: Array.from({ length: 10 }, (_, i) => get(`/long${i}`)), max_chars: 9000 }));
+    expect(many.page?.next_offset ?? many.truncated).toBeDefined();
   });
 
   it("batch refuses secret_request and records its items with via batch", async () => {
@@ -165,6 +204,26 @@ describe("batch", () => {
     const res = o.core.registry.add("all", ECHO2.replace("id: echo2", "id: all"));
     expect(res.ok).toBe(false);
     expect(JSON.stringify(res)).toMatch(/reserved/);
+  });
+
+  it("a cut item keeps the rows its fields picked, not a longer list beside them", async () => {
+    const quotes = Array.from({ length: 12 }, (_, i) => ({ sym: `S${i}`, name: "n".repeat(170), px: i }));
+    const criteria = Array.from({ length: 60 }, (_, i) => `criterion ${i} ${"y".repeat(40)}`);
+    const fetch: FetchLike = async () => reply(200, { result: { criteria, quotes } });
+    const o = await tc({ fetch });
+    const args = (path: string) => ({ connector: "echo2", path, fields: ["sym", "name"] });
+    const r = parse(await o.call("batch", { max_chars: 6000, calls: [{ tool: "get", args: args("/a") }, { tool: "get", args: args("/b") }] }));
+    expect(JSON.stringify(r.data[0].data)).toContain("S0");
+    expect(r.data[0].narrowed.list_path).toContain("quotes");
+  });
+
+  it("an item written as use(<read tool>) runs as that tool, narrowed by its own fields", async () => {
+    const o = await tc({ secrets: KEY });
+    const r = parse(await o.call("batch", { calls: [
+      { tool: "use", args: { tool: "echo_ping" } },
+      { tool: "use", args: { tool: "get", args: { connector: "echo", path: "/ok" } } },
+    ] }));
+    expect(r.data).toMatchObject([{ i: 0, tool: "echo_ping", ok: true }, { i: 1, tool: "get", ok: true }]);
   });
 
   it("batch refuses a write item without sending it", async () => {

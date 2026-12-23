@@ -34,4 +34,5 @@ tools:
       params: { date: "{{date}}", mrv: "{{mrv}}", per_page: "{{per_page}}" }
     result:
       rows: "1"
+      total: "0.total"
       fields: [country, countryiso3code, date, value, unit, obs_status]

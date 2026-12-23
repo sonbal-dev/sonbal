@@ -1,12 +1,14 @@
 // crypto_funding_compare: the current perpetual funding rate of one coin at Binance (USD-M), Bybit, OKX and Hyperliquid
 // in one call, each with its funding interval and two computed comparisons. The four venues are asked in parallel;
 // one that cannot be used or fails is a row of its own with its cause, never dropped and never replaced by another.
+import { OHLCV_INPUT, ohlcv } from "./ohlcv.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import { msStamp, num } from "../../src/core/annotate.js";
 import { stamp } from "../../src/core/time.js";
 import type { Envelope } from "../../src/core/types.js";
+import { asObject } from "../../src/connectors/helpers.js";
 
 type Venue = "binance" | "bybit" | "okx" | "hyperliquid";
 /** What a venue gives: its row without the computed part, or a failure. */
@@ -21,7 +23,6 @@ const INPUT: Record<string, InputField> = {
   base: { type: "string", default: "BTC", description: "Base coin, e.g. BTC or ETH. Compared as <base>USDT perpetuals (Binance, Bybit, OKX) and the <base> perp at Hyperliquid (USDC)." },
 };
 
-const asObject = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const round = (x: number, digits: number): number => Math.round(x * 10 ** digits) / 10 ** digits;
 const positive = (v: number | null): v is number => v !== null && v > 0;
@@ -158,6 +159,11 @@ export const crypto: ConnectorModule = {
     how: "crypto_funding_compare asks every member (binance, bybit, okx, hyperliquid) in parallel and returns one row per venue; a venue that fails or is not usable is a row with ok:false and cause.",
   },
   tools: {
+    ohlcv: {
+      description: "Price history (candles) of one coin over any span as plain rows {time, open, high, low, close, volume, quote_volume}, oldest first: Binance in USDT or Upbit in won. All pages are fetched. With save: \"<name>.csv\" the whole history goes to one file.",
+      input: OHLCV_INPUT,
+      handler: ohlcv,
+    },
     funding_compare: {
       description: "Current perpetual funding rates of <base>/USDT across Binance (USD-M), Bybit, OKX and Hyperliquid in one call: one row per venue with funding_rate per interval as the venue reports it, interval_hours, next_funding_time, mark_price, open_interest where given and semantics (what the venue's rate means). computed (by Sonbal, simple, no compounding): rate_8h_equiv and annualized_pct. A venue that fails or is not usable is a row with ok:false, cause and error; the others still answer.",
       input: INPUT,

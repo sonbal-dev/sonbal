@@ -464,6 +464,20 @@ describe("browser: the tool", () => {
     else expect(String(f.error)).not.toContain("export");
   });
 
+  it("browser_read and browser_shot with a url open it in a new tab first, also without a session", async () => {
+    for (const [tool, url] of [["browser_read", "http://127.0.0.1:9/a"], ["browser_shot", "http://127.0.0.1:9/b"]] as const) {
+      const before = backend.tabList.length;
+      await call({ url }, mcp(tool), tool);
+      expect(backend.sent.filter((x) => x.method === "Page.navigate").map((x) => (x.params as { url: string }).url), tool).toContain(url);
+      expect(backend.tabList.length, tool).toBe(before + 1);
+      await call({ url }, mcp(tool), tool);   // the same address again: the tab it is open in
+      expect(backend.tabList.length, tool).toBe(before + 1);
+      const both = await call({ url, tab: 1 }, mcp(tool), tool);
+      expect(both, tool).toMatchObject({ ok: false, cause: "bad_request" });
+      expect(String(both.error)).toMatch(/url or tab/);
+    }
+  });
+
   it("a timeout over the most is taken as the most, with a hint", async () => {
     await withTab();
     const r = await call({ cmd: "get title", timeout_ms: 320_000 });
@@ -609,6 +623,15 @@ describe("browser: the tool", () => {
     backend.answer("Page.captureScreenshot", () => { steps.push("capture"); return { data: png(1280, 900).toString("base64") }; });
     expect(await call({ cmd: "screenshot" })).toMatchObject({ ok: true });
     expect(steps).toEqual(["install", "look", "hide", "capture", "show"]);
+  });
+
+  it("a snapshot just under max_chars comes as text too, never as a cut string of escaped JSON", async () => {
+    await withTab();
+    const text = '- link "Item name" [ref=e1]\n'.repeat(110);
+    setScript({ snapshot: [OK({ origin: "https://work.example/", refs: {}, snapshot: text })] });
+    const r = await call({ cmd: "snapshot -i", max_chars: 3800 });
+    expect(r.truncated).toBeUndefined();
+    expect(text.startsWith((r.data as string).slice(0, 500))).toBe(true);
   });
 
   it("a 100,000-char snapshot is paged with next_offset, and the next part comes from call_result", async () => {

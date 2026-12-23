@@ -60,6 +60,8 @@ export interface ConvertOptions {
   frames?: HtmlFrame[];
   /** HTML only: it is a browser snapshot whose hidden-element marks are honoured (HtmlOptions.hiddenMarks). */
   hiddenMarks?: boolean;
+  /** HTML only, with hiddenMarks: a form's steps not shown now are left out (HtmlOptions.asShown). */
+  asShown?: boolean;
   /**
    * XLSX only: read the first sheet whose name contains this text (spaces ignored) in full, as rows (Converted.sheet),
    * instead of Markdown. For connector code that needs every row; it runs in the worker like any conversion.
@@ -83,6 +85,9 @@ export const CONVERT_TIMEOUT_ADVICE = 'Try again later; if it runs out of time a
 export const CONVERT_BUSY_ADVICE = "Try again in a minute: other documents were being converted (two at a time).";
 
 const HTML_MS = 20_000;
+/** More time for each megabyte past the second: a page of 10 MB is long, not stuck. */
+const HTML_MS_PER_MB = 3_000;
+export const htmlTime = (bytes: number): number => HTML_MS + Math.max(0, Math.ceil(bytes / 1e6) - 2) * HTML_MS_PER_MB;
 const DOCUMENT_MS = 60_000;
 const IDLE_MS = 300_000;
 const QUEUE_MS = 60_000;
@@ -237,7 +242,7 @@ export async function convert(format: WebFormat, bytes: Uint8Array, o: ConvertOp
   // HWP 5 needs the core (its converter is an optional module, run in a sandboxed process): read_url converts it with
   // convert/hwp5.ts, never through the worker.
   if (format === "hwp") throw new SonbalError("bad_request", "HWP 5 files are converted by read_url's HWP converter module, not by the document worker");
-  const ms = format === "html" ? (limits.htmlMs ?? HTML_MS) : (limits.documentMs ?? DOCUMENT_MS);
+  const ms = format === "html" ? (limits.htmlMs ?? htmlTime(bytes.length)) : (limits.documentMs ?? DOCUMENT_MS);
   let file = limits.workerFile;
   if (!file && !limits.inThread) {
     const found = bundledWorker();

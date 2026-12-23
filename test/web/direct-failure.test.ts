@@ -167,6 +167,14 @@ describe("errorText", () => {
     expect(errorText(raw(500, HTML, "<html><body><script>var b = 1;</script><h1>Server error</h1></body></html>"))).toBe("Server error");
   });
 
+  it("says what the page says, not its menu or the code of a picture the head cut (Apple's 404)", () => {
+    const menu = `<nav><a href="/store">Store</a><svg><path d="m1 1"/></svg></nav>`;
+    expect(errorText(raw(404, HTML, `<html><head><title>Page Not Found - Shop</title></head><body>${menu}<main><h1>The page can't be found.</h1></main><footer>Company</footer></body></html>`)))
+      .toBe("Page Not Found - Shop The page can't be found.");
+    expect(errorText(raw(404, HTML, `<html><head><title>Page Not Found</title></head><body><p>Gone</p><svg><path d="${"m1 1".repeat(9_000)}"/></svg></body></html>`))).toBe("Page Not Found Gone");
+    expect(errorText(raw(404, HTML, `<html><body><header><h1>Not here</h1></header></body></html>`))).toBe("Not here");
+  });
+
   it("a custom element whose name starts like one of those (<template-card>, <style-x>, <script-loader>) keeps its text and what follows", () => {
     expect(errorText(raw(500, HTML, "<html><body><template-card><h1>Server error</h1></template-card><p>Try later</p></body></html>"))).toBe("Server error Try later");
     expect(errorText(raw(500, HTML, "<html><body><style-x>Down for maintenance</style-x></body></html>"))).toBe("Down for maintenance");

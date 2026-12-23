@@ -4,7 +4,7 @@ kind: http
 title: U.S. Treasury Fiscal Data
 category: macro
 docs: https://fiscaldata.treasury.gov/api-documentation/
-notes: "No key. Paths start with /services/api/fiscal_service: /v1/accounting/od/auctions_query?sort=-auction_date&page[size]=20 (auction results: high yield, bid-to-cover...); /v2/accounting/od/debt_to_penny; /v1/accounting/od/avg_interest_rates; /v1/accounting/dts/operating_cash_balance (TGA). filter=field:op:value (ops eq, lt, lte, gt, gte, in), fields=a,b, sort=-field, page[size], page[number]; answers carry meta.total-pages and links."
+notes: "No key. Paths start with /services/api/fiscal_service: /v1/accounting/od/auctions_query?sort=-auction_date&page[size]=20 (auction results: high yield, bid-to-cover...); /v2/accounting/od/debt_to_penny; /v2/accounting/od/avg_interest_rates; /v1/accounting/dts/operating_cash_balance (TGA). filter=field:op:value (ops eq, lt, lte, gt, gte, in), fields=a,b, sort=-field, page[size], page[number]; answers carry meta.total-pages and links."
 
 hosts:
   default: https://api.fiscaldata.treasury.gov
@@ -18,15 +18,15 @@ health: { path: /services/api/fiscal_service/v2/accounting/od/debt_to_penny, par
 
 tools:
   - name: dataset
-    description: "Rows of one Fiscal Data endpoint (rows of data; meta and links say how many pages there are)."
+    description: "Rows of one Fiscal Data endpoint, oldest first unless sort is given: pass sort: -record_date for the latest (rows of data; meta and links say how many pages there are)."
     input:
       endpoint: { type: string, required: true, description: "Endpoint after /services/api/fiscal_service, e.g. v2/accounting/od/debt_to_penny, v1/accounting/od/auctions_query, v1/accounting/dts/operating_cash_balance" }
       filter: { type: string, description: "e.g. record_date:gte:2026-01-01" }
-      columns: { type: string, description: "Columns to return (the API's fields parameter), comma-separated" }
-      sort: { type: string, description: "e.g. -record_date (newest first)" }
+      columns: { type: string, description: "Columns to return (the API's fields parameter), comma-separated; the column of sort must be among them, or the API answers 404" }
+      sort: { type: string, description: "Column to order by, - for descending, e.g. -record_date (newest first)" }
       page_size: { type: integer, default: 100 }
       page: { type: integer, description: "page[number], from 1" }
     request:
       path: "/services/api/fiscal_service/{{endpoint|path}}"
       params: { filter: "{{filter}}", fields: "{{columns}}", sort: "{{sort}}", "page[size]": "{{page_size}}", "page[number]": "{{page}}" }
-    result: { rows: data }
+    result: { rows: data, total: meta.total-count, meta: { order: "as sort says; without sort, oldest first" } }

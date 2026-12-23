@@ -119,6 +119,15 @@ describe("server mode", () => {
     for (const s of hubs.splice(0)) { s.closeAllConnections(); await new Promise<void>((r) => s.close(() => r())); }
   });
 
+  it("serves the tab's icon without a sign-in, and the pages point to it", async () => {
+    const h = await hub(false);
+    for (const [path, type] of [["/favicon.ico", "image/x-icon"], ["/favicon.svg", "image/svg+xml"], ["/apple-touch-icon.png", "image/png"]] as const) {
+      const r = await h.req("GET", path);
+      expect(r.status).toBe(200); expect(r.headers["content-type"]).toBe(type); expect(r.body.length).toBeGreaterThan(300);
+    }
+    expect((await h.req("GET", "/login")).body + (await h.req("GET", "/setup")).body).toMatch(/href="\/favicon\.svg\?v=[0-9a-f]{8}"/);
+    expect((await h.req("GET", "/favicon.svg?v=12345678")).status).toBe(200);
+  });
   it("in server mode the admin page accepts the public host and listed LAN hosts, links use the public base", async () => {
     const h = await hub(false);
     const ok = await h.req("GET", "/health");

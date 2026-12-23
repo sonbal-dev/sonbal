@@ -114,7 +114,7 @@ describe("read_url", () => {
     expect(rec!.note).toContain(`"url":"${base}/article"`);
     const listed = (await c.client.listTools()).tools.find((t) => t.name === "read_url")!;
     expect(Object.keys(listed.inputSchema.properties!).sort()).toEqual(
-      ["fresh", "images", "links", "max_chars", "max_images", "mode", "offset", "render", "save", "save_original", "url", "via"].sort(),
+      ["fresh", "images", "links", "max_chars", "max_images", "mode", "offset", "render", "save", "save_original", "table", "url", "via"].sort(),
     );
     expect(listed.annotations?.readOnlyHint).toBe(true);
   });
@@ -332,9 +332,9 @@ describe("read_url", () => {
     expect(own.data[0].page.offset).toBe(5000);
     expect(own.data[0].data.length).toBeLessThan(4000);
     expect(LONG.slice(5000).startsWith(own.data[0].data)).toBe(true);
-    // Other tools still take view options next to calls only.
-    const refused = parse(await c.call("batch", { calls: [{ tool: "status", args: { max_chars: 4000 } }] }));
-    expect(refused.data[0]).toMatchObject({ ok: false, cause: "bad_request" });
+    // For other tools the length is the whole batch's: said, not refused.
+    const other = parse(await c.call("batch", { calls: [{ tool: "status", args: { max_chars: 4000 } }] }));
+    expect(other.data[0]).toMatchObject({ ok: true, batch_note: expect.stringContaining("next to calls") });
   });
 });
 
@@ -373,7 +373,7 @@ describe("help and instructions", () => {
   it("the instructions say to use read_url rather than curl, and to read one page of a site at a time (ruling R4)", async () => {
     const { HELP_TOPICS } = await import("../../src/mcp/help.js");
     const { INSTRUCTIONS } = await import("../../src/mcp/instructions.js");
-    expect(INSTRUCTIONS).toContain("not curl or another HTTP client, for pages, files and JSON endpoints");
+    expect(INSTRUCTIONS).toContain("not curl or another HTTP client, for pages, files and JSON");
     expect(INSTRUCTIONS).toContain("it paces each site and stops hitting one that blocked this network");
     expect(INSTRUCTIONS).toContain("One page of a site at a time.");
     expect(HELP_TOPICS.web).toContain("one request at a time per site");

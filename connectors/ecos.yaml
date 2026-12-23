@@ -4,6 +4,7 @@ kind: http
 title: "Bank of Korea ECOS (한국은행 경제통계시스템)"
 category: macro
 docs: https://ecos.bok.or.kr/api/#/DevGuide/DevSpecification
+without_key: "read_url(\"https://www.bok.or.kr/portal/singl/baseRate/list.do?dataSeCd=01&menuNo=200643\") has every change of the Bank of Korea base rate with its date. imf_data({dataflow: \"CPI\", key: \"KOR.CPI._T.YOY_PCH_PA_PT.M\"}) gives Korea's consumer prices, change on a year in percent, by month. Other series: read_url on www.bok.or.kr, or dbnomics (its Korean copies may have stopped)."
 notes: "The key is a path segment: write {key} where it goes and it is filled in, e.g. /api/StatisticSearch/{key}/json/kr/1/100/722Y001/D/20260101/20261116/0101000 (service/{key}/format/lang/start row/end row/stat code/cycle/start/end/item codes). Cycles: A year (2026), S half (2026S1), Q quarter (2026Q1), M month (202601), SM half month (202601S1), D day (20260101). Other services: /api/StatisticTableList/{key}/json/kr/1/100/ (tables), /api/StatisticItemList/{key}/json/kr/1/100/<stat code> (items and cycles), /api/KeyStatisticList/{key}/json/kr/1/100 (100 key indicators). A RESULT block (e.g. INFO-200 no data, ERROR-602 too many calls) is reported as an error."
 
 hosts:
@@ -25,6 +26,7 @@ limits:
   enforce: "250/3min"
   documented: "Official Q&A (2026-11-16): ≥300 calls within 3 minutes → blocked for 30 minutes (ERROR-602); no public daily cap. ecos.bok.or.kr Q&A 0000031433 (checked 2026-11-17)"
 errors:
+  - { when: { eq: { RESULT.CODE: "INFO-200" } }, no_data: true, message: "ECOS {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
   - { when: { exists: RESULT }, message: "ECOS {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
 health: { path: "/api/StatisticTableList/{key}/json/kr/1/1/" }
 
@@ -32,16 +34,17 @@ tools:
   - name: series
     description: "Observations of one ECOS statistic (rows: STAT_NAME, ITEM_NAME1-2, UNIT_NAME, TIME, DATA_VALUE). Find codes with ecos_items or the StatisticTableList service."
     input:
-      stat_code: { type: string, required: true, description: "Statistic table code, e.g. 722Y001 (base rate), 901Y009 (consumer price index)" }
+      stat_code: { type: string, required: true, description: "Statistic table code. Usual ones as stat_code, cycle, items (no search is needed): 기준금리 722Y001 D 0101000; 원/달러 매매기준율 731Y001 D 0000001, 원/100엔 731Y001 D 0000002; 원/달러 종가(15:30) 731Y003 D 0000003; 원/달러 월평균 731Y004 M 0000001/0000100; 국고채 3년 817Y002 D 010200000, 10년 817Y002 D 010210000; CD 91일 817Y002 D 010502000; 소비자물가지수 901Y009 M 0; 생산자물가지수 404Y014 M *AA; GDP 성장률(전기비) 200Y102 Q 10111, 전년동기비 200Y102 Q 10211; 외환보유액(천달러) 732Y001 M 99; 가계신용(십억원) 151Y001 Q 1000000; 경상수지(계절조정, 백만달러) 301Y017 M SA000; 소비자심리지수 511Y002 M FME/99988; M2(십억원) 161Y006 M BBHA00; 주택담보대출 금리(은행 평균, 새로 받는 대출) 121Y006 M BECBLA0302; 정기예금 금리(은행 평균, 새로 드는 예금) 121Y002 M BEABAA211, 1년 만기 BEABAA2118, 정기적금 BEABAA212 (121Y013 is the rate on all old deposits, not what one gets now)" }
       cycle: { type: string, required: true, enum: [A, S, Q, M, SM, D], description: "A year, S half, Q quarter, M month, SM half month, D day" }
-      start: { type: string, required: true, description: "In the cycle's format: 2026, 2026S1, 2026Q1, 202601, 202601S1, 20260101" }
+      start: { type: string, required: true, description: "In the cycle's format: 2026, 2026S1, 2026Q1, 202601, 202601S1, 20260101. The newest figure comes late (daily up to a week, monthly up to two months, quarterly up to four): for the latest value start well before that and take the last row" }
       end: { type: string, required: true, description: "Same format as start" }
-      items: { type: string, required: true, description: "Item codes in order (ITEM_CODE1[/ITEM_CODE2...]), e.g. 0101000 for the base rate in 722Y001" }
+      items: { type: string, required: true, description: "One item: its code, e.g. 0101000 for the base rate in 722Y001; / joins the levels of one item (ITEM_CODE1/ITEM_CODE2), not two items. For two items (3-year and 10-year yields) make two calls" }
       rows: { type: integer, default: 10000, description: "Maximum rows (the end row number)" }
     request:
       path: "/api/StatisticSearch/{key}/json/kr/1/{{rows}}/{{stat_code}}/{{cycle}}/{{start}}/{{end}}/{{items|path}}"
     result:
       rows: StatisticSearch.row
+      total: StatisticSearch.list_total_count
       fields: [STAT_CODE, STAT_NAME, ITEM_CODE1, ITEM_NAME1, ITEM_CODE2, ITEM_NAME2, UNIT_NAME, TIME, DATA_VALUE]
   - name: items
     description: "Items of one ECOS statistic table with their cycles and available periods (rows: ITEM_CODE, ITEM_NAME, CYCLE, START_TIME, END_TIME, DATA_CNT, UNIT_NAME)."
@@ -51,3 +54,4 @@ tools:
       path: "/api/StatisticItemList/{key}/json/kr/1/1000/{{stat_code}}"
     result:
       rows: StatisticItemList.row
+      total: StatisticItemList.list_total_count

@@ -20,3 +20,14 @@ describe("time", () => {
     expect(() => stamp(0, systemTimeZone())).not.toThrow();
   });
 });
+
+describe("timeOrSpan", () => {
+  it("reads a date or a span back from now, and nothing else", async () => {
+    const { timeOrSpan } = await import("../../src/core/time.js");
+    const now = Date.UTC(2026, 11, 23);
+    expect(timeOrSpan("2d", now)).toBe(Date.UTC(2026, 11, 21));
+    expect(timeOrSpan("30m", now)).toBe(now - 1_800_000);
+    expect(timeOrSpan("2026-12-20T00:00:00Z", now)).toBe(Date.UTC(2026, 11, 20));
+    for (const bad of ["soon", "2w", "99999999999d"]) expect(timeOrSpan(bad, now)).toBeUndefined();
+  });
+});

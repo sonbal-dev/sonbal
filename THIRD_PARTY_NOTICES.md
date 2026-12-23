@@ -27,7 +27,7 @@ labels only (function ids, paths, names, request field names).
 | connectors/alphavantage.apis.json | www.alphavantage.co API documentation | identifiers and short labels only |
 | connectors/massive.apis.json | massive.com REST API reference pages | identifiers and short labels only |
 | connectors/krx.apis.json | openapi.krx.co.kr service list and API pages | identifiers and short labels only |
-| connectors/opendart.apis.json | opendart.fss.or.kr development guide pages | identifiers and short labels only |
+| connectors/opendart/apis.json | opendart.fss.or.kr development guide pages | identifiers and short labels only |
 | connectors/cmc.apis.json | coinmarketcap.com API documentation OpenAPI file (api/documentation/openapi.json) | identifiers and short labels only |
 | map/apis-guru.json (`scripts/build-map.py`) | api.apis.guru/v2/list.json, the APIs.guru OpenAPI Directory (github.com/APIs-guru/openapi-directory): API names, first sentence of descriptions, categories and spec addresses | CC0 1.0 |
 | connectors/tiingo.apis.json | www.tiingo.com API documentation (the documentation pages' text) | identifiers and short labels only |

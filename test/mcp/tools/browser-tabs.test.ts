@@ -128,6 +128,22 @@ describe("browser_tabs in the session's line", () => {
     expect(tools.get(KEY)!.current()).toBe(d.tab);
   });
 
+  it("a title that fits the user's filter is in no answer: the opened tab's, a list's, a dialog's words", async () => {
+    vi.spyOn(core.filter, "textRules").mockReturnValue([{ name: "r", text: "x", do: "remove" }] as never);
+    vi.spyOn(core.filter, "pieces").mockImplementation(async (i) => ({ cuts: i.texts.map((t) => (/Work|User page|secret topic/.test(t) ? [{ start: 0, end: t.length, rule: "r" }] : [])) }));
+    const r = await call({ action: "new", url: "https://work.example/page" });
+    expect(r.ok).toBe(true);
+    expect(dataOf(r)).not.toHaveProperty("title");
+    const list = await call({ action: "list", all: true });
+    expect(dataOf(list).tabs.length).toBeGreaterThan(1);
+    expect(JSON.stringify(list)).not.toMatch(/Work|User page/);
+    backend.emit({ kind: "cdp", tabId: dataOf(r).tab, method: "Page.javascriptDialogOpening", params: { type: "alert", message: "secret topic of the day", url: "https://work.example/", hasBrowserHandler: false, defaultPrompt: "" } });
+    await new Promise((d) => setTimeout(d, 50));
+    const events = await call({ action: "events" });
+    expect(JSON.stringify(events)).toContain("alert");
+    expect(JSON.stringify(events)).not.toContain("secret topic");
+  });
+
   it("new on an address that is a file: the tab's download, moved into the file folder, is the answer (7.5, 6.9)", async () => {
     const dir = tmpDir("downloads-");
     backend.answer("Page.navigate", (tabId, _sid, params) => {
@@ -209,6 +225,7 @@ describe("browser_tabs in the session's line", () => {
     expect((await call({ action: "new", url: "https://work.example/" })).ok).toBe(true);
     const r = await call({ action: "take", tab: 5 });
     expect(r).toMatchObject({ ok: true, data: { tab: 5, how: "taken", current: true } });
+    expect(r.note).toContain("the user's own");
     expect(tools.get(KEY)!.session.owns(5)).toBe(true);
     expect(tools.get(KEY)!.current()).toBe(5);
     const other = await tools.open({ client: "local|claude-code", name: "other" });
@@ -219,6 +236,7 @@ describe("browser_tabs in the session's line", () => {
     expect(other.session.owns(mine.tabId)).toBe(true);
     const forced = await call({ action: "take", tab: mine.tabId, force: true });
     expect(forced.ok).toBe(true);
+    expect(forced.note).toContain("another Sonbal session opened this tab");
     expect(tools.get(KEY)!.session.owns(mine.tabId)).toBe(true);
     expect(other.session.owns(mine.tabId)).toBe(false);
   });
@@ -372,6 +390,8 @@ describe("browser_tabs without a session", () => {
       expect(r, action).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("no browser session") });
       expect(r.next_steps, action).toEqual([expect.stringContaining("browser_tabs new <url>")]);
     }
+    // Without a tab close means the current one, and there is none.
+    expect(await call({ action: "close" })).toMatchObject({ ok: true, data: { closed: false }, note: expect.stringContaining("no browser session") });
     // What release asks for is so already.
     expect(await call({ action: "release", tab: 5 })).toMatchObject({ ok: true, data: { released: [] } });
     expect(tools.get(KEY)).toBeUndefined();
@@ -396,7 +416,7 @@ describe("browser_tabs without a session", () => {
     const { ts, tab } = await withTab();
     expect(await call({ action: "close" })).toMatchObject({ ok: true, data: { tab } });
     await ts.session.take(5); ts.use(5);
-    expect(await call({ action: "close" })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("needs a tab") });
+    expect(await call({ action: "close" })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("the current one (5) was taken"), next_steps: [expect.stringContaining("tab 5 closes it")] });
     expect(ts.session.owns(5)).toBe(true);
   });
 

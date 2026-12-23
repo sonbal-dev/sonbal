@@ -7,6 +7,7 @@
 // enabled). A request nobody takes is continued, so no request is ever left paused.
 //
 // Child sessions (OOPIF, workers) have a Fetch domain of their own that Sonbal never uses: they are not touched here.
+import { errorText } from "../../core/util.js";
 
 /** A Fetch.enable pattern as CDP has it. */
 export interface FetchPattern {
@@ -51,7 +52,6 @@ const ANSWERS: ReadonlySet<string> = new Set(["Fetch.continueRequest", "Fetch.fa
 
 type Params = Record<string, unknown>;
 const isObj = (v: unknown): v is Params => typeof v === "object" && v !== null && !Array.isArray(v);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** A pattern with its defaults written out (so equal patterns compare equal). */
 function normalize(p: FetchPattern): FetchPattern {

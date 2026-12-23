@@ -460,10 +460,13 @@ describe("input limits and stopping", () => {
     const admin = createAdmin(core, new Toolset(core), { port: () => 1, server: { publicBase: PUBLIC, lanHosts: [], owner, node } });
     const started = await startHttp({ host: "127.0.0.1", port: 0, fallbackToFreePort: false }, admin.handler);
     servers.push(started.server);
-    const status = await new Promise<number>((resolve, reject) => {
-      const q = request({ host: "127.0.0.1", port: started.port, method: "POST", path: "/node/hello", headers: { host: "sonbal.example.com" } }, (r) => { r.resume(); r.on("end", () => resolve(r.statusCode!)); });
+    const post = (path: string): Promise<number> => new Promise<number>((resolve, reject) => {
+      const q = request({ host: "127.0.0.1", port: started.port, method: "POST", path, headers: { host: "sonbal.example.com" } }, (r) => { r.resume(); r.on("end", () => resolve(r.statusCode!)); });
       q.on("error", reject); q.end("{}");
     });
-    expect(status).toBe(503);
+    expect(await post("/node/hello")).toBe(503);
+    // A PC's answer to a job it has, and the filter that answer goes through, are still taken (here: without a token, 401).
+    expect(await post("/node/jobs/j1")).toBe(401);
+    expect(await post("/node/filter")).toBe(401);
   });
 });

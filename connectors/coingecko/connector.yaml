@@ -35,17 +35,18 @@ tools:
     input:
       ids: { type: string, required: true, description: "CoinGecko ids joined with ',', e.g. bitcoin,ethereum" }
       vs_currencies: { type: string, default: usd, description: "e.g. usd,krw" }
-      include_market_cap: { type: boolean }
-      include_24hr_vol: { type: boolean }
-      include_24hr_change: { type: boolean }
+      include_market_cap: { type: boolean, description: "true: add the market cap." }
+      include_24hr_vol: { type: boolean, description: "true: add the 24-hour volume." }
+      include_24hr_change: { type: boolean, description: "true: add the change over 24 hours, in percent." }
     request:
       path: /api/v3/simple/price
       params: { ids: "{{ids|lower}}", vs_currencies: "{{vs_currencies|lower}}", include_market_cap: "{{include_market_cap}}", include_24hr_vol: "{{include_24hr_vol}}", include_24hr_change: "{{include_24hr_change}}" }
+    result: { empty_note: "no coin has these ids: find the id with get coingecko /api/v3/search?query=<name>" }
   - name: market_chart
     description: "Price, market cap and volume history of one coin: prices, market_caps and total_volumes as [epoch ms, value] pairs (granularity follows days)."
     input:
       id: { type: string, required: true, description: "CoinGecko id, e.g. bitcoin" }
-      vs_currency: { type: string, default: usd }
+      vs_currency: { type: string, default: usd, description: "Currency of the prices, e.g. usd or krw." }
       days: { type: string, default: "30", description: "1, 7, 30, 90, 365 (the Demo plan reaches back 365 days)" }
       interval: { type: string, enum: [daily], description: "daily forces one point per day" }
     request:

@@ -4,8 +4,7 @@
 // is hidden from scripts until one real click, so the moments that matter are right after a click. The probe is a constant
 // expression and answers values only; a probe that fails is logged and never fails a call.
 import type { ToolSession } from "./tool-session.js";
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { errorText } from "../../core/util.js";
 
 /** Lists the values of the autofilled password fields of the document and of its same-origin frames (values only). */
 export const AUTOFILL_PROBE = `(function () {

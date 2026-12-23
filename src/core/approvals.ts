@@ -12,6 +12,7 @@ import type { Paths } from "./paths.js";
 import type { Redactor } from "./redact.js";
 import type { TradeDescription } from "./trade-describe.js";
 import { SonbalError, type Clock, type Envelope, type PreparedRequest } from "./types.js";
+import { errorText } from "./util.js";
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired" | "executed" | "failed";
 export type DecidedBy = "chat" | "admin" | "auto";
@@ -96,10 +97,6 @@ interface Entry { a: Approval; run?: () => Promise<Envelope> }
 
 function bad(message: string): SonbalError {
   return new SonbalError("bad_request", message);
-}
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 export class ApprovalStore {

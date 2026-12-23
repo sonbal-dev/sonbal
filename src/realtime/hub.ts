@@ -33,6 +33,8 @@ interface Sub {
   buffer: RtEvent[]; nextSeq: number; cursor: number; dropped: number; delivered: number;
   idleS: number; idleTimer?: NodeJS.Timeout; state: SubState; ended?: string; errors: string[];
   waiters: Set<() => void>;
+  /** The keys (upper-cased) an event came for: the others are named when a read waited for them in vain. */
+  heard: Set<string>;
 }
 
 interface Conn {
@@ -95,7 +97,10 @@ export class RealtimeHub {
     const loaded = this.core.registry.get(o.connector);
     if (!loaded) throw new SonbalError("bad_request", `No connector named "${o.connector}".`);
     const adapter = loaded.module.realtime;
-    if (!adapter) throw new SonbalError("bad_request", `${o.connector} has no realtime channels.`, { next_steps: ["realtime_list shows the connectors that stream; describe(connector) lists their channels."] });
+    if (!adapter) {
+      const streaming = this.core.registry.list().filter((c) => c.module.realtime !== undefined).map((c) => c.def.id);
+      throw new SonbalError("bad_request", `${o.connector} has no realtime channels (connectors that stream: ${streaming.join(", ")}).`, { next_steps: [`describe(connector) lists a connector's channels; ${o.connector}'s own quotes can be read with get or its tools.`] });
+    }
     const ch = adapter.channels.find((c) => c.name === o.channel);
     if (!ch) throw new SonbalError("bad_request", `${o.connector} has no realtime channel "${o.channel}" (channels: ${adapter.channels.map((c) => c.name).join(", ")}).`);
     if (ch.account && o.account === undefined) {
@@ -126,7 +131,7 @@ export class RealtimeHub {
     }
     const sub: Sub = {
       id: `rt_${BOOT}_${(++this.n).toString(36)}`, connector: o.connector, profile: ctx.profile, channel: o.channel, keys, conn,
-      buffer: [], nextSeq: 1, cursor: 0, dropped: 0, delivered: 0, idleS, state: "active", errors: [], waiters: new Set(),
+      buffer: [], nextSeq: 1, cursor: 0, dropped: 0, delivered: 0, idleS, state: "active", errors: [], waiters: new Set(), heard: new Set(),
     };
     const before = pairsOf(conn.subs);
     conn.subs.add(sub);
@@ -150,7 +155,7 @@ export class RealtimeHub {
   }
 
   /** Events after the cursor (default: after the last read), waiting up to waitS for the first. */
-  async read(id: string, o: { cursor?: number; waitS?: number; max?: number } = {}): Promise<Record<string, unknown>> {
+  async read(id: string, o: { cursor?: number; waitS?: number; max?: number; collected?: boolean } = {}): Promise<Record<string, unknown>> {
     const sub = this.subs.get(id);
     if (!sub) {
       const restarted = id.startsWith("rt_") && !id.startsWith(`rt_${BOOT}_`);
@@ -180,19 +185,27 @@ export class RealtimeHub {
     sub.cursor = Math.max(sub.cursor, cursor);
     sub.delivered += events.length;
     const more = newest() > cursor;
+    const silent = o.waitS !== undefined || o.collected === true ? this.silent(sub) : [];
     return {
       subscription: sub.id, connector: sub.connector, channel: sub.channel, keys: sub.keys, state: sub.state,
       ...(sub.ended ? { ended: sub.ended } : {}), connection: sub.conn.state,
       events: events.map((e) => this.view(e)), cursor, ...(more ? { more: true } : {}),
       ...(missed > 0 ? { dropped: missed } : {}),
       ...(sub.errors.length > 0 ? { errors: sub.errors.slice(-5) } : {}),
+      ...(silent.length > 0 ? { no_events_for: silent, note: `Nothing has come for these keys. A provider does not refuse a name it does not know: check them (${sub.conn.adapter.channels.find((c) => c.name === sub.channel)?.keys ?? "keys"}). A quiet or closed market is silent too.` } : {}),
     };
+  }
+
+  /** The keys no event came for since the subscription began (none when its events carry no key of ours). */
+  private silent(sub: Sub): string[] {
+    if (sub.keys.includes("*") || (sub.heard.size === 0 && sub.buffer.some((e) => e.kind === "data"))) return [];
+    return sub.keys.filter((k) => !sub.heard.has(k.toUpperCase()));
   }
 
   /** Collects for seconds, then ends the subscription and returns what came. */
   async collect(sub: Sub, seconds: number): Promise<Record<string, unknown>> {
     await new Promise((r) => setTimeout(r, Math.min(Math.max(seconds, 0), WAIT_MAX_S) * 1000));
-    const out = await this.read(sub.id, { cursor: 0, max: BUFFER_MAX });
+    const out = await this.read(sub.id, { cursor: 0, max: BUFFER_MAX, collected: true });
     this.end(sub, "collected");
     return { ...out, state: "ended", ended: "collected" };
   }
@@ -331,6 +344,7 @@ export class RealtimeHub {
       for (const s of conn.subs) {
         if (s.state !== "active" || s.channel !== ev.channel) continue;
         if (ev.key !== undefined && !s.keys.includes("*") && !s.keys.some((k) => k.toUpperCase() === ev.key!.toUpperCase())) continue;
+        if (ev.key !== undefined) s.heard.add(ev.key.toUpperCase());
         this.push(s, { at, kind: "data", channel: ev.channel, ...(ev.key !== undefined ? { key: ev.key } : {}), fields: ev.fields });
       }
     }

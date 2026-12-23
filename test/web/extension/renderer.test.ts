@@ -12,8 +12,9 @@ import { serveExtension, type Connection } from "../../../src/web/extension/hub.
 import type { Pairing } from "../../../src/web/extension/pairings.js";
 import { EXTENSION_IDS } from "../../../src/web/extension/protocol.js";
 import {
-  CONNECT_WAIT_MS, ExtensionRenderer, MISS_MEMORY_MS, SKIP_DETAIL, isExcludedHost, type ExtensionHubLike, type ExtensionRendererCore, type LaunchIfNeeded,
+  ExtensionRenderer, MISS_MEMORY_MS, SKIP_DETAIL, isExcludedHost, type ExtensionHubLike, type ExtensionRendererCore, type LaunchIfNeeded,
 } from "../../../src/web/extension/renderer.js";
+import { CONNECT_WAIT_MS } from "../../../src/web/waits.js";
 import { userBrowserLauncher } from "../../../src/web/extension/launch.js";
 import { SAME_SITE_BUSY } from "../../../src/web/extension/wire.js";
 import { MIN_RENDER_MS, NOTE_MAX_CHARS, NOTES_MAX, type RenderRequest } from "../../../src/web/render-types.js";
@@ -409,8 +410,8 @@ describe("ExtensionRenderer: reading through a connected extension (fake hub)", 
     expect(state.requests[0]!.payload).toEqual({
       req: { url: REQ.url, wait: { until: "networkidle", extra_ms: 500 }, timeout_ms: 30_000, max_bytes: 1_000_000, exclude: ["mail.example.org"] },
     });
-    // The navigation, the extra wait, a bot check's 30 s, a thin page's 8 s and a margin.
-    expect(state.requests[0]!.timeoutMs).toBe(30_000 + 500 + 30_000 + 8_000 + 2_000 + 10_000);
+    // The navigation, the extra wait, a bot check's 30 s, the 15 s a list may take to load and a margin.
+    expect(state.requests[0]!.timeoutMs).toBe(30_000 + 500 + 30_000 + 15_000 + 2_000 + 10_000);
   });
 
   it("the request's timeout follows the deadline", async () => {
@@ -427,7 +428,7 @@ describe("ExtensionRenderer: reading through a connected extension (fake hub)", 
     expect(state.requests[0]!.timeoutMs).toBeLessThanOrEqual(20_000);
     // A deadline further away than today's sum changes nothing; none sends no deadline_ms.
     await r.render({ ...REQ, deadline: Date.now() + 10 * 60_000 });
-    expect(state.requests[1]!.timeoutMs).toBe(30_000 + 30_000 + 8_000 + 2_000 + 10_000);
+    expect(state.requests[1]!.timeoutMs).toBe(30_000 + 30_000 + 15_000 + 2_000 + 10_000);
     await r.render(REQ);
     expect(state.requests[2]!.payload.req).not.toHaveProperty("deadline_ms");
   });

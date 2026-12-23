@@ -103,6 +103,7 @@ interface Placed { grid: string[][]; /** Text of each cell once, in reading orde
 function placeTable(tbl: XmlEl, ctx: Ctx): Placed {
   const grid: string[][] = [];
   const origins: string[] = [];
+  const wide: Array<{ row: number; rows: number }> = [];
   const rowLimit = Math.min(num(tbl, "rowCnt", 0) || MAX_ROWS, MAX_ROWS);
   const colLimit = Math.min(num(tbl, "colCnt", 0) || MAX_COLS, MAX_COLS);
   const rows = childElements(tbl).filter((c) => local(c) === "tr");
@@ -119,12 +120,15 @@ function placeTable(tbl: XmlEl, ctx: Ctx): Placed {
       nextCol = col + colSpan;
       const text = cellText(tc, ctx);
       origins.push(text);
+      if (col === 0 && colSpan > 1 && colSpan >= colLimit) wide.push({ row, rows: rowSpan });
       for (let r = row; r < Math.min(row + rowSpan, rowLimit); r++) {
         for (let c = col; c < Math.min(col + colSpan, colLimit); c++) (grid[r] ??= [])[c] = text;
       }
     }
   });
   const width = Math.max(0, ...grid.map((r) => r?.length ?? 0));
+  // A cell as wide as the table (a title, a boxed text) is said once: beside nothing else, its repeats tell nothing.
+  for (const { row, rows: n } of wide) if (width > 1) for (let r = row; r < Math.min(row + n, grid.length); r++) if (grid[r]!.length === width) grid[r]!.fill("", 1);
   return { grid: Array.from({ length: grid.length }, (_, r) => Array.from({ length: width }, (_, c) => grid[r]?.[c] ?? "")), origins };
 }
 
@@ -136,7 +140,8 @@ function blocksOf(root: XmlEl, out: string[], ctx: Ctx): void {
       if (line) out.push(line);
       for (const tbl of tables) {
         const { grid } = placeTable(tbl, ctx);
-        if (grid.length) out.push(markdownTable(grid));
+        const table = markdownTable(grid);
+        if (table !== "") out.push(table);
       }
     } else blocksOf(c, out, ctx);
   }

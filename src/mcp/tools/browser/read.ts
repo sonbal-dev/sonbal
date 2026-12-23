@@ -11,6 +11,7 @@ import { LINKS_DESCRIPTION, LINKS_MODES, shortenLinks, type LinksMode } from "..
 import type { ToolSpec } from "../../toolset.js";
 import { attachImages, MAX_IMAGES } from "../read-url.js";
 import { BROWSER_COMMON_INPUT, filterRead, noSessionError, runBrowserCall } from "./common.js";
+import { openFirst, PAGE_URL_INPUT, urlOrTab } from "./tabs.js";
 
 const DEFAULT_IMAGES = 3;
 const bad = (message: string): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`);
@@ -19,7 +20,7 @@ export function readSpec(core: Core): ToolSpec {
   return {
     name: "browser_read",
     description: "Read a tab of the browser session into Markdown, as read_url reads a page: the page as the tab shows it now (its scripts run, "
-      + "its frames in place), without navigating; an open Google document, sheet or presentation comes as its own text (Markdown, CSV). data is the Markdown; long results come in parts: the next part comes from call_result "
+      + "its frames in place), without navigating; with url, that address is opened in a new tab first; an open Google document, sheet or presentation comes as its own text (Markdown, CSV). data is the Markdown; long results come in parts: the next part comes from call_result "
       + "{call_id, offset} (the same snapshot), never by sending the call again.",
     readOnly: true,
     view: true,
@@ -27,6 +28,7 @@ export function readSpec(core: Core): ToolSpec {
     pageByCallResult: true,
     input: {
       ...BROWSER_COMMON_INPUT,
+      url: PAGE_URL_INPUT,
       mode: { type: "string", enum: ["article", "full"], description: "article (default): the main text only; full: the whole page." },
       images: { type: "string", enum: ["links", "none", "attach"], description: "links (default): Markdown image links; none; attach: image blocks as well." },
       max_images: { type: "integer", description: `With images: "attach", how many of the first images: 1-${MAX_IMAGES} (default ${DEFAULT_IMAGES}).` },
@@ -35,8 +37,9 @@ export function readSpec(core: Core): ToolSpec {
     handler: (a, t) => {
       let args: ReadArgs | undefined;
       return runBrowserCall(core, t, a, {
-        label: "browser_read", line: true, needsTab: true,
+        label: "browser_read", line: true, needsTab: true, ...openFirst(a),
         check: () => {
+          urlOrTab(a);
           const maxImages = a.max_images === undefined ? DEFAULT_IMAGES : a.max_images;
           if (typeof maxImages !== "number" || !Number.isInteger(maxImages) || maxImages < 1 || maxImages > MAX_IMAGES) throw bad(`max_images must be a whole number from 1 to ${MAX_IMAGES} (got ${JSON.stringify(a.max_images)})`);
           if (a.mode !== undefined && a.mode !== "article" && a.mode !== "full") throw bad(`mode must be "article" or "full" (got ${JSON.stringify(a.mode)})`);
@@ -70,7 +73,7 @@ export function readSpec(core: Core): ToolSpec {
         }
         const snap = await snapshotTab(x.ts, x.tab!, { signal: x.running.signal });
         const owned = x.ts.session.owned().find((o) => o.tabId === x.tab);
-        const r = await readRendered(core, snapshotResult(snap, owned?.title), { ...args!, url: snap.main.url }, t.session.info, { via: "tab" });
+        const r = await readRendered(core, snapshotResult(snap, owned?.title), { ...args!, url: snap.main.url, as_shown: true }, t.session.info, { via: "tab" });
         const notes = [...(gNote !== undefined ? [gNote] : []), ...r.notes];
         let attached: Awaited<ReturnType<typeof attachImages>> | undefined;
         if (args!.images === "attach") attached = await attachImages(core, r, args!.max_images, t, notes);

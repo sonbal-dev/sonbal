@@ -1,4 +1,5 @@
 // Shared pieces of the core tools: the admin and daemon hooks they need, failure envelopes and request building.
+import { nearest } from "../names.js";
 import { KEY_EXPIRES } from "../../core/key-expiry.js";
 import type { NodeRecord } from "../../server/nodes.js";
 import type { Core } from "../../core/index.js";
@@ -55,14 +56,20 @@ export function fromSession(core: Pick<Core, "registry">, a: Record<string, unkn
   return core.registry.get(id)?.def.session?.default === true ? { site: true } : {};
 }
 
-export const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
 export function fail(error: string, cause: Cause, extra: Record<string, unknown> = {}): Envelope {
   return { ok: false, error, cause, ...extra };
 }
 
-export function unknownConnector(id: string): Envelope {
-  return fail(`No connector named "${id}".`, "bad_request", { next_steps: [`find("${id}") searches the available connectors.`] });
+export function unknownConnector(id: string, core: Pick<Core, "registry">): Envelope {
+  // The server instructions name categories (korea-public): one of them asked for as a connector is answered with its connectors.
+  const members = core.registry.list().filter((c) => c.def.category === id);
+  if (members.length > 0) {
+    return fail(`"${id}" is a category, not a connector. Its connectors: ${members.map((c) => `${c.def.id} (${c.def.title})`).join(", ")}.`, "bad_request", {
+      next_steps: [`Call again with one of these ids, or find({query: "", category: "${id}"}) for all their tools.`],
+    });
+  }
+  const like = nearest(id, core.registry.list().map((c) => c.def.id));
+  return fail(`No connector named "${id}".${like.length > 0 ? ` Did you mean ${like.join(" or ")}?` : ""}`, "bad_request", { next_steps: [`find("${id}") searches the available connectors.`] });
 }
 
 /** The pipeline request of get and send: optional parts are left out when not given. */

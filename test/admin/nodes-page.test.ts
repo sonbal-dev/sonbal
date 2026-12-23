@@ -68,7 +68,7 @@ describe("hub /nodes page", () => {
     expect(page).toContain("Desk PC");
     expect(page).toContain(`data-node="${n.node_id}"`);
     expect(page).toContain("not connected");
-    expect(page).toContain('aria-current="page">Attached PCs');
+    expect(page).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Attached PCs<\/span>/);
     expect(page).not.toContain(n.device_token);
     // The other pages of a hub link to it.
     expect(await (await s.api("GET", "/remote")).text()).toContain('href="/nodes"');

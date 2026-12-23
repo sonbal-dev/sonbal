@@ -2,7 +2,7 @@
 // add) and the PC's `read_file` job, so both refuse the same way.
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { errorText } from "./util.js";
 
 /** A refusal with a message fit to show the user as it is. */
 export class UserFileError extends Error {}

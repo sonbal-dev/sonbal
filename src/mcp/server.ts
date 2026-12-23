@@ -1,5 +1,6 @@
 // One low-level MCP Server per session: tools/list and tools/call go to the toolset, and the client hears
 // tools/list_changed only when the tools it can see (names or definitions) really changed.
+import { ICON_48_PNG } from "../admin/icons.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -100,7 +101,7 @@ function deniedNote(session: Session): string {
 /** `keysOnHub`: this PC answers a session of its hub's on its own (the hub is out of reach); the keys are on the hub. */
 export function createMcpServer(core: Core, toolset: Toolset, session: Session, opts: { keysOnHub?: boolean } = {}): Server {
   const server = new Server(
-    { name: BRAND.serverName, version: VERSION },
+    { name: BRAND.serverName, title: BRAND.product, version: VERSION, icons: [{ src: `data:image/png;base64,${ICON_48_PNG}`, mimeType: "image/png", sizes: ["48x48"] }] },
     { capabilities: { tools: { listChanged: true } }, instructions: scopedInstructions(session) ?? `${instructionsFor(core, opts)}${deniedNote(session)}` },
   );
   session.server = server;

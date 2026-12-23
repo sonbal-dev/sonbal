@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
+import { stoppedNote } from "../../connectors/macro/index.js";
 import { fakeClock } from "../helpers/clock.js";
 import { GET, REPO_CONNECTORS, testCore, type TestCoreOptions } from "../helpers/test-core.js";
 import type { Recorded, FakeReply } from "../helpers/fake-fetch.js";
@@ -150,7 +151,7 @@ describe("macro_series", () => {
   it("macro with fred unusable and provider fred: not_configured naming secret_request(\"fred\")", async () => {
     const core = await macro({ respond, secrets: { "ecos.default.api_key": "fakeEcosKey123456" } });
     const env = await run(core, { series_id: "DGS10", provider: "fred" });
-    expect(env).toMatchObject({ ok: false, cause: "not_configured", provider_chosen: "fred", next_steps: ['secret_request("fred")'] });
+    expect(env).toMatchObject({ ok: false, cause: "not_configured", provider_chosen: "fred", next_steps: [expect.stringMatching(/^Without the key: read_url\("https:\/\/fred/), expect.stringMatching(/^secret_request\("fred"\) opens a page/)] });
     expect(env.tried).toBeUndefined();
     expect(core.requests).toHaveLength(0);
   });
@@ -193,7 +194,7 @@ describe("macro_series", () => {
     expect(asked.provider_note).toBeUndefined();
     // neither usable: not_configured for bls
     const none = await macro({ respond, secrets: {} });
-    expect(await run(none, { series_id: "CUUR0000SA0" })).toMatchObject({ ok: false, cause: "not_configured", provider_chosen: "bls", next_steps: ['secret_request("bls")'] });
+    expect(await run(none, { series_id: "CUUR0000SA0" })).toMatchObject({ ok: false, cause: "not_configured", provider_chosen: "bls", next_steps: [expect.stringMatching(/^Without the key: read_url\("https:\/\/data\.bls/), expect.stringMatching(/^secret_request\("bls"\) opens a page/)] });
     expect(none.requests).toHaveLength(0);
   });
 
@@ -204,9 +205,23 @@ describe("macro_series", () => {
     expect(core.requests).toHaveLength(0);
   });
 
+  it("says so when nothing lies after start", async () => {
+    const env = await run(await macro({ respond: () => ({ status: 200, json: { series: { docs: [{ series_code: "M.KR.X", series_name: "X", period: ["2025-12", "2026-01"], value: [1, 2] }] } } }) }), { series_id: "IMF/IFS/M.KR.X", start: "2026-06-01" });
+    expect(env).toMatchObject({ ok: true, data: [], note: expect.stringContaining("without start") });
+  });
+
   it("is exposed as the macro_series tool", async () => {
     const core = await macro({ respond });
     expect(core.registry.usable("macro")).toBe(true);
     expect(core.registry.errors()).toEqual([]);
+  });
+});
+
+describe("a series that has stopped is said to have stopped", () => {
+  const now = Date.UTC(2026, 11, 23);
+  it("by the rhythm of its newest period", () => {
+    expect(stoppedNote("2025-07", now)).toContain("2025-07, about 16 months");
+    for (const d of ["2026-11", "2026-09-30", "2026Q3", "2026-Q2", "2025", "2024", "20261222", null]) expect(stoppedNote(d, now), String(d)).toBeUndefined();
+    expect(stoppedNote("2022", now)).toContain("2022");
   });
 });

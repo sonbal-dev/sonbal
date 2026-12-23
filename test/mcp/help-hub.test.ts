@@ -9,7 +9,7 @@ describe('help("hub")', () => {
   const text = HELP_TOPICS.hub!;
 
   it("is named in the instructions' topic hint (help() lists every topic)", () => {
-    expect(INSTRUCTIONS).toContain("help() lists the topics (procedure, connector-format, approvals, hub, mcp, ...).");
+    expect(INSTRUCTIONS).toContain('Sonbal on a phone or claude.ai: help("hub"). All topics: help().');
   });
 
   it("quotes the standalone notice and names every machine-local config section", () => {

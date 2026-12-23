@@ -4,7 +4,7 @@ kind: http
 title: Wikivoyage (travel guides, English edition)
 category: travel-info
 docs: https://en.wikivoyage.org/w/api.php
-notes: "No key. MediaWiki API at /w/api.php: action=query&list=search&srsearch=... (find a guide), action=query&prop=extracts&explaintext=1&titles=... (a guide's text: understand, get in, get around, see, do, eat, sleep, stay safe), action=parse&page=...&prop=sections. format=json and formatversion=2 are added. Text is CC BY-SA 4.0: credit Wikivoyage with the article's address."
+notes: "No key. MediaWiki API at /w/api.php: action=query&list=search&srsearch=... (find a guide), action=query&prop=extracts&explaintext=1&titles=... (a guide's text: understand, get in, get around, see, do, eat, sleep, stay safe), action=parse&page=...&prop=sections. wikivoyage_guide with section reads one part. format=json and formatversion=2 are added. Text is CC BY-SA 4.0: credit Wikivoyage with the article's address."
 
 hosts:
   default: https://en.wikivoyage.org
@@ -32,14 +32,4 @@ tools:
     result:
       rows: query.search
       fields: [title, snippet, wordcount, timestamp]
-
-  - name: guide
-    description: "A Wikivoyage guide's full text as plain text (sections such as Understand, Get in, Get around, See, Do, Eat, Sleep, Stay safe). Long: follow page.next_offset."
-    input:
-      title: { type: string, required: true, description: "Exact title from search, e.g. Kyoto" }
-    request:
-      path: /w/api.php
-      params: { action: query, prop: extracts, explaintext: "1", titles: "{{title}}", redirects: "1" }
-    result:
-      rows: query.pages
-      fields: [title, extract]
+      plain: [snippet]

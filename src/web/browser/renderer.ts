@@ -12,16 +12,17 @@ import { isPrivateIp } from "../../core/netaddr.js";
 import { SonbalError } from "../../core/types.js";
 import { isBotCheckText, isStaticDenyText } from "../bot-check.js";
 import { HIDDEN_ATTR, snapshot } from "../page-snapshot.js";
+import { FRAME_MIN, frameProbe, waitForFrames } from "../frame-wait.js";
 import { scrollThrough } from "../page-scroll.js";
-import { AFTER_LOAD_MS, SCROLL_STEP_MS, SCROLL_STEPS, waitForText } from "../thin-page.js";
+import { AFTER_LOAD_MS, SCROLL_STEP_MS, SCROLL_STEPS, THIN_WAIT_MS, grewSince, textSettled, waitForText } from "../thin-page.js";
 import { BLOCKED_BY_CHROME, DIALOGS_MAX, FRAME_CONTENT_MS, IMAGE_MIN_PX, LOAD_GRACE_MS, PASSABLE_CERT_ERRORS, passableCert, StageLog, stageLabel, MIN_RENDER_MS, type CertKind, type PageDialog, type Renderer, type RenderRequest, type RenderResult } from "../render-types.js";
 import { SAME_SITE_BUSY } from "../extension/wire.js";
 import { HSTS_ADVICE, HSTS_REFUSAL, hstsHost } from "./cert-pass.js";
 import { startEgressProxy, type EgressProxy, type EgressProxyOptions } from "./proxy.js";
 import { BrowserSession, type BrowserHandle } from "./session.js";
+import { CHALLENGE_WAIT_MS } from "../waits.js";
+import { errorText } from "../../core/util.js";
 
-/** A bot check is waited out this long at most (design 6.5), polled once a second. */
-export const CHALLENGE_WAIT_MS = 30_000;
 const POLL_MS = 1_000;
 /** After the load: how long a redirect or download started by the page's scripts gets to begin. */
 const SETTLE_MS = 300;
@@ -115,7 +116,6 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 export const POPUPS_OPEN_MAX = 20;
 const within = (p: Promise<unknown>, ms: number): Promise<boolean> =>
   Promise.race([p.then(() => true, () => true), sleep(ms).then(() => false)]);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** An address in a message cut to its origin: a path or query can carry tokens. */
 const originOnly = (s: string): string => s.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*/gi, (m) => {
   try { const o = new URL(m).origin; return o === "null" ? "<address>" : o; } catch { return "<address>"; }
@@ -585,7 +585,15 @@ export class LocalRenderer implements Renderer {
       // from firing), then the page is read with the document it has.
       const go = async (): Promise<void> => {
         await race(p.goto(url.href, { waitUntil: "domcontentloaded", timeout: req.timeout_ms }));
-        if (until !== "domcontentloaded") await race(p.waitForLoadState(until, { timeout: Math.max(1, Math.min(LOAD_GRACE_MS, navDeadline - Date.now())) }).catch(() => {}));
+        if (until === "domcontentloaded") return;
+        let done = false;
+        const loaded = p.waitForLoadState(until, { timeout: Math.max(1, Math.min(LOAD_GRACE_MS, navDeadline - Date.now())) }).catch(() => {}).then(() => { done = true; });
+        // A read that asks for no wait of its own goes on as soon as the page's text is there.
+        if (req.wait === undefined) {
+          await race(textSettled(() => this.snapshot(p, 1).catch(() => undefined), (ms) => Promise.race([loaded, sleep(ms)]), () => done || failure !== undefined));
+        } else {
+          await race(loaded);
+        }
       };
       let gotoError: unknown;
       stages.begin("load");   // the certificate pass's second goto, the extra wait and the settle count here too
@@ -679,16 +687,21 @@ export class LocalRenderer implements Renderer {
       // Sections that load as they come into view are brought in by scrolling the page through once; then a page its
       // scripts fill in after the load is waited for (not a bot check that did not clear).
       if (challenge !== "unresolved") {
-        stages.begin("scroll");
-        const scrolled = Number(await race(p.evaluate(scrollThrough, { steps: SCROLL_STEPS, stepMs: SCROLL_STEP_MS }).catch(() => 0))) || 0;
-        if (dl.started()) return await race(this.takeFile(await race(dl.first), dl, answers, req, h.deferred));
-        if (scrolled > 0) snap = (await race(this.snapshot(p, 1).catch(() => { if (failure) throw failure; return undefined; }))) ?? snap;
-        stages.begin("wait_text");
-        snap = (await race(waitForText(snap,
-          () => this.snapshot(p, 1).catch(() => { if (failure) throw failure; return undefined; }),
-          (ms) => race(sleep(ms)), { stop: () => dl.started() }))).snap;
-        stages.chars(snap.text.length);
-        if (dl.started()) return await race(this.takeFile(await race(dl.first), dl, answers, req, h.deferred));
+        for (let pass = 0; pass < 2; pass++) {
+          stages.begin("scroll");
+          const scrolled = Number(await race(p.evaluate(scrollThrough, { steps: SCROLL_STEPS, stepMs: SCROLL_STEP_MS }).catch(() => 0))) || 0;
+          if (dl.started()) return await race(this.takeFile(await race(dl.first), dl, answers, req, h.deferred));
+          if (scrolled > 0) snap = (await race(this.snapshot(p, 1).catch(() => { if (failure) throw failure; return undefined; }))) ?? snap;
+          const first = snap;
+          stages.begin("wait_text");
+          snap = (await race(waitForText(snap,
+            () => this.snapshot(p, 1).catch(() => { if (failure) throw failure; return undefined; }),
+            (ms) => race(sleep(ms)), { stop: () => dl.started(), said: () => dialogs.length > 0, ...(pass > 0 ? { waitMs: THIN_WAIT_MS } : {}) }))).snap;
+          stages.chars(snap.text.length);
+          if (dl.started()) return await race(this.takeFile(await race(dl.first), dl, answers, req, h.deferred));
+          if (!grewSince(first, snap)) break;
+        }
+        await race(waitForFrames(() => Promise.all(p.frames().map((f) => boundedBy(() => f.evaluate(frameProbe, FRAME_MIN), FRAME_CONTENT_MS))), (ms) => race(sleep(ms)), () => dl.started()));
       }
 
       // Every child frame's HTML, inside the window where a passed certificate warning is still in force (the outer
@@ -744,7 +757,7 @@ export class LocalRenderer implements Renderer {
   }
 
   /** The page's HTML, title and visible text; retried while a navigation replaces the document. */
-  private async snapshot(p: Page, tries = READ_TRIES): Promise<{ html: string; title: string; text: string; quietMs: number }> {
+  private async snapshot(p: Page, tries = READ_TRIES): Promise<{ html: string; title: string; text: string; quietMs: number; loading: boolean; fetched?: number }> {
     for (let i = 1; ; i++) {
       try {
         // The extension runs the same function. Its HTML, not Playwright's content(): it carries the marks of the
@@ -754,7 +767,7 @@ export class LocalRenderer implements Renderer {
         const title = page.title;
         const text = page.text;
         const quietMs = page.quietMs ?? 0;
-        return { html, title, text, quietMs };
+        return { html, title, text, quietMs, loading: page.loading === true, fetched: page.fetched };
       } catch (e) {
         if (i >= tries || p.isClosed()) throw e;
         await p.waitForLoadState("domcontentloaded", { timeout: 5_000 }).catch(() => {});

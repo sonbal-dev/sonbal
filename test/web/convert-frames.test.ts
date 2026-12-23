@@ -50,6 +50,16 @@ describe("htmlToMarkdown with frames", () => {
     expect(r.markdown).toContain("BLOG MENU");
   });
 
+  it("a frame a script gave its address is shown where the iframe without one is (a disclosure viewer's document)", () => {
+    const text = "The board decided on the terms of the trade with the affiliate. ".repeat(4);
+    const page = `<html><body><h1>Viewer</h1><iframe name="toc" src="/toc.htm"></iframe><iframe name="doc" src=""></iframe><iframe name="path"></iframe><p>Footer</p></body></html>`;
+    const frames = [{ url: "https://x.test/toc.htm", html: "<p>Contents</p>" }, { url: "https://x.test/external/80702.htm", html: `<p>${text}</p>` }, { url: "https://x.test/path.do", html: "<p></p>" }, { url: "https://ads.test/a", html: `<p>${"Buy this now. ".repeat(20)}</p>` }];
+    const r = htmlToMarkdown(page, { baseUrl: "https://x.test/viewer", mode: "full", frames });
+    expect(r.markdown.indexOf("terms of the trade")).toBeGreaterThan(r.markdown.indexOf("Contents"));
+    expect(r.markdown.indexOf("Footer")).toBeGreaterThan(r.markdown.indexOf("terms of the trade"));
+    expect(r.markdown).not.toContain("Buy this now");
+  });
+
   it("a frame whose address changed after it loaded takes the place of the one iframe left of its origin", () => {
     const outer = '<html><body><p>MAP</p><iframe id="searchIframe" src="https://place.example.com/place/list?query=x"></iframe><iframe src="https://ads.example.net/a"></iframe></body></html>';
     const r = htmlToMarkdown(outer, {

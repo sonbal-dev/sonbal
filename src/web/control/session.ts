@@ -15,7 +15,7 @@ import { EventLog, type ControlEventKind } from "./events.js";
 import { CERT_COMMAND_REFUSED, CERT_COMMANDS, CdpError, SERVER_ERROR, SESSION_NOT_FOUND } from "./cdp.js";
 import { DialogTracker, LOOP_COUNT, LOOP_WINDOW_MS } from "./dialogs.js";
 import { blockedAdminOrigins } from "../../core/admin-origin.js";
-import { ADMIN_BLOCK_OWNER, adminBlockOwner } from "./admin-block.js";
+import { ADMIN_BLOCK_OWNER, adminBlockOwner, FILTER_LOCK_OWNER, filterLockOwner } from "./admin-block.js";
 import { FetchMux } from "./fetch-mux.js";
 import { EventThinning } from "./event-thinning.js";
 import { tabAppeared, type BrowserScope, type ClientState, type PermissionGrant } from "./emulate.js";
@@ -33,6 +33,7 @@ import { isAttachable } from "../extension/protocol.js";
 import { isWarningError } from "../warning-kind.js";
 import { NoAnswerError } from "../extension/hub.js";
 import { DEDICATED_GONE, isDedicatedBrowserId } from "./pipe-backend.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 /** How long a page may take to say what is under a press the user's action rules are asked about. */
 const PRESS_LOOK_MS = 2_000;
@@ -121,8 +122,6 @@ export interface SessionHost {
   ended(s: ControlSession, grantsLeft: PermissionGrant[]): Promise<void>;
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** The failure of every command while the extension's link is down (nothing is sent; Task 18). */
 export const LINK_DOWN = "the browser extension is disconnected";
 const sessionNotFound = (): CdpError => new CdpError(SESSION_NOT_FOUND, "Session with given id not found", { cause: "tab_not_owned" });
@@ -510,7 +509,7 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
     let shown: boolean;
     try { shown = this.deliverable(e.tabId, e.sessionId, e.method); } catch { shown = false; }
     if (!shown) return;
-    const params = isObj(e.params) ? e.params : {};
+    const params = isRecord(e.params) ? e.params : {};
     for (const x of [...set]) {
       if (!x.methods.has(e.method)) continue;
       try { x.l(e.method, params, e.sessionId); } catch (err) { this.host.core.log.warn(`browser session ${this.id}: a tab event listener failed: ${errorText(err)}`); }
@@ -657,8 +656,12 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
 
   /** Judges texts of the tab's page by the user's context filter; undefined where no text rule holds. */
   textFilter(tabId: number, signal?: AbortSignal): ((texts: string[]) => Promise<PiecesAnswer>) | undefined {
+    return this.filterAt(this.owned().find((t) => t.tabId === tabId)?.url ?? "", signal);
+  }
+
+  /** The same for texts of the page at an address, which need not be this session's (the titles of the user's own tabs). */
+  filterAt(url: string, signal?: AbortSignal): ((texts: string[]) => Promise<PiecesAnswer>) | undefined {
     const filter = this.host.core.filter;
-    const url = this.owned().find((t) => t.tabId === tabId)?.url ?? "";
     if (filter === undefined || filter.textRules(url).length === 0) return undefined;
     return async (texts) => {
       // A text with a stored secret in it never leaves for a model; the answer masks it anyway.
@@ -798,7 +801,7 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
     try { this.guards.onEvent(e); } catch (x) { this.host.core.log.warn(`browser session ${this.id}: a tab guard failed on a browser event: ${errorText(x)}`); }
     if (e.kind === "cdp" && this.held.has(e.tabId)) {
       // A paused request is given to its owner before any client hears it (P8).
-      try { this.fetch.onEvent(e.tabId, e.sessionId, e.method, isObj(e.params) ? e.params : {}); } catch (x) { this.host.core.log.warn(`browser session ${this.id}: routing a paused request failed: ${errorText(x)}`); }
+      try { this.fetch.onEvent(e.tabId, e.sessionId, e.method, isRecord(e.params) ? e.params : {}); } catch (x) { this.host.core.log.warn(`browser session ${this.id}: routing a paused request failed: ${errorText(x)}`); }
     } else if (e.kind === "detached") this.fetch.detached(e.tabId);
     if (e.kind === "cdp") this.tellListeners(e);
     switch (e.kind) {
@@ -821,7 +824,7 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
         return;
       case "cdp": {
         // The address of an owned tab follows its main frame (origins for permissions and cookies come from it).
-        if (e.sessionId !== undefined || !isObj(e.params)) return;
+        if (e.sessionId !== undefined || !isRecord(e.params)) return;
         // A page that changes its own address without a navigation (a shop's or an editor's app) is at the new one.
         if (e.method === "Page.navigatedWithinDocument") {
           const t = this.held.get(e.tabId);
@@ -831,9 +834,10 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
         if (e.method !== "Page.frameNavigated") return;
         const frame = e.params.frame;
         const t = this.held.get(e.tabId);
-        if (t && isObj(frame) && frame.parentId === undefined && typeof frame.url === "string") {
+        if (t && isRecord(frame) && frame.parentId === undefined && typeof frame.url === "string") {
           t.info = { ...t.info, url: frame.url };
           this.navigated(frame.url);
+          this.armFilterLock(e.tabId, frame.url);
           try { this.topNavigated?.(e.tabId, frame.url); } catch (x) { this.host.core.log.warn(`browser session ${this.id}: quiet mode after a navigation failed: ${errorText(x)}`); }
         }
         return;
@@ -950,6 +954,12 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
     return new SonbalError("tab_not_owned", `tab ${tabId} left the browser session "${this.label}" while it was being taken (it closed, or was given back)`, {
       next_steps: ["List the tabs (browser_tabs list all) and take the one you need again."],
     });
+  }
+
+  /** How another session came to hold the tab; undefined when none does. */
+  heldElsewhere(tabId: number): OwnedHow | undefined {
+    const other = this.host.ownerOf(tabId, this.backend);
+    return other === undefined || other === this ? undefined : other.held.get(tabId)?.own.how;
   }
 
   /** The other session holding the tab, when `force` lets it go; without `force`, or while it ends, that is tab_not_owned. */
@@ -1158,6 +1168,7 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
     });
     this.guards.adopted(info.tabId, info.url);
     this.armAdmin(info.tabId);
+    this.armFilterLock(info.tabId, info.url);
     for (const l of [...this.adoptListeners]) {
       try { l(info.tabId); } catch (e) { this.host.core.log.warn(`browser session ${this.id}: a tab listener failed: ${errorText(e)}`); }
     }
@@ -1188,6 +1199,17 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
       if (this.adminFetch.get(tabId) === entry) this.adminFetch.delete(tabId);
       warn("turning the admin block on")(e);
     });
+  }
+
+  /** A settings page of this daemon or its hub in the tab: its "open the filter's lock" is not for whoever drives this tab. */
+  private armFilterLock(tabId: number, url: string): void {
+    let u: URL;
+    try { u = new URL(url); } catch { return; }
+    const c = this.host.core;
+    let hub = "";
+    try { hub = c.config.get().hub.url ? new URL(c.config.get().hub.url!).origin : ""; } catch { /* no usable address */ }
+    if (!/^https?:$/.test(u.protocol) || !(c.selfOrigins?.has(u.origin) === true || u.origin === hub || u.pathname === "/filter")) return;
+    this.fetch.register(tabId, FILTER_LOCK_OWNER, filterLockOwner()).catch((e: unknown) => c.log.warn(`browser session ${this.id}: guarding the filter's lock in tab ${tabId} failed: ${errorText(e)}`));
   }
 
   /** browser.block_admin changed (or a backend came back): every tab of the session gets what the setting says now. */

@@ -3,6 +3,7 @@
 // cleared by a successful read of that host through that renderer.
 import type { Clock } from "../core/types.js";
 import type { KvStore } from "../core/kv.js";
+import { errorText } from "../core/util.js";
 
 export const COOLDOWN_MS = 15 * 60_000;
 /**
@@ -20,7 +21,6 @@ export const BROWSER_FIRST_MS = 7 * 24 * 60 * 60_000;
 /** All cooldowns in one value ({"renderer|host": until}), so each write can drop the ones that ended. */
 const KEY = "all";
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const keyOf = (renderer: string, host: string): string => `${renderer}|${host.toLowerCase().replace(/\.+$/, "")}`;
 type Table = Record<string, number>;
 

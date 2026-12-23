@@ -159,6 +159,8 @@ export interface FakePage {
   then?: { url: string; afterMs: number };
   /** idleProbe answers this long after it is injected (default 500 ms). */
   idleMs?: number;
+  /** How many large frames with an address the page has (frameProbe); its `frames` are those that are there. */
+  largeFrames?: number;
   /** scrollThrough scrolls this many windows (default 0: the page fits its window)... */
   scrollSteps?: number;
   /** ...and the sections that come into view then make the page this HTML. */
@@ -646,6 +648,11 @@ function makeWorld(web: Map<string, FakePage>) {
             out.push({ frameId: id, documentId: `d${id}`, result: fr.dialogs ?? [] });
           }
           return out;
+        }
+        if (o.func.name === "frameProbe") {
+          const said = (h: string): boolean => stripTags(h).trim().length >= 20;
+          return [{ frameId: 0, documentId: "d0", result: { top: true, large: page?.largeFrames ?? 0, width: 1280, height: 800, said: true } },
+            ...(page?.frames ?? []).map((f, i) => ({ frameId: i + 1, documentId: `d${i + 1}`, result: { top: false, large: 0, width: 1000, height: 1000, said: said(f.html) } }))];
         }
         if (o.func.name !== "snapshot") throw new Error(`the fake cannot run ${o.func.name}`);
         const main = { frameId: 0, documentId: "d0", result: snapshotOf(t) };

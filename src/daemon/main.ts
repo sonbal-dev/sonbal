@@ -73,6 +73,8 @@ import { removeState, writeState, type DaemonState } from "./state.js";
 
 /** Work in flight gets this long to finish when the daemon stops. */
 const DRAIN_MS = 10_000;
+/** A container gets 10 s from its stop to its end (Docker): the rest of the stop fits in as well. */
+const HUB_DRAIN_MS = 7_000;
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.stack ?? e.message : String(e));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -325,7 +327,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   const fallback = attached ? new Fallback({
     paths: p, clock: core.clock, audit: core.audit,
     upload: auditUploader({ hubBase: hubUrl(core.config.get())!, token: deviceToken, fetch: hubFetch }),
-    log: (m) => core.log.info(m), onRepair: core.repairs.report,
+    log: (m) => core.log.info(m), onRepair: core.repairs.report, graceMs: 3_000,
   }) : undefined;
 
   const token = randomBytes(24).toString("base64url");
@@ -344,13 +346,18 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     stopping = true;
     core.log.info(`daemon stopping (${reason})`);
     pipeServer?.close();
-    http?.server.close();
+    // A hub keeps listening while running work drains: an attached PC's answer comes as a request of its own.
+    if (!hubMode) http?.server.close();
     extensionPort?.server.close();
+    // Work under way first, the hub's jobs here included: closing the browser sessions would break off a click half done.
+    jobClient?.quiesce();
+    const until = Date.now() + (hubMode ? HUB_DRAIN_MS : DRAIN_MS);
+    const busy = (): number => lifecycle.inflight() + (jobClient?.running ?? 0);
+    while (busy() > 0 && Date.now() < until) await sleep(50);
+    if (busy() > 0) core.log.warn(`daemon stopped with ${busy()} request(s) still running`);
+    http?.server.close();
     // The sessions' clients close and their secrets go; their tabs and ownership (in kv) stay for the next daemon.
     await core.control?.sessions.close().catch((e: unknown) => core.log.error(`closing the browser sessions failed: ${errorText(e)}`));
-    const until = Date.now() + DRAIN_MS;
-    while (lifecycle.inflight() > 0 && Date.now() < until) await sleep(50);
-    if (lifecycle.inflight() > 0) core.log.warn(`daemon stopped with ${lifecycle.inflight()} request(s) still running`);
     jobClient?.stop();
     home?.stop();
     stopCapabilityRefresh?.();

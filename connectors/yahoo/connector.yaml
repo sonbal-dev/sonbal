@@ -1,0 +1,23 @@
+sonbal: 1
+id: yahoo
+kind: http
+title: Yahoo Finance (unofficial endpoints)
+category: equity
+docs: "unofficial: no public documentation"
+notes: "UNOFFICIAL: Yahoo publishes no API, so paths, fields and limits may change or be blocked without notice; say so when you use it and prefer an official source for important figures. Largest companies, biggest rises and falls: yahoo_ranking. A company's results by quarter or year: yahoo_financials. /v7/finance/quote and /v10/finance/quoteSummary refuse without a sign-in (401): do not call them. Prices: GET /v8/finance/chart/<symbol>?range=1mo&interval=1d (or period1/period2 in epoch seconds). Symbols: AAPL, ^GSPC, 005930.KS (KOSPI), 035720.KQ (KOSDAQ), BTC-USD, KRW=X. In chart.result[0]: timestamp[] matches indicators.quote[0].open/high/low/close/volume[]; indicators.adjclose[0].adjclose is split- and dividend-adjusted, quote close is split-adjusted only. events=div,split adds dividends and splits."
+
+hosts:
+  default: https://query2.finance.yahoo.com
+
+money: false
+defaults:
+  headers: { user-agent: "Mozilla/5.0" }
+headers_allowed: []
+cache: { ttl: 30 }
+limits:
+  enforce: "2/s"
+  documented: "Unofficial: no published limit; 429/blocks change without notice, backed off on 429. (checked 2026-11-17)"
+errors:
+  - { when: { exists: chart.error.code }, message: "Yahoo {{chart.error.code}}: {{chart.error.description}}" }
+health: { path: /v8/finance/chart/AAPL, params: { range: 1d, interval: 1d } }
+

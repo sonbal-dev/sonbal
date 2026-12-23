@@ -30,6 +30,15 @@ describe("naverland", () => {
     expect(c.registry.get("naverland")!.def.session).toMatchObject({ site: "https://fin.land.naver.com", default: true });
   });
 
+  it("a complex name with 아파트 after it is searched without it when it finds nothing", async () => {
+    const c = await core((r) => ok(url(r).searchParams.get("keyword") === "은마" ? { hasNextPage: false, totalCount: 1, list: [{ complexNumber: 236 }] } : { hasNextPage: false, totalCount: 0, list: [] }));
+    const env = await tool(c, "search", { keyword: "은마아파트" });
+    expect(env).toMatchObject({ ok: true, data: { totalCount: 1 }, note: expect.stringContaining('"은마"') });
+    const none = await tool(c, "search", { keyword: "없는단지" });
+    expect(none).toMatchObject({ ok: true, data: { totalCount: 0 }, note: expect.stringContaining("kbland_search") });
+    expect(c.seen).toHaveLength(3);
+  });
+
   it("search is a GET from the site's tab and the answer is the result", async () => {
     const c = await core(() => ok({ hasNextPage: false, totalCount: 1, list: [{ complexNumber: 236, complexName: "은마", type: "A04" }] }));
     const env = await tool(c, "search", { keyword: "은마" });

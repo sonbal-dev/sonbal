@@ -1,45 +1,53 @@
 // Server instructions sent on initialize (at most 4,096 characters; checked by a test).
 import { BRAND } from "../brand.js";
-import { CATEGORY_INFO, categoryInfo } from "../connectors/categories.js";
+import { CATEGORY_INFO, categoryInfo, categoryShort } from "../connectors/categories.js";
 import type { Core } from "../core/index.js";
 
 export const INSTRUCTIONS: string = `${BRAND.product} calls web APIs with the user's own keys, logins and network; keys stay in their vault and answers mask them.
 
+Answer from these tools, not from memory: what you remember is old or wrong, even when you feel sure. Prices, figures, dates, holidays, weather, routes, laws (work, rent, tax), a page whose address is given, anything of the user's: call a tool first.
+
 Flow: find("<words>") searches connectors, their tools and the providers' API lists; describe(connector): paths, examples, limits, tools, key status; get(connector, path, params) reads, or a connector tool (<connector>_<tool>; if not in your list, use("<name>", {args})). batch({calls: [{tool, args}]}): up to 20 reads in parallel.
 
 Results:
-- Long answers come in parts: while page.next_offset is set, call again with offset=<next_offset>; never conclude from the first part. fields, where, fmt, max_chars and save narrow, reshape or store an answer; all: true fetches every page (pages.complete false: follow pages.hint); account picks a key profile (help("overview")). Rows sharing keys may come as a table {columns, rows}.
+- Long answers come in parts: while page.next_offset is set, call again with offset=<next_offset>; never conclude from the first part (page.numbers: sums, means). fields, where, fmt, max_chars and save narrow, reshape or store an answer; all: true fetches every page (pages.complete false: follow pages.hint); account picks a key profile (help("overview")). Rows may come as a table {columns, rows}.
 - Never resend a write to see more of its answer: audit_query has it.
-- Answers carry source, endpoint, retrieved_at (local time), audit_id; in replies cite the endpoint URL and retrieved_at, with data tables.
+- Answers carry source, endpoint, retrieved_at (local time), audit_id; in replies cite the endpoint URL and retrieved_at.
 
-Failures: ok:false with cause; follow next_steps and alternatives (same-category connectors; say when you switch source). Never silently replace a failed value with one from memory. rate_limited carries retry_in_s. A Sonbal problem you hit: feedback(text, kind), once.
+Failures: ok:false with cause; follow next_steps and alternatives (same-category connectors; say when you switch source). Never fill a failed value from memory. rate_limited carries retry_in_s. A Sonbal problem you hit: feedback(text, kind), once.
 
-Keys: for a not_configured connector, secret_request(connector) opens a key entry page. A key the user pasted into the chat goes to secret_set.
+Keys: secret_request(connector) opens a page on the user's computer where they type the key. Never ask for a key in the chat or say it may be pasted there; one pasted anyway goes to secret_set.
 
 Writes: get sends only reads; send(connector, path, method, ...) changes state. Trades (orders, cancels, transfers on a real-money host) wait for the user's approval: on needs_approval do not resend; approval_result(id) reads the outcome (help("approvals")). On still_running, do not send the call again: the result comes with your next call (late_results) or call_result(call_id).
 New APIs: connector_add(id, definition) from a small YAML.
 
-Web: read_url(url) reads a page or document (HTML, PDF, HWPX, DOCX, XLSX) as Markdown from the user's network; images: "attach" or read_image(url) for images. Use it, not curl or another HTTP client, for pages, files and JSON endpoints: it paces each site and stops hitting one that blocked this network. One page of a site at a time.
+Web: read_url(url) reads a page or document (HTML, PDF, HWPX, DOCX, XLSX) as Markdown from the user's network; images: "attach" or read_image(url) for images. Use it, not curl or another HTTP client, for pages, files and JSON: it paces each site and stops hitting one that blocked this network. One page of a site at a time.
 Browser: browser, browser_run, browser_read drive the user's signed-in Chrome; help("browser"). Realtime: realtime_subscribe/realtime_read stream quotes and fills; help("realtime").
-Settings: config(get|set|remove, key, value); its description names the other settings.
+Settings: config; its description names the other settings.
 
-More: help() lists the topics (procedure, connector-format, approvals, hub, mcp, ...).`;
+Leave ads or a topic out of all you read: help("filter"). Sonbal on a phone or claude.ai: help("hub"). All topics: help().`;
 
 const MAX_CHARS = 4096;
 const DIRECTORY_AT = "\n\nResults:";
-const RULE = 'find\'s description names every connector. Before a task needing data, an account or a site, call find("") once (tools, key status; find({query: "", category}): one category); again when that list is out of context.';
-const HEAD = `\n\nConnectors by category (count, N need keys). ${RULE}`;
+const RULE = 'find\'s description names every connector in use. Call find("") once (tools, key status; find({query: "", category}): one category); again when that list is out of context.';
+const HEAD = `\n\nConnectors by category (count). ${RULE}`;
 const HUB_HEAD = `\n\nConnectors by category (count; keys live on the hub, out of reach now: keyed ones work once it is back). ${RULE}`;
 const ALL = '\nAll connectors: find("")';
 
-type Group = { cat: string; ids: number; needKeys: number; titles: string[]; described: boolean };
+/** Connectors without keys are not in use: the lists leave them out, say how many there are and when to bring one up. */
+export const leftOut = (n: number): string => (n === 0 ? "" : `${n} more need a key or a sign-in the user has not added: find("<words>") names one when it fits best; then tell the user.`);
+
+/** Categories with nothing in use: without this line the agent would not know to search for them at all. */
+function notInUse(cats: ReadonlyMap<string, string[]>, described: boolean): string {
+  if (cats.size === 0) return "";
+  return ` Only with a key: ${[...cats].sort(([a], [b]) => (a < b ? -1 : 1)).map(([cat, titles]) => (described ? categoryShort(cat, titles) : cat)).join("; ")}`;
+}
+
+type Group = { cat: string; ids: number; titles: string[]; described: boolean };
 
 /** The directory lines: each category with its count and, when its `described` is set, what it covers. */
 function lines(groups: Group[]): string {
-  return groups.map(({ cat, ids, needKeys, titles, described }) => {
-    const count = needKeys > 0 ? `${ids}, ${needKeys} need keys` : `${ids}`;
-    return `\n${cat} (${count})${described ? `: ${categoryInfo(cat, titles)}` : ""}`;
-  }).join("");
+  return groups.map(({ cat, ids, titles, described }) => `\n${cat} (${ids})${described ? `: ${categoryInfo(cat, titles)}` : ""}`).join("");
 }
 
 /**
@@ -52,23 +60,29 @@ function lines(groups: Group[]): string {
  */
 export function instructionsFor(core: Pick<Core, "registry">, opts: { keysOnHub?: boolean } = {}): string {
   const byCat = new Map<string, Group>();
+  let without = 0;
+  const keyed = new Map<string, string[]>();
   for (const { def } of core.registry.list()) {
     if (def.kind === "bundle") continue;   // a bundle's own tools are in the tool list
     const cat = def.category ?? "other";
-    const g = byCat.get(cat) ?? { cat, ids: 0, needKeys: 0, titles: [], described: true };
+    // A PC attached to a hub keeps no keys of its own: its empty vault says nothing about what the user has.
+    if (!opts.keysOnHub && !core.registry.usable(def.id)) { without++; keyed.set(cat, [...(keyed.get(cat) ?? []), def.title]); continue; }
+    const g = byCat.get(cat) ?? { cat, ids: 0, titles: [], described: true };
     g.ids++;
     g.titles.push(def.title);
-    // A PC attached to a hub keeps no keys of its own: its empty vault says nothing about what the user has.
-    if (!opts.keysOnHub && !core.registry.usable(def.id)) g.needKeys++;
     byCat.set(cat, g);
   }
-  if (byCat.size === 0) return INSTRUCTIONS;
+  if (byCat.size === 0 && without === 0) return INSTRUCTIONS;
+  for (const cat of byCat.keys()) keyed.delete(cat);   // find brings those up beside what is in use
   const groups = [...byCat.values()].sort((a, b) => (a.cat === "other" ? 1 : b.cat === "other" ? -1 : a.cat < b.cat ? -1 : 1));
   const head = opts.keysOnHub ? HUB_HEAD : HEAD;
   // Connectors the user switched off stay named, so the agent can say what exists instead of missing it.
   const off = core.registry.disabledIds?.() ?? [];
-  const offLine = off.length ? `\nOff (connectors.disabled; the user can turn one on with config): ${off.join(", ")}` : "";
-  const room = MAX_CHARS - INSTRUCTIONS.length - head.length - offLine.length;
+  const offText = (described: boolean | "count only"): string => (without > 0 ? `\n${leftOut(without)}${described === "count only" ? "" : notInUse(keyed, described)}` : "") + (off.length ? `\nOff (connectors.disabled; the user can turn one on with config): ${off.join(", ")}` : "");
+  const space = MAX_CHARS - INSTRUCTIONS.length - head.length;
+  // What is in use keeps its descriptions before what is not.
+  const offLine = offText(lines(groups).length + offText(true).length <= space);
+  const room = space - offLine.length;
   // Over the limit, descriptions go one at a time: a user's own categories (described by titles) first, then the
   // longest. Every category keeps its line and count.
   const dropOrder = [...groups].sort((a, b) =>
@@ -80,7 +94,7 @@ export function instructionsFor(core: Pick<Core, "registry">, opts: { keysOnHub?
     g.described = false;
     body = lines(groups);
   }
-  body += offLine;
+  body += body.length + offLine.length <= space ? offLine : offText("count only");
   const at = INSTRUCTIONS.indexOf(DIRECTORY_AT);
   const out = `${INSTRUCTIONS.slice(0, at)}${head}${body}${INSTRUCTIONS.slice(at)}`;
   // Too many categories even for counts alone: keep the instructions whole and point to find.
@@ -92,32 +106,28 @@ export const UPFRONT_DESCRIPTION_MAX = 4096;
 
 /**
  * Every connector id by category, for find's description: find loads upfront in Claude Code (alwaysLoad), so the
- * agent sees the ids with no call, apart from the 4,096 characters of the instructions. * marks ids whose keys are
- * not registered. Over `room` characters, ids needing keys are counted, then each category names fewer ids; every
- * category keeps its line.
+ * agent sees the ids with no call, apart from the 4,096 characters of the instructions. Those without keys are not
+ * in use and not named. Over `room` characters each category names fewer ids; every category keeps its line.
  */
 export function connectorIds(core: Pick<Core, "registry">, room: number, opts: { keysOnHub?: boolean } = {}): string {
-  const byCat = new Map<string, { cat: string; usable: string[]; needKeys: string[] }>();
+  const byCat = new Map<string, { cat: string; usable: string[] }>();
   for (const { def } of core.registry.list()) {
     if (def.kind === "bundle") continue;
     const cat = def.category ?? "other";
-    const g = byCat.get(cat) ?? { cat, usable: [], needKeys: [] };
-    (opts.keysOnHub || core.registry.usable(def.id) ? g.usable : g.needKeys).push(def.id);
+    if (!opts.keysOnHub && !core.registry.usable(def.id)) continue;
+    const g = byCat.get(cat) ?? { cat, usable: [] };
+    g.usable.push(def.id);
     byCat.set(cat, g);
   }
   const groups = [...byCat.values()].sort((a, b) => (a.cat === "other" ? 1 : b.cat === "other" ? -1 : a.cat < b.cat ? -1 : 1));
-  for (const g of groups) { g.usable.sort(); g.needKeys.sort(); }
-  const render = (level: number, k: number): string => groups.map(({ cat, usable, needKeys }) => {
-    if (level === 0) return `\n${cat}: ${[...usable, ...needKeys.map((id) => `${id}*`)].sort().join(", ")}`;
-    const named = level === 1 ? usable : usable.slice(0, k);
-    const parts = [...named];
+  for (const g of groups) g.usable.sort();
+  const render = (k: number): string => groups.map(({ cat, usable }) => {
+    const named = usable.slice(0, k), parts = [...named];
     if (usable.length > named.length) parts.push(`+${usable.length - named.length} more`);
-    if (needKeys.length > 0) parts.push(`+${needKeys.length} needing keys`);
     return `\n${cat}: ${parts.join(", ")}`;
   }).join("");
-  let out = render(0, 0);
-  if (out.length > room) out = render(1, 0);
-  for (let k = Math.max(0, ...groups.map((g) => g.usable.length)); out.length > room && k >= 0; k--) out = render(2, k);
+  let out = render(Infinity);
+  for (let k = Math.max(0, ...groups.map((g) => g.usable.length)); out.length > room && k >= 0; k--) out = render(k);
   return out.length > room ? "" : out;
 }
 

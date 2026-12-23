@@ -22,6 +22,7 @@ import { createDecipheriv, createPrivateKey, createPublicKey, decapsulate, diffi
 import { BRAND } from "../brand.js";
 import type { Redactor } from "../core/redact.js";
 import type { Vault } from "../core/vault.js";
+import { errorText, isRecord } from "../core/util.js";
 
 /** HKDF info: the scheme's label and version. */
 export const SEAL_INFO = `${BRAND.formatKey}-secret-v1`;
@@ -111,9 +112,6 @@ export function sealScript(): string {
   return `const sealValue = (k, p, c) => (${seal.toString()})(k, p, c, ${JSON.stringify(SEAL_INFO)});`;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 function decode(v: unknown, what: string): Buffer {
   if (typeof v !== "string" || !B64URL.test(v)) throw new SealError("malformed", `${what} is not base64url`);
   return Buffer.from(v, "base64url");
@@ -123,7 +121,7 @@ function decode(v: unknown, what: string): Buffer {
 function privateFrom(stored: string): KeyObject | undefined {
   try {
     const jwk: unknown = JSON.parse(stored);
-    if (!isObj(jwk) || jwk.kty !== "EC" || jwk.crv !== "P-256" || typeof jwk.d !== "string") return undefined;
+    if (!isRecord(jwk) || jwk.kty !== "EC" || jwk.crv !== "P-256" || typeof jwk.d !== "string") return undefined;
     return createPrivateKey({ key: jwk, format: "jwk" });
   } catch {
     return undefined;
@@ -134,7 +132,7 @@ function privateFrom(stored: string): KeyObject | undefined {
 function kemFrom(stored: string): KeyObject | undefined {
   try {
     const jwk: unknown = JSON.parse(stored);
-    if (!isObj(jwk) || jwk.kty !== "AKP" || jwk.alg !== "ML-KEM-768" || typeof jwk.priv !== "string") return undefined;
+    if (!isRecord(jwk) || jwk.kty !== "AKP" || jwk.alg !== "ML-KEM-768" || typeof jwk.priv !== "string") return undefined;
     return createPrivateKey({ key: jwk, format: "jwk" } as never);
   } catch {
     return undefined;
@@ -194,7 +192,7 @@ export class TransportKey {
    * envelope, "failed" when it does not open (another key, another slot, or altered).
    */
   open(sealed: unknown, context: string): string {
-    if (!isObj(sealed) || (sealed.v !== 1 && sealed.v !== 2)) throw new SealError("malformed", "it is not a version 1 or 2 sealed value");
+    if (!isRecord(sealed) || (sealed.v !== 1 && sealed.v !== 2)) throw new SealError("malformed", "it is not a version 1 or 2 sealed value");
     let kemCt: Buffer | undefined;
     if (sealed.v === 2) {
       kemCt = decode(sealed.kem, "its kem");
@@ -202,7 +200,7 @@ export class TransportKey {
       if (!this.kem) throw new SealError("failed", "this hub has no ML-KEM key to open a version 2 sealed value");
     }
     const epk = sealed.epk;
-    if (!isObj(epk) || epk.kty !== "EC" || epk.crv !== "P-256" || typeof epk.x !== "string" || typeof epk.y !== "string" || "d" in epk) {
+    if (!isRecord(epk) || epk.kty !== "EC" || epk.crv !== "P-256" || typeof epk.x !== "string" || typeof epk.y !== "string" || "d" in epk) {
       throw new SealError("malformed", "its epk is not a P-256 public key");
     }
     const iv = decode(sealed.iv, "its iv");

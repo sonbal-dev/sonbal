@@ -5,6 +5,7 @@
 // reader scope never shows a read.
 import type { Readable, Writable } from "node:stream";
 import { ANSWERS, TOO_MANY_ANSWERS, type AnswerBudget } from "../answer-budget.js";
+import { isRecord } from "../../core/util.js";
 
 /** An error the browser answered a command with (`{ id, error: { code, message, data? } }`), or the pipe's end. */
 export class CdpPipeError extends Error {
@@ -25,7 +26,6 @@ const CLOSED_TEXT = "the dedicated browser's pipe is closed";
 /** The largest message the browser may send before a NUL (an answer of 256 MB at most, as the extension's). */
 const MESSAGE_MAX_BYTES = 256 * 1024 * 1024;
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** The CDP server error code a message the budget had no room for is failed with (its data carries `bad_request`). */
 const SERVER_ERROR = -32000;
 /** This much of a message's start is kept while it is dropped: the browser writes `{"id":<n>,` first, which names its command. */
@@ -163,7 +163,7 @@ export class CdpPipe {
   private dispatch(text: string): void {
     let m: unknown;
     try { m = JSON.parse(text); } catch { return; }
-    if (!isObj(m)) return;
+    if (!isRecord(m)) return;
     if (typeof m.id === "number") {
       const cb = this.pending.get(m.id);
       if (!cb) return;

@@ -33,6 +33,10 @@ export interface Snapshot {
   images: number;
   /** Milliseconds since the last resource of the frame finished loading (Resource Timing), for the thin-page wait. */
   quietMs?: number;
+  /** A text of its own that is seen says the page is loading ("Loading..", "불러오는 중"), or its main part shows its title alone. */
+  loading?: boolean;
+  /** How many different files (addresses without their query) the frame got so far. */
+  fetched?: number;
 }
 
 /**
@@ -143,12 +147,33 @@ export function snapshot(hiddenAttr?: string): Snapshot {
     ? performance.getEntriesByType("navigation")[0]
     : undefined) as { responseStatus?: number } | undefined;
   let lastEnd = 0;
+  const files = new Set<string>();
   if (typeof performance !== "undefined" && performance.getEntriesByType) {
-    for (const r of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) if (r.responseEnd > lastEnd) lastEnd = r.responseEnd;
+    for (const r of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) {
+      if (r.responseEnd > lastEnd) lastEnd = r.responseEnd;
+      files.add((r.name || "").split("?")[0]!);
+    }
   }
   const quietMs = typeof performance !== "undefined" && typeof performance.now === "function"
     ? Math.max(0, Math.round(performance.now() - lastEnd))
     : undefined;
+  // Looked for among the drawn elements only when the words are there at all: many pages keep a hidden one ready.
+  let loading = false;
+  if (/loading\s?(?:\.\.|…)|불러오는 중|로딩\s?중/i.test(text) && document.createTreeWalker) {
+    const walker = document.createTreeWalker(root, 4);
+    for (let n = walker.nextNode(); n !== null && !loading; n = walker.nextNode()) {
+      const t = (n.nodeValue || "").trim();
+      if (t.length > 40 || !/^(?:loading\s?(?:\.{2,}|…)|(?:\S+\s){0,2}(?:불러오는 중|로딩\s?중)\S*)$/i.test(t)) continue;
+      const e = n.parentElement;
+      loading = e !== null && !/^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName) && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+    }
+  }
+  // Before the words: the main part shows its title and nothing else (its list is being put together out of sight).
+  const main = document.querySelector("main, [role=main]") as HTMLElement | null;
+  if (!loading && main && typeof main.innerText === "string") {
+    const seen = main.innerText.trim(), title = (main.querySelector("h1")?.innerText || "").trim();
+    loading = title !== "" && seen === title && document.scripts.length > 0;
+  }
   return {
     url: location.href,
     html,
@@ -159,6 +184,8 @@ export function snapshot(hiddenAttr?: string): Snapshot {
     images,
     status: nav && typeof nav.responseStatus === "number" ? nav.responseStatus : 0,
     quietMs,
+    loading,
+    fetched: files.size,
   };
 }
 

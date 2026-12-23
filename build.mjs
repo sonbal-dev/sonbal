@@ -122,8 +122,11 @@ await build({
   logLevel: "warning",
 });
 cpSync("extension/src/popup.html", join(EXT, "popup.html"));
+for (const n of [16, 32, 48, 128]) cpSync(`extension/icons/icon-${n}.png`, join(EXT, `icon-${n}.png`));
 cpSync("extension/src/offscreen.html", join(EXT, "offscreen.html"));
-writeFileSync(join(EXT, "work.html"), readFileSync("extension/src/work.html", "utf8").replaceAll("__PRODUCT__", BRAND.product));
+writeFileSync(join(EXT, "work.html"), readFileSync("extension/src/work.html", "utf8").replaceAll("__PRODUCT__", BRAND.product)
+  // Chrome keeps a page's icon by its address: a new picture needs a new one.
+  .replace("icon-32.png", `icon-32.png?v=${createHash("sha256").update(readFileSync("extension/icons/icon-32.png")).digest("hex").slice(0, 8)}`));
 const template = JSON.parse(readFileSync("extension/manifest.template.json", "utf8"));
 writeFileSync(join(EXT, "manifest.json"), JSON.stringify(buildManifest(template, { product: BRAND.product, version: VERSION, key: EXTENSION_PUBLIC_KEY }), null, 2) + "\n");
 const hash = createHash("sha256");

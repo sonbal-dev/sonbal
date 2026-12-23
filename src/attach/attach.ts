@@ -38,6 +38,7 @@ import type { LoginHosts } from "../web/login-hosts.js";
 import type { Renderer } from "../web/render-types.js";
 import { SITE_KEPT_NOTE, SITE_NS } from "../core/site.js";
 import { LOCAL_PATHS, MIRROR_MARKER, mirrorFile } from "./mirror.js";
+import { errorText, isRecord } from "../core/util.js";
 
 /** A screen's texts: up to four models, ten seconds each. */
 const PIECES_TIMEOUT_MS = 45_000;
@@ -93,7 +94,7 @@ export async function askFilter(link: HubLink, press: Press, client: string): Pr
 export async function askPieces(link: HubLink, texts: string[], url: string, client: string, signal?: AbortSignal): Promise<PiecesAnswer> {
   const { status, data } = await post(link, NODE_FILTER_PATH, { texts, url, client }, { timeoutMs: PIECES_TIMEOUT_MS, ...(signal ? { signal } : {}) });
   if (status === 200 && Array.isArray(data.cuts) && data.cuts.length === texts.length) {
-    const cuts = data.cuts.map((l: unknown, i) => (Array.isArray(l) ? l : []).filter((c): c is Cut => isObj(c) && typeof c.start === "number" && typeof c.end === "number"
+    const cuts = data.cuts.map((l: unknown, i) => (Array.isArray(l) ? l : []).filter((c): c is Cut => isRecord(c) && typeof c.start === "number" && typeof c.end === "number"
       && c.start >= 0 && c.end <= texts[i]!.length && c.start < c.end && typeof c.rule === "string"));
     return { cuts, ...(typeof data.failed === "string" ? { failed: data.failed } : {}) };
   }
@@ -200,8 +201,6 @@ export interface HubLink { base: string; token: string; fetch: typeof fetch }
 /** Review Focus 2: what a PC says when the hub's transport key is no longer the one pinned at pairing. */
 export const keyChangedMessage = (base: string): string => `the hub's key changed; run \`${BRAND.cli} attach ${base}\` again`;
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 function causeOf(e: unknown): string {
   const code = (e as { cause?: { code?: unknown } } | undefined)?.cause?.code;
   return typeof code === "string" ? code : errorText(e);
@@ -220,7 +219,7 @@ export function hubOrigin(url: string): string {
 // mlkem: the hub's ML-KEM-768 public key (hybrid sealing, transport-key.ts); absent on an older hub or pin.
 type JwkPublic = { kty: "EC"; crv: "P-256"; x: string; y: string; mlkem?: string };
 const asPublicKey = (v: unknown): JwkPublic | undefined =>
-  isObj(v) && v.kty === "EC" && v.crv === "P-256" && typeof v.x === "string" && typeof v.y === "string"
+  isRecord(v) && v.kty === "EC" && v.crv === "P-256" && typeof v.x === "string" && typeof v.y === "string"
     ? { kty: "EC", crv: "P-256", x: v.x, y: v.y, ...(typeof v.mlkem === "string" && /^[A-Za-z0-9_-]+$/.test(v.mlkem) ? { mlkem: v.mlkem } : {}) }
     : undefined;
 // The P-256 point always; the ML-KEM key too once both sides have one (a pin from before hybrid sealing has none).
@@ -240,7 +239,7 @@ async function post(link: { base: string; fetch: typeof fetch; token?: string },
   const text = await res.text().catch(() => "");
   let data: unknown;
   try { data = JSON.parse(text); } catch { /* below */ }
-  if (!isObj(data)) throw new AttachError(`${link.base} answered ${path} with HTTP ${res.status} and not as a ${BRAND.product} hub; check the address.`);
+  if (!isRecord(data)) throw new AttachError(`${link.base} answered ${path} with HTTP ${res.status} and not as a ${BRAND.product} hub; check the address.`);
   return { status: res.status, data };
 }
 
@@ -339,7 +338,7 @@ export async function hubCli(link: HubLink, command: string, args: Record<string
   }
   if (status !== 200) throw new AttachError(`The hub refused ${command} (HTTP ${status}): ${typeof data.error === "string" ? data.error : "no reason given"}`);
   if (data.ok !== true) {
-    const next = isObj(data.result) && Array.isArray(data.result.next) ? data.result.next.map(String) : [];
+    const next = isRecord(data.result) && Array.isArray(data.result.next) ? data.result.next.map(String) : [];
     throw new AttachError(`On the hub: ${typeof data.error === "string" ? data.error : `${command} failed`}`, next);
   }
   return data.result;
@@ -394,7 +393,7 @@ export async function storeKeysOnHub(
 const isLocalKey = (key: string): boolean => LOCAL_PATHS.some((p) => key === p.join(".") || key.startsWith(`${p.join(".")}.`));
 
 function leaves(v: unknown, prefix: string[], out: Map<string, unknown>): void {
-  if (isObj(v)) { for (const [k, x] of Object.entries(v)) leaves(x, [...prefix, k], out); return; }
+  if (isRecord(v)) { for (const [k, x] of Object.entries(v)) leaves(x, [...prefix, k], out); return; }
   out.set(prefix.join("."), v);
 }
 

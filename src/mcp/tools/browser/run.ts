@@ -19,27 +19,25 @@ import { navigateTab } from "../../../web/control/navigate.js";
 import { enterSecret, type EntryMode } from "../../../web/control/secret-input.js";
 import { captureTab } from "../../../web/control/shot.js";
 import { quietRefusal } from "../../../web/control/quiet.js";
+import { RUN_TIMEOUT_DEFAULT_S, RUN_TIMEOUT_MAX_S } from "./limits.js";
 import { runInput } from "./input.js";
 import { BROWSER_COMMON_INPUT, filterRead, noSessionError, runBrowserCall, toolError, type BrowserCallCtx, type BrowserCallOptions } from "./common.js";
 import { parsePolicy } from "./dialog.js";
 import { shotOptions } from "./shot.js";
 import { navigationResult } from "./tabs.js";
+import { isRecord } from "../../../core/util.js";
 
-/** timeout_s: the call's limit, by default and at most (7.2). */
-export const RUN_TIMEOUT_DEFAULT_S = 60;
-export const RUN_TIMEOUT_MAX_S = 300;
 /** The most images one call adds (sonbal.screenshot, and a bot check's screenshot from sonbal.goto). */
 export const RUN_IMAGES_MAX = 5;
 
 const bad = (message: string): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`);
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The daemon's sonbal helpers of one call on tab `tab` (see the file head); `startSeq` is the session's last event when the call began. */
 export function sessionHelpers(core: Core, x: BrowserCallCtx, tab: number, startSeq: number): RunHelpers {
   const { ts } = x;
   const helper = (fn: (a: Record<string, unknown>, cx: Parameters<RunHelper>[1]) => Promise<unknown> | unknown): RunHelper => async (args, cx) => {
     try {
-      return await fn(isPlain(args) ? args : {}, cx);
+      return await fn(isRecord(args) ? args : {}, cx);
     } catch (e) {
       throw toolError(e, ts, tab);
     }

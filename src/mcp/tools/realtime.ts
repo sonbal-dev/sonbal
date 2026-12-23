@@ -13,6 +13,12 @@ const asFail = (e: unknown): Envelope => {
   throw e;
 };
 
+/** Events are the provider's rows: with where they came from, so that they are shown as a provider's answer is (a table). */
+const said = (core: Core, data: Record<string, unknown>): Envelope => ({
+  ok: true, source: core.registry.get(String(data.connector))?.def.title ?? String(data.connector),
+  endpoint: `WebSocket ${String(data.connector)} ${String(data.channel)}`, data,
+});
+
 const keysOf = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" ? v.split(",") : []);
 
 export function realtimeTools(core: Core): ToolSpec[] {
@@ -29,9 +35,11 @@ export function realtimeTools(core: Core): ToolSpec[] {
         keys: { type: ["array", "string"], items: { type: "string" }, description: "Symbols or markets, e.g. [\"KRW-BTC\"] or [\"005930\"]; an account channel takes none." },
         account: { type: "string", description: "The profile whose keys are used; required for account channels." },
         idle_s: { type: "number", description: `End the subscription after this many seconds without a read (default ${IDLE_DEFAULT_S}, at most ${IDLE_MAX_S}).` },
-        collect_s: { type: "number", description: `Gather for this many seconds (at most ${WAIT_MAX_S}), answer the events and end the subscription.` },
+        collect_s: { type: "number", description: `Gather for this many seconds (at most ${WAIT_MAX_S}), answer the events and end the subscription. fields, where and fmt shape them; what an answer cuts stays readable for an hour with realtime_read (cursor: 0).` },
       },
       readOnly: true,
+      view: true,
+      viewOmit: ["offset"],   // another part would be another collection: realtime_read pages what was kept
       auditArgs: ["connector", "channel", "keys", "account", "idle_s", "collect_s"],
       async handler(a, t) {
         try {
@@ -40,7 +48,10 @@ export function realtimeTools(core: Core): ToolSpec[] {
             ...(a.account !== undefined ? { account: String(a.account) } : {}),
             ...(a.idle_s !== undefined ? { idleS: Number(a.idle_s) } : {}), session: t.session.info,
           });
-          if (a.collect_s !== undefined) return { ok: true, data: await hub().collect(sub, Number(a.collect_s)) };
+          if (a.collect_s !== undefined) {
+            const data = await hub().collect(sub, Number(a.collect_s));
+            return { ...said(core, data), ...((data.events as unknown[]).length > 0 ? { next_steps: [`realtime_read {"subscription": "${sub.id}", "cursor": 0} reads these events again (kept for an hour), with fields, where or save.`] } : {}) };
+          }
           return {
             ok: true,
             data: { subscription: sub.id, connector: sub.connector, profile: sub.profile, channel: sub.channel, keys: sub.keys, cursor: 0, idle_s: sub.idleS },
@@ -64,14 +75,11 @@ export function realtimeTools(core: Core): ToolSpec[] {
       auditArgs: ["subscription", "cursor", "wait_s", "max"],
       async handler(a) {
         try {
-          return {
-            ok: true,
-            data: await hub().read(String(a.subscription ?? ""), {
+          return said(core, await hub().read(String(a.subscription ?? ""), {
               ...(a.cursor !== undefined ? { cursor: Number(a.cursor) } : {}),
               ...(a.wait_s !== undefined ? { waitS: Number(a.wait_s) } : {}),
               ...(a.max !== undefined ? { max: Number(a.max) } : {}),
-            }),
-          };
+            }));
         } catch (e) { return asFail(e); }
       },
     },

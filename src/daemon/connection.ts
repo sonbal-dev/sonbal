@@ -31,6 +31,7 @@ import { LineTransport } from "../mcp/transport.js";
 import { ACCEPTED_PROTOCOLS, PROTOCOL, VERSION } from "../version.js";
 import type { Lifecycle } from "./lifecycle.js";
 import { controlKind, encodeLine, LineSplitter, type CliCall, type CliResult, type Hello, type Welcome, type WireError } from "./wire.js";
+import { errorText, isRecord } from "../core/util.js";
 
 /** A connection that has not said hello by then is dropped. */
 const HELLO_TIMEOUT_MS = 10_000;
@@ -63,7 +64,7 @@ export interface HubLink {
   base: string;
   token: () => string;
   /** The standalone state (src/attach/fallback.ts): entered when the relay goes down; while active, new sessions stay here. */
-  fallback?: { readonly active: boolean; readonly cause?: string; readonly refused?: boolean; enter(cause: string): void; openLocal(): () => void };
+  fallback?: { readonly active: boolean; readonly cause?: string; readonly refused?: boolean; settling?(): Promise<void> | undefined; enter(cause: string): void; openLocal(): () => void };
   /** Called when a relay goes down, after fallback.enter (the daemon checks the job stream at once). */
   onDown?: (cause: string) => void;
   /** Called for each tool call relayed to the hub (the count `hub status` shows). */
@@ -73,8 +74,6 @@ export interface HubLink {
   fetch?: typeof fetch;
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isId = (v: unknown): v is string | number => typeof v === "string" || typeof v === "number";
 
 function sameToken(a: string, b: string): boolean {
@@ -87,7 +86,7 @@ function sameToken(a: string, b: string): boolean {
 function readHello(line: string, token: string): Hello | string {
   let m: unknown;
   try { m = JSON.parse(line); } catch { return "Expected a hello message first."; }
-  if (controlKind(m) !== "hello" || !isPlain(m)) return "Expected a hello message first.";
+  if (controlKind(m) !== "hello" || !isRecord(m)) return "Expected a hello message first.";
   if (typeof m.token !== "string" || !sameToken(m.token, token)) return "Invalid token.";
   if (m.route !== "local" && m.route !== "cli") return "Unknown route.";
   if (typeof m.protocol !== "number") return "The hello has no protocol number.";
@@ -198,7 +197,7 @@ export function handleConnection(sock: Socket, d: ConnectionDeps): void {
     switch (kind) {
       case "resent": {
         const inner = msg.message;
-        if (!isPlain(inner)) { d.core.log.warn("pipe: a resent message without a JSON-RPC object was dropped"); return; }
+        if (!isRecord(inner)) { d.core.log.warn("pipe: a resent message without a JSON-RPC object was dropped"); return; }
         // Only a request can be a repeated write; its id is forgotten again once answered. A relayed one carries the mark
         // to the hub, which knows nothing of this connection's resent set.
         if (typeof inner.method === "string" && isId(inner.id)) {
@@ -246,7 +245,8 @@ export function handleConnection(sock: Socket, d: ConnectionDeps): void {
     transport = t;
     const link = h.route === "local" && compatible ? d.hub?.() : undefined;
     // Standalone with hub.fallback local: this connection is served here from the start, until the hub is back.
-    const startLocal = link?.fallback?.active === true && fallbackMode(d) === "local";
+    // One that has only just gone away is waited for first (hold, in relayTo).
+    const startLocal = link?.fallback?.active === true && link.fallback.settling?.() === undefined && fallbackMode(d) === "local";
     d.sessions?.add(session);
     d.lifecycle.opened();
     if (link !== undefined) {
@@ -315,8 +315,11 @@ export function handleConnection(sock: Socket, d: ConnectionDeps): void {
       // "hub unreachable (<cause>)" answer.
       onUndelivered: (u) => {
         if (u.reason !== "unreachable" || fallbackMode(d) !== "local") return false;
-        standalone(hub, u.cause);
-        goLocal(t, handshake, settle).deliver(u.request);
+        const here = (): void => { standalone(hub, u.cause); goLocal(t, handshake, settle).deliver(u.request); };
+        const wait = local === undefined ? hub.fallback?.settling?.() : undefined;
+        if (wait === undefined) here();
+        // Back within the grace: the hub never got the request, so it goes there now.
+        else void wait.then(() => { if (hub.fallback?.active === false && local === undefined) void r.send(u.request); else here(); });
         return true;
       },
       log: (m) => d.core.log.info(m),
@@ -325,6 +328,8 @@ export function handleConnection(sock: Socket, d: ConnectionDeps): void {
       ...(hub.fetch ? { fetch: hub.fetch } : {}),
     });
     const r = relay;
+    /** This PC answered a tools/list of this connection while it was on its own. */
+    let listedHere = false;
     /** The hub is back: this connection's next request goes to the hub again, as a new hub session for the same client. */
     const rejoin = (): void => {
       r.rejoin(handshake);
@@ -334,6 +339,9 @@ export function handleConnection(sock: Socket, d: ConnectionDeps): void {
       releaseLocal?.();
       releaseLocal = undefined;
       d.core.log.info("relay: the hub is back; this connection is relayed to it again");
+      // A tool list this PC gave meanwhile is not the hub's (which connectors have keys, the tools of other PCs).
+      if (listedHere) t.send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }).catch(() => {});
+      listedHere = false;
       // The user's tabs its browser sessions took here are let go, unless another connection of the same client is still
       // answered here (the browser sessions are per client and name, so they may be that connection's too).
       const ck = clientKey(session!.info);
@@ -348,7 +356,20 @@ export function handleConnection(sock: Socket, d: ConnectionDeps): void {
       goLocal(t, handshake, settle);
     }
     t.onerror = (e) => d.core.log.warn(`pipe: ${errorText(e)}`);
+    /** Messages waiting, in order, for a hub that has only just gone away (Fallback.settling). */
+    let held: JSONRPCMessage[] | undefined;
     t.onmessage = (m) => {
+      if (held !== undefined) { held.push(m); return; }
+      const wait = local === undefined && isJSONRPCRequest(m) && r.inFlight === 0 && fallbackMode(d) === "local" ? hub.fallback?.settling?.() : undefined;
+      if (wait === undefined) { take(m); return; }
+      held = [m];
+      void wait.then(() => {
+        const all = held ?? [];
+        held = undefined;
+        for (const x of all) try { take(x); } catch (e) { d.core.log.error(`pipe: a waiting message failed: ${errorText(e)}`); }
+      });
+    };
+    const take = (m: JSONRPCMessage): void => {
       if (isJSONRPCRequest(m) && m.method === "tools/call") {
         const refusal = d.stopping?.() ? { ok: false, error: STOPPING_MESSAGE, cause: "unreachable" } : local === undefined ? refusedHub(hub) : undefined;
         if (refusal !== undefined) {
@@ -367,6 +388,7 @@ export function handleConnection(sock: Socket, d: ConnectionDeps): void {
       if (local !== undefined && isJSONRPCRequest(m) && !isInitializeRequest(m) && hub.fallback?.active !== true && !d.stopping?.()) rejoin();
       if (local !== undefined) {
         if (isJSONRPCRequest(m)) localIds.add(m.id);
+        if (isJSONRPCRequest(m) && m.method === "tools/list") listedHere = true;
         local.deliver(m);
         return;
       }
@@ -379,6 +401,7 @@ export function handleConnection(sock: Socket, d: ConnectionDeps): void {
       // session with nothing waiting at the hub is answered here at once instead of waiting on the dead link first.
       if (isJSONRPCRequest(m) && r.inFlight === 0 && hub.fallback?.active === true && fallbackMode(d) === "local") {
         standalone(hub, hub.fallback.cause ?? "the hub is unreachable");
+        if (m.method === "tools/list") listedHere = true;
         goLocal(t, handshake, settle).deliver(m);
         return;
       }

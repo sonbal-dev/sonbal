@@ -27,7 +27,7 @@ const KEY = { "echo.default.token": "fakeEchoToken123456" };
 
 describe("mcp server (brief)", () => {
   it("initialize carries instructions within 4096 chars", async () => {
-    const { client } = await connect(); expect(client.getServerVersion()!.name).toBe(BRAND.serverName);
+    const { client } = await connect(); expect(client.getServerVersion()!.name).toBe(BRAND.serverName); expect(client.getServerVersion()!.icons![0]!.src).toMatch(/^data:image\/png;base64,iVBOR/);
     expect(client.getInstructions()!.length).toBeLessThanOrEqual(4096);
   });
 
@@ -52,13 +52,14 @@ describe("mcp server (brief)", () => {
     expect(tools.find((t) => t.name === "find")!._meta).toEqual({ "anthropic/alwaysLoad": true });   // takes no max_chars
   });
 
-  it("find loads upfront in Claude Code, and its description names every connector id by category within 4,096 characters", async () => {
-    const { client, core } = await connect({ register: fakeCoreTools, core: { user: { "echo.yaml": ECHO } } });
+  it("find loads upfront in Claude Code, and its description names every connector in use by category within 4,096 characters", async () => {
+    const { client, core } = await connect({ register: fakeCoreTools, core: { user: { "echo.yaml": ECHO }, secrets: KEY } });
     const find = (await client.listTools()).tools.find((t) => t.name === "find")!;
     expect(find._meta?.["anthropic/alwaysLoad"]).toBe(true);
     expect(find.description).toContain("Connectors by category");
-    for (const { def } of core.registry.list()) if (def.kind !== "bundle") expect(find.description, def.id).toMatch(new RegExp(`\\b${def.id}\\*?\\b`));
-    expect(find.description).toMatch(/\becho\*/);   // its key is not registered
+    for (const { def } of core.registry.list()) if (def.kind !== "bundle") expect(find.description, def.id).toMatch(new RegExp(`\\b${def.id}\\b`));
+    const bare = await connect({ register: fakeCoreTools, core: { user: { "echo.yaml": ECHO } } });
+    expect((await bare.client.listTools()).tools.find((t) => t.name === "find")!.description).not.toMatch(/\becho\b/);   // no key: not in use
     expect(find.description!.length).toBeLessThanOrEqual(4096);
   });
 

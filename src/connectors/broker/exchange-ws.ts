@@ -2,6 +2,7 @@
 // [{ticket}, {type, codes}..., {format}] and replaces the connection's previous one, so every change sends the whole
 // set. Public streams need no key; myOrder and myAsset go to the private address with a JWT in the Authorization
 // header, signed afresh on every (re)connect. A "PING" text keeps the link (the server answers {"status":"UP"}).
+import { askKey } from "../../core/ask-key.js";
 import { randomUUID } from "node:crypto";
 import { parseJsonExact } from "../../core/json-exact.js";
 import type { ConnectorContext } from "../api.js";
@@ -57,7 +58,7 @@ export function exchangeRealtime(spec: ExchangeWsSpec): RealtimeAdapter {
     async endpoint(channel: string, ctx: ConnectorContext) {
       if (!PRIVATE.has(channel)) return { url: spec.publicUrl };
       if (ctx.secretId("access_key") === undefined || ctx.secretId("secret_key") === undefined) {
-        throw new SonbalError("not_configured", `${ctx.connector}: ${channel} needs the access key and secret key.`, { next_steps: [`secret_request("${ctx.connector}")`] });
+        throw new SonbalError("not_configured", `${ctx.connector}: ${channel} needs the access key and secret key.`, { next_steps: [askKey(ctx.connector)] });
       }
       const accessKey = await ctx.secretValue("access_key");
       if (accessKey === undefined) throw new SonbalError("not_configured", `${ctx.connector}: the access key is not registered.`);

@@ -10,6 +10,8 @@ import type { RawResponse } from "./fetch.js";
 import { WEB_TIMEOUT_MS } from "./fetch.js";
 import { BASE64, base64Bytes } from "./pc-renderer.js";
 import { BlockRests } from "./block-rest.js";
+import { isRecord } from "../core/util.js";
+import { untilAborted } from "./until-aborted.js";
 
 export interface PcFetchOptions {
   /** A smaller body cap than config web.max_bytes (images: 1.2 MB). */
@@ -19,28 +21,11 @@ export interface PcFetchOptions {
   hop?: (next: string) => void;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
 /** The attached session's own PC when it can take a `web.fetch` job now (connected, advertising it, heard from lately). */
 export function pcFetchNode(core: Core, session: SessionInfo): string | undefined {
   if (session.route !== "attached" || session.node === undefined) return undefined;
   const n = core.nodeJobs?.pick(WEB_FETCH_CAPABILITY, session.node);
   return n?.id === session.node ? n.id : undefined;
-}
-
-/** Rejects when `signal` aborts, else settles as `p` does. */
-function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return p;
-  const aborted = (): Error => Object.assign(new Error("the read was cancelled"), { name: "AbortError" });
-  if (signal.aborted) return Promise.reject(aborted());
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => reject(aborted());
-    signal.addEventListener("abort", onAbort, { once: true });
-    p.then(
-      (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
-      (e: unknown) => { signal.removeEventListener("abort", onAbort); reject(e); },
-    );
-  });
 }
 
 const badAnswers = new WeakSet<SonbalError>();
@@ -62,7 +47,7 @@ export async function pcFetchRaw(core: Core, nodeId: string, url: string, o: PcF
     badAnswers.add(e);
     return e;
   };
-  if (!isObj(answer)) throw bad("not an object");
+  if (!isRecord(answer)) throw bad("not an object");
   const a = answer as Partial<Record<keyof WebFetchAnswer, unknown>>;
   if (typeof a.final_url !== "string") throw bad("final_url");
   if (typeof a.status !== "number" || !Number.isInteger(a.status) || a.status < 100 || a.status > 599) throw bad("status");

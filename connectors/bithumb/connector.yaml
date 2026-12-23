@@ -34,14 +34,14 @@ health: { path: /v1/ticker, params: { markets: KRW-BTC } }
 
 tools:
   - name: ticker
-    description: "Current price, 24 h change and volume of one or more markets."
+    description: "Bithumb: current price, 24 h change and volume of the markets you name. For the most traded or the biggest movers of all markets: bithumb_ranking."
     input:
       markets: { type: string, required: true, description: "Market codes joined with ',', e.g. KRW-BTC,KRW-ETH" }
     request:
       path: /v1/ticker
       params: { markets: "{{markets|upper}}" }
   - name: candles
-    description: "OHLCV candles of one market, newest first (at most 200 per call; pass to for earlier pages)."
+    description: "Bithumb: OHLCV candles of one market, newest first (at most 200 per call; pass to for earlier pages)."
     input:
       market: { type: string, required: true, description: "e.g. KRW-BTC" }
       interval: { type: string, default: days, enum: [days, weeks, months, minutes/1, minutes/3, minutes/5, minutes/10, minutes/15, minutes/30, minutes/60, minutes/240] }

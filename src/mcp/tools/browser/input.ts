@@ -10,9 +10,9 @@ import { hasPlaceholder } from "../../../web/control/secret-text.js";
 import { enterSecret } from "../../../web/control/secret-input.js";
 import type { ToolSpec } from "../../toolset.js";
 import { BROWSER_COMMON_INPUT, noSessionError, runBrowserCall, type BrowserCallCtx, type BrowserResult } from "./common.js";
+import { isRecord } from "../../../core/util.js";
 
 const bad = (message: string): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`);
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export const REMOTE_NOTE = "on a remote desktop this arrives as real input on that PC";
 
@@ -22,15 +22,15 @@ export interface InputArgs { mouse?: unknown; keys?: unknown; paste?: unknown }
 export function checkInput(a: InputArgs): void {
   const given = (["mouse", "keys", "paste"] as const).filter((k) => a[k] !== undefined);
   if (given.length !== 1) throw bad(`give exactly one of mouse, keys and paste (got ${given.length === 0 ? "none" : given.join(" and ")})`);
-  if (given[0] === "mouse" && !isPlain(a.mouse)) throw bad("mouse must be an object {x, y, action}");
+  if (given[0] === "mouse" && !isRecord(a.mouse)) throw bad("mouse must be an object {x, y, action}");
   if (given[0] === "keys") {
-    if (!isPlain(a.keys)) throw bad("keys must be an object {text or combo, mode}");
+    if (!isRecord(a.keys)) throw bad("keys must be an object {text or combo, mode}");
     const combo = a.keys.combo;
     const parts = typeof combo === "string" ? [combo] : Array.isArray(combo) ? combo : [];
     if (parts.some((p) => typeof p === "string" && hasPlaceholder(p))) throw bad("a secret placeholder is not a key combination; type it with keys text");
   }
   if (given[0] === "paste") {
-    if (!isPlain(a.paste) || typeof a.paste.text !== "string") throw bad("paste must be an object {text}");
+    if (!isRecord(a.paste) || typeof a.paste.text !== "string") throw bad("paste must be an object {text}");
   }
 }
 

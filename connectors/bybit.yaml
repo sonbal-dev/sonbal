@@ -30,7 +30,7 @@ tools:
   - name: tickers
     description: "Last price, mark/index price, funding rate, next funding time and open interest (rows of result.list)."
     input:
-      category: { type: string, default: linear, enum: [linear, inverse, spot, option] }
+      category: { type: string, default: linear, enum: [linear, inverse, spot, option], description: "linear: contracts paid in USDT or USDC (BTCUSDT). inverse: contracts paid in the coin (BTCUSD). spot. option." }
       symbol: { type: string, description: "e.g. BTCUSDT; all symbols of the category when omitted" }
     request:
       path: /v5/market/tickers
@@ -40,7 +40,7 @@ tools:
     description: "Funding rate history of a perpetual, newest first (fundingRate per settlement, fundingRateTimestamp in ms)."
     input:
       symbol: { type: string, required: true, description: "e.g. BTCUSDT" }
-      category: { type: string, default: linear, enum: [linear, inverse] }
+      category: { type: string, default: linear, enum: [linear, inverse], description: "linear: contracts paid in USDT or USDC (BTCUSDT). inverse: contracts paid in the coin (BTCUSD)." }
       startTime: { type: integer, description: "Epoch ms; give endTime with it" }
       endTime: { type: integer, description: "Epoch ms" }
       limit: { type: integer, default: 200, description: "1-200" }
@@ -51,7 +51,7 @@ tools:
   - name: balance
     description: "Wallet balance with keys (result.list[0]: totalEquity, totalWalletBalance, totalAvailableBalance; coin[]: coin, equity, walletBalance, usdValue, unrealisedPnl)."
     input:
-      accountType: { type: string, default: UNIFIED, enum: [UNIFIED, CONTRACT, SPOT, FUND] }
+      accountType: { type: string, default: UNIFIED, enum: [UNIFIED, CONTRACT, SPOT, FUND], description: "UNIFIED fits most accounts; the others are for older account types." }
       coin: { type: string, description: "e.g. USDT,BTC; all when omitted" }
     request:
       path: /v5/account/wallet-balance
@@ -59,18 +59,18 @@ tools:
   - name: positions
     description: "Open positions with keys (result.list: symbol, side, size, avgPrice, markPrice, unrealisedPnl, leverage, liqPrice)."
     input:
-      category: { type: string, default: linear, enum: [linear, inverse, option] }
+      category: { type: string, default: linear, enum: [linear, inverse, option], description: "linear: contracts paid in USDT or USDC (BTCUSDT). inverse: contracts paid in the coin (BTCUSD). option." }
       settleCoin: { type: string, default: USDT, description: "Needed when no symbol is given (linear)" }
-      symbol: { type: string }
+      symbol: { type: string, description: "Only this contract, e.g. BTCUSDT; left out: all of the settle coin." }
     request:
       path: /v5/position/list
       params: { category: "{{category}}", settleCoin: "{{settleCoin|upper}}", symbol: "{{symbol|upper}}" }
   - name: open_orders
     description: "Open orders with keys (result.list: symbol, orderId, orderLinkId, side, orderType, price, qty, cumExecQty, orderStatus)."
     input:
-      category: { type: string, default: linear, enum: [linear, inverse, spot, option] }
+      category: { type: string, default: linear, enum: [linear, inverse, spot, option], description: "linear: contracts paid in USDT or USDC (BTCUSDT). inverse: contracts paid in the coin (BTCUSD). spot. option." }
       settleCoin: { type: string, default: USDT }
-      symbol: { type: string }
+      symbol: { type: string, description: "Only this contract, e.g. BTCUSDT; left out: all of the settle coin." }
     request:
       path: /v5/order/realtime
       params: { category: "{{category}}", settleCoin: "{{settleCoin|upper}}", symbol: "{{symbol|upper}}" }

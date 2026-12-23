@@ -109,6 +109,8 @@ export interface ConnectorModule {
   prepare?(req: CallerRequest, ctx: ConnectorContext): Promise<PrepareResult>;
   // `info.profile`: the profile the request was sent for (for a next step naming it).
   softError?(data: unknown, res: UpstreamResponse, info?: { profile: string }): string | SoftError | undefined;
+  /** The provider's words when its answer means "nothing matched": no failure, an empty result (an `errors` rule with no_data). */
+  noData?(data: unknown): string | undefined;
   retryHint?(prepared: PreparedRequest, res: UpstreamResponse, data: unknown, ctx: ConnectorContext): Promise<boolean>;
   rejectedForSure?(res: UpstreamResponse, data: unknown): boolean;         // lets a write be rebuilt and sent once (6.9 step 6)
   upstreamMeta?(res: UpstreamResponse): Record<string, unknown>;
@@ -153,6 +155,10 @@ export interface ConnectorModule {
   sourceUse?: { ordered: boolean; how: string };
   tools?: Record<string, {
     description: string; input?: Record<string, InputField>; effect?: Effect;
+    /** The provider's own names for arguments, and the tool's name for each: taken as well. */
+    names?: Record<string, string>;
+    /** The input that `account` is meant for when it cannot name a key profile (models put 영업이익 there). */
+    account_as?: string;
     /** An external MCP server's tool (kind: mcp): its own name, JSON Schema, and whether the definition lists it. */
     mcp?: { connector: string; tool: string; schema: object; listed: boolean };
     handler(args: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope>;

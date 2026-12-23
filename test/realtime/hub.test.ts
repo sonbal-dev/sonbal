@@ -69,6 +69,23 @@ describe("realtime hub", () => {
     expect(((await hub.read(a.id, { cursor: 0 })).events as unknown[]).length).toBe(2);
   });
 
+  it("names the keys nothing came for, when a read waited or a collection ended", async () => {
+    const { hub, sockets, sub, deliver } = await setup();
+    const a = await sub(["KRW-BTC", "BTC"]);
+    deliver(sockets[0]!, "trade", "KRW-BTC", 1);
+    expect(await hub.read(a.id)).not.toHaveProperty("no_events_for");
+    const r = await hub.collect(a, 0);
+    expect(r).toMatchObject({ no_events_for: ["BTC"], note: expect.stringContaining("market") });
+    const b = await sub(["KRW-BTC"]);
+    deliver(sockets.at(-1)!, "trade", "KRW-BTC", 2);
+    expect(await hub.read(b.id, { waitS: 1 })).not.toHaveProperty("no_events_for");
+  });
+
+  it("a connector without channels is told which ones stream", async () => {
+    const { hub } = await setup();
+    await expect(hub.subscribe({ connector: "fred", channel: "x", keys: ["A"], session: TEST_SESSION })).rejects.toThrow(/connectors that stream: .*upbit/);
+  });
+
   it("waits for the first event when wait_s is given", async () => {
     const { hub, sockets, sub, deliver } = await setup();
     const a = await sub(["KRW-BTC"]);

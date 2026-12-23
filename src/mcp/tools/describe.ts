@@ -164,7 +164,7 @@ export function describeTool(core: Core): ToolSpec {
         // A hub: an MCP server on an attached PC.
         const remote = (core.hubMcp?.tools(t.session.info) ?? []).filter((r) => r.connector === id);
         if (remote.length > 0) return describeRemote(id, remote, typeof a.tool === "string" ? a.tool : undefined);
-        return unknownConnector(id);
+        return unknownConnector(id, core);
       }
       const { def } = c;
       if (typeof a.search === "string") return describeSearch(id, c.module.catalog, a.search, c.module.catalogInfo);

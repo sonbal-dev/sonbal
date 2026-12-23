@@ -53,7 +53,7 @@ export function statusTool(core: Core, daemon: DaemonInfo, toolset: Toolset): To
       const id = a.connector;
       if (id === ALL) return checkAll(core, t);
       const c = core.registry.get(id);
-      if (!c) return unknownConnector(id);
+      if (!c) return unknownConnector(id, core);
       if (c.def.kind === "bundle") {
         const members = membersOf(core, c.def);
         return {

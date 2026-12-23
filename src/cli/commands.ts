@@ -27,6 +27,8 @@ import { doctorChecks, type DaemonStatus } from "./doctor.js";
 import { CLIENT_IDS, claudeDesktopConfigPath, claudeSkillsDir, installSkills, commandRunner, detectClients, installClaudeCode, installClaudeDesktop, installCodex, uninstallClaudeCode, uninstallClaudeDesktop, uninstallCodex, type ClientId, type CommandRunner } from "./install.js";
 import { procedures } from "../mcp/procedures.js";
 import { removeInstalledFiles } from "./uninstall.js";
+import { timeOrSpan } from "../core/time.js";
+import { errorText } from "../core/util.js";
 
 /** What the commands need from the outside world; main.ts supplies the real one, tests may replace parts. */
 export interface CliIo {
@@ -81,7 +83,6 @@ const MAX_CHECK_JSON_CHARS = 3_500_000;
 const CALL_TIMEOUT_MS = 120_000;
 const STOP_WAIT_MS = 15_000;
 const LOG_TAIL_BYTES = 4 * 1024 * 1024;
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const cli = BRAND.cli;
 
@@ -1393,9 +1394,8 @@ function tailLines(file: string, n: number): string[] {
 /** An ISO date/time, or a span back from now: 30m, 2h, 7d. */
 function sinceOf(v: string | undefined): string | undefined {
   if (v === undefined) return undefined;
-  const span = /^(\d+)([mhd])$/.exec(v);
-  const t = span ? Date.now() - Number(span[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[span[2] as "m" | "h" | "d"] : new Date(v).getTime();
-  if (Number.isNaN(t)) throw new Fail(`--since "${v}" is not a time. Use 2026-11-18T09:00:00+09:00 or a span like 30m, 2h, 7d.`);
+  const t = timeOrSpan(v, Date.now());
+  if (t === undefined) throw new Fail(`--since "${v}" is not a time. Use 2026-11-18T09:00:00+09:00 or a span like 30m, 2h, 7d.`);
   return new Date(t).toISOString();
 }
 
@@ -1431,8 +1431,11 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   };
   if (!command) {
     const subs = Object.keys(COMMANDS).filter((k) => k.startsWith(`${first} `)).map((k) => k.slice(first.length + 1));
+    if (subs.length > 0 && rest.some((x) => x === "--help" || x === "-h")) { io.out(`${subs.map((k) => `Usage: ${cli} ${COMMANDS[`${first} ${k}`]!.usage}`).join("\n")}\n`); return 0; }
     return fail(new Fail(subs.length ? `${first} needs one of: ${subs.join(", ")}.` : `Unknown command "${first}".`, [`${cli} help`]), 2);
   }
+  // `sonbal issues --help`, `sonbal secret --help`: what that command takes, not an unknown option.
+  if (rest.some((x) => x === "--help" || x === "-h")) { io.out(`Usage: ${cli} ${command.usage}\n`); return 0; }
   try {
     const parsed = parseArgs(rest, command.flags ?? {});
     const [min, max] = command.args;

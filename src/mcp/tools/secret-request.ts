@@ -10,10 +10,10 @@ import { credentialsOf, SITE_NAME_PATTERN, SITE_NS } from "../../core/site.js";
 import type { ToolSpec } from "../toolset.js";
 import { liveUseOf, SESSION_NAME_PATTERN, sessionKeyOf } from "./browser/common.js";
 import { ACCOUNT_FIELD, fail, memberNeedingKeys, missingFields, PROFILE_PATTERN, sessionPc, unknownConnector, type AdminLinks } from "./common.js";
+import { isRecord } from "../../core/util.js";
 
 /** How long a PC has to open the entry page for a hub's `site.request` (its own opener waits up to 15 s). */
 const SITE_REQUEST_DEADLINE_MS = 20_000;
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** How long the PC has to open the entry page. */
 const OPEN_URL_JOB_DEADLINE_MS = 10_000;
@@ -57,7 +57,7 @@ async function requestOnPc(core: Core, site: string, origin: string | undefined,
   try {
     const job: SiteRequestJob = { site, ...(origin !== undefined ? { url: origin } : {}), ...(fields?.length ? { fields } : {}) };
     const raw = await core.nodeJobs!.send(ref.nodeId, SITE_REQUEST, job, SITE_REQUEST_DEADLINE_MS);
-    const where = isPlain(raw) && (raw.where === "extension" || raw.where === "system") ? raw.where : undefined;
+    const where = isRecord(raw) && (raw.where === "extension" || raw.where === "system") ? raw.where : undefined;
     // The PC names itself by its own host name; the hub says the name it knows the PC by.
     return {
       ok: true, data: { opened: true, opened_on: ref.name, ...(where !== undefined ? { where } : {}) },
@@ -136,7 +136,7 @@ export function secretRequestTool(core: Core, links: AdminLinks, hub = false): T
       }
       const def = site ? undefined : core.registry.get(id)?.def;
       const creds = credentialsOf(core, id);
-      if (!creds) return unknownConnector(id);
+      if (!creds) return unknownConnector(id, core);
       if (def?.kind === "bundle") {
         const member = memberNeedingKeys(core, def);
         return fail(`${id} is a bundle of ${(def.members ?? []).join(", ")}; its keys belong to its members.`

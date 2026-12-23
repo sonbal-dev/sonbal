@@ -44,6 +44,23 @@ describe("saveData", () => {
     expect(js.rows).toBe(8);
   });
 
+  it("the summary has the sum, mean, lowest and highest of the number columns, so nobody adds them up by hand", () => {
+    const { save } = setup();
+    const rows = [
+      { time: 1766534400000, code: "005930", rate: "0.0001", price: "123,000", floor: 3, note: "a", ratio: null },
+      { time: 1766563200000, code: "000660", rate: "-0.0003", price: "95,500", floor: 12, note: "b", ratio: "1.5" },
+      { time: 1766592000000, code: "035720", rate: "0.0002", price: "1,000,000", floor: 7, note: "3", ratio: "2.5" },
+    ];
+    expect(save("n.csv", rows)).toMatchObject({ rows: 3, numbers: {
+      rate: { count: 3, sum: 0, mean: 0, median: 0.0001, min: -0.0003, min_at: 1766563200000, max: 0.0002, max_at: 1766592000000 },
+      price: { count: 3, sum: 1218500, min: 95500, max: 1000000 },
+      floor: { count: 3, sum: 22, min: 3, max: 12 },
+      ratio: { count: 2, sum: 4, mean: 2 },
+    } });
+    expect(Object.keys((save("n2.csv", rows) as { numbers: object }).numbers).sort()).toEqual(["floor", "price", "rate", "ratio"]);
+    expect(save("one.csv", [{ a: 1 }])).not.toHaveProperty("numbers");
+  });
+
   it("writes csv per RFC 4180: union header in first-seen order, quoting, nested objects as JSON", () => {
     const { save } = setup();
     const r = save("q.csv", [{ a: "x,y", b: 'say "hi"' }, { c: { n: 1 }, a: "l1\nl2", b: null }]);

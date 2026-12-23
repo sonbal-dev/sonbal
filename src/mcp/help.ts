@@ -56,8 +56,8 @@ View options (get, send, batch, status with a connector, connector tools; batch 
 - where: {"field": value | [values] | "~substring"}, case-insensitive.
 - fmt: auto (default: a provider's rows that share their keys come as a table when that is shorter, and any rows that do not fit a page otherwise; page.format says so), json, or table ({columns, rows}).
 - max_chars: answer size (default 45000, min 2000, max 140000).
-- all: true (get, and read tools of connectors that declare paginate; describe shows it): fetch every page and merge the lists into the first page's answer. Each page is a request of its own (limits, cache and audit apply per page). The answer gets pages: { fetched, complete, stopped, items, total?, next?: { param, value }, failed?, hint?, audit_ids }. complete: false means the set was cut short (max_pages, a failed page, a repeated cursor or page, the caller stopped): the rows so far are kept and hint says how to continue with next. A failure on the first page comes back as that failure. max_pages: 1 to 500, default 50. In batch, all goes inside a call's args. With big sets pass save as well.
-- save: a file name ending in .csv, .json or .ndjson (.md for a text answer such as read_url's, .txt for any answer as text). The whole answer (after where and fields; offset and max_chars are ignored) is written to the workspace folder and the answer becomes {saved, rows, columns, head}. A name that exists gets -1, -2, ... (nothing is overwritten); keys are masked in the file. .csv and .ndjson need a list of records (an empty list gives an empty file, rows 0); a list of plain values is refused, use .json. If the request ran but the file could not be written, the answer is returned whole with save_error; a save that can never work (remote session, bad name, policy) is refused before anything is sent. A remote session cannot save: page with offset instead. config files.save: listed limits absolute paths to the workspace and files.dirs.
+- all: true (get, and read tools; where a provider answers in one piece it is that one answer, with a pages_note): fetch every page and merge the lists into the first page's answer. Each page is a request of its own (limits, cache and audit apply per page). The answer gets pages: { fetched, complete, stopped, items, total?, next?: { param, value }, failed?, hint?, audit_ids }. complete: false means the set was cut short (max_pages, a failed page, a repeated cursor or page, the caller stopped): the rows so far are kept and hint says how to continue with next. A failure on the first page comes back as that failure. max_pages: 1 to 500, default 50. In batch, all goes inside a call's args. With big sets pass save as well.
+- save: a file name ending in .csv, .json or .ndjson (.md for a text answer such as read_url's, .txt for any answer as text). The whole answer (after where and fields; offset and max_chars are ignored) is written to the workspace folder and the answer becomes {saved, rows, columns, head, numbers}: numbers has the count, sum, mean, median, lowest and highest (and when) of each number column, of the rows that where kept; a list of 30 rows or more says the same in page.numbers of its first part, so an average or a largest value of many rows is asked for this way and never added up by hand. A name that exists gets -1, -2, ... (nothing is overwritten); keys are masked in the file. A page saved as .csv or .ndjson gives its largest table (rows_from says which, and names the others). Otherwise .csv and .ndjson need a list of records (an empty list gives an empty file, rows 0); a list of plain values is refused, use .json. If the request ran but the file could not be written, the answer is returned whole with save_error; a save that can never work (remote session, bad name, policy) is refused before anything is sent. A remote session cannot save: page with offset instead. config files.save: listed limits absolute paths to the workspace and files.dirs.
 
 ## Files
 - ${HOME}/config.yaml: settings; saved changes apply at once.
@@ -77,6 +77,7 @@ id: fred
 kind: http
 title: FRED (St. Louis Fed)
 category: macro                 # connectors of the same category are each other's alternatives
+without_key: "read_url(\\"https://example.com/data?id=X\\") gives the same as a page"   # optional: what works while the user has no key
 docs: https://fred.stlouisfed.org/docs/api/fred/
 notes: Paths like /fred/series/observations?series_id=DGS10. Missing observations are ".".
 
@@ -112,6 +113,7 @@ limits:
   documented: "120 requests/minute (checked 2026-11-17)"
 errors:                         # errors that arrive with HTTP 200
   - { when: { exists: error_code }, message: "FRED {{error_code}}: {{error_message}}" }
+# no_data: true (before the general rule): the provider's "nothing matched"; the answer is then an empty list with a note, no failure
 health: { path: /fred/series, params: { series_id: DGS10 } }
 
 tools:                          # optional; exposed as fred_series
@@ -158,11 +160,11 @@ Templates: {{name}} with filters upper, lower, default:value and path. A value w
 
 ## Tools
 - name, description, effect (read by default; write or trade for tools that change things).
-- input.<arg>: { type: string, number, integer, boolean, array or object (or a list of them), required, description, enum, default, items: { type, enum? } for arrays }.
+- input.<arg>: { type: string, number, integer, boolean, array or object (or a list of them), required, description, enum, default, pattern (a regular expression the text must fit, for a code or a date: many APIs answer "nothing found" to another form), default_days: { days, before?, with? } (left out: the YYYYMMDD day, for an integer the year, that many days before the argument named in before, or today; with: only when that argument is given; the answer notes it), items: { type, enum? } for arrays }.
 - Input names account, offset, fields, where, fmt, max_chars, save, all and max_pages are reserved: connector tools get them (profile choice, view options, fetch every page), so a file that declares them is rejected.
 - request: { method (GET by default), path, params, headers, json (a body template) }.
 - via: session sends the request from the session site's tab (see Signed-in site requests); reads only.
-- result: { rows (dot path of the list), fields (columns to keep), drop (dot paths left out; a list on the way applies to every item), meta (fixed notes such as units) }.
+- result: { rows (dot path of the list), total (dot path of the number of rows the provider has in all: an answer with fewer says so), empty_when_absent (true: a provider that leaves the list out when nothing matched gets an empty list, not an error), note_from (dot path of the provider's own message, a text or a list of texts, shown as note), empty_note (what an empty answer means and what to try), fields (columns to keep), man_won (names of amounts in 만원: <name>_read beside each says 218억원), won (the same for amounts in won), plain (columns that come with tags such as <b> around matched words: made plain text), drop (dot paths left out; a list on the way applies to every item), meta (fixed notes such as units) }.
 
 ## Signed-in site requests
 A site that answers only its signed-in users (no API key) can be read through the user's own browser:
@@ -410,7 +412,7 @@ read_image(url) returns one image (PNG, JPEG, WebP, AVIF or GIF, at most 1.2 MB)
 
 Failures: ok: false with cause, error, steps and next_steps. bad_request (a bad address or argument, a size limit, an HWP 5 document the converter cannot read), blocked_by_policy (network.private_addresses: deny, at every redirect too; the admin page is never read, also not in the browser), unreachable (also in the browser: no Chrome or Edge, the page stopped responding, the browser closed), upstream_error (the site answered an error: http_status; or the conversion failed; a bot check or a sign-in page the browser could not get past), rate_limited (rate_limited: true and retry_in_s; also the browser's bot-check rest, and the rest after a site blocked this network: nothing is requested there until retry_in_s, so wait, read the same content from another source meanwhile (say so), and do not retry with another HTTP client; never because the same site is being read: that waits in line). An address on a PC's own network (localhost, a private IP, a name without a dot, .local, .lan, .internal, .home.arpa) asked for by an attached PC's session is fetched and rendered on that PC; when the PC cannot (not connected, or a version without web.fetch) it is bad_request. From any other session such an address is the hub's own: rendered only in the hub's own browser, never sent to a PC (the pc step says so). On a hub: "no attached PC is online to render this page" (start ${P} on an attached PC), "your PC has no browser to render with", "this hub has no browser" (via local or server; the :browser image), "the PC did not answer (last signal n s ago)". next_steps says what to do: a file whose text cannot be read here (a binary, a damaged PDF, an HWP 5 document the converter cannot read, a size cap) can be kept with save_original: "name"; a conversion that ran out of time can be tried again later; web.max_bytes is raised with config.
 
-Site rules: web_rule_add(id, definition) adds a rule (YAML text or an object) and it takes effect at once; web_rule_remove(id) removes a user rule. A rule has id, match {hosts, paths}, and optionally rewrite, extract {main, title, image_attr, drop, last}, render, wait, min_text, login, format, browser {recipes, login, dialogs, quiet} (for the browser tools; the reader ignores it: recipes are tips said once per session and host, dialogs set how JavaScript dialogs on the site are answered). paths are path templates, not regular expressions: literal segments, {name} = one segment (captured, usable in rewrite), * = one segment, ** = the rest (last only); e.g. "/{blogId}/{logNo}". A user rule replaces a built-in rule with the same id. Built-in rules cover Naver blog posts and news articles, Naver finance and KRX data pages, and arXiv PDFs.
+Site rules: web_rule_add(id, definition) adds a rule (YAML text or an object) and it takes effect at once; web_rule_remove(id) removes a user rule. A rule has id, match {hosts, paths}, and optionally rewrite, extract {main, title, image_attr, drop, last, links [{onclick: "openDoc('{id}'", href: "https://...{id}"}] (links that open their page by script)}, render, wait, min_text, login, format, browser {recipes, login, dialogs, quiet} (for the browser tools; the reader ignores it: recipes are tips said once per session and host, dialogs set how JavaScript dialogs on the site are answered). paths are path templates, not regular expressions: literal segments, {name} = one segment (captured, usable in rewrite), * = one segment, ** = the rest (last only); e.g. "/{blogId}/{logNo}". A user rule replaces a built-in rule with the same id. Built-in rules cover Naver blog posts and news articles, Naver finance and KRX data pages, and arXiv PDFs.
 
 The full guide is docs/web-reading.md in the ${P} repository.
 `;
@@ -623,10 +625,11 @@ The user writes rules in their own words, on the admin page's Filter tab (${CLI}
   [{ "name": "politics", "text": "About parties, elections or politicians. Office politics is not.", "do": "remove", "sites": ["!mail.example.com"] },
    { "name": "payments", "action": "Pressing the button spends money or cancels a subscription.", "do": "ask" }]
   Say in the rule what does not count, too: that is what keeps unrelated sentences in. sites: host names; "!name" leaves one out; none: every site.
+- The user may lock the rules (a padlock on the Filter tab, or config set filters.locked true when they ask you to): the filter works on, but the rules are not shown or changed, and only the user opens the lock, on that page in a tab you do not drive. Do not look for them another way (the settings file, the page).
 - Other settings under filters: on_error (show: when no model answers the text comes unfiltered and the answer says so; hide: no text), monthly_usd (limit for paid models, default 1), models (tried in order; free_only: only while it costs nothing).
 - It needs an OpenRouter key (secret_request("openrouter")); the text of the pages a rule applies to goes to OpenRouter and the model's provider.
-- In the browser too: a snapshot, get text and the like, what browser_run returns (a field whose text went is empty, so rows still line up) and screenshots (the words are blank while the picture is taken; the place stays, so coordinates hold).
-- Not filtered: words inside pictures and videos, what a script of browser_run writes to a file or captures itself, page titles in browser_tabs, saved original files, connector answers.
+- In the browser too: a snapshot, get text and the like, what browser_run returns (a field whose text went is empty, so rows still line up) and screenshots (the words are blank while the picture is taken; the place stays, so coordinates hold). Tab titles, what a dialog says, a downloaded file's name and the page's words quoted in a failure go the same way: a tab without a title, or an empty message, may be one of those.
+- Not filtered: words inside pictures and videos, what a script of browser_run writes to a file or captures itself, saved original files and a file's path, tab addresses that do not spell the title out, connector answers.
 `;
 
 export const HELP_TOPICS: Record<string, string> = {
@@ -647,4 +650,26 @@ export const HELP_TOPICS: Record<string, string> = {
   browser,
   mcp,
   filter,
+};
+
+/** When to open each topic, in the words of the question it answers: a title such as "Writes" says it only to who knows. */
+export const HELP_WHEN: Readonly<Record<string, string>> = {
+  install: "Installing Sonbal for another app or computer, updating it, checking that it works (doctor), removing it",
+  overview: "What Sonbal is and can do, every core tool in one line, where keys and records are kept, saving answers to files",
+  web: "Reading a web page, PDF, Word, Excel or Hangul file with read_url: long pages, images, blocked pages, site rules",
+  "web-browsers": "A page that only a browser can read: which browser reads it, sign-in pages, bot checks, the Sonbal Chrome extension",
+  browser: "Doing things on a website: click, type, sign in, upload, download, screenshots, the user's own tabs",
+  "browser-commands": "The exact commands the browser tool takes",
+  realtime: "Live prices, trades, order books and fills that keep coming (WebSocket)",
+  "connector-format": "Adding a new API of the user's own: the YAML file, OpenAPI import, keys, limits, errors",
+  failures: "What each cause of a failed call means and what to do next",
+  secrets: "API keys and passwords: where they are kept, how the user enters or changes them, whether they are safe",
+  accounts: "Several accounts or key sets at one service (profiles)",
+  writes: "Calls that change something, and how Sonbal tells a read from a write from a trade",
+  approvals: "Orders, cancels and transfers with real money: how the user approves them",
+  hub: "Using Sonbal from a phone, claude.ai or another computer; attaching a PC to a hub",
+  calls: "A call that takes long or timed out: still_running, call_result, several steps in one call (sequence)",
+  mcp: "Other MCP servers run through Sonbal",
+  filter: "Leaving ads or a topic out of what is read, and buttons that must not be pressed",
+  procedure: "Step-by-step ways to do common jobs: data collection, an equity report, Korean research, work in the user's accounts",
 };

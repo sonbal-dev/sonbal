@@ -109,7 +109,7 @@ describe("daemon and shim", () => {
     fake.close();
   });
 
-  it("a reconnect to another daemon version sends tools/list_changed once, the same version none", async () => {
+  it("every reconnect sends tools/list_changed once: another version has other tools, the same one may have listed them with its hub away", async () => {
     const h = freshHome();
     const p = paths(h);
     const pipe = unusedPipe();
@@ -160,10 +160,11 @@ describe("daemon and shim", () => {
     expect(hellos).toBe(2);
     await waitFor(() => listChanged() === 1);
 
-    expect((await c.tool("drop2")).ok).toBe(true);      // the same version again: nothing to list again
+    expect((await c.tool("drop2")).ok).toBe(true);      // the same version again
     expect(hellos).toBe(3);
+    await waitFor(() => listChanged() === 2);
     await sleep(300);
-    expect(listChanged()).toBe(1);
+    expect(listChanged()).toBe(2);
     await c.close();
     fake.close();
     for (const x of socks) x.destroy();
@@ -252,7 +253,7 @@ describe("daemon and shim", () => {
   });
 
   it("shim bundle stays small and closed", () => {
-    const SET = ["src/brand.ts", "src/version.ts", "src/core/paths.ts", "src/core/powershell.ts", "src/daemon/wire.ts", "src/daemon/spawn.ts",
+    const SET = ["src/brand.ts", "src/version.ts", "src/core/paths.ts", "src/core/powershell.ts", "src/core/util.ts", "src/daemon/wire.ts", "src/daemon/spawn.ts",
       "src/daemon/probe.ts", "src/daemon/state.ts", "src/shim/client.ts", "src/shim/main.ts", "package.json"];
     const inputs = Object.keys(JSON.parse(readFileSync("dist/shim.meta.json", "utf8")).inputs);
     expect(inputs.filter((f) => !SET.includes(f))).toEqual([]);

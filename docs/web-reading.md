@@ -265,6 +265,7 @@ id: example_docs                     # lowercase letters, digits and underscores
 match:
   hosts: [docs.example.com, m.docs.example.com]   # exact host names
   paths: ["/{section}/{page}", "/print/**"]       # optional; none: every path
+  query: { view: old }                            # optional: parameters with these exact values; the others go on to the rewritten address
 rewrite: "https://m.docs.example.com/{section}/{page}"   # optional; {name} from the path or a query parameter
 extract:
   main: "#content, .article-body"    # CSS selector of the main text
@@ -272,6 +273,8 @@ extract:
   image_attr: [data-lazy-src, src]   # where image addresses are
   drop: [".ad", ".related"]          # removed before converting
   last: [".link-card"]               # moved to the end
+  links:                             # links that open their page by script
+    - { onclick: "openDoc('{id}'", href: "https://docs.example.com/view?id={id}" }
 render: auto                         # never | auto | always
 wait: { until: networkidle, extra_ms: 2500 }      # load, domcontentloaded or networkidle
 min_text: 80                         # fewer characters in main: the selectors are dropped, with a note

@@ -1,6 +1,6 @@
 // Two-set (2beolsik) Hangul to keys. Pure table work: a syllable splits into initial, medial and final, each one or two keys.
 import { SonbalError } from "../../core/types.js";
-import { keyOfChar, type KeyDef } from "./keymap.js";
+import { keyOfChar, type KeyDef } from "./keys.js";
 
 // Key letters per jamo on the two-set layout; an upper-case letter is Shift + that key.
 const INITIALS = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";

@@ -21,9 +21,11 @@ export function isJsPlaceholder(text: string): boolean {
 /** After "회원 전용 / 회원만 / 멤버만": an offer for members (a shop's "회원 전용 혜택"), not a notice. */
 export const MEMBERS_OFFER_WORDS: readonly string[] = ["혜택", "할인", "쿠폰", "이벤트", "특가", "가격", "적립", "프로모션"];
 /** After "로그인 후 / 로그인이 필요": what signing in lets one do on a page that is shown (a chat box's prompt), not a notice. */
-export const SIGN_IN_ACTION_WORDS: readonly string[] = ["채팅", "댓글", "작성", "글쓰기", "참여", "좋아요", "구독", "구매", "주문", "장바구니", "찜", "신청"];
+export const SIGN_IN_ACTION_WORDS: readonly string[] = ["채팅", "댓글", "작성", "글쓰기", "참여", "좋아요", "구독", "구매", "주문", "장바구니", "찜", "신청", "응모", "입력", "제출", "설문"];
 /** After "members only / subscribers only": an offer, not a notice. */
 export const MEMBERS_OFFER_WORDS_EN: readonly string[] = ["deal", "discount", "offer", "price", "coupon"];
+/** "로그인이 필요하지 않습니다", "로그인이 필요 없습니다": the opposite of a notice. */
+const NOT_NEEDED = /^\s*(?:하지\s*않|하진\s*않|치\s*않|없)/;
 /** How far after a phrase (in the same sentence) one of those words makes it no notice. */
 export const MEMBERS_ONLY_LOOKAHEAD_CHARS = 20;
 /** The members-only phrases, each with the words that make it something else when they follow it. "sign in to view" is always a notice. */
@@ -49,7 +51,7 @@ export function hasMembersOnlyPhrase(text: string, head = text.length): boolean 
       const end = SENTENCE_END.exec(after);
       if (end) after = after.slice(0, end.index + end[0].length);
       after = after.toLowerCase();
-      if (!notBefore.some((w) => after.includes(w))) return true;
+      if (!NOT_NEEDED.test(after) && !notBefore.some((w) => after.includes(w))) return true;
     }
   }
   return false;

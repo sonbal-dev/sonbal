@@ -14,6 +14,7 @@ import { SonbalError, type Clock } from "../core/types.js";
 import type { Vault } from "../core/vault.js";
 import { hashToken, loadTokenKey } from "./oauth/store.js";
 import { writeDurable } from "../core/durable.js";
+import { errorText, isRecord } from "../core/util.js";
 
 export const PAIR_TTL_MS = 600_000;
 const PAIR_MAX_TRIES = 5;
@@ -36,11 +37,9 @@ export interface NodeRecord {
   hub_url?: string;
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 const asNode = (v: unknown): NodeRecord | undefined => {
-  if (!isObj(v) || !isStr(v.id) || !isStr(v.name) || !isStr(v.version)) return undefined;
+  if (!isRecord(v) || !isStr(v.id) || !isStr(v.name) || !isStr(v.version)) return undefined;
   if (!isStr(v.token_hash) || !/^[0-9a-f]{64}$/.test(v.token_hash)) return undefined;
   if (typeof v.paired_at !== "number" || !Array.isArray(v.capabilities) || !v.capabilities.every(isStr)) return undefined;
   if (v.last_seen !== undefined && typeof v.last_seen !== "number") return undefined;
@@ -93,7 +92,7 @@ export class NodeStore {
   }
 
   pair(code: string, info: { name: string; version: string; capabilities: string[]; hub_url?: string }): { node_id: string; device_token: string } {
-    if (!isObj(info) || !isStr(info.name) || !info.name || !isStr(info.version) || !Array.isArray(info.capabilities) || !info.capabilities.every(isStr)) {
+    if (!isRecord(info) || !isStr(info.name) || !info.name || !isStr(info.version) || !Array.isArray(info.capabilities) || !info.capabilities.every(isStr)) {
       throw new SonbalError("bad_request", "name, version and capabilities are required");
     }
     const bad = new SonbalError("bad_request", "pairing code is wrong or expired");
@@ -169,7 +168,7 @@ export class NodeStore {
     if (!existsSync(this.file)) return;
     try {
       const raw: unknown = JSON.parse(readFileSync(this.file, "utf8"));
-      if (!isObj(raw) || !Array.isArray(raw.nodes)) throw new Error("unexpected format");
+      if (!isRecord(raw) || !Array.isArray(raw.nodes)) throw new Error("unexpected format");
       let dropped = 0;
       for (const v of raw.nodes) { const n = asNode(v); if (n) this.nodes.set(n.id, n); else dropped++; }
       if (dropped > 0) this.warn(`${this.file} had ${dropped} unreadable record(s); they are dropped and those PCs must pair again`);

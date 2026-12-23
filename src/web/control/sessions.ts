@@ -16,7 +16,8 @@ import { prepareSharedProfile, RUN_AS_ENV } from "../browser/run-as.js";
 import { sendBehind } from "../browser/window-order.js";
 import type { CallHandle } from "../../core/calls.js";
 import type { Connection, ExtensionHub } from "../extension/hub.js";
-import { CONNECT_WAIT_MS, preferredPairing, type ExtensionHubLike as ReaderHubLike, type LaunchIfNeeded } from "../extension/renderer.js";
+import { CONNECT_WAIT_MS } from "../waits.js";
+import { preferredPairing, type ExtensionHubLike as ReaderHubLike, type LaunchIfNeeded } from "../extension/renderer.js";
 import type { PermissionGrant } from "./emulate.js";
 import { popupLists, PopupSites, resetAllPopups, type PopupReset } from "./popups.js";
 import { ExtensionBackend, type ExtensionHubLike } from "./ext-backend.js";
@@ -31,6 +32,7 @@ import type { Backend, DialogAnswers } from "./types.js";
 import type { WarningPassHook } from "./guards.js";
 import { WarningPasser } from "./warnings.js";
 import { pruneTraces } from "./trace.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 export type { ControlCore } from "./session.js";
 
@@ -41,8 +43,6 @@ export const GRANT_KEEP_MS = 7 * 86_400_000;
 /** How often idle sessions (and records nobody took back) are looked for. */
 export const SWEEP_MS = 60_000;
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const int = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
 const HOWS: readonly OwnedHow[] = ["opened", "popup", "taken"];
 
@@ -58,11 +58,11 @@ export function dialogAnswers(d: Config["browser"]["dialogs"]): DialogAnswers {
 function parseRecord(text: string): SessionRecord | undefined {
   let v: unknown;
   try { v = JSON.parse(text); } catch { return undefined; }
-  if (!isObj(v) || typeof v.client !== "string" || typeof v.name !== "string" || !Array.isArray(v.tabs)) return undefined;
+  if (!isRecord(v) || typeof v.client !== "string" || typeof v.name !== "string" || !Array.isArray(v.tabs)) return undefined;
   if (v.windowId !== undefined && !int(v.windowId)) return undefined;
   const tabs: OwnedTab[] = [];
   for (const t of v.tabs) {
-    if (!isObj(t) || !int(t.tabId) || typeof t.targetId !== "string" || !HOWS.includes(t.how as OwnedHow)) continue;
+    if (!isRecord(t) || !int(t.tabId) || typeof t.targetId !== "string" || !HOWS.includes(t.how as OwnedHow)) continue;
     tabs.push({
       tabId: t.tabId, targetId: t.targetId, how: t.how as OwnedHow,
       ...(int(t.openerTabId) ? { openerTabId: t.openerTabId } : {}), ...(t.popup === true ? { popup: true as const } : {}),
@@ -75,7 +75,7 @@ function parseGrants(text: string): PermissionGrant[] {
   let v: unknown;
   try { v = JSON.parse(text); } catch { return []; }
   if (!Array.isArray(v)) return [];
-  return v.filter((g): g is PermissionGrant => isObj(g) && typeof g.origin === "string" && typeof g.permission === "string" && typeof g.previous === "string")
+  return v.filter((g): g is PermissionGrant => isRecord(g) && typeof g.origin === "string" && typeof g.permission === "string" && typeof g.previous === "string")
     .map((g) => ({
       origin: g.origin, permission: g.permission, previous: g.previous, ...(typeof g.browserId === "string" ? { browserId: g.browserId } : {}),
       ...(typeof g.awaySince === "number" && Number.isFinite(g.awaySince) ? { awaySince: g.awaySince } : {}),

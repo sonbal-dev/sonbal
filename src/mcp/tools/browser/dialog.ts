@@ -8,13 +8,13 @@ import { SonbalError } from "../../../core/types.js";
 import type { ToolSpec } from "../../toolset.js";
 import type { DialogPolicy, DialogType } from "../../../web/control/dialogs.js";
 import { BROWSER_COMMON_INPUT, askingCall, dialogOf, noSessionError, runBrowserCall, type BrowserCallCtx, type BrowserResult } from "./common.js";
+import { isRecord } from "../../../core/util.js";
 
 const ACTIONS = ["answer", "policy", "list"] as const;
 type Action = typeof ACTIONS[number];
 const KINDS: readonly DialogType[] = ["alert", "confirm", "prompt", "beforeunload"];
 
 const bad = (message: string, next?: string[]): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`, next ? { next_steps: next } : {});
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** `answer`: answers the open dialog `id` (accept or dismiss; `text` is a prompt's answer) and names the call waiting on it. */
 export async function answerDialog(x: BrowserCallCtx, id: string, a: { accept: boolean; text?: string }): Promise<BrowserResult> {
@@ -30,13 +30,13 @@ export async function answerDialog(x: BrowserCallCtx, id: string, a: { accept: b
 function policyOf(kind: string, v: unknown): DialogPolicy | undefined {
   if (v === null) return undefined;
   if (v === "accept" || v === "dismiss" || v === "ask") return v;
-  if (isPlain(v) && typeof v.text === "string" && Object.keys(v).length === 1) return { text: v.text };
+  if (isRecord(v) && typeof v.text === "string" && Object.keys(v).length === 1) return { text: v.text };
   throw bad(`policy.${kind} must be "accept", "dismiss", "ask", {"text": "..."} or null (got ${JSON.stringify(v)})`);
 }
 
 /** The `policy` argument, checked: the answer per dialog kind it sets (undefined: back to the config's). */
 export function parsePolicy(given: unknown): Partial<Record<DialogType, DialogPolicy | undefined>> {
-  if (!isPlain(given) || Object.keys(given).length === 0) throw bad(`policy needs an object with some of ${KINDS.join(", ")}`);
+  if (!isRecord(given) || Object.keys(given).length === 0) throw bad(`policy needs an object with some of ${KINDS.join(", ")}`);
   const next: Partial<Record<DialogType, DialogPolicy | undefined>> = {};
   for (const [k, v] of Object.entries(given)) {
     if (!(KINDS as readonly string[]).includes(k)) throw bad(`policy has no kind ${JSON.stringify(k)} (kinds: ${KINDS.join(", ")})`);

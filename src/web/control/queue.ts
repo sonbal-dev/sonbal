@@ -11,6 +11,7 @@ import type { DialogPolicy, OpenDialog } from "./dialogs.js";
 import { condense, type ControlEvent } from "./events.js";
 import type { SendContext } from "./relay.js";
 import type { ControlSession, OwnedHow } from "./session.js";
+import { errorText } from "../../core/util.js";
 
 /** A call keeps at most this many steps, the oldest (design 5 6.7). */
 export const STEPS_MAX = 50;
@@ -60,7 +61,6 @@ const typed = (chars: number): Step => ({ what: `type ${chars} chars`, kind: "ty
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const coord = (v: unknown): string => (typeof v === "number" && Number.isFinite(v) ? String(Math.round(v)) : "?");
 const clip = (s: string): string => ([...s].length > STEP_TEXT_MAX ? `${[...s].slice(0, STEP_TEXT_MAX).join("")}…` : s);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * The step a command is, if it is one: a navigation (`Page.navigate`, `Target.createTarget`), a press of the mouse, a key

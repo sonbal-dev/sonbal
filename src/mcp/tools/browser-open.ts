@@ -36,6 +36,7 @@ export const OWN_BROWSER_NOTE = (label: string): string =>
 /** The extension answers an open within this (it only opens a tab). */
 const OPEN_TIMEOUT_MS = 15_000;
 const READ_AGAIN = "When the user says they are done, read the page again with read_url (fresh: true).";
+const NOT_DRIVEN = "The browser tools do not act on this tab, which is the user's. To read, click or type in a page yourself, open it with browser_tabs({action: \"new\", url}).";
 
 /** What browser_open uses of the extension hub (a fake one in tests). */
 export type BrowserOpenHub = Pick<ExtensionHub, "pick" | "request"> & { pairings: Pick<ExtensionHub["pairings"], "list"> };
@@ -194,7 +195,7 @@ export function shownAddress(raw: unknown): URL {
 export function browserOpenTool(core: Core, o: { window?: DedicatedWindow; hub?: BrowserOpenHub } & LocalOpenDeps = {}): ToolSpec {
   return {
     name: "browser_open",
-    description: "Show a web address for the user to sign in or pass a bot check that does not clear by itself, in the browser "
+    description: "Show a web address to the user (no tool acts on that tab; to work on a page yourself use browser_tabs new): for the user to sign in or pass a bot check that does not clear by itself, in the browser "
       + `read_url reads with: the user's own browser (a new tab) when its ${BRAND.product} extension is paired (an away extension is `
       + "waited for up to 35 s, as a read waits; ok: false with what to do if it does not connect), where the sign-in simply "
       + "stays; else this computer's dedicated browser window (Chrome or Edge, read_url's rendering profile), where the user "
@@ -265,7 +266,7 @@ export function browserOpenTool(core: Core, o: { window?: DedicatedWindow; hub?:
         return {
           ok: true, data: { opened: r.url, window: "dedicated", downloads: r.downloads },
           note: `${OPENED_NOTE}; files you download there are copied to ${r.downloads}`,
-          next_steps: ["When the user says they are done (the tab or window is closed), read the page again with read_url (fresh: true)."],
+          next_steps: ["When the user says they are done (the tab or window is closed), read the page again with read_url (fresh: true).", NOT_DRIVEN],
         };
       } catch (e) {
         if (!(e instanceof SonbalError)) throw e;
@@ -306,7 +307,7 @@ async function openOnPc(core: Core, session: { info: { route: string; node?: str
     }
     return {
       ok: true, data: { opened_on: pc.name, where: where === "dedicated" ? "dedicated" : "extension" },
-      note: "sign in there, then read again", next_steps: [READ_AGAIN],
+      note: "sign in there, then read again", next_steps: [READ_AGAIN, NOT_DRIVEN],
     };
   } catch (e) {
     if (!(e instanceof SonbalError)) throw e;
@@ -332,6 +333,6 @@ export async function openInOwnBrowser(core: Core, hub: BrowserOpenHub, conn: Co
   core.log.info(`browser_open: showing ${u.origin} in ${label}`);
   return {
     ok: true, data: { opened: u.href, window: "your browser", browser: conn.pairing.name },
-    note: OWN_BROWSER_NOTE(label), next_steps: [READ_AGAIN],
+    note: OWN_BROWSER_NOTE(label), next_steps: [READ_AGAIN, NOT_DRIVEN],
   };
 }

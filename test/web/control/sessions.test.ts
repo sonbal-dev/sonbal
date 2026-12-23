@@ -7,7 +7,8 @@ import { ControlSessions, ExtensionBackends, GRANT_KEEP_MS, LAUNCHED_IN_FRONT_NO
 import { DEDICATED_GONE, dedicatedBrowserId } from "../../../src/web/control/pipe-backend.js";
 import { CERT_COMMAND_REFUSED } from "../../../src/web/control/cdp.js";
 import { userBrowserLauncher } from "../../../src/web/extension/launch.js";
-import { CONNECT_WAIT_MS, ExtensionRenderer } from "../../../src/web/extension/renderer.js";
+import { ExtensionRenderer } from "../../../src/web/extension/renderer.js";
+import { CONNECT_WAIT_MS } from "../../../src/web/waits.js";
 import type { ExtensionBackend } from "../../../src/web/control/ext-backend.js";
 import type { Pairing } from "../../../src/web/extension/pairings.js";
 import { KV_NS, SESSION_IDLE_MS, sessionId, type ControlSession, type SessionKey } from "../../../src/web/control/session.js";

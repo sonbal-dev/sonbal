@@ -287,6 +287,29 @@ describe("PipeBackend", () => {
     expect(events.filter((e) => e.kind === "tab")).toHaveLength(1);
   });
 
+  it("a new window that answers nothing until it is run (a process of its own) is armed, not taken for one with a dialog", async () => {
+    const { b, fb, events } = await open();
+    await b.createTab({ url: "https://example.com/" });
+    const held: Cmd[] = [];
+    let ran = false;
+    const later = (c: Cmd): unknown => { if (c.sessionId !== "P1" || ran) return {}; held.push(c); return SILENT; };
+    for (const m of ["Security.enable", "Security.setOverrideCertificateErrors", "Network.enable", "Page.enable", "Target.setAutoAttach"]) fb.on(m, later);
+    // Run, it answers what was asked before, slower than a frame does.
+    fb.on("Runtime.runIfWaitingForDebugger", () => { setTimeout(() => { ran = true; for (const c of held) fb.send({ id: c.id, result: {} }); }, ARM_STALL_MS + 100); return {}; });
+    fb.event("Target.attachedToTarget", { sessionId: "P1", targetInfo: { targetId: "T9", type: "page", url: "https://example.com/pop", title: "", openerId: "T1" }, waitingForDebugger: true });
+    await until(() => events.some((e) => e.kind === "tab"));
+    expect(events.find((e) => e.kind === "tab")).toMatchObject({ what: "created", armed: { targetId: "T9", armed: true } });
+  });
+
+  it("a new window that stays silent is reported blocked as unanswered, so it is looked at again", async () => {
+    const { b, fb, events } = await open();
+    await b.createTab({ url: "https://example.com/" });
+    fb.on("Page.enable", (c) => (c.sessionId === "P1" ? SILENT : {}));
+    fb.event("Target.attachedToTarget", { sessionId: "P1", targetInfo: { targetId: "T9", type: "page", url: "https://example.com/pop", title: "", openerId: "T1" }, waitingForDebugger: true });
+    await until(() => events.some((e) => e.kind === "tab"), ARM_CONFIRM_MS + 2000);
+    expect(events.find((e) => e.kind === "tab")).toMatchObject({ armed: { blocked: { unanswered: true } } });
+  });
+
   it("child sessions of a tab: armed, run, and their events carry their sessionId; the tab's close is told as removed", async () => {
     const { b, fb, events, claims } = await open();
     await b.createTab({ url: "https://example.com/" });

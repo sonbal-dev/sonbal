@@ -12,6 +12,7 @@ import { AsideHold, readDurable, writeDurable, type RepairReporter } from "../co
 import type { Paths } from "../core/paths.js";
 import type { Clock } from "../core/types.js";
 import { AUDIT_UPLOAD_BYTES, AUDIT_UPLOAD_RECORDS, NODE_AUDIT_PATH } from "../node-link.js";
+import { errorText } from "../core/util.js";
 
 /** While standalone, the job stream tries the hub again this often (seconds). */
 export const STANDALONE_RETRY_S = 30;
@@ -78,13 +79,13 @@ export interface FallbackOptions {
   log?: (message: string) => void;
   /** Records per upload (default AUDIT_UPLOAD_RECORDS). */
   batchRecords?: number;
+  /** How long after the hub went away requests wait for it to come back before this PC answers them (settling; default 0). */
+  graceMs?: number;
   /** How long after a failed upload it is tried again (default 30 s). */
   retryMs?: number;
   /** Told when a damaged state file is restored from its previous version or reset (core.repairs.report). */
   onRepair?: RepairReporter;
 }
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class Fallback {
   /** True while the PC answers on its own. */
@@ -121,6 +122,25 @@ export class Fallback {
   }
 
   private enteredAt = 0;
+  private readonly waiters = new Set<() => void>();
+  /**
+   * While the hub has only just gone away: resolves once it is back or the grace is over; undefined when there is
+   * nothing to wait for. A link that moves (a restart, the change to the home network) is down for a second or two, and
+   * this PC, which has none of the hub's keys, answered such calls "not registered".
+   */
+  settling(): Promise<void> | undefined {
+    if (!this.active || this.refused || this.stopped) return undefined;
+    const left = (this.o.graceMs ?? 0) - (this.o.clock.now() - this.enteredAt);
+    if (left <= 0) return undefined;
+    return new Promise((resolve) => {
+      const done = (): void => { clearTimeout(timer); this.waiters.delete(done); resolve(); };
+      const timer = setTimeout(done, left);
+      this.waiters.add(done);
+    });
+  }
+
+  private settled(): void { for (const w of [...this.waiters]) w(); }
+
   /** The longest pause before the hub is tried again, in seconds; undefined while it is not away. */
   retryCapS(): number | undefined {
     if (!this.active) return undefined;
@@ -173,6 +193,7 @@ export class Fallback {
     this.active = false;
     this.cause = undefined;
     this.refused = false;
+    this.settled();
     return this.flush();
   }
 
@@ -184,6 +205,7 @@ export class Fallback {
   /** Stops the upload retry (the daemon is stopping). */
   stop(): void {
     this.stopped = true;
+    this.settled();
     clearTimeout(this.retry);
     this.retry = undefined;
   }

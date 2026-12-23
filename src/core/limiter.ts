@@ -247,9 +247,9 @@ export class RateLimiter {
 
   /**
    * How long (ms) before a slot is free in every window: 0 when one is free now. Fails at once (RateLimited) on an
-   * upstream block or a used-up window longer than 60 s. Takes nothing.
+   * upstream block or a used-up window longer than 60 s. Takes nothing. `ahead`: calls that go first (see queue).
    */
-  need(now = this.clock.now()): number {
+  need(now = this.clock.now(), ahead = 0): number {
     if (this.blockedUntil > now) {
       const left = (this.blockedUntil - now) / 1000;
       throw new RateLimited(`${this.name}: upstream asked to back off (${this.blockReason}); retry in ${fmt(left)}`, left);
@@ -259,23 +259,34 @@ export class RateLimiter {
     // A short window is spread evenly: calls leave at least its length / calls apart, so a whole window never goes
     // out in one burst (8 calls in 70 ms plus the next made 9 in Upbit's second, 2026-12-20). Longer windows only count.
     const last = this.stamps[this.stamps.length - 1];
-    if (last !== undefined) {
-      for (const w of this.ws) {
-        if (w.seconds > EVEN_S) continue;
-        const gapMs = (w.seconds * 1000) / w.calls;
-        if (now - last < gapMs) delayMs = Math.max(delayMs, gapMs - (now - last));
-      }
+    for (const w of this.ws) {
+      if (w.seconds > EVEN_S) continue;
+      const gapMs = (w.seconds * 1000) / w.calls;
+      delayMs = Math.max(delayMs, (last === undefined ? 0 : Math.max(0, gapMs - (now - last))) + ahead * gapMs);
     }
     for (const w of this.ws) {
       const used = this.inWindow(w, now);
-      if (used.length < w.calls) continue;
-      const leftMs = w.seconds * 1000 - (now - used[used.length - w.calls]!);
+      const waiting = w.seconds > LONG_S ? 0 : ahead;
+      if (used.length + waiting < w.calls) continue;
+      const frees = used[used.length + waiting - w.calls];   // the call whose slot this one gets; a call still waiting, when none
+      const leftMs = frees === undefined ? w.seconds * 1000 : w.seconds * 1000 - (now - frees);
       if (w.seconds > LONG_S) {
         throw new RateLimited(`${this.name}: local budget ${w.label} used up (${this.summary()}); next slot in ${fmt(leftMs / 1000)}`, leftMs / 1000);
       }
       delayMs = Math.max(delayMs, leftMs);
     }
     return delayMs;
+  }
+
+  /** The calls waiting at this limit, in the order they came. */
+  private readonly line = new Set<object>();
+  queue(call: object): void { this.line.add(call); }
+  leave(call: object): void { this.line.delete(call); }
+  /** How many calls came before this one and still wait here. */
+  ahead(call: object): number {
+    let n = 0;
+    for (const c of this.line) { if (c === call) break; n++; }
+    return n;
   }
 
   /** Takes a slot now (after need() said 0). */
@@ -300,19 +311,27 @@ export class RateLimiter {
 async function acquireAll(parts: RateLimiter[], maxWaitMs: number): Promise<number> {
   let waited = 0;
   const first = parts[0]!;
-  for (;;) {
-    const now = first.clockNow();
-    const delayMs = Math.max(...parts.map((p) => p.need(now)));
-    if (delayMs === 0) {
-      for (const p of parts) p.grant(now);
-      return waited;
+  const me = {};
+  try {
+    for (;;) {
+      const now = first.clockNow();
+      const needs = parts.map((p) => p.need(now, p.ahead(me)));
+      const delayMs = Math.max(...needs);
+      if (delayMs === 0) {
+        for (const p of parts) p.grant(now);
+        return waited;
+      }
+      if (waited + delayMs > maxWaitMs) {
+        throw new RateLimited(`${parts.map((p) => p.label).join(", ")}: local rate limit needs ${fmt(delayMs / 1000)} more`, delayMs / 1000);
+      }
+      // In line at the limit that holds it, so calls go in the order they came; not at the others, whose slots stay free for the calls behind.
+      parts.forEach((p, k) => { if (needs[k] === delayMs) p.queue(me); else p.leave(me); });
+      const wait = Math.max(10, Math.ceil(delayMs));
+      await first.sleep(wait);
+      waited += wait;
     }
-    if (waited + delayMs > maxWaitMs) {
-      throw new RateLimited(`${parts.map((p) => p.label).join(", ")}: local rate limit needs ${fmt(delayMs / 1000)} more`, delayMs / 1000);
-    }
-    const wait = Math.max(10, Math.ceil(delayMs));
-    await first.sleep(wait);
-    waited += wait;
+  } finally {
+    for (const p of parts) p.leave(me);
   }
 }
 

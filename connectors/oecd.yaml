@@ -23,7 +23,7 @@ tools:
       key: { type: string, default: all, description: "Dimension filter, e.g. KOR+USA.M.LI...AA...H, or all" }
       start: { type: string, description: "startPeriod, e.g. 2020 or 2020-01" }
       end: { type: string, description: "endPeriod" }
-      format: { type: string, default: csvfile, enum: [csvfile, csvfilewithlabels, jsondata, genericdata] }
+      format: { type: string, default: csvfile, enum: [csvfile, csvfilewithlabels, jsondata, genericdata], description: "Leave csvfile: one observation a line. csvfilewithlabels adds the names of the codes." }
     request:
       path: "/public/rest/data/{{dataflow|path}}/{{key|path}}"
       params: { startPeriod: "{{start}}", endPeriod: "{{end}}", format: "{{format}}" }

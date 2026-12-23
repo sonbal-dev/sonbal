@@ -124,7 +124,7 @@ describe("ctx.unusableReason", () => {
     expect(ctx.unusableReason("bybit")).toBeUndefined();
     expect(ctx.unusableReason("tiingo")).toBeUndefined();
     expect(ctx.unusableReason("okx")).toMatchObject({ cause: "not_configured", error: expect.stringMatching(/disabled/) });
-    expect(ctx.unusableReason("massive")).toMatchObject({ cause: "not_configured", error: expect.stringMatching(/not registered/), next_steps: ['secret_request("massive")'] });
+    expect(ctx.unusableReason("massive")).toMatchObject({ cause: "not_configured", error: expect.stringMatching(/not added yet/), next_steps: [expect.stringMatching(/^secret_request\("massive"\) opens a page/)] });
     expect(ctx.unusableReason("nope")).toMatchObject({ cause: "bad_request", error: expect.stringMatching(/Unknown connector/) });
     expect(core.requests).toHaveLength(0);
     expect(await core.audit.query({})).toHaveLength(0);

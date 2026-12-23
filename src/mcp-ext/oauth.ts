@@ -2,6 +2,7 @@
 // authorization server, registers a client, runs PKCE and renews tokens; this file is the storage it does that with,
 // the vault. The user signs in through the admin page (/connect/<id> -> provider -> /connect/callback), as for
 // connectors that declare oauth2; codes and tokens never reach the agent.
+import { askKey } from "../core/ask-key.js";
 import { randomBytes } from "node:crypto";
 import { auth, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
@@ -121,7 +122,7 @@ export class McpOAuth {
   private render(id: string, profile: string, text: string): string {
     return text.replace(/\{\{\s*secret\.([A-Za-z0-9_-]+)\s*\}\}/g, (_all, field: string) => {
       const v = this.d.vault.resolveField(id, profile, field)?.value;
-      if (v === undefined) throw new SonbalError("not_configured", `${id} needs its ${field} key before signing in.`, { next_steps: [`secret_request("${id}")`] });
+      if (v === undefined) throw new SonbalError("not_configured", `${id} needs its ${field} key before signing in.`, { next_steps: [askKey(id)] });
       this.d.redactor.register(v);
       return v;
     });

@@ -19,6 +19,7 @@ import { enterSecret, refuseSiteOffDevice, resolveFresh, siteWhere } from "./sec
 import { PLACEHOLDER } from "./secret-text.js";
 import type { ToolSession } from "./tool-session.js";
 import { untilAborted } from "./types.js";
+import { PAGE_TEXTS } from "./page-text.js";
 
 /** Where a ref points: the node, and the child session of the cross-origin frame it is in (none: the tab's own page). */
 export interface QuietRef { child?: string; backendNodeId: number }
@@ -314,7 +315,7 @@ export async function runQuiet(ts: ToolSession, tab: number, cmd: AbCommand, o: 
         value = r?.exceptionDetails === undefined ? r?.result?.value : undefined;
       } else {
         // No context is named: the page's own default one answers (nothing was enabled for it).
-        const r = (await cmdOf("Runtime.evaluate", { expression: "document.body.innerText", returnByValue: true })) as { result?: { value?: unknown }; exceptionDetails?: unknown };
+        const r = (await cmdOf("Runtime.evaluate", { expression: `${PAGE_TEXTS}.join("\\n\\n")`, returnByValue: true })) as { result?: { value?: unknown }; exceptionDetails?: unknown };
         value = r?.exceptionDetails === undefined ? r?.result?.value : undefined;
       }
       if (typeof value !== "string") throw new SonbalError("upstream_error", "the page gave no text for that", { next_steps: ["snapshot -i, then try again."] });

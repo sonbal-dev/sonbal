@@ -44,6 +44,10 @@ describe("markdownTable", () => {
   it("builds a pipe table, escaping pipes and collapsing newlines", () => {
     expect(markdownTable([["a|b", "c"], ["1\n2", ""]])).toBe("| a\\|b | c |\n| --- | --- |\n| 1 2 |  |");
   });
+  it("leaves out rows and columns with nothing in them, and a table of nothing", () => {
+    expect(markdownTable([["", "Year", "", "GDP"], ["", " ", ""], ["", "2026", "", ""]])).toBe("| Year | GDP |\n| --- | --- |\n| 2026 |  |");
+    expect(markdownTable([["", " "], [""]])).toBe("");
+  });
 });
 
 describe("garbled PDF text", () => {
@@ -138,20 +142,30 @@ describe("xlsxToMarkdown", () => {
       "xl/worksheets/sheet2.xml": sheet(`<row r="1"><c r="A1" t="inlineStr"><is><t>done</t></is></c><c r="C1" t="b"><v>1</v></c></row>`),
     });
     const r = xlsxToMarkdown(bytes);
-    expect(r.markdown).toBe("## Prices\n\n| Item | Price |\n| --- | --- |\n| Apple | 3.5 |\n\n## Notes\n\n| done |  | TRUE |\n| --- | --- | --- |");
+    expect(r.markdown).toBe("## Prices\n\n| Item | Price |\n| --- | --- |\n| Apple | 3.5 |\n\n## Notes\n\n| done | TRUE |\n| --- | --- |");
     expect(r.notes).toEqual([]);
   });
 
-  it("shows the first 200 rows and says how many there are", () => {
-    const rows = Array.from({ length: 250 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i + 1}</v></c></row>`).join("");
-    const r = xlsxToMarkdown(zip({ ...workbook(["Big"]), "xl/worksheets/sheet1.xml": sheet(rows) }));
-    expect(r.markdown.split("\n").filter((l) => /^\| \d+ \|$/.test(l)).length).toBe(200); // row 1 is the header
-    expect(r.markdown).toContain("| 200 |");
-    expect(r.markdown).not.toContain("| 201 |");
-    expect(r.notes).toContain("Big: 250 rows in total, first 200 shown");
+  it("shows 5,000 rows of a sheet and says how many there are; each sheet's rows are named when a long one comes first", () => {
+    const rows = Array.from({ length: 5200 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i + 1}</v></c></row>`).join("");
+    const one = `<row r="1"><c r="A1"><v>7</v></c></row>`;
+    const r = xlsxToMarkdown(zip({ ...workbook(["Big", "Next"]), "xl/worksheets/sheet1.xml": sheet(rows), "xl/worksheets/sheet2.xml": sheet(one) }));
+    expect(r.markdown.split("\n").filter((l) => /^\| \d+ \|$/.test(l)).length).toBe(5001); // row 1 is the header
+    expect(r.markdown).toContain("| 5000 |");
+    expect(r.markdown).not.toContain("| 5001 |");
+    expect(r.notes).toContain("Big: 5200 rows in total, first 5000 shown (save_original keeps the whole file)");
+    expect(r.notes).toContain("sheets, in this order: Big (5000 rows), Next (1 row)");
   });
 
-  it("reads the head of a sheet whose XML is about 40 MB: the first 200 rows, the total from its dimension; other sheets go on", () => {
+  it("a wide workbook stops at 200,000 cells, but no sheet at less than 200 rows", () => {
+    const letters = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)), cols = [...letters, ...letters.map((l) => `A${l}`)];
+    const rows = Array.from({ length: 4500 }, (_, i) => `<row r="${i + 1}">${cols.map((c) => `<c r="${c}${i + 1}"><v>1</v></c>`).join("")}</row>`).join("");
+    const r = xlsxToMarkdown(zip({ ...workbook(["Wide", "More"]), "xl/worksheets/sheet1.xml": sheet(rows), "xl/worksheets/sheet2.xml": sheet(rows) }));
+    expect(r.notes).toContain("Wide: 4500 rows in total, first 3846 shown (save_original keeps the whole file)");
+    expect(r.notes).toContain("More: 4500 rows in total, first 200 shown (save_original keeps the whole file)");
+  });
+
+  it("reads the head of a sheet whose XML is about 40 MB: the first 5,000 rows, the total from its dimension; other sheets go on", () => {
     const n = 450_000;
     const rows: string[] = [];
     for (let i = 1; i <= n; i++) rows.push(`<row r="${i}" spans="1:2"><c r="A${i}"><v>${i}</v></c><c r="B${i}" t="inlineStr"><is><t>row text</t></is></c></row>`);
@@ -164,11 +178,11 @@ describe("xlsxToMarkdown", () => {
     }, { level: 1 });
     const r = xlsxToMarkdown(bytes);
     const shown = r.markdown.split("\n").filter((l) => /^\| \d+ \| row text \|$/.test(l));
-    expect(shown).toHaveLength(200);   // row 1 is the header row of the table
-    expect(r.markdown).toContain("| 200 | row text |");
-    expect(r.markdown).not.toContain("| 201 |");
+    expect(shown).toHaveLength(5000);   // row 1 is the header row of the table
+    expect(r.markdown).toContain("| 5000 | row text |");
+    expect(r.markdown).not.toContain("| 5001 |");
     expect(r.markdown).toContain("## Small\n\n| small sheet |");
-    expect(r.notes).toEqual([`Huge: about ${n.toLocaleString("en-US")} rows in total (from the sheet's dimension), first 200 rows shown; only the start of its ${Math.round(big.length / 1048576)} MB of XML was read`]);
+    expect(r.notes).toEqual([`Huge: about ${n.toLocaleString("en-US")} rows in total (from the sheet's dimension), first 5000 rows shown; only the start of its ${Math.round(big.length / 1048576)} MB of XML was read (save_original keeps the whole file)`, "sheets, in this order: Huge (5000 rows), Small (1 row)"]);
   });
 
   it("a big stored sheet without a dimension whose first 200 rows pass 8 MB: the rows that fit, and the count is not known", () => {
@@ -183,7 +197,7 @@ describe("xlsxToMarkdown", () => {
     const shown = r.markdown.split("\n").filter((l) => l.startsWith("| ") && l.includes(cell)).length;
     expect(shown).toBeGreaterThan(150);
     expect(shown).toBeLessThan(200);
-    expect(r.notes).toEqual([`Wide: first ${shown} rows shown; only the first 8 MB of its ${Math.round(xml.length / 1048576)} MB of XML was read, so the number of rows is not known`]);
+    expect(r.notes).toEqual([`Wide: first ${shown} rows shown; only the first 8 MB of its ${Math.round(xml.length / 1048576)} MB of XML was read, so the number of rows is not known (save_original keeps the whole file)`]);
   });
 
   it("a sheet that cannot be read is a note, and the other sheets are still shown", () => {
@@ -286,6 +300,10 @@ describe("hwpxToMarkdown tables and text", () => {
       <hp:tr>${tc(1, 2, para("d"))}${tc(2, 2, para("e"))}</hp:tr>
     </hp:tbl></hp:run></hp:p>`;
     expect(hwpxToMarkdown(wrap(tbl)).markdown).toBe("| Title | Title | Z |\n| --- | --- | --- |\n| Side | b | c |\n| Side | d | e |");
+  });
+  it("says a cell as wide as the table once", () => {
+    const tbl = `<hp:p><hp:run><hp:tbl rowCnt="2" colCnt="3"><hp:tr>${tc(0, 0, para("Summary of the month"), `colSpan="3" rowSpan="1"`)}</hp:tr><hp:tr>${tc(0, 1, para("a"))}${tc(1, 1, para("b"))}${tc(2, 1, para("c"))}</hp:tr></hp:tbl></hp:run></hp:p>`;
+    expect(hwpxToMarkdown(wrap(tbl)).markdown).toBe("| Summary of the month |  |  |\n| --- | --- | --- |\n| a | b | c |");
   });
   it("joins a cell's paragraphs with a space and flattens a nested table with ' / '", () => {
     const nested = `<hp:p><hp:run><hp:tbl rowCnt="1" colCnt="2"><hp:tr>${tc(0, 0, para("n1"))}${tc(1, 0, para("n2"))}</hp:tr></hp:tbl></hp:run></hp:p>`;
@@ -479,6 +497,15 @@ describe("pages that are no article", () => {
     expect(many.images).toHaveLength(40);
     expect(many.notes.join()).toContain("40 pictures inside links left out");
     expect(read(page(`<ul>${card(1)}${card(2)}</ul>`)).markdown).toContain("![Sock 1](https://shop.example/big1.jpg)");
+  });
+
+  it("the wordless photos under each found post go when the post's link is given in words; one that says something stays", () => {
+    const post = (i: number): string => `<li><a href="https://b.example/p/${i}">Winter trip to the island, part ${i}</a>${"abc".split("").map((x) => `<a href="https://b.example/p/${i}"><img src="https://b.example/${i}${x}.jpg" alt=""></a>`).join("")}</li>`;
+    const r = read(page(`<ul>${Array.from({ length: 12 }, (_, i) => post(i)).join("")}<li><a href="https://b.example/map"><img src="https://b.example/map.jpg" alt="Map of the island"></a></li><li><a href="https://b.example/only"><img src="https://b.example/only.jpg"></a></li></ul>`));
+    expect(r.markdown).toContain("[Winter trip to the island, part 7](https://b.example/p/7)");
+    expect(r.markdown).not.toContain("7a.jpg");
+    expect(r.markdown).toContain("Map of the island");
+    expect(r.markdown).toContain("https://b.example/only");
   });
 
   it("prose stays article extraction's, whatever else the page holds", () => {

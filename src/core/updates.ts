@@ -3,7 +3,7 @@
 // by a hub or a standalone PC: an attached PC's calls go to its hub, which adds the hint. Nothing is sent but the
 // request for the public release number. A failure (offline, rate limited) waits for the next day.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { errorText } from "./util.js";
 
 /** The public repository's latest release. */
 export const RELEASES_URL = "https://api.github.com/repos/sonbal-dev/sonbal/releases/latest";

@@ -113,11 +113,15 @@ const BROWSER = z.object({
 
 const SCHEMA = z.object({
   id: z.string().regex(ID_PATTERN, "lowercase letters, digits and underscores"),
-  match: z.object({ hosts: z.array(host).min(1), paths: z.array(pattern).optional() }).strict(),
+  match: z.object({ hosts: z.array(host).min(1), paths: z.array(pattern).optional(),
+    /** Query parameters with these exact values. The address's other parameters go on to the rewritten one. */
+    query: z.record(z.string().min(1), z.string()).optional() }).strict(),
   rewrite: z.string().min(1).optional(),
   extract: z.object({
     main: selector.optional(), title: selector.optional(),
     image_attr: z.array(z.string().min(1)).optional(), drop: z.array(selector).optional(), last: z.array(selector).optional(),
+    /** A link that opens its page by script (onclick="openViewer('123','')"): what the onclick starts with, {name} for a value, and the address it stands for. */
+    links: z.array(z.object({ onclick: z.string().min(1).regex(/\{\w+\}/, "with {name} where the value stands"), href: z.string().regex(/^https?:\/\//i, "an http or https address") }).strict()).optional(),
   }).strict().optional(),
   render: z.enum(["never", "auto", "always"]).optional(),
   wait: z.object({
@@ -193,13 +197,23 @@ const decode = (v: string): string => { try { return decodeURIComponent(v); } ca
 function rewriteUrl(rule: WebRule, url: URL, groups: Record<string, string | undefined>): string | undefined {
   if (rule.rewrite === undefined) return url.toString();
   let missing = false;
-  const out = rule.rewrite.replace(PLACEHOLDER, (_m, name: string) => {
+  const template = rule.rewrite;
+  const out = template.replace(PLACEHOLDER, (_m, name: string, ...rest: unknown[]) => {
     const v = (Object.hasOwn(groups, name) ? groups[name] : undefined) ?? url.searchParams.get(name) ?? undefined;
     if (v === undefined || v === "") { missing = true; return ""; }
+    // Right after the host the value is a whole path ("https://www.sec.gov{doc}"): it must be one, or it would change the host.
+    if (/^https?:\/\/[^/?#]+$/.test(template.slice(0, rest.find((x): x is number => typeof x === "number")))) {
+      if (!/^\/(?!\/)/.test(v) || v.includes("\\")) { missing = true; return ""; }
+      return v.split("/").map(encodeURIComponent).join("/");
+    }
     return encodeURIComponent(v);
   });
   if (missing) return undefined;
-  try { return new URL(out).toString(); } catch { return undefined; }
+  try {
+    const to = new URL(out);
+    if (rule.match.query !== undefined) for (const [k, v] of url.searchParams) if (!Object.hasOwn(rule.match.query, k) && !to.searchParams.has(k)) to.searchParams.append(k, v);
+    return to.toString();
+  } catch { return undefined; }
 }
 
 /** Emits "changed" after the set of user rules changed (the hub mirrors them to attached PCs). */
@@ -321,6 +335,7 @@ export class WebRules extends EventEmitter {
     for (const e of this.entries) {
       if (!wanted(e.rule)) continue;
       if (!e.rule.match.hosts.some((h) => h.toLowerCase() === host)) continue;
+      if (Object.entries(e.rule.match.query ?? {}).some(([k, v]) => url.searchParams.get(k) !== v)) continue;
       let groups: Record<string, string | undefined> = {};
       if (e.templates) {
         if (tooLong) continue; // too long to match a path template: no match (never a match on a cut-off part)

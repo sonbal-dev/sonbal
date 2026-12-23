@@ -1,11 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { toJsonSchema, validateInput } from "../../src/connectors/input.js";
+import { providerNames, underNearName, toJsonSchema, underOwnNames, validateInput } from "../../src/connectors/input.js";
 
 describe("input validation", () => {
+  it("a text of another form is refused with what is wanted; separators in a date or a code are taken out", () => {
+    const s = { country: { type: "string", pattern: "^[A-Za-z]{2}$", description: "ISO code, e.g. JP" }, date: { type: "string", pattern: "^\\d{8}$" } } as const;
+    expect(validateInput(s, { country: "JP", date: "2026-12-22" })).toEqual({ ok: true, value: { country: "JP", date: "20261222" } });
+    expect(validateInput(s, { country: "", date: 20261222 })).toEqual({ ok: true, value: { country: "", date: "20261222" } });
+    expect(validateInput(s, { country: "일본" })).toEqual({ ok: false, errors: ['"country" has not the form it needs: "일본" (ISO code, e.g. JP)'] });
+    expect(validateInput(s, { date: "22 Dec" })).toMatchObject({ ok: false });
+  });
   it("coerces, defaults and rejects input", () => {
     const s = { n: { type: "integer", required: true }, f: { type: "boolean", default: false }, m: { type: "string", enum: ["spot", "um"] } } as const;
     expect(validateInput(s, { n: "5", m: "um" })).toEqual({ ok: true, value: { n: 5, f: false, m: "um" } });
     expect(validateInput(s, { m: "x", z: 1 })).toMatchObject({ ok: false }); expect(toJsonSchema(s).required).toEqual(["n"]);
+  });
+  it("knows the provider's names for arguments: only a value that is the argument itself, no name twice or already taken", () => {
+    const input = { start: { type: "string" }, end: { type: "string" }, id: { type: "string" }, sort: { type: "string" }, page: { type: "integer" } } as const;
+    const names = providerNames(input, { observation_start: "{{start}}", observation_end: "{{end|upper}}", id: "{{id}}", range: "{{start}}-{{end}}", kind: "fixed", page: "{{sort}}", two: "{{start}}" },
+      { a: { deep: "{{id}}" }, two: "{{end}}" });
+    expect(names).toEqual({ observation_start: "start", observation_end: "end", deep: "id" });
+    expect(underOwnNames({ observation_start: "2026", id: "x" }, names, input)).toEqual({ start: "2026", id: "x" });
+    expect(underOwnNames({ observation_start: "2026", start: "2025" }, names, input)).toEqual({ observation_start: "2026", start: "2025" });
+    expect(underOwnNames("text", names, input)).toBe("text");
   });
   it("accepts any of several listed types", () => {
     const s = { body: { type: ["object", "string"] } } as const;
@@ -36,5 +52,76 @@ describe("input validation", () => {
     const bad = validateInput(s, { tags: ["x", 2] }); expect(bad).toMatchObject({ ok: false });
     expect((bad as { errors: string[] }).errors[0]).toMatch(/items must be string \(item 1/);
     expect(validateInput(s, { pick: ["c"] })).toMatchObject({ ok: false });
+  });
+  it("a wrong name gets the names there are, and a wrong type of a choice gets the choices", () => {
+    const s = { connector: { type: "string", required: true }, mode: { type: "string", enum: ["a", "b"] } } as const;
+    expect(validateInput(s, { id: "x" })).toEqual({ ok: false, errors: ['unknown argument "id"', 'missing required argument "connector"', "the arguments are connector, mode"] });
+    expect(validateInput(s, { connector: "x", mode: true })).toEqual({ ok: false, errors: ['"mode" must be one of "a", "b"'] });
+    expect(validateInput({}, { x: 1 })).toEqual({ ok: false, errors: ['unknown argument "x"', "it takes no arguments"] });
+    // A column of the answer given as an argument: the tool that can narrow rows says how.
+    expect(validateInput({ year: { type: "string" }, where: { type: "object" } }, { fs_div: "CFS" })).toEqual({ ok: false, errors: ['unknown argument "fs_div"', "the arguments are year, where", 'if fs_div is a column of the answer, keep the rows you want with where: {"fs_div":"CFS"}'] });
+  });
+  it("true and false for a choice with a word for off are its words; without a word for on, true is the default", () => {
+    const s = { render: { type: "string", enum: ["auto", "always", "never"] }, links: { type: "string", enum: ["short", "none", "full"] } } as const;
+    expect(validateInput(s, { render: true, links: true })).toEqual({ ok: true, value: { render: "always" } });
+    expect(validateInput(s, { render: "false", links: false })).toEqual({ ok: true, value: { render: "never", links: "none" } });
+  });
+  it("a missing argument is named with what it is", () => {
+    const s = { api: { type: "string", required: true, description: "The dataset's id" }, q: { type: "string", required: true, description: "x".repeat(300) } } as const;
+    const r = validateInput(s, {});
+    expect(r).toMatchObject({ ok: false, errors: ['missing required argument "api" (The dataset\'s id)', expect.stringMatching(/^missing required argument "q" \(x{157}\.\.\.\)$/)] });
+  });
+  it("a date sent as a number is its text; a code never", () => {
+    const s = { year: { type: "string" }, start: { type: "string" }, month: { type: "string" }, code: { type: "string" } } as const;
+    expect(validateInput(s, { year: 2027, start: 20270131 })).toEqual({ ok: true, value: { year: "2027", start: "20270131" } });
+    for (const bad of [{ month: 1 }, { code: 2027 }, { start: 5930 }, { year: 2027.5 }]) expect(validateInput(s, bad), JSON.stringify(bad)).toMatchObject({ ok: false });
+  });
+  it("a number where only text is taken is refused, saying how to send it (it could have lost leading zeros)", () => {
+    expect(validateInput({ code: { type: "string" } }, { code: 2027 })).toEqual({ ok: false, errors: ['"code" must be string (in quotes, with any leading zeros: "2027")'] });
+  });
+  it("a name that is almost the missing one is taken as it, and nothing else is", () => {
+    const s = { series_id: { type: "string", required: true }, limit: { type: "integer" } } as const;
+    expect(underNearName({ series: "A", limit: 1 }, s)).toEqual({ series_id: "A", limit: 1 });
+    expect(underNearName({ symbols: "A" }, { symbol: { type: "string", required: true } })).toEqual({ symbol: "A" });
+    expect(underNearName({ code: "005930" }, { symbol: { type: "string", required: true } })).toEqual({ symbol: "005930" });
+    expect(underNearName({ query: "GOLD" }, { name: { type: "string", required: true } })).toEqual({ name: "GOLD" });
+    for (const same of [{ series: "A", foo: 1 }, { title: "A" }, { series_title: "A" }, { series: "A", series_id: "B" }]) expect(underNearName(same, s)).toEqual(same);
+    // The usual names of a period's start and end and of a number of rows, also for optional arguments.
+    const span = { endpoint: { type: "string", required: true }, start: { type: "string" }, end: { type: "string" }, rows: { type: "integer" } } as const;
+    expect(underNearName({ dataset: "v2/x", startDate: "2026-01-01", to: "2026-02-01", page_size: 2 }, span)).toEqual({ endpoint: "v2/x", start: "2026-01-01", end: "2026-02-01", rows: 2 });
+    for (const same of [{ endpoint: "a", from: "1", since: "2" }, { endpoint: "a", start: "1", from: "2" }]) expect(underNearName(same, span)).toEqual(same);
+    expect(underNearName({ dataflow: "EXR", start: "2026" }, { flow: { type: "string", required: true }, start: { type: "string" } })).toEqual({ flow: "EXR", start: "2026" });
+    // An optional argument under its plural or another word for it, when only one can be meant.
+    const funding = { base: { type: "string", default: "BTC" } } as const, blog = { query: { type: "string", required: true }, type: { type: "string", enum: ["web", "blog"] } } as const;
+    expect(underNearName({ symbol: "ETH" }, funding)).toEqual({ base: "ETH" });
+    expect(underNearName({ query: "x", kind: "blog" }, blog)).toEqual({ query: "x", type: "blog" });
+    expect(underNearName({ countries: "KR;US" }, { country: { type: "string" } })).toEqual({ country: "KR;US" });
+    expect(underNearName({ item_code1: "0101000" }, { items: { type: "string", required: true } })).toEqual({ items: "0101000" });
+    for (const [args, input] of [[{ query: "x", kind: "blog", type: "web" }, blog], [{ query: "x", colour: "red" }, blog], [{ kind: "a" }, { type: { type: "string" }, category: { type: "string" } }]] as const) expect(underNearName(args, input)).toEqual(args);
+    // The World Bank takes a period as one range of years.
+    const years = { country: { type: "string" }, date: { type: "string", description: "Year or range, e.g. 2015:2025" } } as const;
+    expect(underNearName({ country: "KR", start: 2022, end: "2024-12-31" }, years)).toEqual({ country: "KR", date: "2022:2024" });
+    expect(underNearName({ start: "2022" }, years)).toEqual({ date: `2022:${new Date().getUTCFullYear()}` });
+    for (const same of [{ start: "soon" }, { start: "2022", date: "2023" }, { end: "2022" }]) expect(underNearName(same, years)).toEqual(same);
+    expect(underNearName({ since: "WGS" }, { from: { type: "string", enum: ["WGS"] } })).toEqual({ since: "WGS" });
+    expect(underNearName({ start_date: "2026" }, { start: { type: "integer" } })).toEqual({ start_date: "2026" });
+    // A span of time by its unit is the tool's one span in that unit.
+    const days = { lat: { type: "number", required: true }, forecast_days: { type: "integer", default: 7 } } as const;
+    expect(underNearName({ lat: 1, days: 2 }, days)).toEqual({ lat: 1, forecast_days: 2 });
+    for (const same of [{ lat: 1, days: 2, forecast_days: 3 }]) expect(underNearName(same, days)).toEqual(same);
+    expect(underNearName({ days: 2 }, { past_days: { type: "integer" }, forecast_days: { type: "integer" } })).toEqual({ days: 2 });
+    expect(underNearName({ size: 1 }, { rows: { type: "integer" }, limit: { type: "integer" } })).toEqual({ size: 1 });
+    expect(underNearName({ series: "A" }, { series_id: s.series_id, other: { type: "string", required: true } })).toEqual({ series: "A" });
+  });
+  it("a country's name is its two-letter code where one is asked for, in Korean or English", () => {
+    const country = { type: "string", pattern: "^[A-Za-z]{2}$", description: "ISO alpha-2 code" } as const;
+    const code = (v: string) => { const r = validateInput({ country }, { country: v }); return r.ok ? r.value.country : r.errors[0]; };
+    expect(["태국", "베트남", "홍콩", "한국", "대한민국", "미국", "Japan", "south korea", "USA", "UK", "jp", "Viet Nam"].map(code)).toEqual(["TH", "VN", "HK", "KR", "KR", "US", "JP", "KR", "US", "GB", "jp", "VN"]);
+    expect(code("아틀란티스")).toMatch(/has not the form it needs/);
+    // Two letters asked for something else are no country.
+    expect(validateInput({ lang: { type: "string", pattern: "^[A-Za-z]{2}$", description: "language" } }, { lang: "태국" }).ok).toBe(false);
+    const needed = { code: { ...country, required: true } } as const;
+    for (const k of ["name", "country", "country_code"]) expect(underNearName({ [k]: "베트남" }, needed)).toEqual({ code: "베트남" });
+    expect(underNearName({ name: "삼성전자" }, { code: { type: "string", required: true } })).toEqual({ name: "삼성전자" });
   });
 });

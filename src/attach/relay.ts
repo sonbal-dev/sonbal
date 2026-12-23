@@ -30,6 +30,7 @@ import {
 import { BRAND } from "../brand.js";
 import type { Envelope } from "../core/types.js";
 import { NODE_MCP_PATH, RESENT_META } from "../node-link.js";
+import { errorText } from "../core/util.js";
 
 /**
  * How long one attempt may wait for the hub's response headers (two attempts and the pause stay near 10 s). The hub
@@ -155,7 +156,6 @@ function httpUnreachable(e: StreamableHTTPError, hubBase: string): Unreachable |
   return new Unreachable(`HTTP ${status} from ${hubBase}${text ? `: ${text}` : ""}`, sent);
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Id = string | number;
 
 /** The cause of a connection failure ("ECONNREFUSED 127.0.0.1:8080", "HTTP 530 from ..."), or undefined for anything else (the hub answered). */

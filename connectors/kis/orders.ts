@@ -6,7 +6,8 @@ import type { InputField } from "../../src/connectors/schema.js";
 import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Envelope, PreparedRequest } from "../../src/core/types.js";
-import { annotate, asObject, canonicalPath, compact, DOMESTIC_QUOTE, field, isPaper, KST, type Params, todayKst } from "./common.js";
+import { annotate, compact, DOMESTIC_QUOTE, isPaper, KST, type Params, todayKst } from "./common.js";
+import { asObject, canonicalPath } from "../../src/connectors/helpers.js";
 
 // ---- orders (domestic stock, cash) --------------------------------------------------------------------------------
 // Paths, tr_ids and body fields: the KIS portal and its official examples.

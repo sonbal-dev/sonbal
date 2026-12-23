@@ -15,6 +15,7 @@ import type { CdpGate, Control, EngineAliasName } from "./gate.js";
 import { SessionQueue } from "./queue.js";
 import { sessionId, type ControlCore, type ControlSession, type SessionKey } from "./session.js";
 import { untilAborted, type DownloadDone } from "./types.js";
+import { errorText } from "../../core/util.js";
 
 /** One engine process of a tool session (agent-browser's daemon, the browser_run child). */
 export interface EngineProc {
@@ -41,8 +42,6 @@ export const ENGINE_CLOSE_MS = 10_000;
 const SHOW_TIMEOUT_MS = 5_000;
 /** What a running engine call fails with when browser_tabs reset restarts its engine. */
 export const RESET_REASON = "reset by browser_tabs reset";
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * The engine registry of a tool session. An engine added once the session has closed is refused (and closed): nothing of
@@ -148,7 +147,6 @@ export class ToolSession {
       for (const h of all) await this.session.backend.send(t, undefined, "Input.dispatchMouseEvent", h.release, { timeoutMs: 1_000 }).catch(() => undefined);
     }
   }
-
 
   /** Whether the tool session was closed (its control session ended): nothing of it works any more. */
   get closed(): boolean { return this.closing !== undefined; }

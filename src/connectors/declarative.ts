@@ -1,9 +1,11 @@
 // Declarative http connector engine: turns a ConnectorDef into prepare / softError / tools.
+import { withAmounts } from "../core/amounts.js";
 import { KEY_EXPIRES } from "../core/key-expiry.js";
 import { parseJsonExact } from "../core/json-exact.js";
 import type { ConnectorDef, ToolDecl } from "./schema.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult } from "./api.js";
-import { validateInput } from "./input.js";
+import { plainText } from "../core/plain-text.js";
+import { providerNames, validateInput } from "./input.js";
 import { splitPath, toParams } from "./paths.js";
 import { evalCond, getPath, renderTemplate, renderTyped, renderValues } from "./template.js";
 import { SonbalError } from "../core/types.js";
@@ -13,7 +15,7 @@ import { resolveHost } from "../core/effects.js";
 import { oauthApplies } from "./oauth.js";
 
 type Compile = (text: string, profile?: string) => string;
-type Module = Required<Pick<ConnectorModule, "prepare" | "softError">> & Pick<ConnectorModule, "retryHint" | "rejectedForSure"> & { tools: NonNullable<ConnectorModule["tools"]> };
+type Module = Required<Pick<ConnectorModule, "prepare" | "softError">> & Pick<ConnectorModule, "retryHint" | "rejectedForSure" | "noData"> & { tools: NonNullable<ConnectorModule["tools"]> };
 
 const ownString = (o: Record<string, unknown>, k: string): boolean => Object.hasOwn(o, k);
 
@@ -150,10 +152,12 @@ function makePrepare(def: ConnectorDef, compile: Compile): Module["prepare"] {
   };
 }
 
-function makeSoftError(def: ConnectorDef): Module["softError"] {
-  return (data: unknown): string | undefined => {
+/** The first error rule an answer meets, with its message: a failure, or (no_data) the provider's word for "nothing matched". */
+function ruleOf(def: ConnectorDef, noData: boolean): (data: unknown) => string | undefined {
+  return (data) => {
     for (const rule of def.errors ?? []) {
       if (!evalCond(rule.when, data)) continue;
+      if ((rule.no_data === true) !== noData) return undefined;
       const vars = data !== null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       return renderTemplate(rule.message, vars) ?? rule.message.replace(/\{\{[^{}]*\}\}/g, (p) => renderTemplate(p, vars) ?? "?");
     }
@@ -168,6 +172,13 @@ function pick(row: unknown, fields: string[]): unknown {
   return out;
 }
 
+function plainFields(row: unknown, fields: string[]): unknown {
+  if (row === null || typeof row !== "object" || Array.isArray(row)) return row;
+  const out = { ...(row as Record<string, unknown>) };
+  for (const f of fields) if (Object.hasOwn(out, f) && typeof out[f] === "string") out[f] = plainText(out[f]);
+  return out;
+}
+
 /** `data` without the value at `path` (keys; a list on the way applies it to every item). The answer itself, which may be cached, is not changed. */
 function without(data: unknown, path: string[]): unknown {
   if (Array.isArray(data)) return data.map((x) => without(x, path));
@@ -179,14 +190,30 @@ function without(data: unknown, path: string[]): unknown {
   return out;
 }
 
+/** YYYYMMDD, `days` before the YYYYMMDD `end` (before today without one). */
+function dayBefore(end: unknown, days: number, now: number): string {
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(String(end ?? ""));
+  const from = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : now;
+  return new Date(from - days * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+}
+
 function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
   const effect = t.effect ?? "read";
+  const names = providerNames(t.input, t.request.params, t.request.form, t.request.json);
   return {
-    description: t.description, ...(t.input ? { input: t.input } : {}), effect,
+    description: t.description, ...(t.input ? { input: t.input } : {}), ...(Object.keys(names).length > 0 ? { names } : {}), effect,
     async handler(args: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
       const v = validateInput(t.input, args);
       if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
       const vars = v.value;
+      const filled: string[] = [];
+      for (const [name, f] of Object.entries(t.input ?? {})) {
+        if (f.default_days === undefined || vars[name] !== undefined) continue;
+        if (f.default_days.with !== undefined && vars[f.default_days.with] === undefined) continue;
+        const day = dayBefore(f.default_days.before !== undefined ? vars[f.default_days.before] : undefined, f.default_days.days, ctx.now());
+        vars[name] = f.type === "integer" ? Number(day.slice(0, 4)) : day;   // a whole number is a year
+        filled.push(`${name} was not given: ${String(vars[name])} was used`);
+      }
       const path = renderTemplate(t.request.path, vars, true);
       if (path === undefined) return { ok: false, cause: "bad_request", error: `Tool ${t.name} needs more arguments to build its path.` };
       const params = renderValues(t.request.params, vars);
@@ -205,20 +232,41 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
         : method === "GET" && opts.body === undefined
           ? await ctx.get(def.id, path, opts)
           : await ctx.send(def.id, path, method, opts);
+      if (env.ok && ruleOf(def, true)(env.data) !== undefined) return { ...env, data: [] };   // its note says why (the pipeline's)
       if (!env.ok || !t.result) return env;
       const out: Envelope = { ...env };
       let data = env.data;
+      const said = t.result.note_from !== undefined ? getPath(env.data, t.result.note_from) : undefined;
+      const words = (Array.isArray(said) ? said : [said]).filter((s): s is string => typeof s === "string" && s.trim() !== "");
+      if (words.length > 0) out.note = [out.note, ...words].filter(Boolean).join("; ");
       if (t.result.rows !== undefined) {
-        const rows = getPath(data, t.result.rows);
+        let rows = getPath(data, t.result.rows);
+        // null where the list belongs is the provider's "none"; one that leaves the list out then is declared so.
+        if (rows === null || (rows === undefined && t.result.empty_when_absent === true && typeof data === "object" && data !== null)) {
+          rows = [];
+          if (t.result.empty_note === undefined) out.note = [out.note, "the provider answered with no rows: nothing matched"].filter(Boolean).join("; ");
+        }
         if (!Array.isArray(rows)) {
           return { ...env, ok: false, cause: "upstream_error", error: `Expected a list at "${t.result.rows}" in the response of ${t.name}.` };
         }
+        // Rows alone would hide that there are more of them.
+        const total = t.result.total !== undefined ? Number(getPath(env.data, t.result.total) ?? NaN) : NaN;
+        if (total > rows.length) out.note = [out.note, `${rows.length} of the ${total} rows the provider has for this request`].filter(Boolean).join("; ");
         data = rows;
+      }
+      // What an empty answer means and what to do about it, when the connector says.
+      if (t.result.empty_note !== undefined && typeof data === "object" && data !== null && Object.keys(data).length === 0) {
+        out.note = [out.note, t.result.empty_note].filter(Boolean).join("; ");
       }
       const fields = t.result.fields;
       if (fields && Array.isArray(data)) data = data.map((r) => pick(r, fields));
+      const plain = t.result.plain;
+      if (plain && Array.isArray(data)) data = data.map((r) => plainFields(r, plain));
+      const units = { ...Object.fromEntries((t.result.man_won ?? []).map((f) => [f, 10_000])), ...Object.fromEntries((t.result.won ?? []).map((f) => [f, 1])) };
+      if (Object.keys(units).length > 0) data = withAmounts(data, units);
       for (const p of t.result.drop ?? []) data = without(data, p.split("."));
       out.data = data;
+      if (filled.length > 0) out.note = [out.note, ...filled].filter(Boolean).join("; ");
       if (t.result.meta) {
         const meta = renderJson(t.result.meta, vars) as Record<string, unknown>;
         for (const [k, val] of Object.entries(meta)) if (!Object.hasOwn(out, k)) out[k] = val;
@@ -236,7 +284,8 @@ export function oauthRefused(def: ConnectorDef, prepared: PreparedRequest, res: 
 export function declarativeModule(def: ConnectorDef, compile: Compile): Module {
   const tools: Module["tools"] = {};
   for (const t of def.tools ?? []) tools[t.name] = makeTool(def, t);
-  const m: Module = { prepare: makePrepare(def, compile), softError: makeSoftError(def), tools };
+  const m: Module = { prepare: makePrepare(def, compile), softError: ruleOf(def, false), tools };
+  if (def.errors?.some((r) => r.no_data === true)) m.noData = ruleOf(def, true);
   if (def.oauth2) {
     // An expired access token: drop it and build the request again once (it renews). The provider did not act on a
     // request it refused for its token, so a write is sent again too.

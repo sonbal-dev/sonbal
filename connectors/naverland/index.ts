@@ -3,15 +3,16 @@
 // pages read /front-api/v1/...; the shapes below were confirmed in a signed-in Chrome on 2026-12-18/19. Answers are
 // {isSuccess, detailCode, message, result}; tools return `result`. A 매물's own page has no JSON address: its data is
 // in the page's React Query state (self.__next_f), read from there.
+import { bySpokenSize } from "../../src/connectors/korean-sizes.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import type { Envelope } from "../../src/core/types.js";
+import { isRecord } from "../../src/core/util.js";
 
 const API = "/front-api/v1";
 const TRADE = ["A1", "B1", "B2", "B3"];
 const CP = ["kab", "kbstar", "neonet"];
-const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const today = (): string => new Date().toISOString().slice(0, 10);
 const yearAgo = (): string => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10); };
 
@@ -24,9 +25,9 @@ async function call(ctx: ConnectorContext, path: string, o: { query?: Q; body?: 
     : { method: "GET", path: API + path, query: o.query });
   if (!env.ok) return env;
   const d = env.data;
-  if (isObj(d) && d.isSuccess === true && "result" in d) return { ...env, data: d.result };
-  if (isObj(d) && "result" in d && d.isSuccess === undefined) return { ...env, data: d.result };
-  return { ...env, ok: false, cause: "upstream_error", error: `네이버 부동산 answered without a result${isObj(d) && d.detailCode !== undefined ? ` (${String(d.detailCode)})` : ""}; the site may have changed.` };
+  if (isRecord(d) && d.isSuccess === true && "result" in d) return { ...env, data: d.result };
+  if (isRecord(d) && "result" in d && d.isSuccess === undefined) return { ...env, data: d.result };
+  return { ...env, ok: false, cause: "upstream_error", error: `네이버 부동산 answered without a result${isRecord(d) && d.detailCode !== undefined ? ` (${String(d.detailCode)})` : ""}; the site may have changed.` };
 }
 
 function bad(errors: string[]): Envelope { return { ok: false, cause: "bad_request", error: errors.join("; ") }; }
@@ -35,12 +36,12 @@ function bad(errors: string[]): Envelope { return { ok: false, cause: "bad_reque
 async function complexType(ctx: ConnectorContext, complex: number): Promise<string | Envelope> {
   const env = await call(ctx, "/complex/mapComplexSummaryInfo", { query: [["complexNumber", String(complex)]] });
   if (!env.ok) return env;
-  const t = isObj(env.data) && isObj(env.data.complexInfo) ? env.data.complexInfo.type : undefined;
+  const t = isRecord(env.data) && isRecord(env.data.complexInfo) ? env.data.complexInfo.type : undefined;
   return typeof t === "string" ? t : { ...env, ok: false, cause: "upstream_error", error: "naverland: the complex summary has no complexInfo.type; pass type." };
 }
 
 const COMPLEX = { type: "integer", required: true, description: "complexNumber (from naverland_search)" } as const;
-const PYEONG = { type: "integer", required: true, description: "pyeongTypeNumber (평형 number from naverland_complex pyeongs[].number)" } as const;
+const PYEONG = { type: "integer", required: true, description: "The type's number from naverland_complex: sizes[].pyeong for a size people say (84 = 전용 84㎡), or pyeongs[].number" } as const;
 const TYPE = { type: "string", description: "realEstateType of the complex (A01 아파트, A04 재건축, A02 오피스텔...); omitted: read from the complex" } as const;
 
 const INPUTS: Record<string, Record<string, InputField>> = {
@@ -49,7 +50,7 @@ const INPUTS: Record<string, Record<string, InputField>> = {
     kind: { type: "string", default: "complexes", enum: ["complexes", "legalDivisions", "subwayStations", "elementarySchool", "redevelopmentAreas", "presales"], description: "What to search" },
     page: { type: "integer", default: 0, description: "Page, from 0" },
   },
-  complex: { complex: COMPLEX },
+  complex: { complex: COMPLEX, floor_plans: { type: "boolean", default: false, description: "true: the addresses of every type's floor plan pictures as well" } },
   listing_stats: { complex: COMPLEX },
   listings: {
     complex: COMPLEX,
@@ -91,7 +92,7 @@ function args<T>(name: string, a: Record<string, unknown>): T | Envelope {
   const v = validateInput(INPUTS[name]!, a);
   return v.ok ? v.value as T : bad(v.errors);
 }
-const isEnv = (v: unknown): v is Envelope => isObj(v) && typeof v.ok === "boolean";
+const isEnv = (v: unknown): v is Envelope => isRecord(v) && typeof v.ok === "boolean";
 const sizeOk = (n: number): boolean => n >= 1 && n <= 50;
 
 /** The site pages with lastInfo plus the seed of the first page; without the seed the next page repeats 매물. */
@@ -101,7 +102,7 @@ function readCursor(c: string | undefined): Cursor | Envelope {
   try {
     const p = JSON.parse(c) as unknown;
     if (Array.isArray(p)) return { lastInfo: p };
-    if (isObj(p) && Array.isArray(p.lastInfo)) return { lastInfo: p.lastInfo, ...(typeof p.seed === "string" ? { seed: p.seed } : {}) };
+    if (isRecord(p) && Array.isArray(p.lastInfo)) return { lastInfo: p.lastInfo, ...(typeof p.seed === "string" ? { seed: p.seed } : {}) };
   } catch { /* falls through */ }
   return bad(["cursor is the previous answer's cursor; nothing was sent."]);
 }
@@ -131,21 +132,34 @@ export function articleFromPage(html: string): Record<string, unknown> | undefin
   const start = rsc.lastIndexOf("{\"isSuccess\"", at);
   const text = start >= 0 ? objectAt(rsc, start) : undefined;
   if (text === undefined) return undefined;
-  try { const o = JSON.parse(text) as Record<string, unknown>; return isObj(o.result) ? o.result : undefined; } catch { return undefined; }
+  try { const o = JSON.parse(text) as Record<string, unknown>; return isRecord(o.result) ? o.result : undefined; } catch { return undefined; }
 }
 
 const handlers: Record<string, (a: Record<string, unknown>, ctx: ConnectorContext) => Promise<Envelope>> = {
   async search(raw, ctx) {
     const a = args<{ keyword: string; kind: string; page: number }>("search", raw); if (isEnv(a)) return a;
-    return call(ctx, `/search/autocomplete/${a.kind}`, { query: [["keyword", a.keyword], ["page", String(a.page)]] });
+    const find = (keyword: string): Promise<Envelope> => call(ctx, `/search/autocomplete/${a.kind}`, { query: [["keyword", keyword], ["page", String(a.page)]] });
+    const none = (env: Envelope): boolean => env.ok && a.page === 0 && (env.data as { totalCount?: unknown } | null)?.totalCount === 0;
+    const env = await find(a.keyword);
+    if (a.kind !== "complexes" || !none(env)) return env;
+    // Its names leave the word out: 은마아파트 finds nothing, 은마 does.
+    const bare = a.keyword.replace(/\s*아파트\s*$/, "").trim();
+    const again = bare.length >= 2 && bare !== a.keyword.trim() ? await find(bare) : env;
+    const add = (e: Envelope, note: string): Envelope => ({ ...e, note: [e.note, note].filter(Boolean).join("; ") });
+    if (!again.ok) return env;
+    return none(again) ? add(env, "no complex has this name here: try a part of the name, or its 동 before it (대치동 은마); kbland_search knows other spellings")
+      : add(again, `nothing for "${a.keyword}": searched "${bare}" (the names here leave 아파트 out)`);
   },
   async complex(raw, ctx) {
-    const a = args<{ complex: number }>("complex", raw); if (isEnv(a)) return a;
+    const a = args<{ complex: number; floor_plans: boolean }>("complex", raw); if (isEnv(a)) return a;
     const q: Q = [["complexNumber", String(a.complex)]];
     const summary = await call(ctx, "/complex/mapComplexSummaryInfo", { query: q }); if (!summary.ok) return summary;
     const pyeongs = await call(ctx, "/complex/pyeongList", { query: q }); if (!pyeongs.ok) return pyeongs;
     const buildings = await call(ctx, "/complex/buildingList", { query: q });
-    return { ...summary, data: { summary: summary.data, pyeongs: pyeongs.data, buildings: buildings.ok ? buildings.data : { error: buildings.error } } };
+    const list = Array.isArray(pyeongs.data) ? (pyeongs.data as Array<Record<string, unknown>>) : [];
+    const spoken = bySpokenSize(list.map((p) => ({ id: p.number, name: String(p.name ?? ""), exclusive: Number(p.exclusiveArea), households: Number(p.householdCount) || 0 })), "pyeong");
+    const shown = Array.isArray(pyeongs.data) && !a.floor_plans ? list.map(({ floorPlanUrls: _f, ...rest }) => rest) : pyeongs.data;
+    return { ...summary, ...(spoken ? { note: spoken.note } : {}), data: { ...(spoken ? { sizes: spoken.sizes } : {}), summary: summary.data, pyeongs: shown, buildings: buildings.ok ? (Array.isArray(buildings.data) ? (buildings.data as Array<Record<string, unknown>>).map(({ coordinates: _c, ...rest }) => rest) : buildings.data) : { error: buildings.error } } };
   },
   async listing_stats(raw, ctx) {
     const a = args<{ complex: number }>("listing_stats", raw); if (isEnv(a)) return a;
@@ -156,7 +170,7 @@ const handlers: Record<string, (a: Record<string, unknown>, ctx: ConnectorContex
     if (!sizeOk(a.size)) return bad([`size is 1 to 50 (got ${a.size}); nothing was sent.`]);
     const cur = readCursor(a.cursor); if (isEnv(cur)) return cur;
     const env = await call(ctx, "/complex/article/list", { body: { size: a.size, complexNumber: a.complex, tradeTypes: a.trade, pyeongTypes: a.pyeong, dongNumbers: a.dong, userChannelType: "PC", articleSortType: a.sort, ...cur } });
-    if (!env.ok || !isObj(env.data)) return env;
+    if (!env.ok || !isRecord(env.data)) return env;
     return { ...env, data: page(env.data) };
   },
   async article(raw, ctx) {
@@ -199,7 +213,7 @@ const handlers: Record<string, (a: Record<string, unknown>, ctx: ConnectorContex
       boundingBox: { left: a.left, right: a.right, top: a.top, bottom: a.bottom }, precision: a.zoom, userChannelType: "PC",
       articlePagingRequest: { size: a.size, articleSortType: a.sort, ...cur },
     } });
-    if (!env.ok || !isObj(env.data)) return env;
+    if (!env.ok || !isRecord(env.data)) return env;
     return { ...env, data: page(env.data) };
   },
   async redevelopment(raw, ctx) {
@@ -220,7 +234,7 @@ const handlers: Record<string, (a: Record<string, unknown>, ctx: ConnectorContex
 
 const DESCRIPTIONS: Record<string, string> = {
   search: "Search 네이버페이 부동산: complexes (complexNumber, complexName, type, legalDivisionName/Number, coordinates), or legalDivisions, subwayStations, elementarySchool, redevelopmentAreas (redevelopmentAreaNumber), presales. {hasNextPage, totalCount, list}.",
-  complex: "One complex: summary (complexInfo: name, type, buildingCount, totalHouseholdNumber, address, 사용승인일...; 매물 price and count summary), pyeongs (number, name, supplyArea/exclusiveArea ㎡, roomCount, householdCount, floorPlanUrls) and buildings (동).",
+  complex: "One complex: sizes (each size people say, such as 전용 84㎡, with its pyeong numbers), summary (complexInfo: name, type, buildingCount, totalHouseholdNumber, address, 사용승인일...; 매물 price and count summary), pyeongs (number, name, supplyArea/exclusiveArea ㎡, roomCount, householdCount; name is the supply area) and buildings (동).",
   listing_stats: "매물 counts (dealCount, leaseDepositCount, leaseMonthlyCount, leaseShortTerm) and price ranges (원) of a complex.",
   listings: "매물 of a complex, newest ranking first: {total, has_next, cursor, rows}. Each row has representativeArticleInfo (articleNumber, dongName, tradeType, priceInfo 원, floorInfo, spaceInfo ㎡, articleFeatureDescription, verificationInfo, brokerInfo) and the same 매물 from other 중개사. Pass cursor for the next page.",
   article: "One 매물 in full from its page: priceInfo (원, loan), detailInfo (articleDetailInfo: description, floor, direction, moveIn, verification; facilityInfo; spaceInfo; brokerInfo), plus maintenance_fee, agent_fee (중개보수) and tax (취득세 등).",

@@ -1,0 +1,17 @@
+sonbal: 1
+id: imf
+kind: http
+title: IMF Data (SDMX 2.1)
+category: macro
+docs: https://portal.api.imf.org/
+notes: "No key. Ready calls of imf_data(dataflow, key, start). Foreign exchange reserves (외환보유액) by month, in US dollars: IMF.STA,IRFCL with KOR.IRFCLDT1_IRFCL65_USD..M. Gold reserves (금 보유량) of every country, in troy ounces: IMF.STA,IRFCL with .IRFCLDT1_IRFCL56V_FTO.S1XS1311.M and a start of three months ago. Inflation of any country by month, % from a year earlier (월별 물가상승률): IMF.STA,CPI with JPN.CPI._T.YOY_PCH_PA_PT.M, several JPN+USA+CHN; the price index itself: KOR.CPI._T.IX.M. It has no core index (근원물가). Quarterly GDP levels (IMF.STA,QNEA) are not for working out growth: China's years do not compare (8.9 % against the published 4.5 %); take the country's own statistics office, or fred for the US and ecos for Korea. By year, with the IMF's forecasts, IMF.RES,WEO with <country>.<item>.A, items: NGDP_RPCH GDP growth % (경제성장률), PCPIPCH inflation % (물가상승률), LUR unemployment % (실업률), GGXWDG_NGDP government debt % of GDP (국가부채), BCA_NGDPD current account % of GDP (경상수지), NGDPDPC GDP per person in US dollars (1인당 GDP). Countries: KOR, USA, JPN, CHN; several: KOR+USA. Raw: GET /external/sdmx/2.1/data/<dataflow>/<key>?startPeriod=2020 (the format follows the Accept header; XML by default); imf_data gives the same as rows. Dataflows and their dimensions: /external/sdmx/2.1/dataflow. No health request is declared (limits are not confirmed officially)."
+
+hosts:
+  default: https://api.imf.org
+
+headers_allowed: [accept]
+cache: { ttl: 3600 }
+limits:
+  enforce: "2/s"
+  documented: "Not confirmed from official docs (secondary: 10 per 5 s per IP). (checked 2026-11-17)"
+

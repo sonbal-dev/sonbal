@@ -5,6 +5,7 @@ import type { Core } from "../../../core/index.js";
 import { captureTab, SHOT_MAX_SIDE, type ShotOptions } from "../../../web/control/shot.js";
 import type { ToolSpec } from "../../toolset.js";
 import { BROWSER_COMMON_INPUT, noSessionError, runBrowserCall } from "./common.js";
+import { openFirst, PAGE_URL_INPUT, urlOrTab } from "./tabs.js";
 
 const bad = (message: string): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`);
 
@@ -48,6 +49,7 @@ export function shotSpec(core: Core): ToolSpec {
     readOnly: true,
     input: {
       ...BROWSER_COMMON_INPUT,
+      url: PAGE_URL_INPUT,
       full_page: { type: "boolean", description: "Capture the whole page (when it fits)." },
       clip: { type: "object", description: "A region of the page in CSS px: {x, y, width, height}." },
       format: { type: "string", enum: ["png", "jpeg"], description: "Image format; default png." },
@@ -56,9 +58,9 @@ export function shotSpec(core: Core): ToolSpec {
     handler: (a, t) => {
       let opts: ShotOptions = {};
       return runBrowserCall(core, t, a, {
-        label: "browser_shot", line: true, needsTab: true,
+        label: "browser_shot", line: true, needsTab: true, ...openFirst(a),
         // Checked before anything is opened, and without a session no browser is started for a shot of nothing (I1).
-        check: () => { opts = shotOptions(a); },
+        check: () => { urlOrTab(a); opts = shotOptions(a); },
         whenMissing: () => { throw noSessionError("browser_shot"); },
       }, async (x) => {
         const r = await captureTab(x.ts, x.tab!, opts, { signal: x.running.signal });

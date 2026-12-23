@@ -9,8 +9,7 @@ import { SonbalError } from "../core/types.js";
 import { clientKey } from "../mcp/calls/tracker.js";
 import { PC_JOB_GRACE_MS, SITE_FETCH, type SiteFetchJob } from "../node-link.js";
 import { siteLimitMs } from "../web/control/site-fetch.js";
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+import { isRecord } from "../core/util.js";
 
 /** A PC's answer as the hub takes it: a SiteAnswer, or upstream_error. */
 function answerOf(raw: unknown, pc: string): SiteAnswer {

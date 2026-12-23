@@ -29,6 +29,7 @@ import { isHttps, loginPath, safeNext, type OwnerAccount } from "../owner.js";
 import { OAuthError, fetchCimd, newCimdCache, redirectAllowed, validateRegistration } from "./clients.js";
 import { authorizeErrorPage, consentPage } from "./pages.js";
 import { CIMD_CACHE_MS, clientLabel, type CodeRequest, type Grant, type OAuthClient, type OAuthStore } from "./store.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 export const DECISION_PATH = "/oauth/authorize/decision";
 /** Dynamic client registrations accepted per minute, for all callers together. */
@@ -119,8 +120,6 @@ export class Bucket {
   }
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const s256 = (verifier: string): string => createHash("sha256").update(verifier, "ascii").digest("base64url");
 
 function sameString(a: string, b: string): boolean {
@@ -223,7 +222,7 @@ export function createOAuthRoutes(o: OAuthRouteOptions): OAuthRoutes {
   function page(res: ServerResponse, status: number, make: (nonce: string) => string, headers: Record<string, string> = {}): void {
     const nonce = randomBytes(16).toString("base64");
     send(res, status, "text/html", make(nonce), {
-      "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+      "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
       "x-frame-options": "DENY",
       ...headers,
     });
@@ -386,8 +385,8 @@ export function createOAuthRoutes(o: OAuthRouteOptions): OAuthRoutes {
       if (e instanceof Refused) throw e;
       throw new Refused(400, "invalid_request", "The request body is not valid JSON.");
     }
-    const id = isObj(body) ? body.request : undefined;
-    const choice = isObj(body) ? body.decision : undefined;
+    const id = isRecord(body) ? body.request : undefined;
+    const choice = isRecord(body) ? body.decision : undefined;
     if (typeof id !== "string" || (choice !== "approve" && choice !== "deny")) {
       throw new Refused(400, "invalid_request", 'The body must be {"request": "<id>", "decision": "approve" | "deny"}.');
     }

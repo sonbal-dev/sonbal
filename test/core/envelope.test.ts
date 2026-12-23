@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, render, whereProblem } from "../../src/core/envelope.js";
+import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, render, whereProblem, tabled } from "../../src/core/envelope.js";
 import { Redactor } from "../../src/core/redact.js";
 
 const r = () => new Redactor();
@@ -228,6 +228,25 @@ describe("render: dotted fields and fields no row has", () => {
     expect(out.data).toEqual([{ ts: "t1", "result.phases": { provider: 120 } }, { ts: "t2" }]);
     expect(out.page.missing_fields).toBeUndefined();
   });
+  it("a condition on a name no row has says so, and where the name does stand, instead of a bare empty answer", () => {
+    const rows = [{ tool: "a", result: { ok: true } }, { tool: "b", result: { ok: false, cause: "x" } }];
+    const out = parse(render({ ok: true, data: rows }, { where: { cause: "x" } }, r()));
+    expect(out.data).toEqual([]);
+    expect(out.page).toMatchObject({ missing_where: ["cause"], use_instead: { cause: "result.cause" } });
+    const f = parse(render({ ok: true, data: rows }, { fields: ["tool", "cause", "nope"] }, r()));
+    expect(f.page).toMatchObject({ missing_fields: ["cause", "nope"], use_instead: { cause: "result.cause" } });
+    expect(narrow({ ok: true, data: rows }, undefined, { cause: "x" }).narrowed).toMatchObject({ returned: 0, missing_where: ["cause"], use_instead: { cause: "result.cause" } });
+    const right = parse(render({ ok: true, data: rows }, { where: { "result.cause": "zzz" } }, r()));
+    expect(right.page.missing_where).toBeUndefined();
+  });
+  it("fields that leave out the rows' date say which column has it", () => {
+    const data = [{ period_end: "2026-07-31", revenue: 1 }, { period_end: "2026-10-31", revenue: 2 }];
+    expect(narrow({ ok: true, data }, ["revenue"], undefined).narrowed).toMatchObject({ date_left_out: expect.stringMatching(/^period_end: add it to fields/) });
+    expect(narrow({ ok: true, data }, ["period_end", "revenue"], undefined).narrowed).not.toHaveProperty("date_left_out");
+    // Rows of one moment are not told apart by it.
+    expect(narrow({ ok: true, data: data.map((r) => ({ ...r, period_end: "x" })) }, ["revenue"], undefined).narrowed).not.toHaveProperty("date_left_out");
+  });
+
   it("a field no row has is named in missing_fields, in render and narrow, and on one record", () => {
     const out = parse(render({ ok: true, data: rows }, { fields: ["ts", "result.phase"], fmt: "json" }, r()));
     expect(out.page.missing_fields).toEqual(["result.phase"]);
@@ -372,5 +391,81 @@ describe("render: character paging (paging: \"chars\")", () => {
   it("data that is not a string is rendered as usual, without the marker", () => {
     const p = parse(render({ ok: true, paging: "chars", data: { saved: "x.md", chars: 5 } }, {}, r()));
     expect(p).toEqual({ ok: true, data: { saved: "x.md", chars: 5 } });
+  });
+});
+
+describe("tabled (a batch item's rows)", () => {
+  const env = (rows: unknown[]) => ({ ok: true, endpoint: "GET https://a.test/x", data: { list: rows, status: "000" } }) as never;
+  const row = (i: number, more: object = {}) => ({ account_name: `n${i}`, this_term_amount: i, currency: "KRW", ...more });
+
+  it("names each key once when nothing is lost, and says what null means where a row lacks a key", () => {
+    const same = tabled(env([row(1), row(2), row(3), row(4)]));
+    expect(same).toMatchObject({ data: { status: "000", list: { columns: ["account_name", "this_term_amount", "currency"], rows: [["n1", 1, "KRW"], ["n2", 2, "KRW"], ["n3", 3, "KRW"], ["n4", 4, "KRW"]] } }, format: "table (data['list'] is {columns, rows})" });
+    const mixed = tabled(env([row(1), row(2, { add: 5 }), row(3), row(4)]));
+    expect((mixed.data as { list: { rows: unknown[] } }).list.rows[0]).toEqual(["n1", 1, "KRW", null]);
+    expect(mixed.format).toContain("null: the row has no such key");
+  });
+
+  it("leaves rows as they are when null would be ambiguous, when there are few, or when the answer is Sonbal's own", () => {
+    for (const e of [env([row(1), row(2, { add: null }), row(3), row(4)]), env([row(1), row(2)]), { ok: true, data: [row(1), row(2), row(3)] } as never]) expect(tabled(e)).toBe(e);
+  });
+});
+
+describe("a where that leaves nothing", () => {
+  const data = [{ name: "월별 아파트 거래량" }, { name: "매매지수" }];
+  it("says when rows contain the words, and how to ask for that", () => {
+    const said = (where: Record<string, unknown>) => (narrow({ ok: true, data }, undefined, where).narrowed as { where_hint?: string }).where_hint;
+    expect(said({ name: "거래량" })).toBe('no row equals that, 1 contain it: use where: {"name":"~거래량"}');
+    expect(said({ name: "없는 말" })).toBeUndefined();
+    expect(said({ name: "매매지수" })).toBeUndefined();
+    expect(parse(render({ ok: true, data }, { where: { name: "거래량" } }, r())).page.where_hint).toContain("~거래량");
+  });
+});
+
+it("fields that name another list's rows mean that list, not the largest one", () => {
+  const data = { sizes: [{ spoken_size: "전용 84㎡", pyeong: [11] }], pyeongs: Array.from({ length: 30 }, (_, i) => ({ number: i, name: `${i}A` })) };
+  expect(narrow({ ok: true, data }, ["spoken_size"], undefined).data).toMatchObject({ sizes: [{ spoken_size: "전용 84㎡" }], pyeongs: data.pyeongs });
+  expect(narrow({ ok: true, data }, ["number"], undefined).data).toMatchObject({ sizes: data.sizes, pyeongs: data.pyeongs.map(({ number }) => ({ number })) });
+});
+
+it("an answer whose surroundings leave no room for a row is shown from its start", () => {
+  const data = { sizes: [{ spoken_size: "전용 84㎡" }], about: "x".repeat(6000), buildings: Array.from({ length: 80 }, (_, i) => ({ number: i, name: `dong ${i}`, at: "y".repeat(80) })) };
+  const o = parse(render({ ok: true, data }, { max_chars: 3000 }, r()));
+  expect(o.data.startsWith('{"sizes":[{"spoken_size":"전용 84㎡"')).toBe(true);
+  expect(o.truncated).toMatchObject({ data_is_partial_text: true });
+});
+
+it("fields pick the rows, not a dictionary of the same column names beside them", () => {
+  const cols = Array.from({ length: 40 }, (_, i) => `col_${i}`);
+  const row = (v: string) => Object.fromEntries(cols.map((c) => [c, v]));
+  const data = { data: [row("a"), row("b")], meta: { labels: Object.fromEntries(cols.map((c) => [c, `The long name of ${c} as the provider says it`])) } };
+  const n = narrow({ ok: true, data }, ["col_1", "col_2"], undefined);
+  expect(n.narrowed).toMatchObject({ list_path: "data['data']", returned: 2 });
+  expect((n.data as typeof data).data).toEqual([{ col_1: "a", col_2: "a" }, { col_1: "b", col_2: "b" }]);
+});
+
+it("a long list of a provider's says the sum, mean, lowest and highest of its number columns, of all rows that matched", () => {
+  const rows = Array.from({ length: 900 }, (_, i) => ({ dealDate: `2026-10-${String(1 + (i % 28)).padStart(2, "0")}`, deposit: `${1 + i},000`, kind: i % 2 === 0 ? "jeonse" : "rent" }));
+  const env = { ok: true, endpoint: "GET https://x", data: rows };
+  const o = parse(render(env, { max_chars: 3000, where: { kind: "jeonse" } }, r()));
+  expect(o.page.next_offset).toBeGreaterThan(0);
+  expect(o.page.numbers).toEqual({ of: "all 450 rows", deposit: { count: 450, sum: 202_500_000, mean: 450_000, median: 450_000, min: 1000, min_at: "2026-10-01", max: 899_000, max_at: "2026-10-03" } });
+  // Only with the first part, not for a short list, and not for Sonbal's own lists.
+  expect(parse(render(env, { max_chars: 3000, offset: 20 }, r())).page.numbers).toBeUndefined();
+  expect(parse(render({ ...env, data: rows.slice(0, 10) }, {}, r())).page?.numbers).toBeUndefined();
+  expect(parse(render({ ok: true, data: rows }, { max_chars: 3000 }, r())).page.numbers).toBeUndefined();
+});
+
+describe("the end of a cut list", () => {
+  it("is told with the first part, with how many rows are here", () => {
+    const data = Array.from({ length: 400 }, (_, i) => ({ TIME: `d${i}`, DATA_VALUE: String(i), note: "x".repeat(20) }));
+    const first = parse(render({ ok: true, data }, { max_chars: 3000 }, r()));
+    expect(first.page.next_offset).toBeGreaterThan(0);
+    expect(first.page.last_row).toMatchObject({ TIME: "d399" });
+    expect(first.page.hint).toContain(`Rows 1 to ${first.page.returned} of 400`);
+    const csv = ["TIME_PERIOD,OBS_VALUE", ...Array.from({ length: 400 }, (_, i) => `2026-01-02,${i}`)].join("\n");
+    const text = parse(render({ ok: true, endpoint: "GET https://x.test/", data: csv }, { max_chars: 2000 }, r()));
+    expect(text.page).toMatchObject({ numbers: { of: "all 400 rows", OBS_VALUE: { count: 400, mean: 199.5 } }, last_row: { OBS_VALUE: "399" } });
+    expect(parse(render({ ok: true, data: data.slice(0, 3) }, { max_chars: 3000 }, r())).page?.last_row).toBeUndefined();
   });
 });

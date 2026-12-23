@@ -11,6 +11,7 @@ import { navigateTab, type NavigateOptions, type NavigateOutcome } from "./navig
 import type { ToolSession, ToolSessions } from "./tool-session.js";
 import { untilAborted } from "./types.js";
 import { siteSignIn, type SiteLoginDeps } from "./site-login.js";
+import { showsText } from "./page-text.js";
 
 /** The client key of the connectors' site sessions: one per connector, shared by every caller of this daemon. */
 export const SITE_CLIENT = "sonbal-connectors";
@@ -222,11 +223,11 @@ export class TabSiteSender implements SiteSender {
   }
 }
 
-/** Whether the tab's page shows `text` (document.body.innerText). */
+/** Whether the tab's page shows `text`, in a component too. */
 async function pageShows(ts: ToolSession, tab: number, text: string, signal: AbortSignal, deadline: number): Promise<boolean> {
   const left = Math.max(1, deadline - ts.session.clock.now());
   const r = await untilAborted(ts.session.command(tab, "Runtime.evaluate", {
-    expression: `(document.body ? document.body.innerText : "").includes(${JSON.stringify(text)})`, returnByValue: true,
+    expression: showsText(text), returnByValue: true,
   }, { timeoutMs: left }), signal) as { result?: { value?: unknown } };
   return r.result?.value === true;
 }

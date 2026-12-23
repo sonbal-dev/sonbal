@@ -29,6 +29,7 @@ import { localFileBlocked, localFileRefusal, localPathNextSteps, localPathRefusa
 import type { SendContext } from "./relay.js";
 import type { OwnedHow } from "./session.js";
 import type { Backend, BackendEvent, WarningEvent } from "./types.js";
+import { errorText, isRecord } from "../../core/util.js";
 
 export { interstitialType } from "../warning-kind.js";
 export { localFileBlocked, localFileRefusal, localPathBlocked, localPathNextSteps, localPathRefusal, localPathRefusalOf, ownHosts, REAL_FS, resolveLocalPath, type FileSystemView, type LocalFileRule } from "./local-files.js";
@@ -73,8 +74,6 @@ const WARNING_NAME: Record<InterstitialType, string> = {
   other: "warning page",
 };
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
 /** The commands whose `url` sends the tab (or a request of it) to that address. */
 const ADDRESS_COMMANDS: ReadonlySet<string> = new Set([
   "Page.navigate", "Target.createTarget", "Network.loadNetworkResource", "Fetch.continueRequest", "Network.continueInterceptedRequest",
@@ -89,13 +88,12 @@ const REDIRECT = /^3\d\d$/;
 function addressOf(method: string, params: Record<string, unknown>): string | undefined {
   if (ADDRESS_COMMANDS.has(method)) return typeof params.url === "string" ? params.url : undefined;
   if (method !== "Fetch.fulfillRequest" || !REDIRECT.test(String(params.responseCode)) || !Array.isArray(params.responseHeaders)) return undefined;
-  const loc = params.responseHeaders.find((h): h is { name: string; value: string } => isObj(h) && typeof h.name === "string" && h.name.toLowerCase() === "location" && typeof h.value === "string");
+  const loc = params.responseHeaders.find((h): h is { name: string; value: string } => isRecord(h) && typeof h.name === "string" && h.name.toLowerCase() === "location" && typeof h.value === "string");
   if (loc === undefined) return undefined;
   try { return new URL(loc.value).href; } catch { return undefined; }
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const unref = <T>(t: T): T => { (t as { unref?: () => void }).unref?.(); return t; };
 const CANNOT_ATTACH = /Cannot attach to this target/i;
 const isThenable = (v: unknown): v is PromiseLike<void> => typeof (v as { then?: unknown } | undefined)?.then === "function";
@@ -291,7 +289,7 @@ export class TabGuards {
     if (url !== undefined && this.adminBlocked(url)) throw this.adminFailure(c.tabId, url);
     if (url !== undefined && this.fileBlocked(url)) throw this.fileFailure(c.tabId, url);
     const files = c.method === "DOM.setFileInputFiles" ? c.params.files
-      : c.method === "Input.dispatchDragEvent" && isObj(c.params.data) ? c.params.data.files : undefined;
+      : c.method === "Input.dispatchDragEvent" && isRecord(c.params.data) ? c.params.data.files : undefined;
     if (!Array.isArray(files)) return;
     for (const f of files) {
       const failure = this.uploadFailure(f);
@@ -311,14 +309,14 @@ export class TabGuards {
     let entries: unknown;
     try {
       const h = await this.host.backend.send(tabId, undefined, "Page.getNavigationHistory", {});
-      entries = isObj(h) ? h.entries : undefined;
+      entries = isRecord(h) ? h.entries : undefined;
     } catch (e) {
       throw new SonbalError("unreachable", `the history entry's address in tab ${tabId} could not be checked (${errorText(e)}), so the tab was not sent back to it`, {
         next_steps: ["Send it again, or go to the address with Page.navigate."],
       });
     }
-    const entry = Array.isArray(entries) ? entries.find((x) => isObj(x) && x.id === c.params.entryId) : undefined;
-    const url = isObj(entry) ? str(entry.url) : undefined;
+    const entry = Array.isArray(entries) ? entries.find((x) => isRecord(x) && x.id === c.params.entryId) : undefined;
+    const url = isRecord(entry) ? str(entry.url) : undefined;
     if (url !== undefined && this.fileBlocked(url)) throw this.fileFailure(tabId, url);
   }
 
@@ -373,7 +371,7 @@ export class TabGuards {
         return;
       }
       case "cdp":
-        this.onCdp(e.tabId, e.sessionId, e.method, isObj(e.params) ? e.params : {});
+        this.onCdp(e.tabId, e.sessionId, e.method, isRecord(e.params) ? e.params : {});
         return;
     }
   }
@@ -502,7 +500,7 @@ export class TabGuards {
     if (!st) return;
     switch (method) {
       case "Page.frameNavigated": {
-        const frame = isObj(p.frame) ? p.frame : undefined;
+        const frame = isRecord(p.frame) ? p.frame : undefined;
         const url = str(frame?.url);
         if (!frame || url === undefined) return;
         if (child !== undefined) { if (this.fileBlocked(url)) this.blockChild(tabId, st, child, url); return; }
@@ -512,7 +510,7 @@ export class TabGuards {
       }
       case "Target.attachedToTarget": {
         const sid = str(p.sessionId);
-        const info = isObj(p.targetInfo) ? p.targetInfo : {};
+        const info = isRecord(p.targetInfo) ? p.targetInfo : {};
         if (sid === undefined) return;
         st.children.set(sid, str(info.targetId));
         const url = str(info.url);
@@ -520,7 +518,7 @@ export class TabGuards {
         return;
       }
       case "Target.targetInfoChanged": {
-        const info = isObj(p.targetInfo) ? p.targetInfo : {};
+        const info = isRecord(p.targetInfo) ? p.targetInfo : {};
         const targetId = str(info.targetId);
         const url = str(info.url);
         if (targetId === undefined || url === undefined) return;

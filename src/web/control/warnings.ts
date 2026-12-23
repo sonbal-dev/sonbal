@@ -18,6 +18,7 @@ import { BLOCK_TITLE_WAIT_MS } from "../warning-kind.js";
 import type { WarningPassHook } from "./guards.js";
 import type { ControlSession } from "./session.js";
 import type { WarningEvent } from "./types.js";
+import { errorText } from "../../core/util.js";
 
 export { PASS_REQUEST_MS };
 /** The extension's report follows its nav_error after its own title wait: a pass waits for it this long at most. */
@@ -41,7 +42,6 @@ const hostOf = (url: string): string => { try { return new URL(url).hostname.toL
 const navKey = (url: string): string | undefined => {
   try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? `${u.host.toLowerCase()}${u.pathname}${u.search}` : undefined; } catch { return undefined; }
 };
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** The warn line of a reclaim that failed (the warning still counts as passed). */
 const reclaimFailed = (tabId: number, e: unknown): string => `taking tab ${tabId} back after its warning pass failed: ${errorText(e)}`;
 /** How long the check of the tab's attachment after a pass may take before it counts as failed (Task 17b, R6). */

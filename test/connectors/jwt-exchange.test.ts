@@ -53,6 +53,23 @@ describe.each([["upbit", "HS512", false], ["bithumb", "HS256", true]] as const)(
     expect(await c.pipeline.call({ connector: id, method: "GET", path: "/v1/accounts" }, GET)).toMatchObject({ ok: false, cause: "not_configured" });
   });
 
+  it("ranks every market of the quote currency, in parts, without keys", async () => {
+    const all = [...Array.from({ length: 150 }, (_, i) => ({ market: `KRW-C${i}`, korean_name: `코인${i}` })), { market: "BTC-ETH", korean_name: "이더" }];
+    const c = await testCore({
+      builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES,
+      respond: (r) => {
+        const u = new URL(r.url);
+        if (u.pathname === "/v1/market/all") return { status: 200, json: all };
+        return { status: 200, json: u.searchParams.get("markets")!.split(",").map((m) => ({ market: m, trade_price: 10, signed_change_rate: m === "KRW-C7" ? -0.1234 : 0.01, acc_trade_price_24h: m === "KRW-C140" ? 900 : 5 })) };
+      },
+    });
+    const top = await tool(c, id, "ranking", { limit: 1 });
+    expect(top, String(top.error)).toMatchObject({ ok: true, data: [{ market: "KRW-C140", name: "코인140", value_24h: 900 }] });
+    expect(String(top.note)).toContain("1 of all 150 KRW markets");
+    expect((await tool(c, id, "ranking", { by: "losers", limit: 1 })).data).toMatchObject([{ market: "KRW-C7", change_pct: -12.34 }]);
+    expect(String((await tool(c, id, "ranking", { quote: "EUR" })).error)).toContain("KRW, BTC");
+  });
+
   it("refuses withdrawals before anything is sent", async () => {
     const c = await core(id);
     for (const [method, path] of [["POST", "/v1/withdraws/coin"], ["POST", "/v1/withdraws/krw"], ["DELETE", "/v1/withdraws/coin"], ["POST", "/v1/withdraws/../withdraws/krw"]] as const) {

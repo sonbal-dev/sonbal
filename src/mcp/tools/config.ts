@@ -6,6 +6,7 @@ import { BRAND } from "../../brand.js";
 import { parseDocument } from "yaml";
 import { editConfigText } from "../../core/config.js";
 import { LOCKABLE } from "../../core/locks.js";
+import { lockedKey, shownConfig } from "../../filter/lock.js";
 import type { Core } from "../../core/index.js";
 import type { ToolSpec } from "../toolset.js";
 import { fail } from "./common.js";
@@ -65,7 +66,7 @@ export function configTool(core: Core): ToolSpec {
     description: "Read or change config.yaml settings. get returns the effective value of a dotted key (e.g. audit.retention_days) "
       + "or, without key, the whole effective config. set writes one key into config.yaml (comments kept), checks the whole file first and "
       + "takes effect at once; value is JSON of the right type (number, boolean, string, list). "
-      + "filters.rules: what the user does not want in the pages you read, or pressed in the browser, in their own words (help(\"filter\")). "
+      + "filters.rules: what the user does not want in the pages you read, or pressed in the browser, in their own words (help(\"filter\")); filters.locked true hides them, and only the user opens that lock. "
       + "server.*, audit.*, hub.* and trade approval settings are read-only here (get still reads them): server.* and audit.* are changed only in config.yaml on the hub, "
       + "hub.* only in config.yaml on the attached PC (hub.url with the attach and detach commands), "
       + "trade approval settings only on the admin page's Trade settings, web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml, browser.file_urls, browser.network_files, browser.block_admin, browser.engines.agent_browser, browser.upload_dirs, browser.cert_pass, browser.run.permissions and browser.secrets.check_origin too. A key the owner locked on the admin page cannot be changed here; get lists them in locked.",
@@ -82,8 +83,9 @@ export function configTool(core: Core): ToolSpec {
       const path = key === undefined ? [] : dotted(key);
       if (key !== undefined && path === undefined) return fail(`"${key}" is not a usable dotted key (for example policy.writes; empty, numeric and __proto__ segments are refused).`, "bad_request");
       if (a.action === "get") {
-        let cur: unknown = core.config.get();
+        let cur: unknown = shownConfig(core.config.get());
         for (const p of path!) {
+          if (typeof cur === "string" && core.config.get().filters.locked && lockedKey(path!)) break;   // below the hidden rules
           if (typeof cur !== "object" || cur === null || !Object.hasOwn(cur, p)) {
             return fail(`No setting "${key}". get without key shows every setting.`, "bad_request");
           }
@@ -110,6 +112,11 @@ export function configTool(core: Core): ToolSpec {
       if (hit !== undefined && Object.hasOwn(LOCKABLE, hit)) {
         return fail(`${hit} is locked on the admin page (the owner set it to "${LOCKABLE[hit]}"), so it cannot be changed through this tool.`, "blocked_by_policy", {
           setting: "admin_page", next_steps: [`Ask the user to unlock ${hit} on the admin page (${BRAND.cli} open) if it must change.`],
+        });
+      }
+      if (core.config.get().filters.locked && lockedKey(path!)) {
+        return fail("The user locked the context filter's rules: they are not shown, and not changed until the user opens the lock on the Filter page.", "blocked_by_policy", {
+          setting: "admin_page", next_steps: [`Do not look for the rules another way. If they must change, ask the user to open the lock themselves (${BRAND.cli} open filter).`],
         });
       }
       if (top === "filters" && core.config.get().filters.edit === "owner") {

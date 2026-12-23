@@ -244,6 +244,22 @@ describe("job client", () => {
     expect((by("j4").body as { ok: boolean }).ok).toBe(false);
   });
 
+  it("quiesce() leaves the stream, and the job under way still runs to its end and is answered", async () => {
+    const hub = await fakeHub();
+    let finish = (): void => {};
+    const { c } = client(hub, { handlers: { notify: () => new Promise((r) => { finish = () => r("done"); }) } });
+    await waitFor(() => c.state === "up");
+    hub.send("job", { id: "j1", kind: "notify", args: {} });
+    await waitFor(() => c.running === 1);
+    c.quiesce();
+    await waitFor(() => hub.connections[0]!.destroyed || hub.connections[0]!.closed);
+    c.reconnect();
+    expect(hub.gets).toBe(1);
+    finish();
+    await waitFor(() => c.running === 0);
+    expect(hub.posts.find((p) => p.path === "/node/jobs/j1")?.body).toEqual({ ok: true, data: "done" });
+  });
+
   it("an answer the tunnel refuses (502) is sent again; a 404 (the job already finished) is not (FC-18)", async () => {
     const hub = await fakeHub();
     const { timers, c } = client(hub, { handlers: { notify: async () => "done" } });

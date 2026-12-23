@@ -126,6 +126,14 @@ describe("the browser session's gate", () => {
     await cs.command(tab, "Input.dispatchMouseEvent", down, { timeoutMs: 5_000 });
     expect(sent("Input.dispatchMouseEvent")).toBe(1);
   });
+  it("a locked rule is not named in what the caller or the approval says", async () => {
+    const { cs, tab, core } = await session(RULES().replace("filters:\n", "filters:\n  locked: true\n"));
+    const e = await cs.command(tab, "Input.dispatchMouseEvent", down, { timeoutMs: 5_000 }).then(() => "", (x: Error) => x.message);
+    expect(e).toMatch(/one of the user's rules.*approval_result/);
+    const names = core.config.get().filters.rules.map((r) => r.name);
+    expect(names.length).toBeGreaterThan(0);
+    for (const n of names) expect(e + JSON.stringify(core.approvals.pending())).not.toContain(`rule "${n}"`);
+  });
   it("a client that tries the same press again and again is told once per answer", async () => {
     const { cs, tab } = await session(RULES());
     for (let i = 0; i < 3; i++) await cs.command(tab, "Input.dispatchMouseEvent", down, { timeoutMs: 5_000 }).catch(() => undefined);

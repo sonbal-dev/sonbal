@@ -12,6 +12,7 @@ import { SonbalError } from "../core/types.js";
 import { jobFailureExtra, NODE_PREFIX, type JobFailure } from "../node-link.js";
 import type { JobHandlers } from "./handlers.js";
 import { notAcceptedCause } from "./relay.js";
+import { errorText } from "../core/util.js";
 
 export type JobClientState = "up" | "down";
 
@@ -57,6 +58,8 @@ export interface JobClientOptions {
 }
 
 export interface JobClient {
+  /** Takes no more jobs (the hub sees the PC go and keeps new ones back); those running go on and are answered. stop() ends it. */
+  quiesce(): void;
   stop(): void;
   /**
    * Opens the stream again at once (the relay found the hub unreachable while the stream still looked up); the next
@@ -80,8 +83,6 @@ const POST_TIMEOUT_MS = 10_000;
 /** Pauses before answering a job again after a transient failure (three more tries, about 5 s in all). */
 export const ANSWER_RETRY_MS = [500, 1500, 3000] as const;
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 /** A handler's error as the answer: a SonbalError also sends its cause and the extra the hub takes (see JobFailure). */
 function failure(e: unknown): JobFailure {
   if (!(e instanceof SonbalError)) return { ok: false, error: errorText(e) };
@@ -100,6 +101,7 @@ export function startJobClient(o: JobClientOptions): JobClient {
   const doFetch = o.fetch ?? fetch;
   const log = o.log ?? (() => {});
   let stopped = false;
+  let quiet = false;
   let state: JobClientState = "down";
   let reported: JobClientState | undefined;
   let attempt = 0;          // failed attempts in a row (0 once a connection came up)
@@ -218,7 +220,7 @@ export function startJobClient(o: JobClientOptions): JobClient {
   };
 
   function connect(): void {
-    if (stopped) return;
+    if (stopped || quiet) return;
     const gen = ++generation;
     const ac = new AbortController();
     abort = ac;
@@ -299,6 +301,13 @@ export function startJobClient(o: JobClientOptions): JobClient {
 
   connect();
   return {
+    quiesce(): void {
+      if (stopped || quiet) return;
+      quiet = true;
+      generation++;
+      cancelRetry();
+      teardown();
+    },
     stop(): void {
       if (stopped) return;
       stopped = true;
@@ -308,7 +317,7 @@ export function startJobClient(o: JobClientOptions): JobClient {
       teardown();
     },
     reconnect(): void {
-      if (stopped || reconnecting) return;
+      if (stopped || quiet || reconnecting) return;
       reconnecting = true;
       generation++;
       cancelRetry();

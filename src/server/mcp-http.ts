@@ -27,6 +27,7 @@ import { createMcpServer } from "../mcp/server.js";
 import { Session } from "../mcp/session.js";
 import type { Toolset } from "../mcp/toolset.js";
 import type { OAuthStore } from "./oauth/store.js";
+import { errorText } from "../core/util.js";
 
 export const MCP_PATH = "/mcp";
 export const MCP_BODY_MAX = 4 * 1024 * 1024;
@@ -110,7 +111,6 @@ interface Entry {
   closing?: Promise<void>;
 }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const defaultEvery = (fn: () => void, ms: number): (() => void) => {
   const t = setInterval(fn, ms);
   t.unref();

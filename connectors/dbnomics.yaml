@@ -4,7 +4,7 @@ kind: http
 title: DBnomics
 category: macro
 docs: https://api.db.nomics.world/v22/apidocs
-notes: "No key needed: the API is public. GET /v22/series/<provider>/<dataset>/<series>?observations=1, e.g. /v22/series/IMF/IFS/M.KR.PCPI_IX?observations=1 (period[] and value[] in series.docs[0]; missing values are \"NA\"). Search: /v22/search?q=..., datasets of a provider: /v22/providers/<provider>, series of a dataset: /v22/series/<provider>/<dataset>?dimensions={...}."
+notes: "No key needed: the API is public. GET /v22/series/<provider>/<dataset>/<series>?observations=1, e.g. /v22/series/ECB/EXR/M.USD.EUR.SP00.A?observations=1 (period[] and value[] in series.docs[0]; missing values are \"NA\"). Search: /v22/search?q=..., datasets of a provider: /v22/providers/<provider>, series of a dataset: /v22/series/<provider>/<dataset>?dimensions={...}."
 
 hosts:
   default: https://api.db.nomics.world
@@ -17,6 +17,8 @@ credentials:
 
 headers_allowed: []
 cache: { ttl: 600 }
+# "WEO:latest" redirects to the release it stands for.
+redirects: same_host
 limits:
   enforce: "5/s"
   documented: "No rate limit documented. (checked 2026-11-17)"
@@ -24,9 +26,9 @@ health: { path: /v22/providers, params: { limit: "1" } }
 
 tools:
   - name: series
-    description: "One DBnomics series with its observations: series.docs[0] has period[] and value[] (\"NA\" = missing), series_name and dimensions."
+    description: "One DBnomics series with its observations: series.docs[0] has period[] and value[] (\"NA\" = missing), series_name and dimensions. Use macro_series with the same id instead: plain date/value rows, and it says when a series is no longer updated (many IMF/IFS ones are not, this tool does not say so)."
     input:
-      series_id: { type: string, required: true, description: "provider/dataset/series, e.g. IMF/IFS/M.KR.PCPI_IX" }
+      series_id: { type: string, required: true, description: "provider/dataset/series, e.g. ECB/EXR/M.USD.EUR.SP00.A" }
     request:
       path: "/v22/series/{{series_id|path}}"
       params: { observations: "1" }

@@ -175,7 +175,7 @@ describe("runQuiet", () => {
     expect(sent("Runtime.callFunctionOn").at(-1)!.params).toMatchObject({ objectId: "OBJ1" });
     const page = await run("get text");
     expect(page.data).toMatchObject({ text: "page text" });
-    expect(sent("Runtime.evaluate").at(-1)!.params).toMatchObject({ expression: "document.body.innerText" });
+    expect(sent("Runtime.evaluate").at(-1)!.params).toMatchObject({ expression: expect.stringContaining("document.body.innerText") });
   });
 
   it("a ref the last quiet snapshot did not give is bad_request: run snapshot first", async () => {

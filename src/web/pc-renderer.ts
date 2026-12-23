@@ -17,6 +17,8 @@ import type { NodeRecord } from "../server/nodes.js";
 import type { FoundBrowser } from "./browser/find.js";
 import { isPcSideAddress } from "./pc-address.js";
 import { CERT_TEXT, DIALOGS_MAX, NOTE_MAX_CHARS, NOTES_MAX, asStages, asWarningPassed, type CertKind, type PageDialog, type Renderer, type RenderRequest, type RenderResult } from "./render-types.js";
+import { isRecord } from "../core/util.js";
+import { untilAborted } from "./until-aborted.js";
 
 export const NO_PC_ONLINE = "no attached PC is online to render this page";
 export const PC_NO_BROWSER = "your PC has no browser to render with (install Chrome or Edge, or the extension)";
@@ -33,7 +35,6 @@ const BROWSER_READ = "browser.read";
 /** The PC's earlier renderers that failed, in the step: at most this many characters. */
 const TRIED_CHARS = 300;
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /** The decoded size of a base64 text (its padding left out). */
@@ -45,7 +46,7 @@ export function base64Bytes(s: string): number {
 /** The PC's `browser.read` answer as a RenderResult; a SonbalError when it is malformed or larger than allowed. */
 function asRenderResult(v: unknown, maxBytes: number): { res: RenderResult; via: string; tried: { via: string; detail: string }[] } {
   const bad = (what: string): SonbalError => new SonbalError("upstream_error", `the PC sent a malformed read result (${what})`);
-  if (!isObj(v)) throw bad("not an object");
+  if (!isRecord(v)) throw bad("not an object");
   const a = v as Partial<Record<keyof BrowserReadAnswer, unknown>>;
   if (typeof a.via !== "string") throw bad("via");
   if (typeof a.final_url !== "string") throw bad("final_url");
@@ -57,7 +58,7 @@ function asRenderResult(v: unknown, maxBytes: number): { res: RenderResult; via:
     if (typeof a.html !== "string") throw bad("html");
     res.html = a.html;
     if (Array.isArray(a.frames)) {
-      const frames = a.frames.filter((x): x is { url: string; html: string } => isObj(x) && typeof x.url === "string" && typeof x.html === "string");
+      const frames = a.frames.filter((x): x is { url: string; html: string } => isRecord(x) && typeof x.url === "string" && typeof x.html === "string");
       if (frames.length > 0) res.frames = frames.map((x) => ({ url: x.url, html: x.html }));
     }
     const size = Buffer.byteLength(res.html) + (res.frames ?? []).reduce((n, f) => n + Buffer.byteLength(f.html), 0);
@@ -65,7 +66,7 @@ function asRenderResult(v: unknown, maxBytes: number): { res: RenderResult; via:
     if (typeof a.meaningfulImages === "number" && Number.isInteger(a.meaningfulImages) && a.meaningfulImages >= 0) res.meaningfulImages = a.meaningfulImages;
   } else if (a.kind === "file") {
     const f = a.file;
-    if (!isObj(f) || typeof f.name !== "string" || typeof f.mime !== "string" || typeof f.base64 !== "string") throw bad("file");
+    if (!isRecord(f) || typeof f.name !== "string" || typeof f.mime !== "string" || typeof f.base64 !== "string") throw bad("file");
     // Sized before it is decoded: the PC refuses a larger file itself, so this is the hub's own line, not the first one.
     if (base64Bytes(f.base64) > Math.min(maxBytes, PC_FILE_MAX_BYTES)) {
       throw new SonbalError("bad_request", `the file the PC got is larger than the limit (${Math.min(maxBytes, PC_FILE_MAX_BYTES)} bytes)`);
@@ -76,7 +77,7 @@ function asRenderResult(v: unknown, maxBytes: number): { res: RenderResult; via:
   } else throw bad("kind");
   if (typeof a.popups === "number" && Number.isInteger(a.popups) && a.popups > 0) res.popups = a.popups;
   if (Array.isArray(a.dialogs)) {
-    const dialogs = a.dialogs.filter((x): x is PageDialog => isObj(x) && (x.type === "alert" || x.type === "confirm" || x.type === "prompt") && typeof x.message === "string");
+    const dialogs = a.dialogs.filter((x): x is PageDialog => isRecord(x) && (x.type === "alert" || x.type === "confirm" || x.type === "prompt") && typeof x.message === "string");
     if (dialogs.length > 0) res.dialogs = dialogs.slice(0, DIALOGS_MAX).map((x) => ({ type: x.type, message: x.message }));
   }
   if (Array.isArray(a.notes)) {
@@ -94,24 +95,9 @@ function asRenderResult(v: unknown, maxBytes: number): { res: RenderResult; via:
   const stages = asStages(a.stages);
   if (stages) res.stages = stages;
   const tried = Array.isArray(a.tried)
-    ? a.tried.filter((x): x is { via: string; detail: string } => isObj(x) && typeof x.via === "string" && typeof x.detail === "string")
+    ? a.tried.filter((x): x is { via: string; detail: string } => isRecord(x) && typeof x.via === "string" && typeof x.detail === "string")
     : [];
   return { res, via: a.via, tried };
-}
-
-/** Rejects when `signal` aborts (as an AbortError), else settles as `p` does. */
-function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return p;
-  const aborted = (): Error => Object.assign(new Error("the read was cancelled"), { name: "AbortError" });
-  if (signal.aborted) return Promise.reject(aborted());
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => reject(aborted());
-    signal.addEventListener("abort", onAbort, { once: true });
-    p.then(
-      (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
-      (e: unknown) => { signal.removeEventListener("abort", onAbort); reject(e); },
-    );
-  });
 }
 
 /** Renders on one attached PC through a `browser.read` job. */

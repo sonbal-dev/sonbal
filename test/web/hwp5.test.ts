@@ -29,6 +29,7 @@ describe("HWP 5 conversion", () => {
       "| a | ![이미지 2](hwpjs-object:abc/hwp5/s0/image/20) 보도자료 |", "| --- | --- |", "", "", "",
       "재외동포청인천시 [각주](hwpjs-object:abc/hwp5/s0/note/1)", "&#32;   ※ 경력", "",
     ].join("\r\n");
+    expect(tidyHwpMarkdown("| <br><br>국세청 | 가<br>나 <br> |\n| --- | --- |")).toBe("| 국세청 | 가<br>나 |\n| --- | --- |");
     expect(tidyHwpMarkdown(md)).toBe("| a |  보도자료 |\n| --- | --- |\n\n재외동포청 인천시 각주\n    ※ 경력");
   });
 

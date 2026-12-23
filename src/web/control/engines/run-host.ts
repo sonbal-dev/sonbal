@@ -12,6 +12,7 @@
 //   settles only after done or the kill, so the session's line is released only then (RB4).
 // - A child that is gone (killed, crashed, closed after RUN_IDLE_MS idle, cut off by the gate's restart, reset) is started
 //   anew by the next call, which logs engine.restarted and says the state was lost.
+import { CODE_LINES_BEFORE } from "./run-code.js";
 import { fork, type ChildProcess } from "node:child_process";
 import { readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +32,7 @@ import type { RunningCall } from "../queue.js";
 import type { EngineProc, ToolSession } from "../tool-session.js";
 import { wholeLines } from "./stderr-window.js";
 import { CHECK_UPLOAD, RUN_CHILD_FILE, type RunError, type RunFromChild, type RunHelper as RunHelperMessage, type RunToChild } from "./run-protocol.js";
+import { errorText, isRecord } from "../../../core/util.js";
 
 /** A child with no call for this long exits (design 7.2: 10 minutes). */
 export const RUN_IDLE_MS = 10 * 60_000;
@@ -62,8 +64,6 @@ const TIMEOUT_STEP = "Call again with a longer timeout_s (at most 300), or split
 export type RunPermissions = "full" | "sandbox";
 
 const bad = (message: string, next?: string[]): SonbalError => new SonbalError("bad_request", message, next ? { next_steps: next } : {});
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const seconds = (ms: number): string => String(Math.round(ms / 100) / 10);
 const megabytes = (bytes: number): string => String(Math.round(bytes / 104_857.6) / 10);
 
@@ -200,7 +200,7 @@ function fileRuleOf(core: Pick<Core, "paths" | "config">): LocalFileRule {
  */
 export function readRunFiles(core: Pick<Core, "paths" | "config">, files: unknown): Record<string, string> {
   if (files === undefined) return {};
-  if (!isPlain(files)) throw bad(`files must be {"name": "path"} (got ${JSON.stringify(files)}); nothing was done.`);
+  if (!isRecord(files)) throw bad(`files must be {"name": "path"} (got ${JSON.stringify(files)}); nothing was done.`);
   const rule = { ...fileRuleOf(core), purpose: "file" as const };
   const found: { name: string; path: string; full: string; size: number }[] = [];
   let total = 0;
@@ -313,12 +313,60 @@ interface Active {
 
 /** Playwright colours its call log for a terminal. */
 const ANSI = /\u001b\[[0-9;]*m/g;
+/** The lines of Playwright's call log kept from its start and its end. */
+const LOG_HEAD = 6, LOG_TAIL = 4;
+/** What covered the element, from a call log: `<div class="backdrop"></div> ... intercepts pointer events`. */
+const COVERED = /(<[^\n]*?) (?:from <[^\n]* )?(?:subtree )?intercepts pointer events/;
+/**
+ * A failed action's message without the call log's repeats: Playwright writes every retry of a click it could not make
+ * (dozens of lines saying the same), so each distinct line is kept once, and the middle of what is left is counted.
+ */
+export function shortLog(message: string): string {
+  const at = message.indexOf("\nCall log:");
+  if (at < 0) return message;
+  const seen = new Set<string>(), lines: string[] = [];
+  for (const line of message.slice(at + 1).split("\n").slice(1)) {
+    const same = line.replace(/^[\s-]*/, "").replace(/^\d+ × /, "").trim();
+    if (same === "" || seen.has(same)) continue;
+    seen.add(same);
+    lines.push(line);
+  }
+  const left = lines.length - LOG_HEAD - LOG_TAIL;
+  const kept = left > 0 ? [...lines.slice(0, LOG_HEAD), `  ... ${left} more lines`, ...lines.slice(-LOG_TAIL)] : lines;
+  return `${message.slice(0, at)}\nCall log:\n${kept.join("\n")}`;
+}
 /** The way out of the mistakes that come up again and again. */
-function whatToDo(message: string): string | undefined {
+export function whatToDo(message: string): string | undefined {
   const global = /^(document|window|location|localStorage|innerWidth|devicePixelRatio|getComputedStyle) is not defined/.exec(message)?.[1];
   if (global !== undefined) return `The code runs in Node, not in the page: read ${global} inside page.evaluate(() => ...).`;
+  if (/Failed to parse URL from \//.test(message)) return "The code runs in Node, not in the page, where an address needs its host: give the whole address, or fetch inside page.evaluate(() => fetch(...)) to use the page's own sign-in.";
+  const cover = COVERED.exec(message)?.[1];
+  if (cover !== undefined) return `Something lies over the element: ${cover.slice(0, 160)}. Close it first (Escape, or its own close button), or wait until it is gone; force: true would click what lies on top.`;
+  const many = /strict mode violation: ([^\n]+?) resolved to (\d+) elements/.exec(message);
+  if (many) return `${many[1]!.slice(0, 160)} matches ${many[2]} elements and this action takes one: add .first(), .nth(i) or a narrower selector, or read them all with .allInnerTexts().`;
+  if (/^(require|module|process\.mainModule) is not defined/.test(message)) return "There is no require here: the code has page, context, browser, args, state, sonbal and files; a Node built-in comes with await import(\"node:fs/promises\").";
+  // Waited for an element that never came: the log says so by naming no element at all.
+  const none = /\n\s*- waiting for (?!navigation)((?:locator|getBy)[^\n]+)/.exec(message)?.[1];
+  if (none !== undefined && /Timeout \d+ms exceeded/.test(message) && !/locator resolved to/.test(message)) {
+    return `Nothing on the page matched ${none.slice(0, 160)} in that time: look at what is there (browser_read, or browser snapshot -i), it may be in a frame (page.frameLocator) or not loaded yet. A shorter timeout_ms fails sooner.`;
+  }
+  // The element is there but hidden: a page folds its search field or menu away in a narrow window, or has the same field twice.
+  if (/Timeout \d+ms exceeded/.test(message) && /element is not visible|locator resolved to hidden </.test(message)) {
+    const what = /waiting for ((?:locator|getBy)[^\n]+?)(?: to be visible)?(?:\n|$)/.exec(message)?.[1]?.slice(0, 160) ?? "The element";
+    const more = /locator resolved to (\d+) elements/.exec(message)?.[1];
+    return `${what} is on the page but hidden${more ? `, and it is only the first of ${more} matches: take the shown one with .locator("visible=true").first()` : ""}. ${more ? "If none is shown, click" : "Click"} the button that opens it first (a search or menu icon; browser snapshot -i lists what is shown), or open the address it leads to (a search is often ?q=...). Trying the same again fails the same way.`;
+  }
   if (/Execution context was destroyed/.test(message)) return "The page moved on while it was being read: wait for the new page first (page.waitForLoadState or a locator of it), then read. What the page was sent before that may have gone through.";
   return undefined;
+}
+
+const CODE_LINE = /<anonymous>:(\d+):\d+/;
+/** The line of the call's own code an error came from, as `line 3: await page.click("#go")`. */
+export function codeLine(stack: string, code: string): string | undefined {
+  const at = CODE_LINE.exec(stack)?.[1];
+  if (at === undefined) return undefined;
+  const n = Number(at) - CODE_LINES_BEFORE, text = code.split("\n")[n - 1]?.trim();
+  return text ? `line ${n}: ${text.length > 200 ? `${text.slice(0, 200)}…` : text}` : undefined;
 }
 
 const engineFailed = (message: string, extra: Record<string, unknown> = {}): SonbalError => new SonbalError("engine_failed", message, { retry: true, ...extra });
@@ -525,7 +573,7 @@ export class RunHost implements EngineProc {
         if (!a || a.id !== m.id) return;
         if (a.stopping) { this.finish(a, a.stopping("stopped")); return; }
         if (m.ok) this.finish(a, undefined, { value: this.mask(m.value ?? "null"), images: a.images, notes: a.notes });
-        else this.finish(a, this.codeError(m.error, rec));
+        else this.finish(a, this.codeError(m.error, rec, a.o.code));
         return;
       }
     }
@@ -557,7 +605,7 @@ export class RunHost implements EngineProc {
    * file refused); a relative path is the workspace's. Answers the full paths Playwright is to read.
    */
   private async checkUpload(args: unknown): Promise<{ paths: string[] }> {
-    const paths = isPlain(args) ? args.paths : undefined;
+    const paths = isRecord(args) ? args.paths : undefined;
     if (!Array.isArray(paths)) throw new SonbalError("blocked_by_policy", "the upload check got no list of paths");
     const rule = { ...fileRuleOf(this.o.core), purpose: "upload" as const };
     return {
@@ -571,15 +619,17 @@ export class RunHost implements EngineProc {
   }
 
   /** A failure of the code itself: a Sonbal cause stays it; anything else is engine_failed with the error's own name and message. */
-  private codeError(e: RunError | undefined, rec: ChildRec): SonbalError {
+  private codeError(e: RunError | undefined, rec: ChildRec, code: string): SonbalError {
     const name = e?.name ?? "Error";
-    const message = this.mask(e?.message ?? "the code failed").replace(ANSI, "");
+    const whole = this.mask(e?.message ?? "the code failed").replace(ANSI, "");
+    const message = shortLog(whole);
     if (e?.cause !== undefined && (CAUSES as readonly string[]).includes(e.cause)) {
       return new SonbalError(e.cause as Cause, message, e.next_steps ? { next_steps: e.next_steps.map((s) => this.mask(s)) } : {});
     }
-    return new SonbalError("engine_failed", `${name}: ${message}`, {
-      retry: name === "TimeoutError", error_name: name, ...(e?.stack ? { stack: this.mask(e.stack) } : {}), stderr_tail: this.tail(rec),
-      next_steps: [whatToDo(message) ?? "The code threw: fix it and call again (the error is the code's own, from Playwright or the page)."],
+    const at = e?.stack ? codeLine(e.stack, code) : undefined;
+    return new SonbalError("engine_failed", message.startsWith(`${name}: `) ? message : `${name}: ${message}`, {
+      retry: name === "TimeoutError", error_name: name, ...(at !== undefined ? { code_at: this.mask(at) } : {}), stderr_tail: this.tail(rec),
+      next_steps: [whatToDo(whole) ?? "The code threw: fix it and call again (the error is the code's own, from Playwright or the page)."],
     });
   }
 

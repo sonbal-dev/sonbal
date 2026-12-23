@@ -4,7 +4,7 @@ kind: http
 title: CFTC Commitments of Traders (Public Reporting, Socrata)
 category: macro
 docs: https://publicreporting.cftc.gov/stories/s/r4w3-av2u
-notes: "No key. cftc_cot(market, report=legacy|disaggregated|tff, combined, weeks, all_fields) takes a market code or name, picks the dataset, returns the key columns and computes net positions; cot_search finds the exact market name. Weekly (Tuesday positions, released Friday, US/Eastern). Datasets: legacy 6dca-aqww (futures only) / jun7-fc8e (combined); disaggregated 72hh-3qpy / kh3c-gbw2; TFF gpe5-46if / yw9f-hn96. GET /resource/<id>.json with SoQL: $where=cftc_contract_market_code='067651'&$order=report_date_as_yyyy_mm_dd DESC&$limit=10. Contract codes: 067651 WTI crude, 088691 gold, 13874A E-mini S&P 500, 133741 Bitcoin CME. all: true pages with $offset ($limit rows per page, 1000 when not given). Socrata rows have no implicit order, so paging sends $order=:id when the caller gives no $order; a caller $order should end with :id (e.g. report_date_as_yyyy_mm_dd DESC,:id) so equal dates do not shift rows between pages. cftc_cot with all ignores weeks and returns every report. About 150 columns per row: pass fields to keep e.g. report_date_as_yyyy_mm_dd, open_interest_all, m_money_positions_long_all, m_money_positions_short_all."
+notes: "No key. cftc_cot(market, report=legacy|disaggregated|tff, combined, weeks, all_fields) takes a market code or name, picks the dataset, returns the key columns and computes net positions; cot_search finds the exact market name. Twice a week from 2026-12-14 (Monday positions released Wednesday, Wednesday positions released Friday, 3:30 pm US/Eastern); weekly before (Tuesday positions, released Friday). Datasets: legacy 6dca-aqww (futures only) / jun7-fc8e (combined); disaggregated 72hh-3qpy / kh3c-gbw2; TFF gpe5-46if / yw9f-hn96. GET /resource/<id>.json with SoQL: $where=cftc_contract_market_code='067651'&$order=report_date_as_yyyy_mm_dd DESC&$limit=10. Contract codes: 067651 WTI crude, 088691 gold, 13874A E-mini S&P 500, 133741 Bitcoin CME. all: true pages with $offset ($limit rows per page, 1000 when not given). Socrata rows have no implicit order, so paging sends $order=:id when the caller gives no $order; a caller $order should end with :id (e.g. report_date_as_yyyy_mm_dd DESC,:id) so equal dates do not shift rows between pages. cftc_cot with all ignores weeks and returns every report. About 150 columns per row: pass fields to keep e.g. report_date_as_yyyy_mm_dd, open_interest_all, m_money_positions_long_all, m_money_positions_short_all."
 
 hosts:
   default: https://publicreporting.cftc.gov
@@ -21,15 +21,16 @@ paginate: { type: offset, param: $offset, size_param: $limit, size: 1000, start:
 
 tools:
   - name: cot_search
-    description: "Commitments of Traders rows whose market name contains a text (e.g. WTI, GOLD, BITCOIN), newest first; use it to find a market code for cot."
+    description: "Contracts whose market name contains a text (e.g. WTI, GOLD, YEN, BITCOIN): name, code for cot and the date of the latest report, one row a contract, the live ones first. The default dataset (legacy) has every market; the others have commodities (72hh-3qpy, kh3c-gbw2) or financials (gpe5-46if, yw9f-hn96) only."
     input:
       name: { type: string, required: true, description: "Part of market_and_exchange_names, e.g. CRUDE OIL" }
-      dataset: { type: string, default: 72hh-3qpy, enum: [72hh-3qpy, kh3c-gbw2, gpe5-46if, yw9f-hn96, 6dca-aqww, jun7-fc8e] }
+      dataset: { type: string, default: 6dca-aqww, enum: [72hh-3qpy, kh3c-gbw2, gpe5-46if, yw9f-hn96, 6dca-aqww, jun7-fc8e], description: "Leave it out: the default has every market. 72hh-3qpy and kh3c-gbw2: commodities only (disaggregated; the second with options). gpe5-46if and yw9f-hn96: financial futures only (the second with options). jun7-fc8e: every market with options." }
       limit: { type: integer, default: 20 }
     request:
       path: "/resource/{{dataset}}.json"
       params:
-        $select: "report_date_as_yyyy_mm_dd,market_and_exchange_names,cftc_contract_market_code,open_interest_all"
+        $select: "market_and_exchange_names,cftc_contract_market_code,max(report_date_as_yyyy_mm_dd) as latest_report"
         $where: "upper(market_and_exchange_names) like '%{{name|upper}}%'"
-        $order: "report_date_as_yyyy_mm_dd DESC,:id"
+        $group: "market_and_exchange_names,cftc_contract_market_code"
+        $order: "latest_report DESC,market_and_exchange_names"
         $limit: "{{limit}}"

@@ -159,6 +159,34 @@ describe("call_result", () => {
     expect(page.hint).not.toContain("offset=");
   });
 
+  it("a call that saved its own answer names its file when it is asked for a part or a save, and writes nothing again", async () => {
+    const r = await rig();
+    r.toolset.register({
+      name: "saver", description: "saver", readOnly: true, input: {}, view: true,
+      async handler(): Promise<Envelope> { await later(60_000, undefined); return { ok: true, data: { saved: "/work/all.json", rows: 900, bytes: 12_000 } }; },
+    });
+    const s = session("c");
+    const call = r.toolset.call("saver", {}, r.ctx(s));
+    await tick(50_000);
+    const id = parsed(await call).call_id;
+    await tick(20_000);
+    await ended(r, id);
+    for (const view of [{ save: "again.json" }, { offset: 100 }]) {
+      const out = parsed(await r.toolset.call("call_result", { call_id: id, ...view }, r.ctx(s)));
+      expect(out.data).toMatchObject({ saved: "/work/all.json", rows: 900 });
+      expect(out.note).toContain("the call saved its whole answer to /work/all.json");
+    }
+  });
+
+  it("audit_query pages its records, not a longer list inside one of them", async () => {
+    const r = await rig();
+    const rec = (n: number): unknown => ({ audit_id: `a${n}`, tool: "get", ok: true, args: { wanted: Array.from({ length: 400 }, (_, i) => `field number ${i}`) } });
+    vi.spyOn(r.core.audit, "query").mockResolvedValue([rec(1), rec(2), rec(3)] as never);
+    const out = parsed(await r.toolset.call("audit_query", { max_chars: 12_000 }, r.ctx(session("c"))));
+    expect(out.page).toMatchObject({ total: 3 });
+    expect((out.data as { audit_id: string }[])[0]?.audit_id).toBe("a1");
+  });
+
   it("another client gets the unknown-id answer", async () => {
     const r = await rig();
     const s = session("c");

@@ -154,8 +154,13 @@ export const NOT_FOUND_TITLE_START = /^\s*(?:페이지를\s*찾을\s*수\s*없[�
 
 /** The words a page at a 404-like address must also show, in its title or first words, to count as not found. */
 const NOT_FOUND_AGREES = /404|not\s*found|error|oops|오류|에러|찾을\s*수\s*없|없는\s*페이지/i;
+/** An address a site sends a bad request to ("/errorPage"), and how long that page may be with the site's menus around its one sentence. */
+const ERROR_PATH = /\/error(?:[-_]?page)?(?:\.\w{1,5})?\/?$/i, ERROR_PAGE_MAX_CHARS = 4000;
 /** Whether a short page (up to 1500 characters when its title is the phrase, alone or before a separator) is the site's "page not found" page, judged by its address, its title and its first words. */
 export function isNotFoundPage(finalUrl: string, title: string | undefined, text: string): boolean {
+  if (text.length < ERROR_PAGE_MAX_CHARS && NOT_FOUND_TEXT.test(text)) {
+    try { if (ERROR_PATH.test(new URL(finalUrl).pathname)) return true; } catch { /* judged below */ }
+  }
   if (text.length >= NOT_FOUND_MAX_CHARS) return NOT_FOUND_TITLE_START.test(title ?? "") && text.length < NOT_FOUND_TITLE_MAX_CHARS;
   try {
     if (NOT_FOUND_PATH.test(new URL(finalUrl).pathname) && NOT_FOUND_AGREES.test(`${title ?? ""} ${text.slice(0, 200)}`)) return true;

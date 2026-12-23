@@ -69,9 +69,9 @@ tools:
   - name: search
     description: "Daum search results of one kind (documents: title, contents, url, datetime, plus blogname or cafename for blog and cafe). meta.is_end false means more pages."
     input:
-      query: { type: string, required: true }
-      type: { type: string, default: web, enum: [web, blog, cafe, vclip, image] }
-      sort: { type: string, default: accuracy, enum: [accuracy, recency] }
+      query: { type: string, required: true, description: "Words to search for, as typed into a search box." }
+      type: { type: string, default: web, enum: [web, blog, cafe, vclip, image], description: "What to search: web pages, blog posts, cafe posts, vclip (videos) or image." }
+      sort: { type: string, default: accuracy, enum: [accuracy, recency], description: "accuracy: best match first. recency: newest first." }
       page: { type: integer, default: 1, description: "1-50 (vclip 1-15)" }
       size: { type: integer, default: 20, description: "1-50 (vclip 1-30, image 1-80)" }
     request:
@@ -79,6 +79,7 @@ tools:
       params: { query: "{{query}}", sort: "{{sort}}", page: "{{page}}", size: "{{size}}" }
     result:
       rows: documents
+      plain: [title, contents]
   - name: address
     description: "Kakao Map: an address (road or lot) to coordinates and its full road and lot address, administrative and legal codes (documents: address_name, x longitude, y latitude, address, road_address)."
     input:
@@ -96,7 +97,7 @@ tools:
       x: { type: string, description: "Center longitude, to sort or limit by distance" }
       y: { type: string, description: "Center latitude" }
       radius: { type: integer, description: "Metres from x/y, up to 20000" }
-      sort: { type: string, default: accuracy, enum: [accuracy, distance] }
+      sort: { type: string, default: accuracy, enum: [accuracy, distance], description: "accuracy: best match first. distance: nearest first (needs x and y)." }
       page: { type: integer, default: 1, description: "1-45" }
       size: { type: integer, default: 15, description: "1-15" }
     request:
@@ -117,7 +118,7 @@ tools:
     input:
       from: { type: string, required: true, description: "Start, UTC RFC3339" }
       to: { type: string, required: true, description: "End, UTC RFC3339" }
-      calendar_id: { type: string, default: primary }
+      calendar_id: { type: string, default: primary, description: "primary: the default calendar. Another calendar: its id from kakao_calendars." }
     request:
       path: /v2/api/calendar/events
       params: { calendar_id: "{{calendar_id}}", from: "{{from}}", to: "{{to}}" }
@@ -128,8 +129,8 @@ tools:
       title: { type: string, required: true, description: "Up to 50 characters" }
       start_at: { type: string, required: true, description: "UTC RFC3339, e.g. 2026-12-16T05:00:00Z" }
       end_at: { type: string, required: true, description: "UTC RFC3339, after start_at" }
-      description: { type: string, default: "" }
-      calendar_id: { type: string, default: primary }
+      description: { type: string, default: "", description: "Longer text shown inside the event." }
+      calendar_id: { type: string, default: primary, description: "primary: the default calendar. Another calendar: its id from kakao_calendars." }
     request:
       method: POST
       path: /v2/api/calendar/create/event

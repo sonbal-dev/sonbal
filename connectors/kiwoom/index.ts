@@ -4,12 +4,12 @@
 import { kiwoomRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
 import { brokerToken, dropToken } from "../../src/connectors/broker/token.js";
-import { validateInput } from "../../src/connectors/input.js";
 import { splitPath } from "../../src/connectors/paths.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { CAUSES, SonbalError } from "../../src/core/types.js";
-import type { CallerRequest, Cause, Effect, Envelope, PreparedRequest } from "../../src/core/types.js";
+import type { CallerRequest, Cause, Envelope, PreparedRequest } from "../../src/core/types.js";
+import { canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
 
 const ID = "kiwoom";
 const TOKEN_ERRORS = new Set([8005, 8031, 8103]);
@@ -17,9 +17,6 @@ const KEY_ERRORS = new Set([8001, 8002, 8020, 8030]);
 const RATE_LIMITED = new Set([1700, 1701, 1702]);
 const ALLOWED_HEADERS = new Set(["api-id", "cont-yn", "next-key"]);
 const ORDER_PATH = "/api/dostk/ordr";
-
-const field = (data: unknown, name: string): unknown =>
-  data !== null && typeof data === "object" ? (data as Record<string, unknown>)[name] : undefined;
 
 /** return_code as a number: an int or a numeric string; undefined when absent. Also a code embedded in return_msg. */
 function returnCode(data: unknown): number | undefined {
@@ -31,18 +28,6 @@ function embedded(data: unknown): number | undefined {
   // As the official SDK reads it: "[8005:..." or "CODE=8005" inside return_msg.
   const m = /\[(\d{3,5}):|CODE=(\d{3,5})/.exec(String(field(data, "return_msg") ?? ""));
   return m ? Number(m[1] ?? m[2]) : undefined;
-}
-
-function canonicalPath(path: string): string {
-  let p = path;
-  try { p = decodeURIComponent(path); } catch { /* keep raw */ }
-  const out: string[] = [];
-  for (const raw of p.toLowerCase().split(/[/\\]/)) {
-    const s = raw.split(";", 1)[0]!;
-    if (s === "" || s === ".") continue;
-    if (s === "..") out.pop(); else out.push(s);
-  }
-  return "/" + out.join("/");
 }
 
 const hostOf = (ctx: ConnectorContext): "mock" | "real" => (ctx.profileHost === "mock" ? "mock" : "real");
@@ -131,28 +116,9 @@ const isTokenError = (data: unknown): boolean => {
 
 type Params = Record<string, unknown>;
 type Handler = (a: Params, ctx: ConnectorContext) => Promise<Envelope>;
-const bad = (error: string): Envelope => ({ ok: false, cause: "bad_request", error });
 const badArg = (m: string): SonbalError => new SonbalError("bad_request", `kiwoom: ${m}`);
 
-function tool(input: Record<string, InputField>, description: string, run: Handler, effect?: Effect) {
-  return {
-    description, input, ...(effect !== undefined ? { effect } : {}),
-    async handler(args: Params, ctx: ConnectorContext): Promise<Envelope> {
-      const v = validateInput(input, args);
-      if (!v.ok) return bad(v.errors.join("; "));
-      try { return await run(v.value, ctx); } catch (e) {
-        if (e instanceof SonbalError && e.cause === "bad_request") return bad(e.message);
-        throw e;
-      }
-    },
-  };
-}
-
-const code6 = (v: unknown): string => {
-  const s = String(v).trim().toUpperCase().replace(/^A(?=\d{6}$)/, "");
-  if (!/^[0-9A-Z]{6}$/.test(s)) throw badArg(`symbol must be a 6-character stock code such as 005930 (got "${String(v)}")`);
-  return s;
-};
+const code6 = stockCode(ID);
 const whole = (name: string, v: unknown): string => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < 0 || n > 1e10) throw badArg(`${name} must be a whole number`);
@@ -228,15 +194,15 @@ export const kiwoom: ConnectorModule = {
   },
   tools: {
     quote: tool({ symbol: { type: "string", required: true, description: "6-digit stock code." }, venue: VENUE }, "Basic info and current price of a domestic stock (ka10001).", quote),
-    balance: tool({ venue: { type: "string", enum: ["KRX", "NXT"] } }, "Account evaluation and positions (kt00018) of the account the profile's app key belongs to. Never places orders.", balance),
+    balance: tool({ venue: { type: "string", enum: ["KRX", "NXT"], description: "Whose price values the shares: KRX (default) or NXT." } }, "Account evaluation and positions (kt00018) of the account the profile's app key belongs to. Never places orders.", balance),
     order_status: tool({ symbol: { type: "string", description: "Only this stock (6-digit code)." } }, "Open (unfilled) orders of the profile's account (ka10075). Check it after an unclear order before ordering again.", orderStatus),
     order: tool({
-      side: { type: "string", enum: ["buy", "sell"], required: true }, symbol: { type: "string", required: true },
-      quantity: { type: "number", required: true }, order_type: { type: "string", enum: ["limit", "market"], required: true },
+      side: { type: "string", enum: ["buy", "sell"], required: true }, symbol: { type: "string", required: true, description: "6-digit stock code, e.g. 005930." },
+      quantity: { type: "number", required: true, description: "Number of shares, a whole number." }, order_type: { type: "string", enum: ["limit", "market"], required: true },
       price: { type: "number", description: "KRW; limit orders only." }, venue: VENUE,
     }, "Domestic stock cash order (kt10000 buy, kt10001 sell). On the real host a trade: it waits for the user's approval and is sent once; on the mock host (account=paper) a write without approval.", placeOrder, "trade"),
     cancel: tool({
-      order_no: { type: "string", required: true, description: "ord_no from the order answer." }, symbol: { type: "string", required: true },
+      order_no: { type: "string", required: true, description: "ord_no from the order answer." }, symbol: { type: "string", required: true, description: "6-digit stock code, e.g. 005930." },
       quantity: { type: "number", description: "Shares to cancel; all remaining when left out." }, venue: VENUE,
     }, "Cancel a domestic stock order (kt10003). A trade on the real host.", cancelOrder, "trade"),
   },

@@ -9,6 +9,7 @@ import type { LookupFn } from "../../core/netaddr.js";
 import { resolvesPrivate, unbracket } from "../../core/netaddr.js";
 import type { Clock, FetchLike, FetchResponse } from "../../core/types.js";
 import { CIMD_CACHE_MS, type OAuthClient } from "./store.js";
+import { isRecord } from "../../core/util.js";
 
 /** The redirect URI of claude.ai, Claude Desktop, mobile and Cowork. */
 export const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -34,7 +35,6 @@ export class OAuthError extends Error {
   }
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A caller's value quoted in a message, short enough not to flood a log line. */
 const quote = (v: string): string => JSON.stringify(v.length > 120 ? `${v.slice(0, 120)}...` : v);
 
@@ -111,7 +111,7 @@ function listIncludes(body: Record<string, unknown>, field: string, required: st
  * fields are ignored. Throws `OAuthError("invalid_redirect_uri" | "invalid_client_metadata", message)`.
  */
 export function validateRegistration(body: unknown, extra: string[]): { client_name?: string; redirect_uris: string[] } {
-  if (!isObj(body)) throw new OAuthError("invalid_client_metadata", "The registration body must be a JSON object.");
+  if (!isRecord(body)) throw new OAuthError("invalid_client_metadata", "The registration body must be a JSON object.");
   const redirect_uris = uriList(body.redirect_uris, "invalid_redirect_uri", "");
   const refused = redirect_uris.find((u) => !redirectAllowed(u, extra));
   if (refused !== undefined) {
@@ -202,7 +202,7 @@ function readDocument(clientId: string, bytes: Uint8Array, created: number): OAu
   } catch {
     throw refuse(clientId, "is not valid JSON.");
   }
-  if (!isObj(doc)) throw refuse(clientId, "is not a JSON object.");
+  if (!isRecord(doc)) throw refuse(clientId, "is not a JSON object.");
   if (doc.client_id !== clientId) throw refuse(clientId, "names a different client_id; it must equal the URL it is served from.");
   // The draft forbids shared secrets in a metadata document: such a client is not a public one.
   if (doc.client_secret !== undefined) throw refuse(clientId, "must not contain a client_secret.");

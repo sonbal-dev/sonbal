@@ -4,6 +4,7 @@ kind: http
 title: U.S. Bureau of Labor Statistics
 category: macro
 docs: https://www.bls.gov/developers/api_signature_v2.htm
+without_key: "read_url(\"https://data.bls.gov/timeseries/LNS14000000\") shows a BLS series as a table: put the series id at the end."
 notes: "GET /publicAPI/v2/timeseries/data/<series_id>?startyear=2024&endyear=2026 (one series per GET; at most 20 years per query; catalog=true adds the series title). Series ids: CUUR0000SA0 (CPI-U, all items), LNS14000000 (unemployment rate), CES0000000001 (nonfarm payrolls). period M01-M12 are months, M13 the annual average. status other than REQUEST_SUCCEEDED is reported as an error with its message."
 
 hosts:
@@ -34,11 +35,12 @@ tools:
     input:
       series_id: { type: string, required: true, description: "e.g. CUUR0000SA0 (CPI-U), LNS14000000 (unemployment rate), CES0000000001 (nonfarm payrolls)" }
       start_year: { type: integer, description: "e.g. 2020 (at most 20 years per query)" }
-      end_year: { type: integer, description: "e.g. 2026" }
+      end_year: { type: integer, default_days: { days: 0, with: start_year }, description: "e.g. 2026; this year when only start_year is given" }
     request:
       path: "/publicAPI/v2/timeseries/data/{{series_id|upper}}"
       params: { startyear: "{{start_year}}", endyear: "{{end_year}}" }
     result:
       rows: Results.series.0.data
+      note_from: message
       fields: [year, period, periodName, value, latest, footnotes]
       meta: { frequency_note: "period M01-M12 are months, M13 is the annual average; values as published" }

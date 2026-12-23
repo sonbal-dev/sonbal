@@ -2,7 +2,7 @@
 // milliseconds a phase took, and the call's audit record carries them as result.phases.
 import { AsyncLocalStorage } from "node:async_hooks";
 
-export const PHASES = ["wait_limit", "provider", "browser_start", "session_wait", "engine", "code", "filter", "relay"] as const;
+export const PHASES = ["wait_limit", "provider", "site_wait", "fetch", "render", "browser_start", "session_wait", "engine", "code", "filter", "relay"] as const;
 export type Phase = (typeof PHASES)[number];
 export type Phases = Partial<Record<Phase, number>>;
 

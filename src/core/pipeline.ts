@@ -5,6 +5,8 @@
 //
 // A trade (design 6.7) takes another way after prepare: describe -> hash -> approval -> decision. Only an approving
 // decision sends it, once, as prepared (refreshed only in its volatile params): no cache, no retry, no resend.
+import { nearest } from "../mcp/names.js";
+import { askKey } from "./ask-key.js";
 import { keyExpiry, type KeyExpiry } from "./key-expiry.js";
 import { parseJsonExact } from "./json-exact.js";
 import { createHash } from "node:crypto";
@@ -30,12 +32,14 @@ import { checkPolicy, type PolicyDecision } from "./policy.js";
 import type { SecretUse } from "./secrets.js";
 import { headerNames, sendResultOf, type SiteRequest } from "./site-request.js";
 import { stamp } from "./time.js";
+import { Done, maskedFieldsOf } from "./flow-parts.js";
 import { TradeFlow } from "./trade-flow.js";
 import { blockFailure, BlockRests, retryAfterOf, SELF_NETWORK, type Rest, type Started } from "../web/block-rest.js";
 import { htmlPageSummary, networkBlockQuote } from "../web/direct-failure.js";
 import { DETAIL_MASK, maskAccountText } from "./trade-describe.js";
 import type { TradeSettings } from "./trade-settings.js";
 import { PROFILE_PATTERN, RAW_BYTES, SonbalError, type Cause, type CallerRequest, type Effect, type Envelope, type PreparedRequest, type QueryPairs, type SessionInfo } from "./types.js";
+import { errorText } from "./util.js";
 
 export interface CallOptions {
   tool: string; session: SessionInfo; mode: "get" | "send"; via?: string; resent?: boolean;
@@ -85,29 +89,6 @@ class Stop extends Error {
 /** A request with its secrets in place, ready to send. */
 interface Injected { url: string; init: { method: string; headers: Record<string, string>; body?: string } }
 
-/** An answer that is already complete and audited (an approved trade's result): returned as it is. */
-export class Done extends Error {
-  constructor(readonly env: Envelope) { super("done"); }
-}
-
-/** Every string (and key) of a value redacted, so a stored answer holds no key even when the upstream echoed one. */
-export function redactDeep(value: unknown, redact: (s: string) => string): unknown {
-  if (typeof value === "string") return redact(value);
-  if (Array.isArray(value)) return value.map((v) => redactDeep(v, redact));
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[redact(k)] = redactDeep(v, redact);
-    return out;
-  }
-  return value;
-}
-
-/** The connector's account-identifying field names (ConnectorModule.maskedFields), strings only. */
-export function maskedFieldsOf(c: LoadedConnector): string[] {
-  const m: unknown = c.module.maskedFields;
-  return Array.isArray(m) ? m.filter((x): x is string => typeof x === "string" && x !== "") : [];
-}
-
 /**
  * A request or answer body with its account-identifying parts masked: values of the named fields (any depth,
  * case-insensitive) and, in any string, the profile's non-secret stored values (e.g. an account number).
@@ -126,15 +107,6 @@ function maskAccount(value: unknown, names: readonly string[], accountValues: re
     return v;
   };
   return walk(value);
-}
-
-/** Freezes a plain value all the way down and returns it. */
-export function deepFreeze<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const v of Object.values(value)) deepFreeze(v);
-  }
-  return value;
 }
 
 /** What is known about one call so far; every exit builds its envelope and audit record from it. */
@@ -156,7 +128,19 @@ export interface Flow {
   note?: string;                       // the audit record's note (a site tab's request: its site and header names)
 }
 
-export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+type Unusable = { cause: Cause; error: string; next_steps: string[]; disabled?: true };
+/**
+ * A PC that answers on its own while its hub is away has none of the hub's keys: that is no missing key (the user would
+ * be asked to enter one that is there), it is the hub that cannot be reached.
+ */
+function keysAway(why: Unusable | undefined, id: string, session: SessionInfo): Unusable | undefined {
+  if (why === undefined || session.standalone === undefined || why.cause !== "not_configured" || why.disabled === true) return why;
+  return {
+    cause: "unreachable", error: `${id}'s keys are on the hub, which cannot be reached right now (${session.standalone}); nothing was sent.`,
+    next_steps: ["Call again in half a minute: the hub is usually back by then.", `\`${BRAND.cli} hub status\` on this PC shows the link.`],
+  };
+}
+
 const isSafe = (method: string): boolean => ["GET", "HEAD"].includes(method.toUpperCase());
 const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
 const sorted = (o: Record<string, string> | undefined): Array<[string, string]> =>
@@ -208,6 +192,8 @@ function retryAfterSeconds(value: string | null, nowMs: number): number | undefi
  * A connector's softError answer in one shape. Anything but a non-empty message (an empty string, a malformed object)
  * is no soft error, as an empty string was before; a retry_in_s that is not a positive number is dropped.
  */
+/** account beside a question about accounts (a balance sheet, a bank) is taken for a part of the question. */
+const NOT_THE_QUESTION = "account only says which of the user's saved keys to use, nothing about the data: leave it out and call again. To keep some rows of the answer use where: {\"<column>\": \"<value>\"}.";
 const SOFT_CAUSES = new Set<string>(["rate_limited", "outcome_unknown", "not_configured", "bad_request", "upstream_error"]);
 type SoftCause = NonNullable<SoftError["cause"]>;
 
@@ -222,6 +208,25 @@ function softOf(v: string | SoftError | undefined): SoftError | undefined {
 }
 
 const BAD_RAW_PATH = "ctx.fetch path must be a path on the connector's host (no scheme, host, '\\', '#', '?' or dot segments; put the query in `query`)";
+
+/** The longest text of a provider's own error put into the error itself. */
+const SAID_CHARS = 300;
+/** Where APIs commonly put what went wrong (RFC 9457 detail and title among them), the most telling first. */
+const SAID_KEYS = ["detail", "error_description", "error_message", "message", "msg", "errMsg", "error", "title", "errors"] as const;
+/** A provider's own words in an error answer no error rule of its connector reads: a short text, or a common JSON field. */
+export function providerSaid(data: unknown, depth = 0): string | undefined {
+  if (typeof data === "string") {
+    const text = data.replace(/\s+/g, " ").trim();
+    return text === "" || text.length > SAID_CHARS || text.startsWith("<") ? undefined : text;
+  }
+  if (typeof data !== "object" || data === null || depth > 2) return undefined;
+  if (Array.isArray(data)) return providerSaid(data[0], depth + 1);
+  for (const k of SAID_KEYS) {
+    const said = Object.hasOwn(data, k) ? providerSaid((data as Record<string, unknown>)[k], depth + 1) : undefined;
+    if (said !== undefined) return said;
+  }
+  return undefined;
+}
 
 function rawPath(path: string): string {
   const p = (path ?? "").trim();
@@ -260,7 +265,7 @@ export class Pipeline {
       const c = this.connectorOf(f);
       this.siteCheck(c, f);
       this.checkAccount(c, req.account);
-      this.checkKeys(c, req.account);
+      this.checkKeys(c, req.account, f.o.session);
       const split = splitPath(req.path, req.params);
       const origins = this.candidateOrigins(c.def, split.path, req.account);
       const shownOrigin = origins.length === 1 ? origins[0]! : "";
@@ -280,7 +285,7 @@ export class Pipeline {
   /**
    * all: true. Every page is a call() of its own (limits, cache, audit, redaction, effect checks per page); the pages'
    * lists are merged into the first page's answer with `pages` saying how far it got. Only reads page: the request must
-   * come in read mode. A connector without paginate, or a request that cannot page, is a bad_request before anything
+   * come in read mode. A connector without paginate gives its one answer with a pages_note; a request that cannot page is a bad_request before anything
    * is sent; those answers carry no audit_id (the toolset records them).
    */
   async callAll(req: CallerRequest, o: CallOptions): Promise<Envelope> {
@@ -291,14 +296,12 @@ export class Pipeline {
     // Unknown, disabled or bundle: the normal answer of call(), which names the problem and is audited.
     if (!c || c.def.kind === "bundle") return this.call(req, one);
     const pg = c.def.paginate;
-    if (pg === undefined) {
-      return {
-        ok: false, cause: "bad_request",
-        error: `${c.def.id} does not declare paginate, so all: true cannot follow its pages; nothing was sent.`,
-        next_steps: [`Call without all and page with ${c.def.id}'s own parameters (describe("${c.def.id}") notes them), continuing until the answer is short or empty.`],
-      };
+    if (pg === undefined && o.mode === "get") {
+      // What was meant is "all of it": the one answer there is, with a word on how to see whether it is all.
+      const env = await this.call(req, one);
+      return env.ok ? { ...env, pages_note: `all had no effect: this is ${c.def.id}'s answer to one request. If it stops at a round number of rows (100, 500, 1000), ask for the next ones with ${c.def.id}'s own page, offset or limit parameter (describe("${c.def.id}") notes them)` } : env;
     }
-    if (o.mode !== "get") {
+    if (pg === undefined || o.mode !== "get") {
       return { ok: false, cause: "bad_request", error: "all: true fetches pages of reads only; nothing was sent.", next_steps: ["Send the request without all."] };
     }
     if (!Number.isInteger(max) || max < 1 || max > MAX_PAGES_LIMIT) {
@@ -323,7 +326,7 @@ export class Pipeline {
       const c = this.connectorOf(f);
       this.siteCheck(c, f);
       this.checkAccount(c, profile);
-      this.checkKeys(c, profile);
+      this.checkKeys(c, profile, f.o.session);
       const path = rawPath(req.path);
       const origin = req.host !== undefined
         ? this.hostOrigin(c.def, req.host, "bad_request")
@@ -439,7 +442,7 @@ export class Pipeline {
       });
     }
     if (c) { f.def = c.def; return c; }
-    const why = this.unusable(f.connector, undefined);
+    const why = keysAway(this.unusable(f.connector, undefined), f.connector, f.o.session);
     throw new SonbalError(why!.cause, why!.error, { next_steps: why!.next_steps });
   }
 
@@ -457,14 +460,14 @@ export class Pipeline {
     const id = c.def.id;
     if (typeof account !== "string" || !PROFILE_PATTERN.test(account)) {
       throw new SonbalError("bad_request", `Invalid account name ${JSON.stringify(account)} for ${id}: use letters, digits, "_" and "-".`, {
-        next_steps: [`describe("${id}") lists its profiles.`],
+        next_steps: [NOT_THE_QUESTION, `describe("${id}") lists its profiles.`],
       });
     }
     const known = [...new Set([...Object.keys(c.def.profiles ?? {}), ...this.core.vault.profiles(id)])].sort();
     if (known.includes(account)) return;
     if (this.core.vault.state === "locked") throw this.lockedError();
     throw new SonbalError("bad_request", `Unknown account "${account}" for ${id}. Registered profiles: ${known.join(", ") || "none"}.`, {
-      next_steps: known.length ? [`Use one of: ${known.join(", ")}.`] : [`secret_request("${id}") registers keys for a profile.`],
+      next_steps: known.length ? [NOT_THE_QUESTION, `Or use one of: ${known.join(", ")}.`] : [`secret_request("${id}") registers keys for a profile.`],
     });
   }
 
@@ -474,8 +477,8 @@ export class Pipeline {
     });
   }
 
-  private checkKeys(c: LoadedConnector, profile: string | undefined): void {
-    const why = this.unusable(c.def.id, profile);
+  private checkKeys(c: LoadedConnector, profile: string | undefined, session: SessionInfo): void {
+    const why = keysAway(this.unusable(c.def.id, profile), c.def.id, session);
     if (why !== undefined) throw new SonbalError(why.cause, why.error, { next_steps: why.next_steps });
   }
 
@@ -496,8 +499,8 @@ export class Pipeline {
           next_steps: [`Remove "${id}" from connectors.disabled in the config file to use it.`],
         };
       }
-      const known = registry.list().map((x) => x.def.id);
-      return { cause: "bad_request", error: `Unknown connector "${id}". Known: ${known.join(", ") || "none"}.`, next_steps: [`find("${id}") searches connectors and tools by keyword.`] };
+      const known = registry.list().map((x) => x.def.id), like = nearest(id, known);
+      return { cause: "bad_request", error: `Unknown connector "${id}". ${like.length > 0 ? `Did you mean ${like.join(" or ")}? ` : ""}Known: ${known.join(", ") || "none"}.`, next_steps: [`find("${id}") searches connectors and tools by keyword.`] };
     }
     const required = Object.entries(c.def.credentials ?? {}).filter(([, d]) => d.required !== false);
     if (required.length === 0) return undefined;
@@ -509,7 +512,7 @@ export class Pipeline {
     if (missing.length === 0) return undefined;
     const names = missing.map(([field, d]) => `${field} (${d.label})`).join(", ");
     const whose = profile !== undefined ? ` for profile "${profile}"` : "";
-    return { cause: "not_configured", error: `${id} needs ${names}${whose}, which is not registered.`, next_steps: [`secret_request("${id}")`] };
+    return { cause: "not_configured", error: `${id} needs ${names}${whose}, which the user has not added yet.`, next_steps: [...(c.def.without_key ? [`Without the key: ${c.def.without_key}`] : []), askKey(id)] };
   }
 
   /** @internal used by TradeFlow */
@@ -901,14 +904,19 @@ export class Pipeline {
       env.error = `HTTP ${sent.status} from ${id}` + (soft ? `: ${soft.message}` : "") + (location ? ` (redirect to ${location} not followed)` : "");
       env.cause = "upstream_error";
       env.data = clip(data, (t) => this.core.redactor.redact(t));
+      // The provider's own words when it answered with a short text (also JSON it broke), which no error rule reads.
+      const said = soft ? undefined : providerSaid(data);
+      if (said !== undefined) env.error += `: ${this.core.redactor.redact(said)}`;
       // A firewall, gateway or proxy page instead of the API's answer: its title and a short text, not the HTML.
       const page = typeof data === "string" && !soft ? htmlPageSummary(data, sent.headers.get("content-type")) : undefined;
       if (page) {
-        env.error = `HTTP ${sent.status} from ${id}: an HTML page${page.page_title ? ` ("${page.page_title}")` : ""} instead of the API's answer`;
+        env.error = `HTTP ${sent.status} from ${id}: an HTML page${page.page_title ? ` ("${page.page_title}")` : ""} instead of the API's answer` + (location ? ` (redirect to ${location} not followed)` : "");
         env.data = { ...page, page_text: this.core.redactor.redact(page.page_text) };
         const missing = sent.status === 404 || sent.status === 410;
         env.next_steps = [
-          missing
+          location
+            ? `The provider moved this address to ${location}: call that path if it is on the connector's host.`
+            : missing
             ? `The provider answered with a "not found" web page: ${f.endpoint} may not exist (a wrong path, or a moved or retired endpoint). Check it with describe(${id}) and the provider's documentation.`
             : "The provider (or a firewall or gateway in front of it) answered with a web page, not its API: the request may have been filtered. Try again later or with other parameters (a different date range or page size).",
           "Or use another source of the same category (alternatives); say so when you switch.",
@@ -919,6 +927,10 @@ export class Pipeline {
       log.info(`${id} ${f.endpoint} -> HTTP ${sent.status}`);
     } else {
       if (soft) { env.error = soft.message; env.cause = "upstream_error"; }
+      else {
+        const none = c.module.noData?.(data);
+        if (none !== undefined) env.note = `nothing matched: ${this.core.redactor.redact(none)}`;
+      }
       env.data = data;
     }
     // A connector that knows the upstream's own code (e.g. a rate limit answered as HTTP 500) names the cause.
@@ -947,9 +959,15 @@ export class Pipeline {
       if (entry) {
         const asOf = c.module.catalogInfo?.as_of;
         env.next_steps = [...((env.next_steps as string[] | undefined) ?? []),
-          `${prepared.method} ${entry.path} is in ${id}'s API list (${entry.id}${asOf ? `, as of ${asOf}` : ""}); the provider may have changed or removed it since.`
+          `${prepared.method} ${entry.path} is in ${id}'s API list (${entry.id}${asOf ? `, as of ${asOf}` : ""}); ${soft || providerSaid(data) !== undefined ? "if the error above is not about a wrong code or id, " : ""}the provider may have changed or removed it since.`
           + (doc ? ` Check its current form in the docs: ${doc} (read_url), then call the new path.` : ` Check the provider's docs (describe("${id}")).`)];
       }
+    }
+
+    // The provider works and has nothing under this name: the way to the right one, instead of another guess.
+    if (sent.status === 404 && env.next_steps === undefined && typeof env.data !== "string") {
+      const finders = Object.keys(c.module.tools ?? {}).filter((n) => /(?:^|_)(?:search|place|tables|items|types|regions|complexes)$/.test(n)).map((n) => `${id}_${n}`);
+      env.next_steps = [`${id} answered, but has nothing under what was asked: the code, id or symbol is most likely wrong. ${finders.length > 0 ? `Look the right one up with ${finders.slice(0, 3).join(" or ")}` : `describe("${id}") shows the form it takes, with examples`}, then call again; do not guess.`];
     }
 
     // 8. a block of this network (any status): the host rests; else the upstream back-off. A 429 is the provider's
@@ -977,6 +995,14 @@ export class Pipeline {
         // Worded once from the answer (a soft rate limit above may have written env.error already).
         this.refusedAtLimit(env, c, prepared, approvalId, `HTTP ${sent.status} from ${id}` + (soft ? `: ${soft.message}` : ""), Math.ceil(wait));
       }
+    }
+
+    // The provider's own server failed (a read has been tried again by now): that is no fault to look for in the request.
+    if (sent.status >= 500 && env.cause === "upstream_error" && !started && f.effect === "read" && env.next_steps === undefined) {
+      const others = this.alternatives(id);
+      env.next_steps = [`${id}'s own server failed, also when the call was repeated. Do not try many variants: send one plain call (an example of describe("${id}")); if that fails too, ${id} is down for now.`,
+        `Then get the figure elsewhere${others.length > 0 ? ` (${others.slice(0, 6).join(", ")}; find("<what you need>") names their tools)` : `: find("<what you need>"), or read_url on the publisher's page`}, and tell the user that ${id} did not answer and which source you used instead.`];
+      if (others.length > 0) env.alternatives = others;
     }
 
     f.result = {
@@ -1085,6 +1111,8 @@ export class Pipeline {
         res = await http.send(url, init, f.effect === "trade" ? "none" : c.def.redirects ?? "none", follow, f.o.signal,
           c.def.timeout_s !== undefined ? { timeoutMs: c.def.timeout_s * 1000 } : {});
       } catch (e) {
+        // A provider that let a whole time-out pass once more is not asked a third time: a batch waited a minute for it.
+        if (e instanceof SonbalError && (e.extra.net as { kind?: string } | undefined)?.kind === "timeout" && attempt >= 1) throw e;
         if (f.o.signal?.aborted || attempt >= retries || !(e instanceof SonbalError && e.cause === "unreachable")) throw e;
         await clock.sleep(500 * 2 ** (attempt + 1));
         await this.take(limiter, id, f.effect, e.message);

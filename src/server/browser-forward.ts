@@ -15,6 +15,7 @@ import { phases, type Phase } from "../core/phases.js";
 import { BROWSER_CONTROL, BROWSER_STARTING, CONTROL_WAIT_MS, controlDeadlineMs, parseWireEnvelope, type BrowserControlJob, type ControlTool, type WireAnswer } from "../node-link.js";
 import type { SessionKey } from "../web/control/session.js";
 import type { BackendRef } from "./browser-route.js";
+import { errorText, isRecord } from "../core/util.js";
 
 type NodeRef = BackendRef & { kind: "node" };
 type Local = (a: Record<string, unknown>, t: ToolCtx) => Promise<Envelope>;
@@ -22,9 +23,6 @@ type Local = (a: Record<string, unknown>, t: ToolCtx) => Promise<Envelope>;
 /** How long a hub `browser_tabs status` waits for the PC's own status. */
 const STATUS_LIMIT_MS = 5_000;
 const ANSWER_SUMMARY_CHARS = 300;
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** An envelope for an error thrown on the hub side (a SonbalError keeps its cause and next steps). */
 export function errorEnvelope(e: unknown): Envelope {
@@ -69,6 +67,12 @@ function hubVaultHint(core: Core, env: Envelope, pc: string): void {
 
 /** The PC did not answer by the deadline (or its stream is gone): the call may or may not have run there. */
 function unavailable(pc: string, e: SonbalError): Envelope {
+  if (e.extra.not_sent) {
+    return {
+      ok: false, cause: "node_unavailable", error: `${e.message}; nothing ran.`,
+      next_steps: [`send the same call again once the PC is back (${pc}); this session keeps its tabs there.`, "`browser_tabs use_node <name>` uses another PC's browser instead."],
+    };
+  }
   return {
     ok: false, cause: "node_unavailable",
     error: `${e.message}; the call may have run on the PC: check \`browser_tabs status\` before sending it again.`,

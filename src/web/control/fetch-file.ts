@@ -15,6 +15,7 @@ import { registrableDomain } from "../login-hosts.js";
 import { CdpError } from "./cdp.js";
 import type { ToolSession } from "./tool-session.js";
 import { untilAborted } from "./types.js";
+import { errorText } from "../../core/util.js";
 
 /** What a failed fetch of another site's file adds: its Lax cookies were not sent. */
 export const CROSS_SITE_ADVICE = "a file on another site is fetched without that site's Lax cookies; open it with sonbal.goto in a tab of that site, or download it there (browser download)";
@@ -38,7 +39,6 @@ export interface FetchFileOptions {
 
 interface Resource { success?: boolean; netError?: number; netErrorName?: string; httpStatusCode?: number; stream?: string; headers?: Record<string, unknown> }
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const mb = (n: number): number => +(n / 1048576).toFixed(2);
 
 function header(headers: Record<string, unknown> | undefined, name: string): string | undefined {

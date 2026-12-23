@@ -157,7 +157,27 @@ describe("JobHub jobs", () => {
 
   it("fails at once for a PC that is not connected", async () => {
     const hub = new JobHub();
-    await expect(hub.send("ghost", "notify", {}, 5_000)).rejects.toThrow("the PC did not answer (no signal yet)");
+    vi.advanceTimersByTime(60_001);
+    await expect(hub.send("ghost", "notify", {}, 5_000)).rejects.toThrow("the PC did not answer (no signal yet): it is not connected, so nothing was sent");
+  });
+
+  it("a job for a PC that went away moments ago (starting again) waits for it to come back, 15 s at most", async () => {
+    const hub = new JobHub();
+    const first = res();
+    hub.connect(node("a"), first);
+    first.end();
+    const sent = hub.send("a", "notify", { n: 1 }, 40_000);
+    await vi.advanceTimersByTimeAsync(4_000);
+    const again = res();
+    hub.connect(node("a"), again);
+    await vi.advanceTimersByTimeAsync(0);
+    const id = /"id":"([^"]+)"/.exec(again.text())![1]!;
+    hub.result("a", id, { ok: true, data: "done" });
+    await expect(sent).resolves.toBe("done");
+    again.end();
+    const lost = hub.send("a", "notify", {}, 40_000).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await lost).toMatchObject({ cause: "unreachable", extra: { not_sent: true } });
   });
 });
 

@@ -7,6 +7,7 @@ import { CORE_TOOL_NAMES, type Toolset } from "../../src/mcp/toolset.js";
 import { VERSION } from "../../src/version.js";
 import { connect, data, text, type ConnectOptions, type Connected } from "../helpers/mcp.js";
 import { ECHO, ECHO2, REPO_CONNECTORS } from "../helpers/test-core.js";
+import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import { tmpHome } from "../helpers/tmp-home.js";
 import { waitFor } from "../helpers/wait.js";
 
@@ -20,7 +21,7 @@ let call: Connected["call"];
 async function tc(core: NonNullable<ConnectOptions["core"]> = {}, route: ConnectOptions["route"] = "local"): Promise<Connected> {
   let me: Connected | undefined;
   const c = await connect({
-    core: { builtinDir: REPO_CONNECTORS, user: { "echo.yaml": ECHO, "echo2.yaml": ECHO2 }, ...core },
+    core: { builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, user: { "echo.yaml": ECHO, "echo2.yaml": ECHO2 }, ...core },
     route,
     register: (ts, c) => registerCoreTools(ts, c, links, { pid: 4242, version: VERSION, started: 0, sessions: () => [me!.session] }),
   });
@@ -38,6 +39,18 @@ beforeEach(async () => {
 });
 
 describe("core tools (brief)", () => {
+  it("an unknown tool of a known connector gets that connector's tools", async () => {
+    expect(JSON.parse(text(await call("fred_observations", {}))).error).toMatch(/^Unknown tool "fred_observations"\. That connector's tools: .*fred_series/);
+    expect(JSON.parse(text(await call("nosuch_tool", {}))).error).toContain('Use find("<keywords>")');
+  });
+
+  it("a connector tool takes the provider's own name for an argument, not both names at once", async () => {
+    expect(JSON.parse(text(await call("fred_series", { series_id: "DGS10", observation_start: "2026-12-01" })))).toMatchObject({ ok: false, cause: "not_configured" });
+    const both = JSON.parse(text(await call("fred_series", { series_id: "DGS10", observation_start: "2026-12-01", start: "2026-11-01" })));
+    expect(both).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(both.error).toContain('unknown argument "observation_start"');
+  });
+
   it("find ranks the matching connector first", async () => {
     expect(data(await call("find", { query: "fred series" }))[0].id).toBe("fred");
   });
@@ -164,6 +177,8 @@ describe("core tools (brief)", () => {
   it("audit_query finds the previous get", async () => {
     await call("get", { connector: "echo2", path: "/v1/items" });
     expect(data(await call("audit_query", { connector: "echo2" }))[0].tool).toBe("get");
+    expect(data(await call("audit_query", { tool: "get", limit: 1 })).map((x: { tool: string }) => x.tool)).toEqual(["get"]);
+    expect(data(await call("audit_query", { tool: "no_such_tool" }))).toEqual([]);
   });
 
   it("help lists topics and returns one", async () => {
@@ -286,9 +301,14 @@ describe("core tools (details)", () => {
     expect(typeof conn[0].why).toBe("string");
     const all = data(await call("find", { query: "" }));
     expect(all.connectors).toBe(all.list.length);
-    expect(all.list.map((x: { id: string }) => x.id)).toContain("echo");
-    expect(all.list.find((x: { id: string }) => x.id === "echo").tools).toContain("echo_ping");
+    expect(all.list.map((x: { id: string }) => x.id)).not.toContain("echo");   // no key: not in use
     expect(data(await call("find", { query: "zzzznothing" }))).toEqual([]);
+  });
+
+  it("describe of a category names its connectors", async () => {
+    const r = parse(await call("describe", { connector: "travel-info" }));
+    expect(r).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(r.error).toMatch(/is a category.*nagerdate \(.*openmeteo \(/);
   });
 
   it("find: an empty query lists every connector by category with what each category covers; category narrows it", async () => {
@@ -297,7 +317,7 @@ describe("core tools (details)", () => {
     expect(all.categories["travel-info"]).toContain("weather");
     expect(all.list.map((x: { category: string }) => x.category)).toEqual([...all.list.map((x: { category: string }) => x.category)].sort());
     const one = data(await call("find", { query: "", category: "travel-info" }));
-    expect(one.list.map((x: { id: string }) => x.id)).toEqual(["nagerdate", "openmeteo", "restcountries", "wikivoyage"]);
+    expect(one.list.map((x: { id: string }) => x.id)).toEqual(["nagerdate", "openmeteo", "wikivoyage"]);
     expect(Object.keys(one.categories)).toEqual(["travel-info"]);
     expect(one.list.find((x: { id: string }) => x.id === "openmeteo").tools).toContain("openmeteo_forecast");
     const words = data(await call("find", { query: "holidays", category: "travel-info" }));

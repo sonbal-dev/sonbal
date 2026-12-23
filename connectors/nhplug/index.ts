@@ -6,31 +6,15 @@
 import { nhplugRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
 import { brokerToken, dropToken } from "../../src/connectors/broker/token.js";
-import { validateInput } from "../../src/connectors/input.js";
 import { splitPath } from "../../src/connectors/paths.js";
-import type { InputField } from "../../src/connectors/schema.js";
 import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { CAUSES, SonbalError } from "../../src/core/types.js";
-import type { CallerRequest, Cause, Effect, Envelope, PreparedRequest } from "../../src/core/types.js";
+import type { CallerRequest, Cause, Envelope, PreparedRequest } from "../../src/core/types.js";
+import { canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
 
 const ID = "nhplug";
 const DEFAULT_LIFETIME_S = 86_400;
 const KEY_ERRORS = new Set(["IGW40031"]);
-
-const field = (data: unknown, name: string): unknown =>
-  data !== null && typeof data === "object" ? (data as Record<string, unknown>)[name] : undefined;
-
-function canonicalPath(path: string): string {
-  let p = path;
-  try { p = decodeURIComponent(path); } catch { /* keep raw */ }
-  const out: string[] = [];
-  for (const raw of p.toLowerCase().split(/[/\\]/)) {
-    const s = raw.split(";", 1)[0]!;
-    if (s === "" || s === ".") continue;
-    if (s === "..") out.pop(); else out.push(s);
-  }
-  return "/" + out.join("/");
-}
 
 /** The host a profile calls, and the brand's real host that issues its token. */
 function hostsOf(ctx: ConnectorContext): { call: string; auth: string } {
@@ -136,27 +120,9 @@ function softError(data: unknown): string | SoftError | undefined {
 
 type Params = Record<string, unknown>;
 type Handler = (a: Params, ctx: ConnectorContext) => Promise<Envelope>;
-const bad = (error: string): Envelope => ({ ok: false, cause: "bad_request", error });
 const badArg = (m: string): SonbalError => new SonbalError("bad_request", `nhplug: ${m}`);
 
-function tool(input: Record<string, InputField>, description: string, run: Handler, effect?: Effect) {
-  return {
-    description, input, ...(effect !== undefined ? { effect } : {}),
-    async handler(args: Params, ctx: ConnectorContext): Promise<Envelope> {
-      const v = validateInput(input, args);
-      if (!v.ok) return bad(v.errors.join("; "));
-      try { return await run(v.value, ctx); } catch (e) {
-        if (e instanceof SonbalError && e.cause === "bad_request") return bad(e.message);
-        throw e;
-      }
-    },
-  };
-}
-const code6 = (v: unknown): string => {
-  const s = String(v).trim().toUpperCase().replace(/^A(?=\d{6}$)/, "");
-  if (!/^[0-9A-Z]{6}$/.test(s)) throw badArg(`symbol must be a 6-character stock code such as 005930 (got "${String(v)}")`);
-  return s;
-};
+const code6 = stockCode(ID);
 const whole = (name: string, v: unknown): string => {
   const n = Number(v);
   if (!Number.isInteger(n) || n <= 0 || n > 1e10) throw badArg(`${name} must be a positive whole number`);
@@ -223,12 +189,12 @@ export const nhplug: ConnectorModule = {
   tools: {
     quote: tool({ symbol: { type: "string", required: true, description: "6-digit stock code." }, market: { type: "string", enum: ["KRX", "NXT", "UNT"], description: "KRX (default), NXT or UNT (combined)." } },
       "Current price of a domestic stock. Needs the app key, no account.", quote),
-    balance: tool({ market: { type: "string", enum: ["UNT", "KRX", "NXT"] }, extended: { type: "boolean", description: "Include extended hours (default regular session)." } },
+    balance: tool({ market: { type: "string", enum: ["UNT", "KRX", "NXT"], description: "Whose price values the shares: UNT (default) both exchanges, KRX or NXT alone." }, extended: { type: "boolean", description: "Include extended hours (default regular session)." } },
       "Domestic stock balance of the profile's account (account=<profile>, whose account_no fills act_no). Never places orders.", balance),
     accounts: tool({}, "The accounts the app key sees (number, type, paper or real). Register one as a profile's account_no.", accounts),
     order: tool({
-      side: { type: "string", enum: ["buy", "sell"], required: true }, symbol: { type: "string", required: true },
-      quantity: { type: "number", required: true }, order_type: { type: "string", enum: ["limit", "market"], required: true },
+      side: { type: "string", enum: ["buy", "sell"], required: true }, symbol: { type: "string", required: true, description: "6-digit stock code, e.g. 005930." },
+      quantity: { type: "number", required: true, description: "Number of shares, a whole number." }, order_type: { type: "string", enum: ["limit", "market"], required: true },
       price: { type: "number", description: "KRW; limit orders only." },
     }, "Domestic stock cash order on KRX from the profile's account. On the real host a trade: it waits for the user's approval and is sent once; on the mock host (account=paper) a write.", placeOrder, "trade"),
   },

@@ -41,7 +41,7 @@ tools:
     description: "Coins ranked by market cap with latest quotes (rows of data)."
     input:
       limit: { type: integer, default: 100, description: "1-5000 (larger lists cost more credits)" }
-      start: { type: integer, default: 1 }
+      start: { type: integer, default: 1, description: "Rank to start from: 1 is the largest coin, 101 the start of the second hundred." }
       convert: { type: string, default: USD }
     request:
       path: /v1/cryptocurrency/listings/latest

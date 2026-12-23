@@ -22,6 +22,19 @@ describe("built-in rules", () => {
     expect(m(rules, "https://blog.naver.com/abc")).toBeUndefined();
   });
 
+  it("reads a filing itself instead of EDGAR's viewer around it", () => {
+    const { rules } = load();
+    for (const doc of ["/Archives/edgar/data/1/2/a-2026.htm", "%2FArchives%2Fedgar%2Fdata%2F1%2F2%2Fa-2026.htm"]) expect(m(rules, `https://www.sec.gov/ix?doc=${doc}`)?.url).toBe("https://www.sec.gov/Archives/edgar/data/1/2/a-2026.htm");
+    // Only a path may follow the host: anything else could name another one.
+    for (const u of ["https://www.sec.gov/ix", "https://www.sec.gov/ix?doc=.evil.test/a", "https://www.sec.gov/ix?doc=@evil.test/a", "https://www.sec.gov/ix?doc=//evil.test/a", "https://www.sec.gov/ix?doc=/\\\\evil.test"]) expect(m(rules, u), u).toBeUndefined();
+  });
+
+  it("reads a statute in the browser (its page is sent without its text), and a court decision directly", () => {
+    const { rules } = load();
+    for (const u of ["https://www.law.go.kr/법령/소득세법", "https://www.law.go.kr/법령/소득세법/제89조", "https://www.law.go.kr/행정규칙/외국환거래규정", "https://www.law.go.kr/LSW/lsInfoP.do?lsId=001565"]) expect(m(rules, u)?.rule, u).toMatchObject({ id: "law_go_kr", render: "always" });
+    expect(m(rules, "https://www.law.go.kr/판례/(2016다212524)")).toBeUndefined();
+  });
+
   it("reads Kakao Map and Megabox's movie lists in the browser only, with the list as the main part", () => {
     const { rules } = load();
     expect(m(rules, "https://map.kakao.com/?q=x")?.rule).toMatchObject({ id: "kakao_map", direct: false, render: "always" });
@@ -85,6 +98,14 @@ describe("user rules", () => {
     expect(m(rules, "https://example.com/view?sku=7&lang=en")?.url).toBe("https://m.example.com/p/7?lang=en");
     expect(m(rules, "https://example.com/item/42")).toBeUndefined();   // lang cannot be filled: rule does not apply
     expect(m(rules, "https://example.com/view?lang=en")).toBeUndefined();
+  });
+
+  it("a rule for one query value: Naver's old blog search goes to the page that has the posts, with its other parameters", () => {
+    const { rules } = load();
+    expect(m(rules, "https://search.naver.com/search.naver?where=blog&query=%EC%A0%9C%EC%A3%BC&start=31")?.url).toBe("https://search.naver.com/search.naver?ssc=tab.blog.all&query=%EC%A0%9C%EC%A3%BC&start=31");
+    expect(m(rules, "https://search.naver.com/search.naver?where=article&query=a")?.url).toContain("ssc=tab.cafe.all");
+    expect(m(rules, "https://search.naver.com/search.naver?where=news&query=a")).toBeUndefined();
+    expect(m(rules, "https://search.naver.com/search.naver?query=blog")).toBeUndefined();
   });
 
   it("encodes filled values", () => {

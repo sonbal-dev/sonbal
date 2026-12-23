@@ -8,6 +8,7 @@ import { CONTROL_TIMEOUT_MS, PASS_REQUEST_MS, type AttachResult, type ControlOp,
 import type { Snapshot } from "../page-snapshot.js";
 import { isNotAllowed, uploadInPage } from "./page-upload.js";
 import { CommandTimeoutError, type Backend, type BackendCaps, type BackendEvent, type BackendVersion, type LinkInfo, type PermissionSetting, type SendOptions, type SessionTabs, type SnapshotOptions } from "./types.js";
+import { errorText } from "../../core/util.js";
 
 /** What the backend uses of the hub (a fake one works in tests). */
 export type ExtensionHubLike = Pick<ExtensionHub, "request" | "onEvent" | "onStatus" | "connected" | "sendReload"> & Partial<Pick<ExtensionHub, "reload">>;
@@ -31,8 +32,6 @@ interface PidLookup { conn: Connection; value?: number; running?: Promise<void> 
 
 /** How long a browser process lookup that found nothing waits before it is tried again. */
 const PID_RETRY_MS = 1_000;
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class ExtensionBackend implements Backend {
   readonly kind = "extension" as const;

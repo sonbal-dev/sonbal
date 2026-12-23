@@ -12,7 +12,9 @@ import { BRAND } from "../../brand.js";
 import type { Core } from "../../core/index.js";
 import { findBrowser, type BrowserKind, type FoundBrowser } from "../browser/find.js";
 import { browserLabel, type Pairing } from "./pairings.js";
-import { CONNECT_WAIT_MS, type LaunchIfNeeded } from "./renderer.js";
+import type { LaunchIfNeeded } from "./renderer.js";
+import { CONNECT_WAIT_MS } from "../waits.js";
+import { errorText } from "../../core/util.js";
 
 /** The process check (tasklist, pgrep) ends within this. */
 export const RUNNING_CHECK_MS = 5_000;
@@ -22,8 +24,6 @@ export const RUNNING_CHECK_MS = 5_000;
  * closed", on by default on Windows).
  */
 export const LAUNCH_ARGS: readonly string[] = ["--no-startup-window"];
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** The folder a browser keeps its profiles and its `Local State` file in, for the user `env` belongs to. */
 export function localStateDir(kind: BrowserKind, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {

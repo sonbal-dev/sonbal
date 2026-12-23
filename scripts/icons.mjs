@@ -1,25 +1,17 @@
-// Writes every icon from assets/brand/mark.mjs, with the installed Chrome: node scripts/icons.mjs
-//   assets/brand/icon.svg, icon-512.png     the app icon (icon-512.png also goes into the desktop bundle)
+// Writes every icon, drawn by assets/brand/character/draw, with the installed Chrome: node scripts/icons.mjs
+//   assets/brand/icon-512.png               the app icon (it also goes into the desktop bundle)
 //   extension/icons/icon-*.png              the browser extension
 //   src/admin/icons.ts                      what the pages serve (/favicon.svg, /favicon.ico, /apple-touch-icon.png)
 import { mkdirSync, writeFileSync } from "node:fs";
-import { chromium } from "playwright-core";
-import { icon } from "../assets/brand/mark.mjs";
+import { studio } from "../assets/brand/character/draw/studio.mjs";
 
-const root = new URL("../", import.meta.url);
-const browser = await chromium.launch({ channel: "chrome" });
-const page = await browser.newPage();
-async function png(size, svg) {
-  await page.setViewportSize({ width: size, height: size });
-  await page.setContent(`<style>*{margin:0}svg{display:block;width:${size}px;height:${size}px}</style>${svg}`);
-  return page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } });
-}
-const tiny = icon({ scale: 0.92, radius: 13 }), full = icon();
-const [p16, p32, p48, p128, p180, p512] = await Promise.all([[16, tiny], [32, tiny], [48, full], [128, full], [180, icon({ radius: 0 })], [512, full]].reduce((all, [n, s]) => {
-  const last = all.at(-1) ?? Promise.resolve();
-  return [...all, last.then(() => png(n, s))];
-}, []));
-await browser.close();
+const root = new URL("../", import.meta.url), { page, close } = await studio();
+// What a tab or a toolbar shows (up to 32 px, and the SVG) is a face of its own; from 48 px it is the figure.
+const SIZES = [[16], [32], [48, { w: 2.4, zoom: 1.05 }], [64], [128, {}], [180, { radius: 0 }], [512, {}]];
+const [p16, p32, p48, p64, p128, p180, p512] = (await page.evaluate((l) => l.map(([n, o]) => (o ? iconPicture(n, o) : tinyIcon(n)).toDataURL("image/png")), SIZES)).map((u) => Buffer.from(u.split(",")[1], "base64"));
+await close();
+/** For whatever takes only an SVG: the 64 px picture in one. */
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><image width="64" height="64" href="data:image/png;base64,${p64.toString("base64")}"/></svg>`;
 
 /** An .ico that holds PNGs. */
 function ico(images) {
@@ -33,19 +25,16 @@ function ico(images) {
   });
   return Buffer.concat([head, ...images.map(([, data]) => data)]);
 }
-writeFileSync(new URL("assets/brand/icon.svg", root), `${full}\n`);
 writeFileSync(new URL("assets/brand/icon-512.png", root), p512);
 mkdirSync(new URL("extension/icons/", root), { recursive: true });
 for (const [n, data] of [[16, p16], [32, p32], [48, p48], [128, p128]]) writeFileSync(new URL(`extension/icons/icon-${n}.png`, root), data);
-writeFileSync(new URL("src/admin/icons.ts", root), `// Written by scripts/icons.mjs from assets/brand/mark.mjs; do not edit.
+writeFileSync(new URL("src/admin/icons.ts", root), `// Written by scripts/icons.mjs; do not edit.
 /** The icon the pages' tabs show. */
-export const FAVICON_SVG = ${JSON.stringify(tiny)};
+export const FAVICON_SVG = ${JSON.stringify(svg)};
 /** The same for whatever asks for /favicon.ico (16 and 32 px), base64. */
 export const FAVICON_ICO = "${ico([[16, p16], [32, p32]]).toString("base64")}";
 /** For a phone's home screen: 180 px, no transparent corners, base64. */
 export const TOUCH_ICON_PNG = "${p180.toString("base64")}";
 /** For an MCP client's list of servers: 48 px, base64. */
 export const ICON_48_PNG = "${p48.toString("base64")}";
-/** The figure alone, for a page's own header; its load takes the text's colour. */
-export const MARK_SVG = ${JSON.stringify(tiny.replace("<svg ", '<svg aria-hidden="true" '))};
 `);

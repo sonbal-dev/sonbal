@@ -1,10 +1,10 @@
 <p align="center"><img src="docs/images/readme/hero-ko.svg" alt="Sonbal 손발. AI에게 손발을 달아 주세요. 내 키, 내 로그인, 내 네트워크로 조회하고, 읽고, 조작하고, 주문까지." width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=FF4F2E" alt="최신 릴리스"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-11205A?style=flat-square" alt="라이선스 Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/MCP-server-11205A?style=flat-square" alt="MCP 서버">
-  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-11205A?style=flat-square" alt="Windows, macOS, Linux">
+  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=FF5636" alt="최신 릴리스"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-14235F?style=flat-square" alt="라이선스 Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/MCP-server-14235F?style=flat-square" alt="MCP 서버">
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-14235F?style=flat-square" alt="Windows, macOS, Linux">
 </p>
 
 <p align="center"><a href="#설치">설치</a> · <a href="#이런-걸-시켜-보세요">써 보기</a> · <a href="docs/ko/WEB-BROWSER.md">웹과 브라우저</a> · <a href="docs/ko/HUB.md">휴대폰에서 쓰기</a> · <a href="README.en.md">English</a></p>

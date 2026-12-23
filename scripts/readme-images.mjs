@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { BODY, EYES, LIMBS, mark, CORAL, DEEP, AQUA, MIST } from "../assets/brand/mark.mjs";
+import { BODY, EYES, LIMBS, mark, CORAL, DEEP, MIST } from "../assets/brand/mark.mjs";
 
 const need = createRequire(process.env.FONT_MODULES ? join(process.env.FONT_MODULES, "x.js") : import.meta.url);
 const opentype = need("opentype.js");
@@ -18,7 +18,7 @@ const width = (s, size, w) => font(w).getAdvanceWidth(s, size, { letterSpacing: 
 const text = (s, x, y, size, w, fill, { end = false, cls } = {}) =>
   `<path${cls ? ` class="${cls}"` : ""} fill="${fill}" d="${font(w).getPath(s, end ? x - width(s, size, w) : x, y, size, { letterSpacing: GAP[w] }).toPathData(1)}"/>`;
 
-const DIM = "#3F6078", LINE = "#8CC4C2", CARD = "#FFFFFF", SUN = "#FFD04F", SKY = "#3DBDC4", HOT = "#F0431F";
+const DIM = "#3F6078", LINE = "#8CC4C2", CARD = "#FFFFFF", SUN = "#FFC845", SKY = "#3DBDC4", HOT = "#F0431F";
 const T = {
   ko: {
     h: ["AI에게", "손발을 달아 주세요"], s: ["내 키, 내 로그인, 내 네트워크로", "조회하고, 읽고, 조작하고, 주문까지."],
@@ -52,10 +52,10 @@ function stack() {
     + `<path fill="${DEEP}" stroke="#FFFDF9" stroke-width="5" stroke-linejoin="round" paint-order="stroke" d="M1072 338L1072 376L1081 367.500L1088 382L1095.500 378.500L1088.500 364.500L1101 364Z"/>`;
   const chart = r(850, 96, 176, 114, 18, SUN) + candle(882, 134, 190, 146, 178, false) + candle(912, 126, 182, 134, 166, true) + candle(942, 138, 188, 150, 176, false) + candle(972, 116, 172, 124, 158, true) + candle(1000, 108, 152, 114, 140, true);
   const paper = `<g transform="rotate(5 1098 210)"><path fill="#FFFDF9" stroke="${DEEP}" stroke-width="5" stroke-linejoin="round" d="M1062 78H1120L1148 106V204A8 8 0 0 1 1140 212H1062A8 8 0 0 1 1054 204V86A8 8 0 0 1 1062 78Z"/><path fill="${SKY}" stroke="${DEEP}" stroke-width="5" stroke-linejoin="round" d="M1120 78V106H1148Z"/><path stroke="${DEEP}" stroke-width="6" stroke-linecap="round" d="M1072 124H1118M1072 144H1130M1072 164H1108"/><circle cx="1124" cy="186" r="11" fill="${CORAL}"/></g>`;
-  const house = `<path fill="${CORAL}" stroke="${CORAL}" stroke-width="10" stroke-linejoin="round" d="M862 50L904 14L946 50Z"/>` + r(872, 46, 64, 46, 5, DEEP) + r(884, 58, 16, 16, 4, SUN) + r(908, 60, 17, 32, 4, AQUA);
+  const house = `<path fill="${CORAL}" stroke="${CORAL}" stroke-width="10" stroke-linejoin="round" d="M862 50L904 14L946 50Z"/>` + r(872, 46, 64, 46, 5, DEEP) + r(884, 58, 16, 16, 4, SUN) + r(908, 60, 17, 32, 4, MIST);
   const coins = [0, 1, 2].map((k) => r(964 + [0, 5, -3][k], 76 - k * 18, 60, 16, 8, k === 1 ? CORAL : DEEP)).join("");
   const key = `<g transform="translate(1106 47) rotate(-20)"><circle r="21" fill="none" stroke="${DEEP}" stroke-width="13"/><path fill="none" stroke="${DEEP}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" d="M24 0H84M66 2V18M84 2V14"/></g>`;
-  const top = `<circle cx="994" cy="6" r="30" fill="#E9FAF8"/>`;
+  const top = `<circle cx="994" cy="6" r="30" fill="${SKY}"/>`;
   return `<g class="s s1">${browser}<g class="s s2">${chart}${paper}<g class="s s3">${house}${coins}${key}${top}</g></g></g>`;
 }
 
@@ -64,14 +64,14 @@ function hero(t) {
   const css = `.s{transform-box:view-box;animation:s 2.6s ease-in-out infinite alternate}.s1{transform-origin:1010px 392px}.s2{transform-origin:1010px 214px;animation-delay:-2.35s}.s3{transform-origin:1000px 94px;animation-delay:-2.1s}.m{animation:m 2.6s ease-in-out infinite alternate}.e{transform-box:fill-box;transform-origin:center;animation:e 5.200s 1.500s infinite}`
     + `@keyframes s{from{transform:rotate(-1.300deg)}to{transform:rotate(1.300deg)}}@keyframes m{from{transform:translateX(-1.200px)}to{transform:translateX(1.200px)}}@keyframes e{0%,95%,100%{transform:none}97.500%{transform:scaleY(.08)}}`;
   const arms = { left: "M17 43.500C11 43 9.500 38 9.500 29.500", right: "M47 43.500C53 43 54.500 38 54.500 29.500" };
-  return svg(1280, 600, AQUA, css,
+  return svg(1280, 600, MIST, css,
     `<ellipse cx="1010" cy="553" rx="124" ry="11" fill="${DEEP}" opacity=".14"/>`
     + stack()
     + `<g transform="translate(870.600 279) scale(4.356)"><g class="m"><g fill="none" stroke="${CORAL}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="${LIMBS.legs}"/><path d="${arms.left}"/><path d="${arms.right}"/></g><path fill="${CORAL}" d="${BODY}"/><path class="e" fill="${DEEP}" d="${EYES}"/></g></g>`
     + figure(66, 58, 52, CORAL, DEEP)
     + text("Sonbal", 130, 97, 36, "Bold", DEEP)
     + t.h.map((l, i) => text(l, 66, 316 + i * 100, 90, "ExtraBold", DEEP)).join("")
-    + t.s.map((l, i) => text(l, 71, 490 + i * 42, 28, "Medium", "#1C3A66")).join(""));
+    + t.s.map((l, i) => text(l, 71, 490 + i * 42, 28, "Medium", "#35507A")).join(""));
 }
 
 function demo(t) {

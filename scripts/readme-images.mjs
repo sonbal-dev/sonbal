@@ -18,7 +18,7 @@ const width = (s, size, w) => font(w).getAdvanceWidth(s, size, { letterSpacing: 
 const text = (s, x, y, size, w, fill, { end = false, cls } = {}) =>
   `<path${cls ? ` class="${cls}"` : ""} fill="${fill}" d="${font(w).getPath(s, end ? x - width(s, size, w) : x, y, size, { letterSpacing: GAP[w] }).toPathData(1)}"/>`;
 
-const DIM = "#3F6078", LINE = "#8CC4C2", CARD = "#FFFFFF", SUN = "#FFC845", SKY = "#3DBDC4", HOT = "#F0431F";
+const DIM = "#3E6F75", LINE = "#8AD3CA", CARD = "#FFFFFF", SUN = "#FFC83D", SKY = "#58D0C8", POP = "#0FA39C", HOT = "#F04A2A";
 const T = {
   ko: {
     h: ["AI에게", "손발을 달아 주세요"], s: ["내 키, 내 로그인, 내 네트워크로", "조회하고, 읽고, 조작하고, 주문까지."],
@@ -40,20 +40,20 @@ const svg = (w, h, bg, css, body) =>
   + `<g clip-path="url(#c)"><rect width="${w}" height="${h}" fill="${bg}"/>${body}</g></svg>\n`;
 
 /** The figure at x, y. */
-const figure = (x, y, size, c, load) => `<g transform="translate(${x} ${y}) scale(${size / 64})">${mark(c, load)}</g>`;
+const figure = (x, y, size) => `<g transform="translate(${x} ${y}) scale(${size / 64})">${mark()}</g>`;
 
 /** What it carries: the things Sonbal works with, stacked. Three storeys, each a group that sways a little later than the one below. */
 function stack() {
   const r = (x, y, w, h, rx, fill, more = "") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}"${more}/>`;
-  const candle = (x, top, bottom, open, close, up) => `<path stroke="${DEEP}" stroke-width="4" stroke-linecap="round" d="M${x} ${top}V${bottom}"/>${r(x - 8, open, 16, close - open, 4, up ? CORAL : DEEP)}`;
-  const browser = r(836, 214, 348, 178, 22, DEEP) + [858, 876, 894].map((x, k) => `<circle cx="${x}" cy="233" r="5.500" fill="${[CORAL, SUN, SKY][k]}"/>`).join("") + r(918, 226, 246, 14, 7, "#33468C")
-    + r(848, 252, 324, 128, 12, "#FFFDF9") + r(866, 270, 112, 92, 10, SKY) + `<path fill="#1E9AA3" d="M866 344L898 306L922 332L940 316L978 352A10 10 0 0 1 968 362H876A10 10 0 0 1 866 352Z"/><circle cx="952" cy="292" r="9" fill="${SUN}"/>`
-    + r(998, 274, 150, 12, 6, DEEP) + r(998, 298, 118, 10, 5, "#D5D3DA") + r(998, 332, 96, 30, 15, CORAL)
+  const candle = (x, top, bottom, open, close, up) => `<path stroke="${DEEP}" stroke-width="4" stroke-linecap="round" d="M${x} ${top}V${bottom}"/>${r(x - 8, open, 16, close - open, 4, up ? POP : DEEP)}`;
+  const browser = r(836, 214, 348, 178, 22, DEEP) + [858, 876, 894].map((x, k) => `<circle cx="${x}" cy="233" r="5.500" fill="${[POP, SUN, SKY][k]}"/>`).join("") + r(918, 226, 246, 14, 7, "#1F6B73")
+    + r(848, 252, 324, 128, 12, "#FFFDF9") + r(866, 270, 112, 92, 10, SKY) + `<path fill="#17A79F" d="M866 344L898 306L922 332L940 316L978 352A10 10 0 0 1 968 362H876A10 10 0 0 1 866 352Z"/><circle cx="952" cy="292" r="9" fill="${SUN}"/>`
+    + r(998, 274, 150, 12, 6, DEEP) + r(998, 298, 118, 10, 5, "#D5D3DA") + r(998, 332, 96, 30, 15, POP)
     + `<path fill="${DEEP}" stroke="#FFFDF9" stroke-width="5" stroke-linejoin="round" paint-order="stroke" d="M1072 338L1072 376L1081 367.500L1088 382L1095.500 378.500L1088.500 364.500L1101 364Z"/>`;
   const chart = r(850, 96, 176, 114, 18, SUN) + candle(882, 134, 190, 146, 178, false) + candle(912, 126, 182, 134, 166, true) + candle(942, 138, 188, 150, 176, false) + candle(972, 116, 172, 124, 158, true) + candle(1000, 108, 152, 114, 140, true);
-  const paper = `<g transform="rotate(5 1098 210)"><path fill="#FFFDF9" stroke="${DEEP}" stroke-width="5" stroke-linejoin="round" d="M1062 78H1120L1148 106V204A8 8 0 0 1 1140 212H1062A8 8 0 0 1 1054 204V86A8 8 0 0 1 1062 78Z"/><path fill="${SKY}" stroke="${DEEP}" stroke-width="5" stroke-linejoin="round" d="M1120 78V106H1148Z"/><path stroke="${DEEP}" stroke-width="6" stroke-linecap="round" d="M1072 124H1118M1072 144H1130M1072 164H1108"/><circle cx="1124" cy="186" r="11" fill="${CORAL}"/></g>`;
-  const house = `<path fill="${CORAL}" stroke="${CORAL}" stroke-width="10" stroke-linejoin="round" d="M862 50L904 14L946 50Z"/>` + r(872, 46, 64, 46, 5, DEEP) + r(884, 58, 16, 16, 4, SUN) + r(908, 60, 17, 32, 4, MIST);
-  const coins = [0, 1, 2].map((k) => r(964 + [0, 5, -3][k], 76 - k * 18, 60, 16, 8, k === 1 ? CORAL : DEEP)).join("");
+  const paper = `<g transform="rotate(5 1098 210)"><path fill="#FFFDF9" stroke="${DEEP}" stroke-width="5" stroke-linejoin="round" d="M1062 78H1120L1148 106V204A8 8 0 0 1 1140 212H1062A8 8 0 0 1 1054 204V86A8 8 0 0 1 1062 78Z"/><path fill="${SKY}" stroke="${DEEP}" stroke-width="5" stroke-linejoin="round" d="M1120 78V106H1148Z"/><path stroke="${DEEP}" stroke-width="6" stroke-linecap="round" d="M1072 124H1118M1072 144H1130M1072 164H1108"/><circle cx="1124" cy="186" r="11" fill="${POP}"/></g>`;
+  const house = `<path fill="${POP}" stroke="${POP}" stroke-width="10" stroke-linejoin="round" d="M862 50L904 14L946 50Z"/>` + r(872, 46, 64, 46, 5, DEEP) + r(884, 58, 16, 16, 4, SUN) + r(908, 60, 17, 32, 4, MIST);
+  const coins = [0, 1, 2].map((k) => r(964 + [0, 5, -3][k], 76 - k * 18, 60, 16, 8, k === 1 ? POP : DEEP)).join("");
   const key = `<g transform="translate(1106 47) rotate(-20)"><circle r="21" fill="none" stroke="${DEEP}" stroke-width="13"/><path fill="none" stroke="${DEEP}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" d="M24 0H84M66 2V18M84 2V14"/></g>`;
   const top = `<circle cx="994" cy="6" r="30" fill="${SKY}"/>`;
   return `<g class="s s1">${browser}<g class="s s2">${chart}${paper}<g class="s s3">${house}${coins}${key}${top}</g></g></g>`;
@@ -68,10 +68,10 @@ function hero(t) {
     `<ellipse cx="1010" cy="553" rx="124" ry="11" fill="${DEEP}" opacity=".14"/>`
     + stack()
     + `<g transform="translate(870.600 279) scale(4.356)"><g class="m"><g fill="none" stroke="${CORAL}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="${LIMBS.legs}"/><path d="${arms.left}"/><path d="${arms.right}"/></g><path fill="${CORAL}" d="${BODY}"/><path class="e" fill="${DEEP}" d="${EYES}"/></g></g>`
-    + figure(66, 58, 52, CORAL, DEEP)
+    + figure(66, 58, 52)
     + text("Sonbal", 130, 97, 36, "Bold", DEEP)
     + t.h.map((l, i) => text(l, 66, 316 + i * 100, 90, "ExtraBold", DEEP)).join("")
-    + t.s.map((l, i) => text(l, 71, 490 + i * 42, 28, "Medium", "#35507A")).join(""));
+    + t.s.map((l, i) => text(l, 71, 490 + i * 42, 28, "Medium", "#2B616A")).join(""));
 }
 
 function demo(t) {
@@ -84,11 +84,11 @@ function demo(t) {
   const rows = t.rows.map(([n, s, v], i) => {
     const y = y0 + i * step;
     return `<g><rect x="60" y="${y}" width="560" height="66" rx="16" fill="${CARD}"/>${text(n, 84, y + 42, 25, "SemiBold", DEEP)}${text(s, 84 + width(n, 25, "SemiBold") + 12, y + 41, 18, "Medium", DIM)}</g>`
-      + `<g class="p${i}" opacity="0">${figure(352, y + 11, 44, CORAL, DEEP)}</g>${text(v, 598, y + 42, 25, "SemiBold", DEEP, { end: true, cls: `v v${i}` })}`;
+      + `<g class="p${i}" opacity="0">${figure(352, y + 11, 44)}</g>${text(v, 598, y + 42, 25, "SemiBold", DEEP, { end: true, cls: `v v${i}` })}`;
   }).join("");
   return svg(1280, 540, MIST, css,
     `<g class="q"><path fill="${DEEP}" d="M${1220 - qw + 26} 48H1194a26 26 0 0 1 26 26v36a6 6 0 0 1-6 6H${1220 - qw + 26}a26 26 0 0 1-26-26V74a26 26 0 0 1 26-26Z"/>${text(t.q, 1220 - qw + 30, 92, 28, "SemiBold", "#fff")}</g>`
-    + `${text(t.cap, 186, 200, 21, "Medium", DIM)}<g class="hop">${figure(64, 109, 116, CORAL, SUN)}</g>${rows}`
+    + `${text(t.cap, 186, 200, 21, "Medium", DIM)}<g class="hop">${figure(64, 109, 116)}</g>${rows}`
     + `<g class="z">${text("+0.97%", 684, 352, 136, "ExtraBold", HOT)}${text(t.a, 692, 410, 28, "SemiBold", DEEP)}${text("64,143,000 ÷ (47,527 × 1,336.68) − 1", 692, 448, 20, "Medium", DIM)}</g>`
     + text(t.note, 60, 500, 18, "Medium", DIM));
 }
@@ -109,7 +109,7 @@ function how(t) {
     + `<g fill="none" stroke-linecap="round">${wires(296, x, false)}${wires(x + w, 940, true)}</g>`
     + list(t.ais, 60, 236) + list(t.outs, 940, 280)
     + `<rect x="${x}" y="${top}" width="${w}" height="${end - top}" rx="24" fill="${DEEP}"/>`
-    + figure(x + w - 128, top - 84, 90, CORAL, SUN)
+    + figure(x + w - 128, top - 84, 90)
     + text(t.me, x + 32, top + 56, 27, "Bold", "#fff") + mine);
 }
 

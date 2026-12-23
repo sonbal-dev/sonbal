@@ -1,10 +1,10 @@
 <p align="center"><img src="docs/images/readme/hero-en.svg" alt="Sonbal. Give your AI hands and feet. Your keys, your sign-ins, your network: it looks up, reads, clicks and trades." width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=FF5636" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-14235F?style=flat-square" alt="Apache-2.0 license"></a>
-  <img src="https://img.shields.io/badge/MCP-server-14235F?style=flat-square" alt="MCP server">
-  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-14235F?style=flat-square" alt="Windows, macOS, Linux">
+  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=FF5A3C" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0A4A52?style=flat-square" alt="Apache-2.0 license"></a>
+  <img src="https://img.shields.io/badge/MCP-server-0A4A52?style=flat-square" alt="MCP server">
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-0A4A52?style=flat-square" alt="Windows, macOS, Linux">
 </p>
 
 <p align="center"><a href="#install">Install</a> · <a href="#try-asking">Try asking</a> · <a href="docs/browser-control.md">Browser</a> · <a href="docs/remote.md">From your phone</a> · <a href="README.md">한국어</a></p>

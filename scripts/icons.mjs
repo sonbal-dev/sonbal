@@ -4,7 +4,7 @@
 //   src/admin/icons.ts                      what the pages serve (/favicon.svg, /favicon.ico, /apple-touch-icon.png)
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { icon, mark } from "../assets/brand/mark.mjs";
+import { icon } from "../assets/brand/mark.mjs";
 
 const root = new URL("../", import.meta.url);
 const browser = await chromium.launch({ channel: "chrome" });
@@ -14,7 +14,7 @@ async function png(size, svg) {
   await page.setContent(`<style>*{margin:0}svg{display:block;width:${size}px;height:${size}px}</style>${svg}`);
   return page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } });
 }
-const tiny = icon({ tiny: true, scale: 0.84, radius: 13 }), full = icon();
+const tiny = icon({ scale: 0.92, radius: 13 }), full = icon();
 const [p16, p32, p48, p128, p180, p512] = await Promise.all([[16, tiny], [32, tiny], [48, full], [128, full], [180, icon({ radius: 0 })], [512, full]].reduce((all, [n, s]) => {
   const last = all.at(-1) ?? Promise.resolve();
   return [...all, last.then(() => png(n, s))];
@@ -47,5 +47,5 @@ export const TOUCH_ICON_PNG = "${p180.toString("base64")}";
 /** For an MCP client's list of servers: 48 px, base64. */
 export const ICON_48_PNG = "${p48.toString("base64")}";
 /** The figure alone, for a page's own header; its load takes the text's colour. */
-export const MARK_SVG = ${JSON.stringify(`<svg viewBox="0 0 64 64" aria-hidden="true">${mark("currentColor")}</svg>`)};
+export const MARK_SVG = ${JSON.stringify(tiny.replace("<svg ", '<svg aria-hidden="true" '))};
 `);

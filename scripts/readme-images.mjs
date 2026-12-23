@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { BODY, EYES, LIMBS, mark, CORAL, DEEP, MIST } from "../assets/brand/mark.mjs";
+import { CORAL, DEEP, MIST, helper, mark } from "../assets/brand/mark.mjs";
 
 const need = createRequire(process.env.FONT_MODULES ? join(process.env.FONT_MODULES, "x.js") : import.meta.url);
 const opentype = need("opentype.js");
@@ -63,11 +63,10 @@ function hero(t) {
   // The pile sways, each storey a little later than the one below; the helper keeps under it and blinks. Without motion it stands.
   const css = `.s{transform-box:view-box;animation:s 2.6s ease-in-out infinite alternate}.s1{transform-origin:1010px 392px}.s2{transform-origin:1010px 214px;animation-delay:-2.35s}.s3{transform-origin:1000px 94px;animation-delay:-2.1s}.m{animation:m 2.6s ease-in-out infinite alternate}.e{transform-box:fill-box;transform-origin:center;animation:e 5.200s 1.500s infinite}`
     + `@keyframes s{from{transform:rotate(-1.300deg)}to{transform:rotate(1.300deg)}}@keyframes m{from{transform:translateX(-1.200px)}to{transform:translateX(1.200px)}}@keyframes e{0%,95%,100%{transform:none}97.500%{transform:scaleY(.08)}}`;
-  const arms = { left: "M17 43.500C11 43 9.500 38 9.500 29.500", right: "M47 43.500C53 43 54.500 38 54.500 29.500" };
   return svg(1280, 600, MIST, css,
     `<ellipse cx="1010" cy="553" rx="124" ry="11" fill="${DEEP}" opacity=".14"/>`
     + stack()
-    + `<g transform="translate(870.600 279) scale(4.356)"><g class="m"><g fill="none" stroke="${CORAL}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="${LIMBS.legs}"/><path d="${arms.left}"/><path d="${arms.right}"/></g><path fill="${CORAL}" d="${BODY}"/><path class="e" fill="${DEEP}" d="${EYES}"/></g></g>`
+    + `<g transform="translate(870.600 279) scale(4.356)"><g class="m">${helper("e")}</g></g>`
     + figure(66, 58, 52)
     + text("Sonbal", 130, 97, 36, "Bold", DEEP)
     + t.h.map((l, i) => text(l, 66, 316 + i * 100, 90, "ExtraBold", DEEP)).join("")

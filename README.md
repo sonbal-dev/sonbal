@@ -1,10 +1,10 @@
-<p align="center"><img src="docs/images/readme/hero-ko.png" alt="Sonbal 손발. AI에게 손발을 달아 주세요. 내 키, 내 로그인, 내 네트워크로 조회하고, 읽고, 조작하고, 주문까지." width="100%"></p>
+<p align="center"><img src="docs/images/readme/hero-ko.svg" alt="Sonbal 손발. AI에게 손발을 달아 주세요. 내 키, 내 로그인, 내 네트워크로 조회하고, 읽고, 조작하고, 주문까지." width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=F23B1D" alt="최신 릴리스"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-111214?style=flat-square" alt="라이선스 Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/MCP-server-111214?style=flat-square" alt="MCP 서버">
-  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-111214?style=flat-square" alt="Windows, macOS, Linux">
+  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=FF5A2E" alt="최신 릴리스"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1D2340?style=flat-square" alt="라이선스 Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/MCP-server-1D2340?style=flat-square" alt="MCP 서버">
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1D2340?style=flat-square" alt="Windows, macOS, Linux">
 </p>
 
 <p align="center"><a href="#설치">설치</a> · <a href="#이런-걸-시켜-보세요">써 보기</a> · <a href="docs/ko/WEB-BROWSER.md">웹과 브라우저</a> · <a href="docs/ko/HUB.md">휴대폰에서 쓰기</a> · <a href="README.en.md">English</a></p>
@@ -13,7 +13,7 @@ AI는 똑똑하지만 손발이 없습니다. 내 증권 계좌를 못 보고, �
 
 **Sonbal은 내 PC에서 돌면서 AI의 손발이 됩니다.** Claude, Codex, claude.ai가 내 키와 내 로그인, 내 네트워크로 일하게 해 줍니다. 키는 내 기기에 남고, 돈이 나가는 일은 나에게 먼저 묻습니다.
 
-<p align="center"><img src="docs/images/readme/demo-ko.png" alt="지금 김치 프리미엄 얼마야? 업비트 64,143,000원, 바이낸스 선물 47,527 USDT, 환율 1,336.68원을 동시에 조회해 +0.97%라고 답하는 예시" width="100%"></p>
+<p align="center"><img src="docs/images/readme/demo-ko.svg" alt="지금 김치 프리미엄 얼마야? 업비트 64,143,000원, 바이낸스 선물 47,527 USDT, 환율 1,336.68원을 동시에 조회해 +0.97%라고 답하는 예시" width="100%"></p>
 
 <table align="center">
   <tr>
@@ -59,7 +59,7 @@ macOS는 아직 실제 기기에서 확인하지 않았습니다. 채팅만 쓰�
 
 ## 어떻게 움직이나
 
-<p align="center"><img src="docs/images/readme/how-ko.png" alt="내가 쓰는 AI가 내 PC에서 도는 Sonbal을 거쳐 세상에 닿는 구조. Sonbal 안에는 금고, 승인, 기록이 있다." width="100%"></p>
+<p align="center"><img src="docs/images/readme/how-ko.svg" alt="내가 쓰는 AI가 내 PC에서 도는 Sonbal을 거쳐 세상에 닿는 구조. Sonbal 안에는 금고, 승인, 기록이 있다." width="100%"></p>
 
 - **키는 AI에게 가지 않습니다.** 내 기기의 암호화된 금고에 있고, 답과 로그에서 가려집니다.
 - **요청은 우리 집에서 나갑니다.** 클라우드 IP를 막는 거래소와 증권사도 됩니다.

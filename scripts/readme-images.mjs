@@ -1,46 +1,118 @@
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-// Draws the README pictures (docs/images/readme) with the installed Chrome: node scripts/readme-images.mjs
+// Draws the README pictures (docs/images/readme/*.svg): node scripts/readme-images.mjs
+// Text becomes outlines, so the pictures need no font where they are shown. It needs two packages that are not
+// dependencies of the project: npm i --no-save opentype.js pretendard   (Pretendard: SIL Open Font License 1.1).
+// FONT_MODULES names another folder that has them.
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { BODY, EYES, LIMBS, mark, ORANGE, NAVY, CREAM } from "../assets/brand/mark.mjs";
+
+const need = createRequire(process.env.FONT_MODULES ? join(process.env.FONT_MODULES, "x.js") : import.meta.url);
+const opentype = need("opentype.js");
+const fonts = join(dirname(need.resolve("pretendard/package.json")), "dist/public/static");
+const cache = {};
+const font = (w) => (cache[w] ??= (() => { const b = readFileSync(join(fonts, `Pretendard-${w}.otf`)); return opentype.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); })());
+const GAP = { ExtraBold: -0.035, Bold: -0.02, SemiBold: -0.015, Medium: -0.01 };
+const width = (s, size, w) => font(w).getAdvanceWidth(s, size, { letterSpacing: GAP[w] });
+/** One line of text as a path; `end`: x is its right edge. */
+const text = (s, x, y, size, w, fill, { end = false, cls } = {}) =>
+  `<path${cls ? ` class="${cls}"` : ""} fill="${fill}" d="${font(w).getPath(s, end ? x - width(s, size, w) : x, y, size, { letterSpacing: GAP[w] }).toPathData(1)}"/>`;
+
+const DIM = "#6A6C80", LINE = "#D9CFC0", CARD = "#FFFFFF", SUN = "#FFC23C", SKY = "#B9CCFF";
+const T = {
+  ko: {
+    h: ["AI에게", "손발을 달아 주세요"], s: ["내 키, 내 로그인, 내 네트워크로", "조회하고, 읽고, 조작하고, 주문까지."],
+    q: "지금 김치 프리미엄 얼마야?", cap: "Sonbal이 세 곳을 동시에 조회", rows: [["업비트", "KRW-BTC", "64,143,000원"], ["바이낸스 선물", "BTCUSDT", "47,527 USDT"], ["Yahoo", "USD/KRW", "1,336.68원"]],
+    a: "업비트가 해외보다 61만 원 비쌉니다.", note: "2026-12-23 10:22 KST에 실제로 조회한 값",
+    ai: "내가 쓰는 AI", ais: ["Claude", "Codex", "claude.ai", "휴대폰"], me: "내 PC에서 도는 Sonbal", mine: [["금고", "키는 암호화, AI는 못 봄"], ["승인", "돈이 나가면 나에게 물음"], ["기록", "모든 호출이 남음"]],
+    out: "세상", outs: ["거래소와 증권사", "경제와 공공데이터", "웹 페이지와 문서", "로그인된 내 Chrome"],
+  },
+  en: {
+    h: ["Give your AI", "hands and feet"], s: ["Your keys, your sign-ins, your network:", "it looks up, reads, clicks and trades."],
+    q: "What is the kimchi premium right now?", cap: "Sonbal asks three places at once", rows: [["Upbit", "KRW-BTC", "₩64,143,000"], ["Binance futures", "BTCUSDT", "47,527 USDT"], ["Yahoo", "USD/KRW", "₩1,336.68"]],
+    a: "Upbit is ₩610,000 above the world price.", note: "Values as fetched, 2026-12-23 10:22 KST",
+    ai: "The AI you use", ais: ["Claude", "Codex", "claude.ai", "Your phone"], me: "Sonbal on your PC", mine: [["Vault", "Keys the AI never sees"], ["Approval", "Asks before money moves"], ["Record", "Keeps every call"]],
+    out: "The world", outs: ["Exchanges and brokers", "Economic data", "Web pages and files", "Your signed-in Chrome"],
+  },
+};
+const svg = (w, h, bg, css, body) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><style>${css}@media(prefers-reduced-motion:reduce){*{animation:none!important}}</style><defs><clipPath id="c"><rect width="${w}" height="${h}" rx="28"/></clipPath></defs>`
+  + `<g clip-path="url(#c)"><rect width="${w}" height="${h}" fill="${bg}"/>${body}</g></svg>\n`;
+
+/** The figure at x, y. */
+const figure = (x, y, size, c, load) => `<g transform="translate(${x} ${y}) scale(${size / 64})">${mark(c, load)}</g>`;
+
+/** What it carries: the things Sonbal works with, stacked. Three storeys, each a group that sways a little later than the one below. */
+function stack() {
+  const r = (x, y, w, h, rx, fill, more = "") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}"${more}/>`;
+  const candle = (x, top, bottom, open, close, up) => `<path stroke="${NAVY}" stroke-width="4" stroke-linecap="round" d="M${x} ${top}V${bottom}"/>${r(x - 8, open, 16, close - open, 4, up ? ORANGE : NAVY)}`;
+  const browser = r(836, 214, 348, 178, 22, NAVY) + [858, 876, 894].map((x, k) => `<circle cx="${x}" cy="233" r="5.500" fill="${[ORANGE, SUN, SKY][k]}"/>`).join("") + r(918, 226, 246, 14, 7, "#39406A")
+    + r(848, 252, 324, 128, 12, "#FFFDF9") + r(866, 270, 112, 92, 10, SKY) + `<path fill="#8FA9F2" d="M866 344L898 306L922 332L940 316L978 352A10 10 0 0 1 968 362H876A10 10 0 0 1 866 352Z"/><circle cx="952" cy="292" r="9" fill="${SUN}"/>`
+    + r(998, 274, 150, 12, 6, NAVY) + r(998, 298, 118, 10, 5, "#D5D3DA") + r(998, 332, 96, 30, 15, ORANGE)
+    + `<path fill="${NAVY}" stroke="#FFFDF9" stroke-width="5" stroke-linejoin="round" paint-order="stroke" d="M1072 338L1072 376L1081 367.500L1088 382L1095.500 378.500L1088.500 364.500L1101 364Z"/>`;
+  const chart = r(850, 96, 176, 114, 18, SUN) + candle(882, 134, 190, 146, 178, false) + candle(912, 126, 182, 134, 166, true) + candle(942, 138, 188, 150, 176, false) + candle(972, 116, 172, 124, 158, true) + candle(1000, 108, 152, 114, 140, true);
+  const paper = `<g transform="rotate(5 1098 210)"><path fill="#FFFDF9" stroke="${NAVY}" stroke-width="5" stroke-linejoin="round" d="M1062 78H1120L1148 106V204A8 8 0 0 1 1140 212H1062A8 8 0 0 1 1054 204V86A8 8 0 0 1 1062 78Z"/><path fill="${SKY}" stroke="${NAVY}" stroke-width="5" stroke-linejoin="round" d="M1120 78V106H1148Z"/><path stroke="${NAVY}" stroke-width="6" stroke-linecap="round" d="M1072 124H1118M1072 144H1130M1072 164H1108"/><circle cx="1124" cy="186" r="11" fill="${ORANGE}"/></g>`;
+  const house = `<path fill="${ORANGE}" stroke="${ORANGE}" stroke-width="10" stroke-linejoin="round" d="M862 50L904 14L946 50Z"/>` + r(872, 46, 64, 46, 5, NAVY) + r(884, 58, 16, 16, 4, SUN) + r(908, 60, 17, 32, 4, CREAM);
+  const coins = [0, 1, 2].map((k) => r(964 + [0, 5, -3][k], 76 - k * 18, 60, 16, 8, k === 1 ? ORANGE : NAVY)).join("");
+  const key = `<g transform="translate(1106 47) rotate(-20)"><circle r="21" fill="none" stroke="${NAVY}" stroke-width="13"/><path fill="none" stroke="${NAVY}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" d="M24 0H84M66 2V18M84 2V14"/></g>`;
+  const top = `<circle cx="994" cy="6" r="30" fill="${SKY}"/>`;
+  return `<g class="s s1">${browser}<g class="s s2">${chart}${paper}<g class="s s3">${house}${coins}${key}${top}</g></g></g>`;
+}
+
+function hero(t) {
+  // The pile sways, each storey a little later than the one below; the helper keeps under it and blinks. Without motion it stands.
+  const css = `.s{transform-box:view-box;animation:s 2.6s ease-in-out infinite alternate}.s1{transform-origin:1010px 392px}.s2{transform-origin:1010px 214px;animation-delay:-2.35s}.s3{transform-origin:1000px 94px;animation-delay:-2.1s}.m{animation:m 2.6s ease-in-out infinite alternate}.e{transform-box:fill-box;transform-origin:center;animation:e 5.200s 1.500s infinite}`
+    + `@keyframes s{from{transform:rotate(-1.300deg)}to{transform:rotate(1.300deg)}}@keyframes m{from{transform:translateX(-1.200px)}to{transform:translateX(1.200px)}}@keyframes e{0%,95%,100%{transform:none}97.500%{transform:scaleY(.08)}}`;
+  const arms = { left: "M17 43.500C11 43 9.500 38 9.500 29.500", right: "M47 43.500C53 43 54.500 38 54.500 29.500" };
+  return svg(1280, 600, CREAM, css,
+    `<ellipse cx="1010" cy="553" rx="124" ry="11" fill="${NAVY}" opacity=".1"/>`
+    + stack()
+    + `<g transform="translate(870.600 279) scale(4.356)"><g class="m"><g fill="none" stroke="${ORANGE}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="${LIMBS.legs}"/><path d="${arms.left}"/><path d="${arms.right}"/></g><path fill="${ORANGE}" d="${BODY}"/><path class="e" fill="${NAVY}" d="${EYES}"/></g></g>`
+    + figure(66, 58, 52, ORANGE, NAVY)
+    + text("Sonbal", 130, 97, 36, "Bold", NAVY)
+    + t.h.map((l, i) => text(l, 66, 316 + i * 100, 90, "ExtraBold", NAVY)).join("")
+    + t.s.map((l, i) => text(l, 71, 490 + i * 42, 28, "Medium", "#4A4E69")).join(""));
+}
+
+function demo(t) {
+  // One loop of 10 s: the question, three calls at once, the answer; then it rests. Without motion the last picture stands.
+  const at = (name, from, to, move) => `@keyframes ${name}{0%,${from}%{opacity:0;transform:${move}}${to}%,95%{opacity:1;transform:none}100%{opacity:0}}`;
+  const css = `.q,.v,.z{animation:10s cubic-bezier(.2,.8,.3,1) infinite}.q{animation-name:q}.z{animation-name:z}`
+    + at("q", 1, 5, "translateY(14px)") + at("z", 38, 43, "translateY(16px)")
+    + [0, 1, 2].map((i) => `.v${i}{animation-name:v${i}}.p${i}{animation:p${i} 10s linear infinite}${at(`v${i}`, [26, 31, 22][i], [29, 34, 25][i], "none")}@keyframes p${i}{0%,8%{transform:none;opacity:0}10%{opacity:1}${[26, 31, 22][i]}%{transform:translateX(200px);opacity:1}${[27, 32, 23][i]}%,100%{transform:translateX(212px);opacity:0}}`).join("");
+  const qw = width(t.q, 28, "SemiBold") + 60, y0 = 224, step = 82;
+  const rows = t.rows.map(([n, s, v], i) => {
+    const y = y0 + i * step;
+    return `<g><rect x="60" y="${y}" width="560" height="66" rx="16" fill="${CARD}"/>${text(n, 84, y + 42, 25, "SemiBold", NAVY)}${text(s, 84 + width(n, 25, "SemiBold") + 12, y + 41, 18, "Medium", DIM)}</g>`
+      + `<g class="p${i}" opacity="0">${figure(352, y + 11, 44, ORANGE, NAVY)}</g>${text(v, 598, y + 42, 25, "SemiBold", NAVY, { end: true, cls: `v v${i}` })}`;
+  }).join("");
+  return svg(1280, 540, CREAM, css,
+    `<g class="q"><path fill="${NAVY}" d="M${1220 - qw + 26} 48H1194a26 26 0 0 1 26 26v36a6 6 0 0 1-6 6H${1220 - qw + 26}a26 26 0 0 1-26-26V74a26 26 0 0 1 26-26Z"/>${text(t.q, 1220 - qw + 30, 92, 28, "SemiBold", "#fff")}</g>`
+    + `${text(t.cap, 186, 200, 21, "Medium", DIM)}<g class="hop">${figure(64, 109, 116, ORANGE, SUN)}</g>${rows}`
+    + `<g class="z">${text("+0.97%", 684, 352, 136, "ExtraBold", ORANGE)}${text(t.a, 692, 410, 28, "SemiBold", NAVY)}${text("64,143,000 ÷ (47,527 × 1,336.68) − 1", 692, 448, 20, "Medium", DIM)}</g>`
+    + text(t.note, 60, 500, 18, "Medium", DIM));
+}
+
+function how(t) {
+  const css = `.f{stroke-dasharray:3 189;animation:f 3.2s linear infinite}@keyframes f{from{stroke-dashoffset:192}to{stroke-dashoffset:0}}`;
+  const top = 108, h = 66, step = 82, mid = top + (3 * step + h) / 2, end = top + 3 * step + h;
+  const list = (items, x, w) => items.map((s, i) => `<rect x="${x}" y="${top + i * step}" width="${w}" height="${h}" rx="16" fill="${CARD}"/>${text(s, x + 24, top + i * step + 42, 23, "SemiBold", NAVY)}`).join("");
+  // Each line runs from its card into the middle card (or out of it), with a drop of light moving along.
+  const wires = (x0, x1, out) => [0, 1, 2, 3].map((i) => {
+    const y = top + i * step + h / 2, m = mid + (i - 1.5) * 26, c = (x0 + x1) / 2, d = out ? `M${x0} ${m}C${c} ${m} ${c} ${y} ${x1} ${y}` : `M${x0} ${y}C${c} ${y} ${c} ${m} ${x1} ${m}`;
+    return `<path d="${d}" stroke="${LINE}" stroke-width="2.5"/><path class="f" pathLength="96" style="animation-delay:-${[0, 1.7, 0.8, 2.5][i]}s" d="${d}" stroke="${ORANGE}" stroke-width="7"/>`;
+  }).join("");
+  const x = 416, w = 448, label = Math.max(...t.mine.map(([a]) => width(a, 23, "Bold")));
+  const mine = t.mine.map(([a, b], i) => { const y = top + 92 + i * 68; return `<path d="M${x + 32} ${y}H${x + w - 32}" stroke="#fff" stroke-opacity=".16" stroke-width="1.5"/>${text(a, x + 32, y + 43, 23, "Bold", SUN)}${text(b, x + 32 + label + 24, y + 43, 21, "Medium", "#fff")}`; }).join("");
+  return svg(1280, 472, CREAM, css,
+    text(t.ai, 60, 78, 23, "SemiBold", DIM) + text(t.out, 940, 78, 23, "SemiBold", DIM)
+    + `<g fill="none" stroke-linecap="round">${wires(296, x, false)}${wires(x + w, 940, true)}</g>`
+    + list(t.ais, 60, 236) + list(t.outs, 940, 280)
+    + `<rect x="${x}" y="${top}" width="${w}" height="${end - top}" rx="24" fill="${NAVY}"/>`
+    + figure(x + w - 128, top - 84, 90, ORANGE, SUN)
+    + text(t.me, x + 32, top + 56, 27, "Bold", "#fff") + mine);
+}
+
 const OUT = new URL("../docs/images/readme/", import.meta.url);
-const RED="#F23B1D", INK="#111214", PAPER="#FFFFFF";
-// The mark: a hand and a foot from capsules and circles.
-const hand=(x,y,s,c)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="${c}">
-<rect x="34" y="34" width="26" height="96" rx="13" transform="rotate(-9 47 100)"/><rect x="66" y="10" width="26" height="116" rx="13" transform="rotate(-2 79 100)"/><rect x="98" y="12" width="26" height="114" rx="13" transform="rotate(5 111 100)"/><rect x="128" y="36" width="24" height="92" rx="12" transform="rotate(13 140 100)"/>
-<rect x="33" y="72" width="28" height="112" rx="14" transform="rotate(-40 47 170)"/><path d="M36 122 Q36 104 54 104 H130 Q150 104 149 124 L146 168 Q142 214 94 214 Q58 214 45 178 Z"/></g>`;
-const foot=(x,y,s,c)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="${c}">
-<ellipse cx="38" cy="26" rx="21" ry="26"/><circle cx="76" cy="18" r="14.5"/><circle cx="105" cy="27" r="12.5"/><circle cx="128" cy="43" r="11"/><circle cx="145" cy="63" r="9.5"/>
-<path d="M20 86 Q24 58 62 54 Q112 52 128 90 Q136 116 116 138 Q104 152 106 172 Q108 214 70 214 Q36 214 36 176 Q38 150 26 126 Q18 108 20 86 Z"/></g>`;
-const css=`*{margin:0;box-sizing:border-box}body{font-family:"Noto Sans KR";-webkit-font-smoothing:antialiased;letter-spacing:-.02em;word-break:keep-all}`;
-const T={
-ko:{h:["AI에게","손발을 달아 주세요."],s:"내 키, 내 로그인, 내 네트워크로<br>조회하고, 읽고, 조작하고, 주문까지.",name:"Sonbal",sub:"손발",
- q:"지금 김치 프리미엄 얼마야?",cap:"동시에 조회",rows:[["업비트","KRW-BTC","64,143,000원"],["바이낸스 선물","BTCUSDT","47,527 USDT"],["Yahoo","USD/KRW","1,336.68원"]],
- big:"+0.97%",a:"업비트가 해외보다 61만 원 비쌉니다.",f:"64,143,000 ÷ (47,527 × 1,336.68) − 1",note:"2026-12-23 10:22 KST에 실제로 조회한 값",
- w1:"내가 쓰는 AI",w1i:["Claude","Codex","claude.ai · 휴대폰"],w2:"내 PC에서 도는 Sonbal",w2i:[["금고","키는 암호화. AI는 못 봄"],["승인","돈이 나가면 나에게 물음"],["기록","모든 호출이 남음"]],w3:"세상",w3i:["거래소 · 증권사","경제 · 공공데이터","웹 페이지 · PDF · 한글 문서","내 Chrome의 로그인된 탭"]},
-en:{h:["Give your AI","hands and feet."],s:"Your keys, your sign-ins, your network:<br>it looks up, reads, clicks and trades.",name:"Sonbal",sub:"손발",
- q:"What is the kimchi premium right now?",cap:"Asked at once",rows:[["Upbit","KRW-BTC","₩64,143,000"],["Binance futures","BTCUSDT","47,527 USDT"],["Yahoo","USD/KRW","₩1,336.68"]],
- big:"+0.97%",a:"Upbit is about ₩610,000 above the world price.",f:"64,143,000 ÷ (47,527 × 1,336.68) − 1",note:"Values as fetched, 2026-12-23 10:22 KST",
- w1:"The AI you use",w1i:["Claude","Codex","claude.ai · phone"],w2:"Sonbal on your PC",w2i:[["Vault","Keys encrypted, unseen by the AI"],["Approval","Asks you before money moves"],["Record","Every call is kept"]],w3:"The world",w3i:["Exchanges · brokers","Economic · public data","Web pages · PDF · HWP","Signed-in tabs in your Chrome"]}};
-const hero=t=>`<style>${css}body{width:1280px;height:560px;background:${RED};color:#fff;position:relative;overflow:hidden}
-.n{position:absolute;left:72px;top:60px;font-weight:700;font-size:30px;display:flex;gap:14px;align-items:baseline}.n i{font-style:normal;font-weight:500;opacity:.85;font-size:26px}
-h1{position:absolute;left:68px;top:150px;font-weight:900;font-size:${t===T.ko?84:82}px;line-height:1.16;letter-spacing:-.045em}p{position:absolute;left:72px;top:402px;font-size:30px;line-height:1.5;font-weight:500}</style>
-<svg style="position:absolute;inset:0" width="1280" height="560">${hand(806,92,1.5,PAPER)}${foot(1064,182,1.24,PAPER)}</svg>
-<div class="n">${t.name}<i>${t.sub}</i></div><h1>${t.h.join("<br>")}</h1><p>${t.s}</p>`;
-const demo=t=>`<style>${css}body{width:1280px;background:transparent}.c{background:${INK};color:#fff;border-radius:28px;padding:52px 60px 40px}
-.q{margin-left:auto;width:fit-content;background:#2A2C31;border-radius:26px 26px 6px 26px;padding:18px 30px;font-size:30px;font-weight:500}
-.g{display:grid;grid-template-columns:1fr 1fr;gap:64px;margin-top:40px;align-items:center}.k{font-size:23px;color:#9DA1A9;margin-bottom:14px}
-.r{display:grid;grid-template-columns:1fr auto;padding:17px 0;border-top:2px solid #2A2C31;font-size:28px;align-items:baseline}.r b{font-weight:600}.r small{font-size:21px;color:#9DA1A9;margin-left:12px}.r span{font-variant-numeric:tabular-nums;font-weight:500}
-.b{font-weight:900;font-size:132px;letter-spacing:-.05em;line-height:1;color:#FF5A3C}.a{font-size:30px;font-weight:600;margin-top:20px;line-height:1.4}.f{font-size:22px;color:#9DA1A9;margin-top:12px;font-variant-numeric:tabular-nums;letter-spacing:0}
-.t{margin-top:34px;font-size:21px;color:#9DA1A9}</style><div class="c"><div class="q">${t.q}</div><div class="g"><div><div class="k">${t.cap}</div>${t.rows.map(r=>`<div class="r"><div><b>${r[0]}</b><small>${r[1]}</small></div><span>${r[2]}</span></div>`).join("")}</div>
-<div><div class="b">${t.big}</div><div class="a">${t.a}</div><div class="f">${t.f}</div></div></div><div class="t">${t.note}</div></div>`;
-const how=t=>`<style>${css}body{width:1280px;background:transparent}.c{background:${INK};color:#fff;border-radius:28px;padding:48px 48px;display:grid;grid-template-columns:270px 60px 1fr 60px 330px;align-items:center}
-h3{font-size:25px;font-weight:700;margin-bottom:18px}.i{font-size:24px;font-weight:500;padding:15px 0;border-top:2px solid #2A2C31;line-height:1.35}
-.m{background:${RED};border-radius:22px;padding:32px 32px 26px}.m h3{font-size:29px;font-weight:900;margin-bottom:20px}.m div{padding:13px 0;font-size:23px;border-top:2px solid #ffffff55;display:grid;grid-template-columns:${t===T.ko?74:112}px 1fr;line-height:1.4}.m b{font-weight:900}
-svg{justify-self:center}</style><div class="c"><div><h3>${t.w1}</h3>${t.w1i.map(x=>`<div class="i">${x}</div>`).join("")}</div>
-<svg width="40" height="28"><path d="M2 14h34M26 4l10 10-10 10" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-<div class="m"><h3>${t.w2}</h3>${t.w2i.map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join("")}</div>
-<svg width="40" height="28"><path d="M2 14h34M26 4l10 10-10 10" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-<div><h3>${t.w3}</h3>${t.w3i.map(x=>`<div class="i">${x}</div>`).join("")}</div></div>`;
-const b=await chromium.launch({channel:"chrome"});const p=await b.newPage({viewport:{width:1280,height:560},deviceScaleFactor:2});
-for(const l of ["ko","en"])for(const [n,f] of [["hero",hero],["demo",demo],["how",how]]){await p.setContent(`<!doctype html><meta charset=utf8><body>${f(T[l])}`);await p.evaluate(()=>document.fonts.ready);
- const h=await p.evaluate(()=>Math.ceil((document.querySelector(".c")??document.body).getBoundingClientRect().height));await p.setViewportSize({width:1280,height:h});await p.screenshot({path:fileURLToPath(new URL(`${n}-${l}.png`, OUT)),omitBackground:true});await p.setViewportSize({width:1280,height:560});}
-await b.close();
+mkdirSync(OUT, { recursive: true });
+for (const l of ["ko", "en"]) for (const [n, f] of Object.entries({ hero, demo, how })) writeFileSync(new URL(`${n}-${l}.svg`, OUT), f(T[l]));

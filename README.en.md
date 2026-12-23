@@ -1,10 +1,10 @@
-<p align="center"><img src="docs/images/readme/hero-en.png" alt="Sonbal. Give your AI hands and feet. Your keys, your sign-ins, your network: it looks up, reads, clicks and trades." width="100%"></p>
+<p align="center"><img src="docs/images/readme/hero-en.svg" alt="Sonbal. Give your AI hands and feet. Your keys, your sign-ins, your network: it looks up, reads, clicks and trades." width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=F23B1D" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-111214?style=flat-square" alt="Apache-2.0 license"></a>
-  <img src="https://img.shields.io/badge/MCP-server-111214?style=flat-square" alt="MCP server">
-  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-111214?style=flat-square" alt="Windows, macOS, Linux">
+  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=FF5A2E" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1D2340?style=flat-square" alt="Apache-2.0 license"></a>
+  <img src="https://img.shields.io/badge/MCP-server-1D2340?style=flat-square" alt="MCP server">
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1D2340?style=flat-square" alt="Windows, macOS, Linux">
 </p>
 
 <p align="center"><a href="#install">Install</a> · <a href="#try-asking">Try asking</a> · <a href="docs/browser-control.md">Browser</a> · <a href="docs/remote.md">From your phone</a> · <a href="README.md">한국어</a></p>
@@ -13,7 +13,7 @@ Your AI is smart, but it has no hands. It cannot see your brokerage account or o
 
 **Sonbal (손발, "hands and feet") runs on your PC and does the reaching.** Claude, Codex and claude.ai work with your keys, your sign-ins and your network. The keys stay on your machine, and anything that spends money asks you first.
 
-<p align="center"><img src="docs/images/readme/demo-en.png" alt="An example: asked for the kimchi premium, it reads Upbit (64,143,000 won), Binance futures (47,527 USDT) and USD/KRW (1,336.68) at the same time and answers +0.97%" width="100%"></p>
+<p align="center"><img src="docs/images/readme/demo-en.svg" alt="An example: asked for the kimchi premium, it reads Upbit (64,143,000 won), Binance futures (47,527 USDT) and USD/KRW (1,336.68) at the same time and answers +0.97%" width="100%"></p>
 
 <table align="center">
   <tr>
@@ -59,7 +59,7 @@ No administrator rights needed. For the Claude desktop app alone, open `sonbal.m
 
 ## How it works
 
-<p align="center"><img src="docs/images/readme/how-en.png" alt="The AI you use reaches the world through Sonbal on your PC, which holds a vault, approvals and a record." width="100%"></p>
+<p align="center"><img src="docs/images/readme/how-en.svg" alt="The AI you use reaches the world through Sonbal on your PC, which holds a vault, approvals and a record." width="100%"></p>
 
 - **Keys never reach the AI.** They sit in an encrypted vault on your machine and are masked in answers and logs.
 - **Requests leave from your home.** Exchanges and brokers that block cloud addresses work.

@@ -3,7 +3,7 @@
 // Everything that shows it (icons, the pages, the README pictures) takes it from here.
 // Flat colours only: it must hold without a gradient.
 // A mint ground and one deep teal for everything around the helper, so the coral helper is what one sees first.
-export const CORAL = "#FF5A3C", DEEP = "#0A4A52", MIST = "#CDF3EC";
+export const CORAL = "#FF5A3C", DEEP = "#0A4A52", MIST = "#CDF3EC", EYE = "#262626";
 
 const box = (x, y, w, h, r) => `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
 const BODY = box(12.5, 28.5, 39, 25.5, 12.5);
@@ -12,7 +12,7 @@ const LIMBS = "M17 43.500C11 43 9.500 38 9.500 29.500M47 43.500C53 43 54.500 38 
 
 /** The helper alone, its hands up under whatever it carries. `eyes`: a class for the eyes, so a picture can make them blink. */
 export const helper = (eyes) =>
-  `<path fill="none" stroke="${CORAL}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="${LIMBS}"/><path fill="${CORAL}" d="${BODY}"/><path${eyes ? ` class="${eyes}"` : ""} fill="${DEEP}" d="${EYES}"/>`;
+  `<path fill="none" stroke="${CORAL}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="${LIMBS}"/><path fill="${CORAL}" d="${BODY}"/><path${eyes ? ` class="${eyes}"` : ""} fill="${EYE}" d="${EYES}"/>`;
 
 /** The whole mark: the helper and the window it carries. */
 export const mark = () =>

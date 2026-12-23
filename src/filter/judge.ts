@@ -30,6 +30,9 @@ export interface ModelChoice { id: string; name: string; usd_per_million: number
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** The filter's own calls are not the token's: a personal token's deny list does not hold for them. */
+const own = (s: SessionInfo): SessionInfo => { const { denies: _denies, ...rest } = s; return rest; };
+
 export class Judge {
   private readonly rests = new Map<string, { until: number; fails: number; why: string }>();
   private prices: { at: number; free: ReadonlySet<string>; list: ModelChoice[] } | undefined;
@@ -81,7 +84,7 @@ export class Judge {
       this.pricing ??= (async () => {
         const env = await this.core.pipeline.call(
           { connector: OPENROUTER, method: "GET", path: "/api/v1/models", params: { output_modalities: "decisions", limit: 1000 } },
-          { tool: "filter", session, mode: "get", signal: AbortSignal.timeout(PRICE_TIMEOUT_MS) },
+          { tool: "filter", session: own(session), mode: "get", signal: AbortSignal.timeout(PRICE_TIMEOUT_MS) },
         );
         this.priceTried = now;
         const rows = env.ok && isObj(env.data) && Array.isArray(env.data.data) ? env.data.data : undefined;
@@ -125,7 +128,7 @@ export class Judge {
           connector: OPENROUTER, method: "POST", path: DECISIONS, headers: { "content-type": "application/json" },
           body: { model, state: q.state, questions: Object.fromEntries(left.map((k) => [k, { type: "noul", instructions: q.questions[k]! }])) },
         },
-        { tool: "filter", session: o.session, mode: "get", signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout },
+        { tool: "filter", session: own(o.session), mode: "get", signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout },
       );
       const data = env.ok && isObj(env.data) ? env.data : undefined;
       if (data === undefined || !isObj(data.answers)) {

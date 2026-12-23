@@ -539,6 +539,7 @@ export class Pipeline {
     for (const origin of origins) this.notAdminPage(id, origin);
     const effect = origins.map((origin) => this.core.effects.classify({ ...q, origin, connector: id }).effect).reduce(stricter);
     f.effect = effect;
+    this.denied(f, id, q.path, effect);
     if (f.o.mode === "get" && effect !== "read") {
       if (f.o.via !== undefined) {
         throw new SonbalError("bad_request", `${q.method} ${q.path} on ${id} is classified as ${effect}, but ${f.o.via} code asked for it in read mode (ctx.get, or a call from the read-only ${f.o.tool}); it was not sent.`, {
@@ -570,6 +571,16 @@ export class Pipeline {
     }
     const d = checkPolicy(this.core.config.get(), { connector: id, method: q.method, path: q.path, effect }, f.trade);
     if (!d.allowed) throw this.blocked(d);
+  }
+
+  /** A personal token's deny list: the request it blocks is not sent, and a trade it blocks never asks for approval. */
+  private denied(f: Flow, connector: string, path: string, effect: Effect): void {
+    const why = f.o.session.denies?.({ connector, path, effect });
+    if (why === undefined) return;
+    throw new Stop({
+      ok: false, cause: "token_scope", error: `${why}; nothing was sent`, blocked: { tool: f.o.tool, connector, path },
+      next_steps: ["The token's owner can change its rules on the admin page (Remote > personal tokens > edit)."],
+    });
   }
 
   /**
@@ -625,6 +636,7 @@ export class Pipeline {
         next_steps: [`This is a problem in the ${id} connector; send the ${effect} request directly so it is checked as ${effect}.`],
       });
     }
+    this.denied(f, id, path, effect);
     const d = checkPolicy(this.core.config.get(), { connector: id, method: prepared.method, path, effect: checked }, f.trade);
     if (!d.allowed) throw this.blocked(d);
     return prepared;

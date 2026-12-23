@@ -53,7 +53,7 @@ import { fillAfterStore } from "../core/key-expiry-fill.js";
 import { validExtraRedirect } from "../server/oauth/clients.js";
 import { disconnect as endConnections } from "../server/oauth/disconnect.js";
 import { editPersonalToken, issuePersonalToken } from "../server/oauth/personal.js";
-import { readScope, type TokenLimits } from "../server/oauth/scope.js";
+import { readDeny, readScope, type TokenLimits } from "../server/oauth/scope.js";
 import { NODE_PREFIX, type NodeRoutes } from "../server/node-routes.js";
 import type { JobHub } from "../server/jobs.js";
 import { PAIR_TTL_MS, type NodeStore } from "../server/nodes.js";
@@ -706,8 +706,8 @@ export function createAdmin(
     const parsed = parseJson(body);
     const keys = isPlain(parsed) ? Object.keys(parsed) : [];
     if (!isPlain(parsed) || typeof parsed.name !== "string" || (parsed.days !== undefined && typeof parsed.days !== "number")
-      || keys.some((k) => !["name", "days", "allow", "per_minute"].includes(k))) {
-      throw new HttpError(400, `The body must be {"name": "<app>", "days": <1-3650>, "allow": "<rules, one a line>", "per_minute": <n>} (all but name optional); nothing was issued.`);
+      || keys.some((k) => !["name", "days", "allow", "deny", "per_minute"].includes(k))) {
+      throw new HttpError(400, `The body must be {"name": "<app>", "days": <1-3650>, "allow": "<rules, one a line>" or "deny": "<rules>", "per_minute": <n>} (all but name optional); nothing was issued.`);
     }
     const limits = scopeFromBody(parsed, "issued");
     const store = srv.oauth?.store;
@@ -724,14 +724,23 @@ export function createAdmin(
 
   /**
    * The scope a token body asks for (design 2026-12-20-token-scope): undefined when it names none, null when `allow` is
-   * empty (the scope is removed: no limit), else the rules read against this hub. A bad rule is a 400 naming it.
+   * empty (the scope is removed: no limit), else the rules read against this hub. A bad rule is a 400 naming it. `deny`
+   * is the other kind of list (design 2026-12-23-token-deny); empty, it holds only the calls a minute.
    */
   function scopeFromBody(b: Record<string, unknown>, done: string): TokenLimits | null | undefined {
-    if (b.allow === undefined && b.per_minute === undefined) return undefined;
+    if (b.allow === undefined && b.deny === undefined && b.per_minute === undefined) return undefined;
+    if (b.allow !== undefined && b.deny !== undefined) throw new HttpError(400, `Give allow or deny, not both; nothing was ${done}.`);
+    if (b.deny !== undefined && typeof b.deny !== "string") throw new HttpError(400, `deny is the rules as text, one a line; nothing was ${done}.`);
     const allow = b.allow === undefined ? undefined : Array.isArray(b.allow) && b.allow.every((x) => typeof x === "string") ? b.allow.join("\n") : b.allow;
     if (allow !== undefined && typeof allow !== "string") throw new HttpError(400, `allow is the rules as text, one a line; nothing was ${done}.`);
     const per = b.per_minute === null || b.per_minute === "" ? undefined : b.per_minute;
     if (per !== undefined && typeof per !== "number") throw new HttpError(400, `per_minute is a number of calls, or empty for no limit; nothing was ${done}.`);
+    if (b.deny !== undefined) {
+      if (b.deny.trim() === "" && per === undefined) return null;
+      const r = readDeny(b.deny, per, toolset.scopeKnown());
+      if (!r.ok) throw new HttpError(400, `${r.message} Nothing was ${done}.`);
+      return r.limits;
+    }
     if (allow === undefined || allow.trim() === "") {
       if (per !== undefined) throw new HttpError(400, `Calls a minute go with a scope: give the allowed tools too; nothing was ${done}.`);
       return null;
@@ -746,8 +755,8 @@ export function createAdmin(
     const p = parseJson(body);
     const keys = isPlain(p) ? Object.keys(p) : [];
     if (!isPlain(p) || typeof p.grant !== "string" || (p.name !== undefined && typeof p.name !== "string") || (p.days !== undefined && typeof p.days !== "number")
-      || keys.some((k) => !["grant", "name", "days", "allow", "per_minute"].includes(k))) {
-      throw new HttpError(400, `The body must be {"grant": "<id>", "name": "<app>", "days": <1-3650>, "allow": "<rules>" ("" removes the scope), "per_minute": <n> or null}; nothing was changed.`);
+      || keys.some((k) => !["grant", "name", "days", "allow", "deny", "per_minute"].includes(k))) {
+      throw new HttpError(400, `The body must be {"grant": "<id>", "name": "<app>", "days": <1-3650>, "allow": "<rules>" ("" removes the scope) or "deny": "<rules>", "per_minute": <n> or null}; nothing was changed.`);
     }
     const limits = scopeFromBody(p, "changed");
     const store = srv.oauth?.store;

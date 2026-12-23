@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.17 (2026-12-23)
+
+- **A personal token can now be blocked from a few things and keep the rest.** On the Remote page choose "Everything except what I list": orders and transfers (`trades`), everything that changes something (`writes`), a whole connector, one API path, or tools by name (`browser*`). The rules are checked again on the request that goes out, so `send`, `batch`, `use` or a tool that combines several sources does not get around them, and a blocked trade never asks for approval. `sonbal server tokens --new <name> --deny "trades; browser*"` does the same on the hub.
+- Remote page: a token's form asks what it may use (everything, only a list, everything but a list). A chosen list left empty is no longer sent, and calls a minute can hold without a list.
+- The README is new, in Korean and English.
+
 ## 0.1.16 (2026-12-23)
 
 - **One PC is enough to use Sonbal from your phone, with your everyday Chrome.** `sonbal remote on <https address>` lets apps outside reach this PC (no Docker, no server); `sonbal remote off` ends it, `sonbal remote status` shows it. Remote access used to be a mode of its own that switched off the browser extension, visible windows, site sign-ins and the browser settings; it is now an addition, and everything a PC has stays.

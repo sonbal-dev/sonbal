@@ -116,6 +116,7 @@ function asClient(v: unknown): StoredClient | undefined {
 }
 
 const isLimits = (v: unknown): v is TokenLimits => isObj(v) && Array.isArray(v.allow) && v.allow.every(isStr)
+  && (v.deny === undefined || (Array.isArray(v.deny) && v.deny.every(isStr)))
   && (v.per_minute === undefined || (isNum(v.per_minute) && Number.isInteger(v.per_minute) && v.per_minute > 0));
 
 function asGrant(v: unknown): StoredGrant | undefined {
@@ -139,7 +140,7 @@ function publicGrant(g: StoredGrant): Grant {
     created: g.created,
     last_used: g.last_used,
     ...(g.personal ? { personal: true as const, expires: g.access.expires } : {}),
-    ...(g.limits ? { limits: { allow: [...g.limits.allow], ...(g.limits.per_minute !== undefined ? { per_minute: g.limits.per_minute } : {}) } } : {}),
+    ...(g.limits ? { limits: { allow: [...g.limits.allow], ...(g.limits.deny ? { deny: [...g.limits.deny] } : {}), ...(g.limits.per_minute !== undefined ? { per_minute: g.limits.per_minute } : {}) } } : {}),
   };
 }
 

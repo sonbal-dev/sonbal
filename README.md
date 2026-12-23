@@ -1,66 +1,100 @@
-# Sonbal (손발)
+<p align="center"><img src="docs/images/readme/hero-ko.png" alt="Sonbal 손발. AI에게 손발을 달아 주세요. 내 키, 내 로그인, 내 네트워크로 조회하고, 읽고, 조작하고, 주문까지." width="100%"></p>
 
-Sonbal은 AI가 **사용자 자신의** API 키, 로그인, 네트워크로 데이터를 끝까지 가져오고 일을 끝까지 하게 해 주는 도구입니다.
-사용자의 PC나 홈서버에서 MCP 서버로 실행되며 Claude Desktop, Claude Code, Codex, claude.ai에서 씁니다.
+<p align="center">
+  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=F23B1D" alt="최신 릴리스"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-111214?style=flat-square" alt="라이선스 Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/MCP-server-111214?style=flat-square" alt="MCP 서버">
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-111214?style=flat-square" alt="Windows, macOS, Linux">
+</p>
 
-[English](README.en.md)
+<p align="center"><a href="#설치">설치</a> · <a href="#이런-걸-시켜-보세요">써 보기</a> · <a href="docs/ko/WEB-BROWSER.md">웹과 브라우저</a> · <a href="docs/ko/HUB.md">휴대폰에서 쓰기</a> · <a href="README.en.md">English</a></p>
 
-- **내 키로 API 조회.** 기본 커넥터 약 50개: 거래소·증권사(바이낸스, 업비트, 빗썸, OKX, Bybit, Gate, 한국투자증권, 키움,
-  DB증권, NH투자증권), 시세·거시 지표(FRED, ECB, BLS, BEA, IMF, OECD, 세계은행, Yahoo, Tiingo 등), 국내 공공데이터(KOSIS,
-  한국은행 ECOS, OpenDART, 공공데이터포털, 서울 열린데이터광장, KB부동산, 한국부동산원 R-ONE, 국가법령정보 등). 키는 이 기기의
-  암호화된 금고에만 있고 AI는 키 값을 보지 못하며, 답에서도 가려집니다.
-- **내 네트워크.** 요청이 내 기기에서 나가므로 클라우드 IP를 막는 거래소·증권사 API도 됩니다.
-- **웹 페이지와 문서.** `read_url`이 HTML, PDF, HWP/HWPX, DOCX, XLSX를 Markdown으로 읽습니다. JavaScript·봇 확인·로그인이
-  필요한 페이지는 Sonbal 확장을 통해 평소 쓰는 브라우저에서 렌더합니다.
-- **브라우저 조작.** 평소 쓰는 Chrome·Edge의 탭을 조작하고, 저장된 로그인으로 비밀번호를 보이지 않고 로그인하며, 결제
-  iframe을 포함한 양식을 채웁니다. 안에서 쓰는 agent-browser와 playwright-core는 처음 쓸 때 Sonbal이 정해진 버전을 스스로
-  내려받으므로 따로 설치하지 않습니다.
-- **승인을 거치는 거래.** 실제 돈이 오가는 주문·취소·이체는 대화나 관리 화면에서 사용자가 승인해야 나갑니다. 테스트넷과
-  모의투자는 승인 없이 나갑니다.
-- **실시간.** 위 거래소·증권사의 실시간 시세와 내 체결을 WebSocket으로 받습니다.
-- **직접 추가.** 작은 YAML 파일(`connector_add`)이나 코드 플러그인으로 API를 더하고, 다른 MCP 서버를 Sonbal 뒤에 붙입니다.
-  모든 호출은 조회할 수 있는 감사 기록에 남습니다.
+AI는 똑똑하지만 손발이 없습니다. 내 증권 계좌를 못 보고, 로그인한 페이지를 못 열고, 거래소는 클라우드에서 온 요청을 막습니다.
+
+**Sonbal은 내 PC에서 돌면서 AI의 손발이 됩니다.** Claude, Codex, claude.ai가 내 키와 내 로그인, 내 네트워크로 일하게 해 줍니다. 키는 내 기기에 남고, 돈이 나가는 일은 나에게 먼저 묻습니다.
+
+<p align="center"><img src="docs/images/readme/demo-ko.png" alt="지금 김치 프리미엄 얼마야? 업비트 64,143,000원, 바이낸스 선물 47,527 USDT, 환율 1,336.68원을 동시에 조회해 +0.97%라고 답하는 예시" width="100%"></p>
+
+<table align="center">
+  <tr>
+    <td align="center" width="25%"><h3>62</h3>연결할 수 있는 서비스</td>
+    <td align="center" width="25%"><h3>4,850</h3>AI가 찾아 쓰는 API 주소</td>
+    <td align="center" width="25%"><h3>10곳</h3>거래소·증권사 잔고와 주문</td>
+    <td align="center" width="25%"><h3>0원</h3>오픈소스, 가입 없음</td>
+  </tr>
+</table>
 
 ## 설치
 
-명령을 실행할 수 있는 AI(Claude Code, Claude 앱의 Code 탭, Codex)에게 이렇게 말합니다.
+Claude Code나 Codex에 이 한 줄을 붙여 넣으면 AI가 설치합니다.
 
-> https://github.com/sonbal-dev/sonbal/blob/main/llms-install.md 를 따라 Sonbal을 설치하고 단계마다 결과를 알려 줘.
+```text
+https://github.com/sonbal-dev/sonbal/blob/main/llms-install.md 를 따라 Sonbal을 설치하고 단계마다 결과를 알려 줘.
+```
 
-자세한 설치 안내, 채팅만 쓰는 경우(`sonbal.mcpb`), 키 등록, 확인·업데이트·제거는 [INSTALL.md](docs/ko/INSTALL.md)에 있습니다.
-키는 대화에 붙여 넣지 말고, AI에게 "FRED 키 등록 페이지 열어 줘"처럼 말해 열리는 페이지에 직접 입력합니다.
+직접 설치하려면:
 
-처음 써 보는 분을 위한 시험 안내와 결과 양식: [TRY.md](docs/ko/TRY.md).
+```powershell
+# Windows
+irm https://github.com/sonbal-dev/sonbal/releases/latest/download/install.ps1 | iex
+```
+
+```sh
+# macOS, Linux
+curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install.sh | sh
+```
+
+macOS는 아직 실제 기기에서 확인하지 않았습니다. 채팅만 쓰거나 키를 등록하는 방법은 [설치 안내](docs/ko/INSTALL.md)에 있습니다.
+
+## 이런 걸 시켜 보세요
+
+| 이렇게 말하면 | Sonbal이 하는 일 |
+|---|---|
+| "내 계좌 전부 합쳐서 자산 비중 보여 줘" | 등록한 증권사와 거래소의 잔고를 한 번에 조회합니다 |
+| "이 아파트 최근 실거래가랑 지금 호가 비교해 줘" | 국토교통부 실거래가, KB부동산, 네이버 부동산을 함께 봅니다 |
+| "이 공고문 한글 파일 읽고 마감일 정리해 줘" | HWP, HWPX, PDF, DOCX, XLSX를 글로 바꿔 읽습니다 |
+| "로그인해서 지난달 이용 내역 내려받아 줘" | 평소 쓰는 Chrome의 탭에서 로그인하고 내려받습니다. AI는 비밀번호를 보지 못합니다 |
+| "비트코인 6천만 원에 10만 원어치 사 줘" | 지정가 주문을 만들고, **내가 승인해야** 나갑니다 |
+| "이 API도 연결해 줘" | 문서를 읽고 작은 YAML 파일로 새 연결을 만듭니다 |
+
+## 어떻게 움직이나
+
+<p align="center"><img src="docs/images/readme/how-ko.png" alt="내가 쓰는 AI가 내 PC에서 도는 Sonbal을 거쳐 세상에 닿는 구조. Sonbal 안에는 금고, 승인, 기록이 있다." width="100%"></p>
+
+- **키는 AI에게 가지 않습니다.** 내 기기의 암호화된 금고에 있고, 답과 로그에서 가려집니다.
+- **요청은 우리 집에서 나갑니다.** 클라우드 IP를 막는 거래소와 증권사도 됩니다.
+- **실제 돈은 내가 승인합니다.** 주문, 취소, 이체는 승인을 기다립니다. 테스트넷과 모의투자는 바로 나갑니다.
+- **전부 기록에 남습니다.** AI가 언제 무엇을 불렀는지 나중에 찾아볼 수 있습니다.
+- **휴대폰에서도 됩니다.** PC 한 대만 켜 두면 `sonbal remote on` 하나로 claude.ai와 휴대폰에서 같은 손발을 씁니다.
+
+## 연결되는 곳
+
+| 분야 | 연결 |
+|---|---|
+| **증권사** | 한국투자증권, 키움, NH투자증권, DB증권 |
+| **거래소** | 업비트, 빗썸, 바이낸스, Bybit, OKX, Gate, Hyperliquid, Deribit |
+| **한국 데이터** | 공공데이터포털, KOSIS, 한국은행 ECOS, OpenDART, KRX, 국가법령정보, 서울·경기 데이터 |
+| **부동산** | KB부동산, 네이버 부동산, 한국부동산원 R-ONE |
+| **세계 경제** | FRED, IMF, OECD, 세계은행, ECB, BLS, BEA, 미국 재무부, CFTC |
+| **시세** | Yahoo, Finnhub, Tiingo, Twelve Data, CoinGecko, CoinMarketCap |
+| **생활** | 카카오, 네이버 캘린더, TMAP, 항공권·호텔 검색, 날씨 |
+| **그 밖의 전부** | 웹 페이지, 내 Chrome, 다른 MCP 서버, 직접 추가하는 API |
+
+일부는 내 키나 로그인이 필요합니다. 전체 목록과 필요한 키는 [커넥터 문서](docs/connectors.md)에 있습니다.
+
+## 알아 둘 것
+
+- 거래 승인은 AI가 혼자 거래하는 것을 막습니다. 같은 PC에서 도는 다른 프로그램까지 막지는 못하니, 실제 돈은 승인 방식을 "매번 확인"으로 두고 화면을 직접 보세요.
+- 기본은 허용입니다. AI가 파일, 브라우저, 집 안 네트워크를 어디까지 쓸지는 `sonbal open allow`에서 고릅니다.
+- KB부동산, 네이버 부동산, Yahoo 등은 비공식 주소를 씁니다. 답에 그렇게 표시됩니다.
+- 허브로 보내는 키는 ECDH P-256과 ML-KEM-768을 함께 써서 봉인합니다. 자세한 구조는 [보안 설명](docs/remote.md)에 있습니다.
 
 ## 문서
 
-한국어 안내서:
+**한국어** · [설치](docs/ko/INSTALL.md) · [웹과 브라우저](docs/ko/WEB-BROWSER.md) · [휴대폰과 다른 기기](docs/ko/HUB.md) · [AI 지침 파일에 넣을 내용](docs/ko/AGENT-INSTRUCTIONS.md) · [처음 써 보기](docs/ko/TRY.md)
 
-- [웹 읽기와 브라우저 사용법](docs/ko/WEB-BROWSER.md): 확장 설치, 로그인, 허용 설정, 필터
-- [휴대폰과 다른 기기에서 쓰기](docs/ko/HUB.md): PC 한 대로, 또는 홈서버에 두고 휴대폰, claude.ai, 여러 PC에서 쓰기
-- [AI 지침 파일(CLAUDE.md, AGENTS.md)에 넣을 내용](docs/ko/AGENT-INSTRUCTIONS.md)
-
-자세한 설명서(영어):
-
-- [커넥터 목록과 키·로그인·주문·실시간](docs/connectors.md)
-- [웹 읽기와 브라우저 확장](docs/web-reading.md)
-- [브라우저 조작 도구](docs/browser-control.md)
-- [홈서버 허브, claude.ai·휴대폰에서 쓰기, PC 붙이기](docs/remote.md)
-- [다른 MCP 서버 연결](docs/mcp-servers.md)(로그인이 필요한 서버 포함), [코드 플러그인](docs/plugins.md)
-
-## 보안과 한계
-
-- 키는 내 기기(또는 내 허브)를 벗어나지 않고, 답과 로그에서 가려지며, 모든 호출이 감사 기록에 남습니다. 허브로 보내는
-  키(관리 화면이나 붙은 PC에서)는 ECDH P-256과 ML-KEM-768을 함께 쓰는 하이브리드 방식으로 봉인되어, 나중에 둘 중 하나가
-  깨져도 보호됩니다([docs/remote.md](docs/remote.md)).
-- 쓰기·거래·관리 작업의 기록은 호출이 끝나기 전에 디스크에 확정되고, 읽기 기록은 1초 안에 확정됩니다(`audit.fsync: always`로
-  두면 모든 기록을 기다립니다). 작업 폴더에서 30일 동안 손대지 않은 파일은 지워집니다(`files.workspace_keep_days`, 0이면 보관).
-- 기본은 허용이고 제한은 사용자가 고릅니다. 파일 열기와 저장, 네트워크 폴더(NAS), 브라우저, 내부망 주소, 쓰기 등을 관리 화면의
-  "허용" 탭(`sonbal open allow`)에서 고르고, 일부는 "잠금" 탭에서 잠글 수 있습니다.
-- 거래 승인은 AI가 스스로 거래하는 것을 막습니다. 같은 사용자 권한으로 도는 다른 프로그램이 승인 버튼을 누르는 것까지는
-  막지 못합니다. 실제 돈에는 승인 방식을 "매번 확인"으로 두고 승인 화면을 직접 보세요.
-- KB부동산, Yahoo 등 일부는 비공식 주소를 씁니다. 답에 그렇게 표시됩니다.
+**English** · [Connectors](docs/connectors.md) · [Web reading](docs/web-reading.md) · [Browser control](docs/browser-control.md) · [Remote access](docs/remote.md) · [MCP servers](docs/mcp-servers.md) · [Plugins](docs/plugins.md)
 
 ## 라이선스
 
-Apache-2.0. [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 보세요.
+[Apache-2.0](LICENSE). 함께 쓰는 소프트웨어는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.

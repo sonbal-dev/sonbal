@@ -362,9 +362,8 @@ with `sonbal server tokens`; issuing, editing and ending them stay on the hub. R
 tunnel's bot rules (section 5).
 
 **Scoped personal tokens.** A token you put in another service's settings (a web app's server, a scheduled job)
-should be able to do only what that service needs. Give it an **allowed scope** when you issue or edit it: one rule
-a line in the **Allowed scope** box, and optionally **Calls a minute**. Leave the box empty for an unrestricted token
-(every token issued before this works as it did).
+should be able to do only what that service needs. Under **What it may use**, choose **Only what I list** when you
+issue or edit it: one rule a line, and optionally **Calls a minute**. **Everything** is an unrestricted token.
 
 ```text
 datagokr_derivative_price
@@ -393,6 +392,27 @@ find
 - An edit applies to the token's next call. On the hub's CLI:
   `server tokens --new <name> --allow 'yahoo_chart; get binance /fapi/v1/klines' --per-minute 60`
   (`--allow-file <file>` takes one rule a line; `--edit <grant> --no-scope` removes the scope).
+
+**Blocking a few things instead.** For an app that should do nearly everything, choose **Everything except what I
+list**. The token then works like a connected app, writes and the browser included, except for the lines you give:
+
+```text
+trades
+connector binance
+get kis /uapi/domestic-stock/v1/trading/
+browser*
+read_url
+```
+
+- `trades`: orders, cancels and transfers. `writes`: everything that changes something, trades and driving the browser
+  included. `connector <id>`: all of a connector. `get <connector> <path prefix>`: every request to those paths. A
+  tool name, or its start with `*`.
+- The rules hold for the request that goes out, not only for the tool's name: `send`, `use`, `batch` or a tool that
+  combines several sources does not get around them, and a path is compared after decoding and tidying it. A blocked
+  trade never asks for your approval.
+- `connector_add`, `connector_import`, `connector_remove` and `config` are blocked along with any rule, since they
+  could undo it. A site can still be read as a web page unless you also block `browser*` and `read_url`.
+- On the hub's CLI: `server tokens --new <name> --deny 'trades; browser*'`.
 
 ### Calling /mcp from a server
 

@@ -1,90 +1,98 @@
-# Sonbal
+<p align="center"><img src="docs/images/readme/hero-en.png" alt="Sonbal. Give your AI hands and feet. Your keys, your sign-ins, your network: it looks up, reads, clicks and trades." width="100%"></p>
 
-Sonbal (손발, "hands and feet") lets your AI assistant fetch data and get work done with **your own** API keys,
-sign-ins and network, and see it through to the end. It runs on your PC (or a home server) as an MCP server for
-Claude Desktop, Claude Code, Codex and claude.ai.
+<p align="center">
+  <a href="https://github.com/sonbal-dev/sonbal/releases/latest"><img src="https://img.shields.io/github/v/release/sonbal-dev/sonbal?style=flat-square&label=release&color=F23B1D" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-111214?style=flat-square" alt="Apache-2.0 license"></a>
+  <img src="https://img.shields.io/badge/MCP-server-111214?style=flat-square" alt="MCP server">
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-111214?style=flat-square" alt="Windows, macOS, Linux">
+</p>
 
-[한국어](README.md)
+<p align="center"><a href="#install">Install</a> · <a href="#try-asking">Try asking</a> · <a href="docs/browser-control.md">Browser</a> · <a href="docs/remote.md">From your phone</a> · <a href="README.md">한국어</a></p>
 
-- **APIs with your keys.** About 50 built-in connectors: exchanges and brokers (Binance, Upbit, Bithumb, OKX, Bybit,
-  Gate, KIS, Kiwoom, DB, NH), market and macro data (FRED, ECB, BLS, BEA, IMF, OECD, World Bank, Yahoo, Tiingo, ...),
-  Korean public data (KOSIS, ECOS, OpenDART, data.go.kr, Seoul, KB부동산, R-ONE, laws, ...). Keys stay in a local
-  encrypted vault; the assistant never sees them, and answers have them masked.
-- **Your network.** Requests go out from your own machine, so region blocks on cloud IPs (exchange APIs, brokers)
-  do not apply.
-- **Web pages and documents.** `read_url` reads HTML, PDF, HWP/HWPX, DOCX and XLSX into Markdown, and renders pages
-  that need JavaScript, a bot check or a sign-in in the browser you already use, through the Sonbal extension.
-- **Browser control.** Tools that drive tabs in your own Chrome or Edge, sign in with your saved logins without
-  showing the passwords, and fill forms, including payment iframes.
-- **Trades with approval.** Orders, cancels and transfers on real-money hosts wait for your approval in the chat or
-  on the admin page; testnets and paper accounts do not.
-- **Realtime.** Live quotes and your own fills over WebSockets from the exchanges and brokers above.
-- **Your additions.** Add an API with a small YAML file (`connector_add`), a code plugin, or another MCP server behind
-  Sonbal. Everything is logged in an audit trail you can query.
+Your AI is smart, but it has no hands. It cannot see your brokerage account or open a page you are signed in to, and exchanges turn away requests from the cloud.
+
+**Sonbal (손발, "hands and feet") runs on your PC and does the reaching.** Claude, Codex and claude.ai work with your keys, your sign-ins and your network. The keys stay on your machine, and anything that spends money asks you first.
+
+<p align="center"><img src="docs/images/readme/demo-en.png" alt="An example: asked for the kimchi premium, it reads Upbit (64,143,000 won), Binance futures (47,527 USDT) and USD/KRW (1,336.68) at the same time and answers +0.97%" width="100%"></p>
+
+<table align="center">
+  <tr>
+    <td align="center" width="25%"><h3>62</h3>services to connect</td>
+    <td align="center" width="25%"><h3>4,850</h3>API endpoints it can look up</td>
+    <td align="center" width="25%"><h3>10</h3>exchanges and brokers: balances, orders</td>
+    <td align="center" width="25%"><h3>$0</h3>open source, no account</td>
+  </tr>
+</table>
 
 ## Install
 
-Ask an AI that can run commands (Claude Code, the Claude app's Code tab, Codex):
+Paste this into Claude Code or Codex, and the AI installs it:
 
-> Install Sonbal by following https://github.com/sonbal-dev/sonbal/blob/main/llms-install.md and report each step.
+```text
+Follow https://github.com/sonbal-dev/sonbal/blob/main/llms-install.md to install Sonbal.
+```
 
-It installs Node if needed (checked against the official checksums), installs Sonbal under `~/.sonbal`, registers it
-with Claude Desktop, Claude Code and Codex, starts it and makes a first keyless request. No administrator rights are
-needed. For chat-only apps, the release also has `sonbal.mcpb`: open it and click Install.
+Or do it yourself:
 
-Then add keys by asking the assistant, for example "open the FRED key page": a local page opens and you type the key
-there. Do not paste keys into the chat. `sonbal status` and `sonbal doctor` check the install, `sonbal uninstall`
-removes it (keys and settings in `~/.sonbal` stay unless you add `--purge`). `sonbal issues` lists the last 7 days'
-failures by who has to act (Sonbal, usage, setup, provider), slow calls and the assistants' feedback;
-`sonbal issues resolve <id>` folds one you handled.
+```powershell
+# Windows
+irm https://github.com/sonbal-dev/sonbal/releases/latest/download/install.ps1 | iex
+```
 
-Tested: Windows 11 (install to first request), Linux (Debian 12 container). macOS has an install script but has not
-been tried on a real Mac yet.
+```sh
+# macOS, Linux
+curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install.sh | sh
+```
 
-## How the assistant uses it
+No administrator rights needed. For the Claude desktop app alone, open `sonbal.mcpb` from the [latest release](https://github.com/sonbal-dev/sonbal/releases/latest). Then ask for a key page ("open the FRED key page") and type the key there, never into the chat. macOS has not been tried on a real Mac yet.
 
-| Tools | What for |
+## Try asking
+
+| You say | Sonbal |
 |---|---|
-| `find`, `describe` | Search connectors and their tools; paths, limits, whether keys are set |
-| `get`, `send`, `use`, `batch`, `sequence` | Reads, writes, a connector's own tools by name, many reads at once, calls in order |
-| `read_url`, `read_image` | Web pages and documents as Markdown, images as image blocks |
-| `browser`, `browser_run`, `browser_read`, `browser_tabs`, ... | Driving your browser ([docs/browser-control.md](docs/browser-control.md)) |
-| `realtime_subscribe`, `realtime_read` | Live quotes and fills |
-| `secret_request`, `connector_add`, `audit_query`, `status`, `help` | Keys, extensions, the audit trail, health, help topics |
+| "Add up all my accounts and show the allocation" | reads the balances of every broker and exchange you registered at once |
+| "Compare this apartment's last sale with today's asking prices" | reads the Korean government's sale records, KB and Naver real estate together |
+| "Read this HWP notice and list the deadlines" | turns HWP, HWPX, PDF, DOCX and XLSX into text |
+| "Sign in and download last month's statement" | works in a tab of the Chrome you already use; the AI never sees the password |
+| "Buy ₩100,000 of bitcoin at ₩60 million" | prepares a limit order that goes out **only when you approve it** |
+| "Connect this API too" | reads its documentation and adds it with a small YAML file |
 
-Long answers come in parts (`page.next_offset`), every answer names its source and time, and failures say why, when
-to retry and which other source to try. `help()` lists the topics.
+## How it works
+
+<p align="center"><img src="docs/images/readme/how-en.png" alt="The AI you use reaches the world through Sonbal on your PC, which holds a vault, approvals and a record." width="100%"></p>
+
+- **Keys never reach the AI.** They sit in an encrypted vault on your machine and are masked in answers and logs.
+- **Requests leave from your home.** Exchanges and brokers that block cloud addresses work.
+- **You approve real money.** Orders, cancels and transfers wait for you. Testnets and paper accounts do not.
+- **Everything is recorded.** You can look up what the AI called, and when.
+- **It works from your phone.** Leave one PC on, run `sonbal remote on`, and claude.ai has the same hands.
+
+## What it connects to
+
+| Area | Services |
+|---|---|
+| **Exchanges** | Binance, Bybit, OKX, Gate, Upbit, Bithumb, Hyperliquid, Deribit |
+| **Brokers** | Korea Investment (KIS), Kiwoom, NH, DB |
+| **World economy** | FRED, IMF, OECD, World Bank, ECB, BLS, BEA, US Treasury, CFTC |
+| **Prices** | Yahoo, Finnhub, Tiingo, Twelve Data, CoinGecko, CoinMarketCap |
+| **Korean data** | data.go.kr, KOSIS, Bank of Korea ECOS, OpenDART, KRX, statutes, Seoul and Gyeonggi |
+| **Real estate** | KB, Naver, Korea Real Estate Board (R-ONE) |
+| **Everyday** | Kakao, Naver Calendar, TMAP, flight and hotel search, weather |
+| **Everything else** | web pages, your own Chrome, other MCP servers, any API you add |
+
+Some need your own key or sign-in: see [Connectors](docs/connectors.md).
+
+## Good to know
+
+- Trade approval stops the AI from trading on its own. It does not stop other programs running on the same PC, so for real money keep approval on "confirm" and look at the screen yourself.
+- Sonbal allows by default. Choose how far the AI may go with files, the browser and your home network with `sonbal open allow`.
+- KB, Naver real estate, Yahoo and a few others use unofficial endpoints; their answers say so.
+- A key sent to a hub is sealed with ECDH P-256 and ML-KEM-768 together. [How it is built](docs/remote.md).
 
 ## Documents
 
-- [docs/agent-instructions.md](docs/agent-instructions.md): what to add to `CLAUDE.md`, `AGENTS.md` or claude.ai
-  preferences so your assistant uses Sonbal first and fetches to the end
-- [docs/connectors.md](docs/connectors.md): built-in connectors, profiles, key expiry, sign-in (OAuth 2), order
-  tools, realtime
-- [docs/web-reading.md](docs/web-reading.md): `read_url`, the browser extension, the dedicated browser, site rules
-- [docs/browser-control.md](docs/browser-control.md): the browser tools and their settings
-- [docs/remote.md](docs/remote.md): using Sonbal from claude.ai, your phone and other PCs, on your own PC or as a
-  home-server hub in Docker
-- [docs/mcp-servers.md](docs/mcp-servers.md): other MCP servers behind Sonbal, including ones that need a sign-in
-- [docs/plugins.md](docs/plugins.md): code plugins
-- [skills/](skills/): research procedures for assistants (data collection, equity reports, Korean web research,
-  account automation)
-
-## Security model and limits
-
-- Keys never leave your machine (or your hub); they are masked in answers and logs, and every call is recorded in the
-  audit log. A key sent to a hub (from the admin page or an attached PC) is sealed end to end with hybrid ECDH P-256 +
-  ML-KEM-768, so it stays protected even if one of the two is broken later ([docs/remote.md](docs/remote.md)).
-- A record of a write, trade or admin action is on disk before the call answers; a read's record within a second
-  (`audit.fsync: always` makes every record wait). Workspace files untouched for 30 days are removed
-  (`files.workspace_keep_days`, 0 keeps them).
-- Sonbal allows by default and lets you restrict: writes, extensions, private addresses, saving files and more can be
-  chosen on the admin page's Allowed tab (`sonbal open allow`), and some can be locked on its Locks tab.
-- Trade approval guards against the assistant acting on its own. It does not guard against other programs running with
-  your user rights, which could click Approve. For real money keep the approval mode on "confirm" and watch the
-  approval page yourself (`help("approvals")`).
-- `kbland`, `yahoo` and a few others use unofficial endpoints; their answers say so.
+[Connectors](docs/connectors.md) · [Web reading](docs/web-reading.md) · [Browser control](docs/browser-control.md) · [Remote access](docs/remote.md) · [MCP servers](docs/mcp-servers.md) · [Plugins](docs/plugins.md) · [Instructions for your AI](docs/agent-instructions.md) · [Skills](skills/)
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[Apache-2.0](LICENSE). Software it ships with is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

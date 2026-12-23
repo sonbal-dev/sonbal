@@ -269,6 +269,21 @@ describe("remote MCP endpoint: bearer tokens", () => {
     await client.close();
   });
 
+  it("a personal token with a deny list over /mcp: the rest works, a blocked path is refused under a tool too, an edit applies at once", async () => {
+    const h = await hub();
+    const { token, grant } = h.store.issuePersonal("Pickle", 30, { allow: [], deny: ["get echo2 /account/"] });
+    const { client } = await sdkClient(h, token);
+    expect(await callText(client, "get", { connector: "echo2", path: "/quotes/daily" })).toMatchObject({ ok: true });
+    expect(await callText(client, "get", { connector: "echo2", path: "/x/../account/balance" })).toMatchObject({ ok: false });
+    expect(await callText(client, "get", { connector: "echo2", path: "/account/balance" })).toMatchObject({ ok: false, cause: "token_scope" });
+    expect(client.getInstructions()).toContain("may not use: get echo2 /account/");
+    h.store.editPersonal(grant.id, { limits: { allow: [], deny: ["connector echo2"] } });
+    expect(await callText(client, "get", { connector: "echo2", path: "/quotes/daily" })).toMatchObject({ ok: false, cause: "token_scope" });
+    h.store.editPersonal(grant.id, { limits: null });
+    expect(await callText(client, "get", { connector: "echo2", path: "/account/balance" })).toMatchObject({ ok: true });
+    await client.close();
+  });
+
   it("an unnamed client is labelled by its client_id", async () => {
     const h = await hub();
     const c = h.store.registerClient({ redirect_uris: [CALLBACK], kind: "dcr" });

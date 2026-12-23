@@ -95,15 +95,18 @@ const T = {
     disconnect: "Disconnect", disconnectAll: "Disconnect all", disconnected: "Disconnected",
     personalToken: "Personal token", expiresAt: "Expires",
     personalTitle: "Issue a personal token",
-    personalIntro: "For an app that cannot sign in with OAuth (no connector setting, only HTTP requests): it calls the address above with this token as a bearer token. It can use every tool, like a connected app, unless you give it an allowed scope: then it only reads, and only what the scope names. Disconnect it here to end it.",
+    personalIntro: "For an app that cannot sign in with OAuth (no connector setting, only HTTP requests): it calls the address above with this token as a bearer token. It can use every tool, like a connected app, unless you choose below what it may or may not use. Disconnect it here to end it.",
     personalName: "App name", personalDays: "Valid for (days, 1-3650)", personalIssue: "Issue",
     personalOnce: "The token (shown only now; copy it before leaving this page)",
     personalUse: "Give the app the address and this header on every request:",
     tokenIssued: "Issued; valid until {expires}.",
     edit: "Edit", editName: "New name (leave as is to keep it)", editDays: "Valid for how many more days from today (1-3650; empty keeps the expiry)",
-    personalAllow: "Allowed scope: one rule a line, a tool name or get <connector> <path prefix> (empty: every tool, as before)",
+    limitTitle: "What it may use", limitAll: "Everything", limitAllow: "Only what I list", limitDeny: "Everything except what I list",
+    personalAllow: "Allowed, one a line", allowHint: "It only reads, and only these. A line is a tool name or get <connector> <path prefix>.",
+    personalDeny: "Blocked, one a line", denyHint: "It holds however the call is made: through another tool, or with send. To close the web as well, block browser* and read_url too. Tools that change Sonbal's own settings are blocked along with it.",
+    denyAdd: "Add", denyTrades: "Orders and transfers", denyWrites: "Anything that changes something", denyBrowser: "Browser", denyWeb: "Web reading", denyConnector: "A whole connector", denyPath: "One API path",
     personalRate: "Calls a minute (empty: no limit)",
-    scopeSome: "scope: {n} rules", scopeRate: "{n} calls a minute", scopeAll: "no scope: every tool", scopeRules: "Rules",
+    scopeSome: "scope: {n} rules", scopeRate: "{n} calls a minute", scopeAll: "no scope: every tool", scopeRules: "Rules", denySome: "everything except {n} blocked", scopeRateOnly: "every tool",
     editSave: "Save", editCancel: "Cancel",
     confirmAll: "Disconnect every app? Each one must sign in and be approved again to reconnect.",
     disconnectHint: "A disconnected app's next request is refused; it reconnects only by signing in and being approved again.",
@@ -232,15 +235,18 @@ const T = {
     disconnect: "끊기", disconnectAll: "모두 끊기", disconnected: "끊었습니다",
     personalToken: "고정 토큰", expiresAt: "만료",
     personalTitle: "고정 토큰 발급",
-    personalIntro: "OAuth로 로그인할 수 없는 앱(커넥터 설정 없이 HTTP 요청만 보내는 앱)용입니다. 앱이 위 주소를 이 토큰과 함께 부릅니다. 허용 범위를 주지 않으면 연결된 앱처럼 모든 도구를 쓸 수 있고, 주면 읽기만 하며 범위에 적힌 것만 씁니다. 여기서 끊으면 바로 무효가 됩니다.",
+    personalIntro: "OAuth로 로그인할 수 없는 앱(커넥터 설정 없이 HTTP 요청만 보내는 앱)용입니다. 앱이 위 주소를 이 토큰과 함께 부릅니다. 그냥 발급하면 연결된 앱처럼 모든 도구를 쓸 수 있고, 아래에서 허용할 것이나 막을 것을 정할 수 있습니다. 여기서 끊으면 바로 무효가 됩니다.",
     personalName: "앱 이름", personalDays: "유효 기간(일, 1~3650)", personalIssue: "발급",
     personalOnce: "토큰(지금 한 번만 보입니다. 이 페이지를 떠나기 전에 복사하세요)",
     personalUse: "앱이 모든 요청에 이 주소와 아래 헤더를 쓰게 하세요:",
     tokenIssued: "발급했습니다. {expires}까지 쓸 수 있습니다.",
     edit: "편집", editName: "새 이름(그대로 두면 유지)", editDays: "오늘부터 며칠 더 쓸지(1~3650, 비우면 만료일 유지)",
-    personalAllow: "허용 범위: 한 줄에 규칙 하나, 도구 이름 또는 get <커넥터> <경로 앞부분> (비우면 지금처럼 모든 도구)",
+    limitTitle: "쓸 수 있는 것", limitAll: "전부", limitAllow: "적은 것만 허용", limitDeny: "적은 것만 막기",
+    personalAllow: "허용할 것(한 줄에 하나)", allowHint: "읽기만 하고, 여기 적은 것만 씁니다. 한 줄에 도구 이름이나 get <커넥터> <경로 앞부분>을 적습니다.",
+    personalDeny: "막을 것(한 줄에 하나)", denyHint: "다른 도구나 send로 돌아가도 막힙니다. 웹으로 보는 것까지 막으려면 browser*와 read_url도 넣으세요. Sonbal 설정을 바꾸는 도구도 함께 막힙니다.",
+    denyAdd: "넣기", denyTrades: "주문·이체", denyWrites: "바꾸는 일 전부", denyBrowser: "브라우저", denyWeb: "웹 읽기", denyConnector: "커넥터 하나", denyPath: "API 경로 하나",
     personalRate: "분당 호출 수(비우면 한도 없음)",
-    scopeSome: "허용 범위: 규칙 {n}개", scopeRate: "분당 {n}회", scopeAll: "제한 없음: 모든 도구", scopeRules: "규칙",
+    scopeSome: "허용 범위: 규칙 {n}개", scopeRate: "분당 {n}회", scopeAll: "제한 없음: 모든 도구", scopeRules: "규칙", denySome: "막은 것 {n}개, 나머지는 전부", scopeRateOnly: "모든 도구",
     editSave: "저장", editCancel: "취소",
     confirmAll: "모든 앱의 연결을 끊을까요? 다시 연결하려면 앱마다 로그인과 승인을 다시 거쳐야 합니다.",
     disconnectHint: "끊은 앱의 다음 요청은 거부됩니다. 다시 로그인하고 승인을 받아야만 다시 연결됩니다.",
@@ -312,6 +318,8 @@ table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card
 td,th{text-align:left;padding:.65rem .8rem;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:0}
 td{overflow-wrap:anywhere}td strong{font-weight:650}
 #keys td:nth-child(2),#keys td:nth-child(3){white-space:nowrap;width:1%}#keys td:nth-child(3){text-align:right}
+fieldset.lim{margin:1.1rem 0 0;padding:.4rem 1rem 1rem}.lim .seg{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0 0}.lim .hint{margin:.1rem 0 .55rem;font-size:.9rem;word-break:keep-all}.lim textarea{display:block;resize:vertical;min-height:7.2rem}
+.lim .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .6rem}.lim button.chip{margin:0;padding:.3rem .75rem;border-radius:999px;font-size:.88rem;font-weight:500}.lim button.chip::before{content:"+ ";color:var(--mut)}
 .badge{display:inline-block;padding:.12rem .55rem;border-radius:999px;font-size:.82rem;font-weight:600;white-space:nowrap;background:var(--chip);color:var(--mut)}
 .badge.ok{background:var(--ok-bg);color:var(--ok)}.badge.bad{background:var(--bad-bg);color:var(--bad)}.badge.half{background:var(--warn-bg);color:var(--warn)}
 a.act{display:inline-block;padding:.3rem .7rem;border:1px solid var(--line);border-radius:8px;font-size:.88rem;font-weight:600;white-space:nowrap}a.act:hover{background:var(--acc-bg);text-decoration:none}
@@ -980,7 +988,7 @@ export interface RemoteView {
   /** The token store; `reason` (a classified one) when it did not open. */
   store: { available: true } | { available: false; reason: string };
   /** `personal` marks a personal token (issued by hand, no OAuth sign-in) and `expires` when it stops working. */
-  apps: Array<{ id: string; client: string; client_id: string; scope: string; created: string; last_used: string; personal?: true; expires?: string; limits?: { allow: string[]; per_minute?: number } }>;
+  apps: Array<{ id: string; client: string; client_id: string; scope: string; created: string; last_used: string; personal?: true; expires?: string; limits?: { allow: string[]; deny?: string[]; per_minute?: number } }>;
   /** Settings changed in config.yaml that the running hub has not picked up. */
   restart_to_apply?: string[];
 }
@@ -1008,6 +1016,29 @@ for (const b of document.querySelectorAll("button[data-grant]")) b.addEventListe
   if (r.ok) { st.className = "st ok"; st.textContent = D.disconnected; b.style.visibility = "hidden"; }
   else { st.className = "st bad"; st.textContent = D.failed + ": " + r.error; b.disabled = false; }
 });
+// What a token form asks for: everything (a deny list with nothing in it, so a rate can still hold), or one of the lists.
+function limits(f) {
+  const mode = f.elements.mode.value, rate = f.elements.per_minute.value.trim();
+  const list = mode === "all" ? { deny: "" } : { [mode]: f.elements[mode].value.trim() };
+  return { ...list, per_minute: rate === "" ? null : Number(rate) };
+}
+for (const s of document.querySelectorAll("fieldset.lim")) {
+  const f = s.closest("form");
+  // A list that is chosen must say something: "only what I list" left empty would read as no limit.
+  const show = () => {
+    for (const d of s.querySelectorAll("[data-list]")) {
+      d.hidden = d.dataset.list !== f.elements.mode.value;
+      d.querySelector("textarea").required = !d.hidden;
+    }
+  };
+  s.addEventListener("change", show); show();
+  for (const b of s.querySelectorAll("[data-line]")) b.addEventListener("click", () => {
+    const a = f.elements.deny, line = b.dataset.line, have = a.value.split("\\n").map((x) => x.trim());
+    if (!have.includes(line)) a.value = a.value.trimEnd() + (a.value.trim() === "" ? "" : "\\n") + line;
+    a.focus(); a.setSelectionRange(a.value.length, a.value.length);
+  });
+  f.dataset.was = JSON.stringify(limits(f));
+}
 for (const b of document.querySelectorAll("button[data-edit]")) b.addEventListener("click", () => {
   const f = document.querySelector('form[data-form="' + b.dataset.edit + '"]');
   if (f) { f.hidden = !f.hidden; if (!f.hidden) f.querySelector("input").focus(); }
@@ -1021,13 +1052,10 @@ for (const f of document.querySelectorAll("form[data-form]")) f.addEventListener
   const st = f.closest("tr").querySelector(".st"), btn = f.querySelector("button[type=submit]");
   const body = { grant: f.dataset.form };
   const name = f.elements.name.value.trim(), days = f.elements.days.value.trim();
-  const allow = f.elements.allow.value, rate = f.elements.per_minute.value.trim();
   if (name !== "" && name !== f.elements.name.dataset.was) body.name = name;
   if (days !== "") body.days = Number(days);
-  if (allow.trim() !== f.elements.allow.dataset.was.trim() || rate !== f.elements.per_minute.dataset.was) {
-    body.allow = allow;
-    if (allow.trim() !== "") body.per_minute = rate === "" ? null : Number(rate);
-  }
+  const lim = limits(f);
+  if (JSON.stringify(lim) !== f.dataset.was) Object.assign(body, lim);
   if (Object.keys(body).length === 1) { f.hidden = true; return; }
   btn.disabled = true; st.className = "st mut"; st.textContent = D.working;
   try {
@@ -1040,11 +1068,9 @@ for (const f of document.querySelectorAll("form[data-form]")) f.addEventListener
 const nt = document.getElementById("newtoken");
 if (nt) nt.addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const st = document.getElementById("ntst"), out = document.getElementById("ntout"), btn = nt.querySelector("button");
+  const st = document.getElementById("ntst"), out = document.getElementById("ntout"), btn = nt.querySelector("button[type=submit]");
   const name = document.getElementById("ntname").value.trim(), days = Number(document.getElementById("ntdays").value);
-  const allow = document.getElementById("ntallow").value, rate = document.getElementById("ntrate").value.trim();
-  const body = { name, days };
-  if (allow.trim() !== "") { body.allow = allow; if (rate !== "") body.per_minute = Number(rate); }
+  const body = { name, days, ...limits(nt) };
   btn.disabled = true; st.className = "st mut"; st.textContent = D.working; out.hidden = true;
   try {
     const r = await fetch("/api/remote/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -1075,7 +1101,23 @@ if (all) all.addEventListener("click", async () => {
 /** A personal token's scope in one line: its rule count and calls a minute, or "no scope". */
 function scopeLine(t: (typeof T)[Lang], l: RemoteView["apps"][number]["limits"]): string {
   if (!l) return t.scopeAll;
-  return t.scopeSome.replace("{n}", String(l.allow.length)) + (l.per_minute !== undefined ? ` · ${t.scopeRate.replace("{n}", String(l.per_minute))}` : "");
+  return (l.deny === undefined ? t.scopeSome.replace("{n}", String(l.allow.length)) : l.deny.length > 0 ? t.denySome.replace("{n}", String(l.deny.length)) : t.scopeRateOnly) + (l.per_minute !== undefined ? ` · ${t.scopeRate.replace("{n}", String(l.per_minute))}` : "");
+}
+
+/** What a personal token may use: everything, only a list, or everything but a list; the last two show their list. */
+function limitFields(t: (typeof T)[Lang], id: string, l?: RemoteView["apps"][number]["limits"]): string {
+  const mode = l === undefined || l.deny?.length === 0 ? "all" : l.deny !== undefined ? "deny" : "allow";
+  const pick = (v: string, label: string): string => `<label><input type="radio" name="mode" value="${v}"${mode === v ? " checked" : ""}>${esc(label)}</label>`;
+  const area = (kind: "allow" | "deny", label: string, hint: string, sample: string, lines: string[] | undefined, extra = ""): string =>
+    `<div data-list="${kind}"${mode === kind ? "" : " hidden"}><label for="l${kind}_${id}">${esc(label)}</label><p class="mut hint">${esc(hint)}</p>${extra}`
+    + `<textarea id="l${kind}_${id}" name="${kind}" rows="5" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="${esc(sample).replace(/\n/g, "&#10;")}">${esc((lines ?? []).join("\n"))}</textarea></div>`;
+  const chip = (line: string, label: string): string => `<button type="button" class="sec chip" data-line="${esc(line)}">${esc(label)}</button>`;
+  const chips = `<div class="chips" role="group" aria-label="${esc(t.denyAdd)}">` + chip("trades", t.denyTrades) + chip("writes", t.denyWrites) + chip("browser*", t.denyBrowser)
+    + chip("read_url", t.denyWeb) + chip("connector ", t.denyConnector) + chip("get ", t.denyPath) + `</div>`;
+  return `<fieldset class="lim" data-was="${mode}"><legend>${esc(t.limitTitle)}</legend><div class="seg">`
+    + pick("all", t.limitAll) + pick("allow", t.limitAllow) + pick("deny", t.limitDeny) + `</div>`
+    + area("allow", t.personalAllow, t.allowHint, "yahoo_chart\nget binance /fapi/v1/klines", l?.deny === undefined ? l?.allow : undefined)
+    + area("deny", t.personalDeny, t.denyHint, "trades\nconnector binance\nget kis /uapi/domestic-stock/v1/trading/", l?.deny, chips) + `</fieldset>`;
 }
 
 /** A personal token's edit form, hidden until its Edit button: name, days, scope rules and calls a minute. */
@@ -1085,7 +1127,7 @@ function editForm(t: (typeof T)[Lang], a: RemoteView["apps"][number]): string {
   return `<form class="ef" data-form="${id}" hidden>`
     + `<label for="en_${id}">${esc(t.editName)}</label><input id="en_${id}" name="name" maxlength="60" value="${esc(name)}" data-was="${esc(name)}">`
     + `<label for="ed_${id}">${esc(t.editDays)}</label><input id="ed_${id}" name="days" type="number" min="1" max="3650">`
-    + `<label for="ea_${id}">${esc(t.personalAllow)}</label><textarea id="ea_${id}" name="allow" rows="6" spellcheck="false" data-was="${esc(a.limits?.allow.join("\n") ?? "")}">${esc(a.limits?.allow.join("\n") ?? "")}</textarea>`
+    + limitFields(t, id, a.limits)
     + `<label for="er_${id}">${esc(t.personalRate)}</label><input id="er_${id}" name="per_minute" type="number" min="1" max="6000" value="${a.limits?.per_minute ?? ""}" data-was="${a.limits?.per_minute ?? ""}">`
     + `<div class="row"><button type="submit">${esc(t.editSave)}</button> <button type="button" class="sec" data-cancel="${id}">${esc(t.editCancel)}</button></div></form>`;
 }
@@ -1107,7 +1149,7 @@ export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0
       + v.apps.map((a) => `<tr><td><strong>${esc(a.client)}</strong><div class="mut">`
         + (a.personal ? `${esc(t.personalToken)} · ${esc(t.expiresAt)} ${esc(a.expires ?? "")} · ${esc(scopeLine(t, a.limits))}` : `${esc(t.scope)} <code>${esc(a.scope)}</code>`)
         + ` · ${esc(t.lastUsed)} ${esc(a.last_used)} · ${esc(t.connectedAt)} ${esc(a.created)}</div>`
-        + (a.limits ? `<details><summary>${esc(t.scopeRules)}</summary><pre><code>${esc(a.limits.allow.join("\n"))}</code></pre></details>` : "")
+        + (a.limits && (a.limits.deny ?? a.limits.allow).length > 0 ? `<details><summary>${esc(t.scopeRules)}</summary><pre><code>${esc((a.limits.deny ?? a.limits.allow).join("\n"))}</code></pre></details>` : "")
         + (a.personal ? editForm(t, a) : "")
         + `<div class="st" role="status"></div></td>`
         + `<td>${a.personal ? `<button type="button" class="sec" data-edit="${esc(a.id)}">${esc(t.edit)}</button> ` : ""}`
@@ -1124,8 +1166,8 @@ export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0
   const issue = !v.store.available ? "" : `<h2>${esc(t.personalTitle)}</h2><p class="mut">${esc(t.personalIntro)}</p>`
     + `<form id="newtoken"><label for="ntname">${esc(t.personalName)}</label><input id="ntname" maxlength="60" required placeholder="Pickle">`
     + `<label for="ntdays">${esc(t.personalDays)}</label><input id="ntdays" type="number" min="1" max="3650" value="365" required>`
-    + `<label for="ntallow">${esc(t.personalAllow)}</label><textarea id="ntallow" rows="6" spellcheck="false" placeholder="yahoo_chart&#10;get binance /fapi/v1/klines"></textarea>`
-    + `<label for="ntrate">${esc(t.personalRate)}</label><input id="ntrate" type="number" min="1" max="6000">`
+    + limitFields(t, "new")
+    + `<label for="ntrate">${esc(t.personalRate)}</label><input id="ntrate" name="per_minute" type="number" min="1" max="6000">`
     + `<div class="row"><button type="submit">${esc(t.personalIssue)}</button></div></form><p class="st" id="ntst" role="status"></p>`
     + `<div id="ntout" hidden><label for="nttoken">${esc(t.personalOnce)}</label><div class="sec"><input id="nttoken" readonly spellcheck="false">`
     + `<button type="button" class="eye" id="ntcopy">${esc(t.copy)}</button></div><p id="ntcopied" role="status"></p>`

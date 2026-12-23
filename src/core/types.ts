@@ -200,6 +200,11 @@ export interface SessionInfo {
    */
   hubNotice?: () => string | undefined;
   /**
+   * A personal token's deny list (design 2026-12-23-token-deny), asked for every request a call sends, whichever tool
+   * made it: why this one is blocked, or undefined.
+   */
+  denies?: (r: { connector: string; path: string; effect: string }) => string | undefined;
+  /**
    * Asks the person in the client's own chat to approve or reject (MCP elicitation, design 6.7 step 3). Set by the
    * MCP server only for a local or remote session whose client declared form elicitation (design 2 decision 20); any
    * other session approves in the admin page. `signal` withdraws the question. Never rejects.

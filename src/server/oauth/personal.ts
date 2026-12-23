@@ -8,7 +8,7 @@ import { clientLabel, PERSONAL_DAYS, type OAuthStore } from "./store.js";
 /** What the audit note says of a scope (never the token): its rule count and calls a minute. */
 export const scopeNote = (l: TokenLimits | null | undefined): string =>
   l === undefined ? "" : l === null ? ", scope removed (no limit)"
-    : `, scope ${l.allow.length} rule${l.allow.length === 1 ? "" : "s"}${l.per_minute !== undefined ? `, ${l.per_minute} calls a minute` : ""}`;
+    : `, ${l.deny ? `${l.deny.length} deny` : `scope ${l.allow.length}`} rule${(l.deny ?? l.allow).length === 1 ? "" : "s"}${l.per_minute !== undefined ? `, ${l.per_minute} calls a minute` : ""}`;
 
 export type IssueResult =
   | { ok: true; token: string; id: string; client: string; expires: number; days: number }

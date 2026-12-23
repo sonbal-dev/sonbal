@@ -17,7 +17,7 @@
 // expired, PC detached) the sweep closes it. Sessions live in memory only, so after a restart the old id gets 404 and
 // the client initializes again (spec behaviour). At most 64 sessions: the 65th initialize closes the one idle longest of the owner holding the most.
 // A session with no request for 30 minutes is closed by the sweep.
-import { scopeOf, type ParsedScope, type TokenLimits } from "./oauth/scope.js";
+import { denyBlocksRequest, scopeOf, type ParsedScope, type TokenLimits } from "./oauth/scope.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -222,8 +222,9 @@ export function createMcpSessions(o: McpSessionsOptions): McpSessions {
 
   function open(owner: SessionOwner): Entry {
     makeRoom();
-    const session = new Session({
+    const session: Session = new Session({
       id: "", client: owner.label(), route: owner.route, capabilities: {},
+      ...(owner.scope ? { denies: (r) => { const d = session.scope?.get()?.deny; return d === undefined ? undefined : denyBlocksRequest(d, r); } } : {}),
       ...(owner.node ? { node: owner.node.id, pc: owner.node.name, ...(owner.node.hub_url ? { hubBase: owner.node.hub_url } : {}) } : {}),
     });
     if (owner.scope) {

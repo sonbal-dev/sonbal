@@ -79,6 +79,7 @@ function elicitVia(core: Core, server: Server): NonNullable<SessionInfo["elicit"
 function scopedInstructions(session: Session): string | undefined {
   const scope = session.scope?.get();
   if (scope === undefined) return undefined;
+  if (scope.deny !== undefined) return undefined;
   const rules = [...scope.tools].filter((t) => t !== "get").sort()
     .concat([...scope.paths].flatMap(([c, ps]) => ps.map((p) => `get ${c} ${p}`)));
   return `${BRAND.product} calls web APIs with its owner's keys. This token has a scope: it only reads, and only this: `
@@ -88,11 +89,19 @@ function scopedInstructions(session: Session): string | undefined {
     + "a long answer comes in parts: call again with offset = page.next_offset.";
 }
 
+/** What a personal token with a deny list is told after the usual guide: the rules, so it does not try them. */
+function deniedNote(session: Session): string {
+  const rules = session.scope?.get()?.denied;
+  if (rules === undefined || rules.length === 0) return "";
+  const text = rules.join("; ");
+  return `\nThis token may not use: ${text.length > 600 ? `${text.slice(0, 600)}...` : text}. Such a call answers ok: false with cause token_scope; do not look for another way around it.`;
+}
+
 /** `keysOnHub`: this PC answers a session of its hub's on its own (the hub is out of reach); the keys are on the hub. */
 export function createMcpServer(core: Core, toolset: Toolset, session: Session, opts: { keysOnHub?: boolean } = {}): Server {
   const server = new Server(
     { name: BRAND.serverName, version: VERSION },
-    { capabilities: { tools: { listChanged: true } }, instructions: scopedInstructions(session) ?? instructionsFor(core, opts) },
+    { capabilities: { tools: { listChanged: true } }, instructions: scopedInstructions(session) ?? `${instructionsFor(core, opts)}${deniedNote(session)}` },
   );
   session.server = server;
 

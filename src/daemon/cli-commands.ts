@@ -33,7 +33,7 @@ import { PAIR_TTL_MS, type NodeStore } from "../server/nodes.js";
 import { OwnerError, SETUP_CODE_TTL_MS, type OwnerAccount } from "../server/owner.js";
 import { disconnect } from "../server/oauth/disconnect.js";
 import { editPersonalToken, issuePersonalToken } from "../server/oauth/personal.js";
-import { readScope, type ScopeKnown, type TokenLimits } from "../server/oauth/scope.js";
+import { readDeny, readScope, type ScopeKnown, type TokenLimits } from "../server/oauth/scope.js";
 import { clientLabel, type OAuthStore } from "../server/oauth/store.js";
 import { seal, SealError, sealContext, type TransportKey } from "../server/transport-key.js";
 import { credentialsOf, SITE_NS } from "../core/site.js";
@@ -848,7 +848,11 @@ export function serverCommands(
       const iso = (ms: number): string => new Date(ms).toISOString();
       // A scope (design 2026-12-20-token-scope): allow "" removes it; rules are checked against this hub's tools.
       let limits: TokenLimits | null | undefined;
-      if (a.allow !== undefined || a.per_minute !== undefined) {
+      if (typeof a.deny === "string") {
+        const r = readDeny(a.deny, a.per_minute === undefined ? undefined : Number(a.per_minute), remote.known);
+        if (!r.ok) throw new CliError(r.message, [`${BRAND.cli} server tokens --new <name> --deny "trades; browser*"`]);
+        limits = r.limits;
+      } else if (a.allow !== undefined || a.per_minute !== undefined) {
         const allow = typeof a.allow === "string" ? a.allow : undefined;
         const per = a.per_minute === undefined ? undefined : Number(a.per_minute);
         if (allow === undefined || allow.trim() === "") {

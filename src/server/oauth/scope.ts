@@ -5,12 +5,27 @@
 //   <tool>                        that tool (a core tool or a connector tool such as yahoo_chart)
 //   get <connector> <path-prefix> get may read that connector's paths that start with the prefix
 // Blank lines and anything after # are ignored.
+//
+// Or the other way round (design 2026-12-23-token-deny), a list of what the token may NOT do, everything else being
+// open as for a connected app: trades, writes, connector <id>, get <connector> <path-prefix>, <tool>, <tool-prefix>*.
 
-/** What a grant stores: the rule lines as given (trimmed, comments dropped) and the calls allowed per minute. */
-export interface TokenLimits { allow: string[]; per_minute?: number }
+/**
+ * What a grant stores: the rule lines as given (trimmed, comments dropped) and the calls allowed per minute. With
+ * `deny` the token may do everything but what those lines name, and `allow` is empty (a version that does not know
+ * `deny` then refuses everything instead of opening it).
+ */
+export interface TokenLimits { allow: string[]; deny?: string[]; per_minute?: number }
+
+/** What a deny list blocks. `broken`: the stored rules could not be read, so everything is refused. */
+export interface ParsedDeny {
+  trades: boolean; writes: boolean; tools: Set<string>; prefixes: string[]; connectors: Set<string>;
+  /** Path prefixes per connector, in comparablePath form. */
+  paths: Map<string, string[]>;
+  broken?: true;
+}
 
 /** The rules read: tool names, and for `get` each connector's path prefixes. */
-export interface ParsedScope { tools: Set<string>; paths: Map<string, string[]>; per_minute?: number }
+export interface ParsedScope { tools: Set<string>; paths: Map<string, string[]>; per_minute?: number; deny?: ParsedDeny; /** The deny list's lines, for the instructions. */ denied?: string[] }
 
 /** Tools that run other tools: allowed to a scoped token without a rule, their inner calls are checked one by one. */
 export const SCOPE_WRAPPERS: ReadonlySet<string> = new Set(["batch", "use", "sequence"]);
@@ -98,8 +113,115 @@ export function readScope(text: string | readonly string[], perMinute: number | 
   };
 }
 
+/**
+ * A path as the deny list compares it: decoded, one slash at a time, . and .. resolved, lower case, without ? and #.
+ * Undefined when it cannot be decoded; such a request is refused where a path rule could apply.
+ */
+export function comparablePath(path: string): string | undefined {
+  let p = matchedPath(path);
+  try {
+    for (let i = 0; i < 4; i++) {
+      const next = decodeURIComponent(p);
+      if (next === p) break;
+      if (i === 3) return undefined;
+      p = next;
+    }
+  } catch { return undefined; }
+  const out: string[] = [];
+  const parts = p.replace(/\\/g, "/").split("/");
+  for (const seg of parts) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") out.pop(); else out.push(seg);
+  }
+  const last = parts[parts.length - 1]!;
+  return `/${out.join("/")}${out.length > 0 && (last === "" || last === "." || last === "..") ? "/" : ""}`.toLowerCase();
+}
+
+/** Tools a token with a deny rule never calls: each could undo a rule (the same API under a new id, another effect). */
+const DENY_KEEPS: ReadonlySet<string> = new Set(["connector_add", "connector_import", "connector_remove", "config"]);
+
+/** Reads a deny list (see the head of this file). No line at all is fine: then only the calls a minute hold. */
+export function readDeny(text: string | readonly string[], perMinute: number | undefined, known?: ScopeKnown): ScopeRead {
+  const lines = (typeof text === "string" ? text : text.join("\n")).split(/\r?\n/).map((l) => l.replace(/#.*$/, "").trim()).filter((l) => l !== "");
+  if (lines.length > SCOPE_RULES_MAX) return { ok: false, message: `A scope has at most ${SCOPE_RULES_MAX} rules.` };
+  if (perMinute !== undefined && (!Number.isInteger(perMinute) || perMinute < 1 || perMinute > PER_MINUTE_MAX)) {
+    return { ok: false, message: `Calls a minute must be a whole number from 1 to ${PER_MINUTE_MAX}, or empty for no limit.` };
+  }
+  const deny: ParsedDeny = { trades: false, writes: false, tools: new Set(), prefixes: [], connectors: new Set(), paths: new Map() };
+  for (const line of lines) {
+    const parts = line.split(/\s+/);
+    const bad = (why: string): ScopeRead => ({ ok: false, message: `Rule "${line.slice(0, 200)}": ${why}.` });
+    const [head, id, prefix] = parts as [string, string | undefined, string | undefined];
+    if ((head === "connector" || head === "get") && id !== undefined) {
+      if (parts.length !== (head === "get" ? 3 : 2)) return bad(head === "get" ? "a get rule is get <connector> <path prefix>" : "a connector rule is connector <id>");
+      if (!TOOL_NAME.test(id)) return bad("not a connector id");
+      if (known && !known.connector(id)) return bad(`there is no connector ${id} on this hub`);
+      if (head === "connector") { deny.connectors.add(id); continue; }
+      if (!prefix!.startsWith("/")) return bad("the path must start with /");
+      const p = comparablePath(prefix!);
+      if (p === undefined) return bad("the path cannot be decoded");
+      deny.paths.set(id, [...(deny.paths.get(id) ?? []), p]);
+      continue;
+    }
+    if (parts.length !== 1) return bad("a rule is trades, writes, connector <id>, get <connector> <path prefix>, a tool name, or a name ending in *");
+    if (head === "connector") return bad("name the connector: connector <id>");
+    if (head === "trades" || head === "writes") { deny[head] = true; continue; }
+    if (head.endsWith("*")) {
+      const start = head.slice(0, -1);
+      if (!TOOL_NAME.test(start)) return bad("put a name before the *, such as browser*");
+      deny.prefixes.push(start);
+      continue;
+    }
+    if (!TOOL_NAME.test(head)) return bad("not a tool name");
+    if (known && !known.tool(head)) return bad(`there is no tool ${head} on this hub`);
+    deny.tools.add(head);
+  }
+  const per = perMinute !== undefined ? { per_minute: perMinute } : {};
+  return { ok: true, limits: { allow: [], deny: lines, ...per }, scope: { tools: new Set(), paths: new Map(), ...per, deny, denied: lines } };
+}
+
+const denies = (d: ParsedDeny): boolean => d.broken === true || d.trades || d.writes || d.tools.size + d.prefixes.length + d.connectors.size + d.paths.size > 0;
+
+/**
+ * Whether a deny list blocks this tool call: by the tool's name, by what it does, and by its connector (its own, or the
+ * one its arguments name). What it then sends is checked again by denyBlocksRequest.
+ */
+export function denyBlocks(d: ParsedDeny, tool: string, args: unknown, target: { readOnly: boolean; effect?: string; connector?: string }): Blocked | undefined {
+  if (d.broken) return { tool, reason: "this token's rules could not be read, so it may do nothing" };
+  if (d.tools.has(tool) || d.prefixes.some((p) => tool.startsWith(p))) return { tool, reason: `${tool} is blocked for this token` };
+  if (DENY_KEEPS.has(tool) && denies(d)) return { tool, reason: `${tool} could undo this token's rules, so it is blocked for it` };
+  if (SCOPE_WRAPPERS.has(tool)) return undefined;
+  if (d.writes && !target.readOnly) return { tool, reason: `${tool} changes something, which is blocked for this token` };
+  if ((d.trades || d.writes) && target.effect === "trade") return { tool, reason: `${tool} trades, which is blocked for this token` };
+  const named = typeof args === "object" && args !== null ? (args as Record<string, unknown>).connector : undefined;
+  for (const c of [target.connector, named]) {
+    if (typeof c === "string" && d.connectors.has(c)) return { tool, connector: c, reason: `${c} is blocked for this token` };
+  }
+  return undefined;
+}
+
+/** Whether a deny list blocks a request on its way out, whichever tool made it. */
+export function denyBlocksRequest(d: ParsedDeny, r: { connector: string; path: string; effect: string }): string | undefined {
+  if (d.broken) return "this token's rules could not be read, so it may do nothing";
+  if (d.connectors.has(r.connector)) return `${r.connector} is blocked for this token`;
+  if (r.effect === "trade" && (d.trades || d.writes)) return "trades are blocked for this token";
+  if (r.effect !== "read" && d.writes) return "requests that change something are blocked for this token";
+  const prefixes = d.paths.get(r.connector);
+  if (!prefixes) return undefined;
+  const p = comparablePath(r.path);
+  if (p === undefined) return `the path cannot be decoded, and this token has path rules for ${r.connector}`;
+  return prefixes.some((x) => p.startsWith(x)) ? `${r.connector} ${p} is blocked for this token` : undefined;
+}
+
 /** A stored scope read again (its lines were checked when it was saved; a bad one refuses everything). */
 export function scopeOf(limits: TokenLimits): ParsedScope {
+  if (limits.deny !== undefined) {
+    const r = readDeny(limits.deny, limits.per_minute);
+    return r.ok ? r.scope : {
+      tools: new Set(), paths: new Map(),
+      deny: { trades: true, writes: true, tools: new Set(), prefixes: [], connectors: new Set(), paths: new Map(), broken: true },
+    };
+  }
   const r = readScope(limits.allow, limits.per_minute);
   return r.ok ? r.scope : { tools: new Set(), paths: new Map() };
 }

@@ -861,8 +861,8 @@ const COMMANDS: Record<string, Command> = {
   },
 
   "server tokens": {
-    usage: "server tokens [--new <name> [--days N] [--allow '<rule>; <rule>' | --allow-file <file>] [--per-minute N] | --edit <grant> [--name X] [--days N] [--allow ... | --allow-file ... | --no-scope] [--per-minute N] | --revoke <grant> | --revoke-all]   (lists connected apps, also from an attached PC; on the hub: --new issues a personal token for an app without OAuth, --edit renames one or sets a new expiry from today, --revoke ends one, --revoke-all every one)",
-    flags: { revoke: "value", "revoke-all": "bool", new: "value", days: "value", edit: "value", name: "value", allow: "value", "allow-file": "value", "per-minute": "value", "no-scope": "bool" }, args: [0, 0],
+    usage: "server tokens [--new <name> [--days N] [--allow '<rule>; <rule>' | --allow-file <file> | --deny '<rule>; <rule>'] [--per-minute N] | --edit <grant> [--name X] [--days N] [--allow ... | --allow-file ... | --deny ... | --no-scope] [--per-minute N] | --revoke <grant> | --revoke-all]   (lists connected apps, also from an attached PC; on the hub: --new issues a personal token for an app without OAuth, --edit renames one or sets a new expiry from today, --revoke ends one, --revoke-all every one)",
+    flags: { revoke: "value", "revoke-all": "bool", new: "value", days: "value", edit: "value", name: "value", allow: "value", "allow-file": "value", deny: "value", "per-minute": "value", "no-scope": "bool" }, args: [0, 0],
     async run(p, io) {
       const revoke = flag(p, "revoke");
       const all = p.flags.has("revoke-all");
@@ -870,12 +870,13 @@ const COMMANDS: Record<string, Command> = {
       const editId = flag(p, "edit");
       if ([revoke !== undefined, all, name !== undefined, editId !== undefined].filter(Boolean).length > 1) throw new Fail("Give one of --new <name>, --edit <grant>, --revoke <grant> or --revoke-all.", [`${cli} help`]);
       // A scope (design 2026-12-20-token-scope): rules separated by ; or new lines, or a file of them, one a line.
-      const allowText = flag(p, "allow"), allowFile = flag(p, "allow-file"), perMinute = flag(p, "per-minute");
+      const allowText = flag(p, "allow"), allowFile = flag(p, "allow-file"), perMinute = flag(p, "per-minute"), denyText = flag(p, "deny");
       if (allowText !== undefined && allowFile !== undefined) throw new Fail("Give --allow or --allow-file, not both.", [`${cli} help`]);
-      if (p.flags.has("no-scope") && (allowText !== undefined || allowFile !== undefined || perMinute !== undefined)) throw new Fail("--no-scope removes the scope; give it alone.", [`${cli} help`]);
+      if (denyText !== undefined && (allowText !== undefined || allowFile !== undefined)) throw new Fail("Give what the token may use (--allow) or what it may not (--deny), not both.", [`${cli} help`]);
+      if (p.flags.has("no-scope") && (denyText !== undefined || allowText !== undefined || allowFile !== undefined || perMinute !== undefined)) throw new Fail("--no-scope removes the scope; give it alone.", [`${cli} help`]);
       const allow = allowFile !== undefined ? readFileSync(allowFile, "utf8") : allowText?.split(";").join("\n");
       const scope = {
-        ...(allow === undefined ? {} : { allow }), ...(perMinute === undefined ? {} : { per_minute: Number(perMinute) }),
+        ...(allow === undefined ? {} : { allow }), ...(denyText === undefined ? {} : { deny: denyText.split(";").join("\n") }), ...(perMinute === undefined ? {} : { per_minute: Number(perMinute) }),
         ...(p.flags.has("no-scope") ? { allow: "" } : {}),
       };
       if (editId !== undefined) {
@@ -906,11 +907,11 @@ const COMMANDS: Record<string, Command> = {
         return { data: r, text: lines.join("\n") };
       }
       const r = (await viaDaemon(io, "server-tokens")) as {
-        grants: Array<{ id: string; client: string; scope: string; created: string; last_used: string; personal?: boolean; expires?: string; limits?: { allow: string[]; per_minute?: number } }>;
+        grants: Array<{ id: string; client: string; scope: string; created: string; last_used: string; personal?: boolean; expires?: string; limits?: { allow: string[]; deny?: string[]; per_minute?: number } }>;
         mcp_url?: string; hub?: string;
       };
       const rows = r.grants.map((g) => `${g.id}  ${g.client}${g.personal && g.expires ? `  personal token, expires ${when(g.expires)}` : ""}`
-        + (g.limits ? `  scope ${g.limits.allow.length} rules${g.limits.per_minute !== undefined ? `, ${g.limits.per_minute}/min` : ""}` : "")
+        + (g.limits ? `  ${g.limits.deny ? `${g.limits.deny.length} deny rules` : `scope ${g.limits.allow.length} rules`}${g.limits.per_minute !== undefined ? `, ${g.limits.per_minute}/min` : ""}` : "")
         + `  last used ${when(g.last_used)}  connected ${when(g.created)}`);
       if (r.hub !== undefined && rows.length) {
         return { data: r, text: [...rows, `These are the hub's connections. Issue, edit or end them on ${r.hub}/remote.`].join("\n") };

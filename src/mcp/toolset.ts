@@ -23,7 +23,7 @@ import { MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, type PagesInfo } from "../core/page
 import type { CallOptions, PagesRequest } from "../core/pipeline.js";
 import { CAUSES, SonbalError, type Cause, type Effect, type Envelope, type ViewOptions } from "../core/types.js";
 import { Session } from "./session.js";
-import { alwaysRefused, CallCounter, SCOPE_WRAPPERS, scopeBlocks, scopeConnectors, type ParsedScope, type ScopeKnown } from "../server/oauth/scope.js";
+import { alwaysRefused, CallCounter, SCOPE_WRAPPERS, denyBlocks, scopeBlocks, scopeConnectors, type ParsedScope, type ScopeKnown } from "../server/oauth/scope.js";
 import { runMcpTool } from "../mcp-ext/call.js";
 import { checkArgs, schemaProperties } from "../mcp-ext/schema-check.js";
 import type { SessionKey } from "../web/control/session.js";
@@ -470,6 +470,11 @@ export class Toolset extends EventEmitter {
   list(session: Session): Tool[] {
     // A scoped token sees the tools it may call (and batch, use, sequence), whatever tools.exposure hides.
     const scope = session.scope?.get();
+    if (scope?.deny !== undefined) {
+      const deny = scope.deny;
+      return this.listAs(session, this.core.config.get().tools.exposure)
+        .filter((x) => { const target = this.resolve(x.name); return target !== undefined && denyBlocks(deny, x.name, {}, target) === undefined; });
+    }
     if (scope !== undefined) {
       return this.listAs(session, "all").filter((x) => SCOPE_WRAPPERS.has(x.name)
         || (x.annotations?.readOnlyHint === true && !alwaysRefused(x.name) && scope.tools.has(x.name)));
@@ -724,8 +729,8 @@ export class Toolset extends EventEmitter {
   private scopeRefusal(name: string, target: Target, args: unknown, t: ToolCtx): Envelope | undefined {
     const scope = t.session.scope?.get();
     if (scope === undefined) return undefined;
-    const blocked = scopeBlocks(scope, name, args, target.readOnly);
-    if (blocked === undefined && (name === "describe" || name === "find")) {
+    const blocked = scope.deny !== undefined ? denyBlocks(scope.deny, name, args, target) : scopeBlocks(scope, name, args, target.readOnly);
+    if (scope.deny === undefined && blocked === undefined && (name === "describe" || name === "find")) {
       const c = isPlain(args) && typeof args.connector === "string" ? args.connector : undefined;
       if (name === "describe" && c !== undefined && !this.scopeConnectors(scope).has(c)) {
         return fail(`this token may not describe ${c}: it is outside the token's scope; nothing was read`, "token_scope", {
@@ -753,18 +758,26 @@ export class Toolset extends EventEmitter {
    * key status stay unseen). A search answers a list of matches; find("") a list of connectors with categories.
    */
   private scopeFind(env: Envelope, scope: ParsedScope): Envelope {
-    const reach = this.scopeConnectors(scope);
+    const deny = scope.deny;
+    const allowed = deny === undefined ? this.scopeConnectors(scope) : undefined;
+    const reach = { has: (c: string): boolean => (deny === undefined ? allowed!.has(c) : !deny.connectors.has(c)) };
+    const usable = (tool: string): boolean => {
+      if (deny === undefined) return scope.tools.has(tool);
+      const target = this.resolve(tool);
+      return target !== undefined && denyBlocks(deny, tool, {}, target) === undefined;
+    };
     const keep = (r: unknown): boolean => {
       if (!isPlain(r)) return false;
       const c = typeof r.connector === "string" ? r.connector : typeof r.id === "string" ? r.id.split(":")[0]! : undefined;
-      if (r.type === "tool") return typeof r.id === "string" && scope.tools.has(r.id);
-      return c !== undefined && reach.has(c) && r.type !== "map";
+      if (r.type === "tool") return typeof r.id === "string" && usable(r.id);
+      return deny !== undefined ? c === undefined || reach.has(c) : c !== undefined && reach.has(c) && r.type !== "map";
     };
-    const onlyTools = (r: unknown): unknown => (isPlain(r) && Array.isArray(r.tools) ? { ...r, tools: r.tools.filter((x) => typeof x === "string" && scope.tools.has(x)) } : r);
+    const onlyTools = (r: unknown): unknown => (isPlain(r) && Array.isArray(r.tools) ? { ...r, tools: r.tools.filter((x) => typeof x === "string" && usable(x)) } : r);
     if (Array.isArray(env.data)) return { ...env, data: env.data.filter(keep).map(onlyTools) };
     if (isPlain(env.data) && Array.isArray(env.data.list)) {
       const list = env.data.list.filter((r) => isPlain(r) && typeof r.id === "string" && reach.has(r.id))
-        .map((r) => ({ ...(r as Record<string, unknown>), tools: ((r as { tools?: unknown }).tools as unknown[] | undefined ?? []).filter((x) => typeof x === "string" && scope.tools.has(x)) }));
+        .map((r) => ({ ...(r as Record<string, unknown>), tools: ((r as { tools?: unknown }).tools as unknown[] | undefined ?? []).filter((x) => typeof x === "string" && usable(x)) }));
+      if (deny !== undefined) return { ...env, data: { ...env.data, ...(typeof env.data.connectors === "number" ? { connectors: list.length } : {}), list } };
       return { ...env, data: { connectors: list.length, list, notes: ["This token has a scope: only the connectors and tools it may use are listed."] } };
     }
     return env;
@@ -888,6 +901,8 @@ export class Toolset extends EventEmitter {
       invoke: (args, _extras, t) => {
         const entry = this.core.mcpCatalog.get(id)?.tools.find((x) => x.name === info.tool);
         if (!entry) throw new SonbalError("unreachable", `${id} no longer offers ${info.tool}; its tool list changed`, { next_steps: [`describe("${id}")`] });
+        const denied = t.session.info.denies?.({ connector: id, path: "/", effect });
+        if (denied !== undefined) throw new SonbalError("token_scope", `${denied}; nothing was sent`);
         return runMcpTool(this.core, def, entry, args, {
           session: t.session.info, resent: t.resent,
           ...(t.progress !== undefined ? { progress: t.progress } : {}), ...(t.call !== undefined ? { signal: t.call.signal } : {}),

@@ -1,24 +1,30 @@
 // Draws the README pictures (docs/images/readme/*.svg): node scripts/readme-images.mjs
 // Text becomes outlines, so the pictures need no font where they are shown. It needs two packages that are not
 // dependencies of the project: npm i --no-save opentype.js pretendard   (Pretendard: SIL Open Font License 1.1).
-// FONT_MODULES names another folder that has them.
+// FONT_MODULES names another folder that has them. The titles are in Jua, whose round ends match the helper: put
+// Jua-Regular.ttf (Google Fonts, SIL Open Font License 1.1) in that folder, or beside package.json.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { CORAL, DEEP, MIST, helper, mark } from "../assets/brand/mark.mjs";
+import { CORAL, DEEP, MIST, POP, SKY, SUN, helper, mark } from "../assets/brand/mark.mjs";
 
 const need = createRequire(process.env.FONT_MODULES ? join(process.env.FONT_MODULES, "x.js") : import.meta.url);
 const opentype = need("opentype.js");
 const fonts = join(dirname(need.resolve("pretendard/package.json")), "dist/public/static");
 const cache = {};
-const font = (w) => (cache[w] ??= (() => { const b = readFileSync(join(fonts, `Pretendard-${w}.otf`)); return opentype.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); })());
-const GAP = { ExtraBold: -0.035, Bold: -0.02, SemiBold: -0.015, Medium: -0.01 };
-const width = (s, size, w) => font(w).getAdvanceWidth(s, size, { letterSpacing: GAP[w] });
+const TITLE = join(process.env.FONT_MODULES ?? join(import.meta.dirname, ".."), "Jua-Regular.ttf");
+const font = (w) => (cache[w] ??= (() => { const b = readFileSync(w === "Title" ? TITLE : join(fonts, `Pretendard-${w}.otf`)); return opentype.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); })());
+const GAP = { Title: -0.02, ExtraBold: -0.035, SemiBold: -0.015, Medium: -0.01 };
+/** The words of a line with where each starts: Jua's own space is too wide for a title. */
+const words = (s, size, w) => { let x = 0; const out = (w === "Title" ? s.split(" ") : [s]).map((t) => { const at = x; x += font(w).getAdvanceWidth(t, size, { letterSpacing: GAP[w] }) + size * 0.2; return { t, at }; }); return { out, total: x - size * 0.2 }; };
+const width = (s, size, w) => words(s, size, w).total;
 /** One line of text as a path; `end`: x is its right edge. */
-const text = (s, x, y, size, w, fill, { end = false, cls } = {}) =>
-  `<path${cls ? ` class="${cls}"` : ""} fill="${fill}" d="${font(w).getPath(s, end ? x - width(s, size, w) : x, y, size, { letterSpacing: GAP[w] }).toPathData(1)}"/>`;
+const text = (s, x, y, size, w, fill, { end = false, cls } = {}) => {
+  const l = words(s, size, w), x0 = end ? x - l.total : x;
+  return `<path${cls ? ` class="${cls}"` : ""} fill="${fill}" d="${l.out.map(({ t, at }) => font(w).getPath(t, x0 + at, y, size, { letterSpacing: GAP[w] }).toPathData(1)).join("")}"/>`;
+};
 
-const DIM = "#3E6F75", LINE = "#8AD3CA", CARD = "#FFFFFF", SUN = "#FFC83D", SKY = "#58D0C8", POP = "#0FA39C", HOT = "#F04A2A";
+const INK = "#1D2426", DIM = "#3C4A4C", LINE = "#6FCFC4", CARD = "#FFFFFF", HOT = "#F2401D";
 const T = {
   ko: {
     h: ["AI에게", "손발을 달아 주세요"], s: ["내 키, 내 로그인, 내 네트워크로", "조회하고, 읽고, 조작하고, 주문까지."],
@@ -46,8 +52,8 @@ const figure = (x, y, size) => `<g transform="translate(${x} ${y}) scale(${size 
 function stack() {
   const r = (x, y, w, h, rx, fill, more = "") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}"${more}/>`;
   const candle = (x, top, bottom, open, close, up) => `<path stroke="${DEEP}" stroke-width="4" stroke-linecap="round" d="M${x} ${top}V${bottom}"/>${r(x - 8, open, 16, close - open, 4, up ? POP : DEEP)}`;
-  const browser = r(836, 214, 348, 178, 22, DEEP) + [858, 876, 894].map((x, k) => `<circle cx="${x}" cy="233" r="5.500" fill="${[POP, SUN, SKY][k]}"/>`).join("") + r(918, 226, 246, 14, 7, "#1F6B73")
-    + r(848, 252, 324, 128, 12, "#FFFDF9") + r(866, 270, 112, 92, 10, SKY) + `<path fill="#17A79F" d="M866 344L898 306L922 332L940 316L978 352A10 10 0 0 1 968 362H876A10 10 0 0 1 866 352Z"/><circle cx="952" cy="292" r="9" fill="${SUN}"/>`
+  const browser = r(836, 214, 348, 178, 22, DEEP) + [858, 876, 894].map((x, k) => `<circle cx="${x}" cy="233" r="5.500" fill="${[POP, SUN, SKY][k]}"/>`).join("") + r(918, 226, 246, 14, 7, "#12555E")
+    + r(848, 252, 324, 128, 12, "#FFFDF9") + r(866, 270, 112, 92, 10, SKY) + `<path fill="#009F95" d="M866 344L898 306L922 332L940 316L978 352A10 10 0 0 1 968 362H876A10 10 0 0 1 866 352Z"/><circle cx="952" cy="292" r="9" fill="${SUN}"/>`
     + r(998, 274, 150, 12, 6, DEEP) + r(998, 298, 118, 10, 5, "#D5D3DA") + r(998, 332, 96, 30, 15, POP)
     + `<path fill="${DEEP}" stroke="#FFFDF9" stroke-width="5" stroke-linejoin="round" paint-order="stroke" d="M1072 338L1072 376L1081 367.500L1088 382L1095.500 378.500L1088.500 364.500L1101 364Z"/>`;
   const chart = r(850, 96, 176, 114, 18, SUN) + candle(882, 134, 190, 146, 178, false) + candle(912, 126, 182, 134, 166, true) + candle(942, 138, 188, 150, 176, false) + candle(972, 116, 172, 124, 158, true) + candle(1000, 108, 152, 114, 140, true);
@@ -55,8 +61,7 @@ function stack() {
   const house = `<path fill="${POP}" stroke="${POP}" stroke-width="10" stroke-linejoin="round" d="M862 50L904 14L946 50Z"/>` + r(872, 46, 64, 46, 5, DEEP) + r(884, 58, 16, 16, 4, SUN) + r(908, 60, 17, 32, 4, MIST);
   const coins = [0, 1, 2].map((k) => r(964 + [0, 5, -3][k], 76 - k * 18, 60, 16, 8, k === 1 ? POP : DEEP)).join("");
   const key = `<g transform="translate(1106 47) rotate(-20)"><circle r="21" fill="none" stroke="${DEEP}" stroke-width="13"/><path fill="none" stroke="${DEEP}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" d="M24 0H84M66 2V18M84 2V14"/></g>`;
-  const top = `<circle cx="994" cy="6" r="30" fill="${SKY}"/>`;
-  return `<g class="s s1">${browser}<g class="s s2">${chart}${paper}<g class="s s3">${house}${coins}${key}${top}</g></g></g>`;
+  return `<g class="s s1">${browser}<g class="s s2">${chart}${paper}<g class="s s3">${house}${coins}${key}</g></g></g>`;
 }
 
 function hero(t) {
@@ -68,9 +73,9 @@ function hero(t) {
     + stack()
     + `<g transform="translate(870.600 279) scale(4.356)"><g class="m">${helper("e")}</g></g>`
     + figure(66, 58, 52)
-    + text("Sonbal", 130, 97, 36, "Bold", DEEP)
-    + t.h.map((l, i) => text(l, 66, 316 + i * 100, 90, "ExtraBold", DEEP)).join("")
-    + t.s.map((l, i) => text(l, 71, 490 + i * 42, 28, "Medium", "#2B616A")).join(""));
+    + text("Sonbal", 130, 98, 42, "Title", INK)
+    + t.h.map((l, i) => text(l, 64, 312 + i * 112, 106, "Title", INK)).join("")
+    + t.s.map((l, i) => text(l, 70, 496 + i * 43, 30, "Medium", DIM)).join(""));
 }
 
 function demo(t) {
@@ -82,34 +87,34 @@ function demo(t) {
   const qw = width(t.q, 28, "SemiBold") + 60, y0 = 224, step = 82;
   const rows = t.rows.map(([n, s, v], i) => {
     const y = y0 + i * step;
-    return `<g><rect x="60" y="${y}" width="560" height="66" rx="16" fill="${CARD}"/>${text(n, 84, y + 42, 25, "SemiBold", DEEP)}${text(s, 84 + width(n, 25, "SemiBold") + 12, y + 41, 18, "Medium", DIM)}</g>`
-      + `<g class="p${i}" opacity="0">${figure(352, y + 11, 44)}</g>${text(v, 598, y + 42, 25, "SemiBold", DEEP, { end: true, cls: `v v${i}` })}`;
+    return `<g><rect x="60" y="${y}" width="560" height="66" rx="16" fill="${CARD}"/>${text(n, 84, y + 42, 25, "SemiBold", INK)}${text(s, 84 + width(n, 25, "SemiBold") + 12, y + 41, 18, "Medium", DIM)}</g>`
+      + `<g class="p${i}" opacity="0">${figure(352, y + 11, 44)}</g>${text(v, 598, y + 42, 25, "SemiBold", INK, { end: true, cls: `v v${i}` })}`;
   }).join("");
   return svg(1280, 540, MIST, css,
-    `<g class="q"><path fill="${DEEP}" d="M${1220 - qw + 26} 48H1194a26 26 0 0 1 26 26v36a6 6 0 0 1-6 6H${1220 - qw + 26}a26 26 0 0 1-26-26V74a26 26 0 0 1 26-26Z"/>${text(t.q, 1220 - qw + 30, 92, 28, "SemiBold", "#fff")}</g>`
-    + `${text(t.cap, 186, 200, 21, "Medium", DIM)}<g class="hop">${figure(64, 109, 116)}</g>${rows}`
-    + `<g class="z">${text("+0.97%", 684, 352, 136, "ExtraBold", HOT)}${text(t.a, 692, 410, 28, "SemiBold", DEEP)}${text("64,143,000 ÷ (47,527 × 1,336.68) − 1", 692, 448, 20, "Medium", DIM)}</g>`
+    `<g class="q"><path fill="${DEEP}" d="M86 40H${34 + qw}a26 26 0 0 1 26 26v16a26 26 0 0 1-26 26H66a6 6 0 0 1-6-6V66a26 26 0 0 1 26-26Z"/>${text(t.q, 90, 84, 28, "SemiBold", "#fff")}</g>`
+    + `${text(t.cap, 60, 196, 21, "Medium", DIM)}<g class="hop">${figure(508, 125, 102)}</g>${rows}`
+    + `<g class="z">${text("+0.97%", 680, 306, 148, "ExtraBold", HOT)}${text(t.a, 690, 366, 28, "SemiBold", INK)}${text("64,143,000 ÷ (47,527 × 1,336.68) − 1", 690, 406, 20, "Medium", DIM)}</g>`
     + text(t.note, 60, 500, 18, "Medium", DIM));
 }
 
 function how(t) {
   const css = `.f{stroke-dasharray:3 189;animation:f 3.2s linear infinite}@keyframes f{from{stroke-dashoffset:192}to{stroke-dashoffset:0}}`;
   const top = 108, h = 66, step = 82, mid = top + (3 * step + h) / 2, end = top + 3 * step + h;
-  const list = (items, x, w) => items.map((s, i) => `<rect x="${x}" y="${top + i * step}" width="${w}" height="${h}" rx="16" fill="${CARD}"/>${text(s, x + 24, top + i * step + 42, 23, "SemiBold", DEEP)}`).join("");
+  const list = (items, x, w) => items.map((s, i) => `<rect x="${x}" y="${top + i * step}" width="${w}" height="${h}" rx="16" fill="${CARD}"/>${text(s, x + 24, top + i * step + 42, 23, "SemiBold", INK)}`).join("");
   // Each line runs from its card into the middle card (or out of it), with a drop of light moving along.
   const wires = (x0, x1, out) => [0, 1, 2, 3].map((i) => {
     const y = top + i * step + h / 2, m = mid + (i - 1.5) * 26, c = (x0 + x1) / 2, d = out ? `M${x0} ${m}C${c} ${m} ${c} ${y} ${x1} ${y}` : `M${x0} ${y}C${c} ${y} ${c} ${m} ${x1} ${m}`;
     return `<path d="${d}" stroke="${LINE}" stroke-width="2.5"/><path class="f" pathLength="96" style="animation-delay:-${[0, 1.7, 0.8, 2.5][i]}s" d="${d}" stroke="${CORAL}" stroke-width="7"/>`;
   }).join("");
-  const x = 416, w = 448, label = Math.max(...t.mine.map(([a]) => width(a, 23, "Bold")));
-  const mine = t.mine.map(([a, b], i) => { const y = top + 92 + i * 68; return `<path d="M${x + 32} ${y}H${x + w - 32}" stroke="#fff" stroke-opacity=".16" stroke-width="1.5"/>${text(a, x + 32, y + 43, 23, "Bold", SUN)}${text(b, x + 32 + label + 24, y + 43, 21, "Medium", "#fff")}`; }).join("");
+  const x = 416, w = 448, label = Math.max(...t.mine.map(([a]) => width(a, 23, "Title")));
+  const mine = t.mine.map(([a, b], i) => { const y = top + 92 + i * 68; return `<path d="M${x + 32} ${y}H${x + w - 32}" stroke="#fff" stroke-opacity=".16" stroke-width="1.5"/>${text(a, x + 32, y + 43, 23, "Title", SUN)}${text(b, x + 32 + label + 24, y + 43, 21, "Medium", "#fff")}`; }).join("");
   return svg(1280, 472, MIST, css,
     text(t.ai, 60, 78, 23, "SemiBold", DIM) + text(t.out, 940, 78, 23, "SemiBold", DIM)
     + `<g fill="none" stroke-linecap="round">${wires(296, x, false)}${wires(x + w, 940, true)}</g>`
     + list(t.ais, 60, 236) + list(t.outs, 940, 280)
     + `<rect x="${x}" y="${top}" width="${w}" height="${end - top}" rx="24" fill="${DEEP}"/>`
     + figure(x + w - 128, top - 84, 90)
-    + text(t.me, x + 32, top + 56, 27, "Bold", "#fff") + mine);
+    + text(t.me, x + 32, top + 56, 27, "Title", "#fff") + mine);
 }
 
 const OUT = new URL("../docs/images/readme/", import.meta.url);

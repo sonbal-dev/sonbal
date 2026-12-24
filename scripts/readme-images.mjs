@@ -71,7 +71,9 @@ function demo(t) {
   const at = (name, from, to, move) => `@keyframes ${name}{0%,${from}%{opacity:0;transform:${move}}${to}%,95%{opacity:1;transform:none}100%{opacity:0}}`;
   const css = `${BOIL}.q,.v,.z{animation:10s cubic-bezier(.2,.8,.3,1) infinite}.q{animation-name:q}.z{animation-name:z}`
     + at("q", 1, 5, "translateY(14px)") + at("z", 38, 43, "translateY(16px)")
-    + [0, 1, 2].map((i) => `.v${i}{animation-name:v${i}}.p${i}{animation:p${i} 10s linear infinite}${at(`v${i}`, [26, 31, 22][i], [29, 34, 25][i], "none")}@keyframes p${i}{0%,8%{transform:none;opacity:0}10%{opacity:1}${[26, 31, 22][i]}%{transform:translateX(118px);opacity:1}${[27, 32, 23][i]}%,100%{transform:translateX(212px);opacity:0}}`).join("");
+    + [0, 1, 2].map((i) => `.v${i}{animation-name:v${i}}.p${i}{animation:p${i} 10s linear infinite}${at(`v${i}`, [26, 31, 22][i], [29, 34, 25][i], "none")}@keyframes p${i}{0%,8%{transform:none;opacity:0}10%{opacity:1}${[26, 31, 22][i]}%{transform:translateX(118px);opacity:1}${[27, 32, 23][i]}%,100%{transform:translateX(212px);opacity:0}}`).join("")
+    // It opens on the answer: a visitor sees the finished picture first, then the loop from the question.
+    + ".q,.v,.z,.p0,.p1,.p2{animation-delay:-4.5s}";
   const qw = width(t.q, 28, "SemiBold") + 60, y0 = 224, step = 82;
   const rows = t.rows.map(([n, s, v], i) => {
     const y = y0 + i * step;

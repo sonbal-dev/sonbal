@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.1.20 (2026-12-24)
+
+- **Codex on another computer can sign in to a hub** (`codex mcp add sonbal --url <address>/mcp`). The hub refused its return address (`/callback/<id>`), so a personal token was the only way.
+- The Remote page says how to connect each app, and that one personal token per app is better than one for all. The guides and `llms-install.md` say the same.
+
 ## 0.1.19 (2026-12-24)
 
 - **The context filter goes further, and you choose how far** (the Filter tab's "How far it goes", `filters.cover`). A search by words (find text, wait --text, get count, a phone search, the call log) answers that a removed word is not there. The copy of a page's text in its source, the names of fields and the errors of the AI's own code are filtered too. New choices: hide link addresses that spell out a title (off unless you turn it on), and do not run the AI's own code on filtered pages.

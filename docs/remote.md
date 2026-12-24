@@ -279,6 +279,12 @@ Then authenticate it from Claude Code (the `/mcp` command, pick `sonbal`; to be 
 browser opens on the hub for the same sign-in and approval. Claude Code receives the answer on
 `http://localhost:<port>/callback` or `http://127.0.0.1:<port>/callback`, which the hub always allows.
 
+**Codex.** The sign-in opens in the browser by itself (hub 0.1.20 or later; checked with codex-cli 0.163.0):
+
+```sh
+codex mcp add sonbal --url https://sonbal.example.com/mcp
+```
+
 The consent page says what you are allowing: the app can use every tool, including keys, writes and trade
 requests. A trade request is asked in that app's chat when the app supports in-chat questions, otherwise on the
 admin page's Trade approvals; whoever answers that question approves the trade. So approve only a connection you
@@ -342,6 +348,11 @@ docker compose exec sonbal node dist/cli.mjs server tokens --revoke-all         
 
 A disconnected app's next request is refused (401); it reconnects only by signing in and being approved again.
 Every approval and disconnection is in the audit log (`oauth_grant`, `oauth_revoke`).
+
+**Which way for which app.** Codex, Claude Code and the Claude app on a PC with Sonbal installed are connected by the
+installer. claude.ai, the Claude app on a phone, Claude Code and Codex on another computer (`codex mcp add sonbal --url
+<public_url>/mcp`, hub 0.1.20 or later) sign in and need no token. A personal token is for the rest. One token works in
+several apps, but one per app is better: you can end just that one, and the log says which app did what.
 
 **Apps that cannot sign in with OAuth (personal tokens).** Some agents have no connector setting at all and can
 only send HTTP requests from a shell. For those, issue a personal token on the Remote page (**Issue a personal

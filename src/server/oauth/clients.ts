@@ -44,13 +44,14 @@ function parseUri(uri: unknown): URL | undefined {
 }
 
 /**
- * Claude Code's loopback redirect: `http://localhost/callback` or `http://127.0.0.1/callback`, any port or none,
+ * A coding agent's loopback redirect: `http://localhost/callback` or `http://127.0.0.1/callback`, any port or none, with
+ * at most one plain path part after it (Codex sends `/callback/<id>`; Claude Code sends none),
  * a query allowed (RFC 8252 7.3), no fragment, no userinfo. Compared part by part after parsing, never as a pattern.
  */
-function loopbackCallback(uri: string): boolean {
+export function loopbackCallback(uri: string): boolean {
   const u = parseUri(uri);
   if (!u || uri.includes("#")) return false;
-  return u.protocol === "http:" && LOOPBACK_CALLBACK_HOSTS.has(u.hostname) && u.pathname === "/callback" && u.username === "" && u.password === "";
+  return u.protocol === "http:" && LOOPBACK_CALLBACK_HOSTS.has(u.hostname) && /^\/callback(\/[\w-]{1,100})?$/.test(u.pathname) && u.username === "" && u.password === "";
 }
 
 /**
@@ -65,7 +66,7 @@ export function validExtraRedirect(uri: string): boolean {
 }
 
 /**
- * The redirect rule: the claude.ai callback exactly; Claude Code's loopback `/callback` on any port; otherwise only an
+ * The redirect rule: the claude.ai callback exactly; the loopback `/callback` of Claude Code and Codex on any port; otherwise only an
  * entry of `extra` (from `server.oauth.extra_redirects`) matched exactly, and only when that entry is a valid one.
  */
 export function redirectAllowed(uri: string, extra: string[]): boolean {

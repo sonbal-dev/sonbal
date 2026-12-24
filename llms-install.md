@@ -100,6 +100,22 @@ Offer to add the block in [docs/agent-instructions.md](docs/agent-instructions.m
 preferences). With it, the assistant reaches for Sonbal first and fetches to the end. Show the user the block and add it
 only when they agree; append it, keeping what the file already has.
 
+## 9. Optional: use Sonbal from outside this computer
+
+Only when the user asks for it. Set up a hub with [docs/remote.md](docs/remote.md) (Korean: [docs/ko/HUB.md](docs/ko/HUB.md)).
+Then connect each app the way that fits it:
+
+| App | How | Token |
+|---|---|---|
+| Codex, Claude Code, Claude app on a computer with Sonbal installed | already connected by the installer | none |
+| claude.ai, Claude app on a phone | custom connector with `<public address>/mcp`, then sign in | none |
+| Claude Code on another computer | `claude mcp add --transport http sonbal <public address>/mcp`, then `/mcp` to sign in | none |
+| Codex on another computer | `codex mcp add sonbal --url <public address>/mcp`; the sign-in opens | none |
+| An app that cannot sign in | personal token from the admin page's Remote page | one per app |
+
+Do not issue a personal token for an app that can sign in. One token does work in several apps; recommend one per app, so
+the user can end one without the others.
+
 ## Common failures
 
 | Line | What to do |

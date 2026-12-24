@@ -87,16 +87,18 @@ const T = {
     nodeConfirm: "Disconnect this PC? It attaches again only with a new pairing code.",
     nodeHint: "A disconnected PC's token stops working and its job stream closes; its next request is refused.",
     remote: "Remote", remoteTitle: "Remote & home server",
-    remoteIntro: "claude.ai (web, desktop, mobile) and Claude Code connect to this hub as a remote MCP connector. These settings live in config.yaml on the hub; this page shows them and lists the connected apps.",
+    remoteIntro: "claude.ai (web, desktop, mobile), Claude Code and Codex connect to this hub as a remote MCP connector. These settings live in config.yaml on the hub; this page shows them and lists the connected apps.",
     publicUrl: "Public address (server.public_url)",
     noPublicUrl: "Set server.public_url first: until it is set, remote apps cannot connect or sign in, and /mcp answers 404.",
     howPublicUrl: "Add the address your tunnel serves (an origin: https, host, no path) to config.yaml on the hub, then restart the hub:",
     paste: "Address to paste", copy: "Copy", copied: "Copied.", copyFailed: "This browser could not copy it here; the address is selected, copy it yourself.",
-    pasteHint: "Add it as a custom connector in claude.ai, or in Claude Code with the command below. The app then sends you here to sign in and approve it.",
+    pasteHint: "How to connect depends on the app. An app that can sign in sends you here to approve it, and needs no token.",
     apps: "Connected apps", noApps: "No app is connected.", scope: "Scope", connectedAt: "Connected", lastUsed: "Last used",
     disconnect: "Disconnect", disconnectAll: "Disconnect all", disconnected: "Disconnected",
     personalToken: "Personal token", expiresAt: "Expires",
     personalTitle: "Issue a personal token",
+    howHere: "Apps on a PC with Sonbal installed (Codex, Claude Code, the Claude app): the installer connects them.", howWeb: "claude.ai and the Claude app on a phone: add a custom connector with the address above, then sign in.", howCode: "Claude Code on another computer: run this, then sign in with /mcp.", howCodex: "Codex on another computer: run this; the sign-in opens.", howToken: "An app that cannot sign in: issue a personal token below.",
+    howEach: "One token works in several apps. One token per app is better: you can end just that one, and the log says which app did what.",
     personalIntro: "For an app that cannot sign in with OAuth (no connector setting, only HTTP requests): it calls the address above with this token as a bearer token. It can use every tool, like a connected app, unless you choose below what it may or may not use. Disconnect it here to end it.",
     personalName: "App name", personalDays: "Valid for (days, 1-3650)", personalIssue: "Issue",
     personalOnce: "The token (shown only now; copy it before leaving this page)",
@@ -114,7 +116,7 @@ const T = {
     disconnectHint: "A disconnected app's next request is refused; it reconnects only by signing in and being approved again.",
     lifetimes: "Token lifetimes", accessLife: "Access token: {n} s", refreshLife: "Refresh token: {n} days, renewed and replaced on each use",
     redirects: "Extra redirect URIs (server.oauth.extra_redirects)",
-    redirectsBuiltIn: "Always allowed: the claude.ai callback and Claude Code's loopback callback (http://localhost/callback or http://127.0.0.1/callback, any port).",
+    redirectsBuiltIn: "Always allowed: the claude.ai callback and the loopback callback of Claude Code and Codex (http://localhost/callback or http://127.0.0.1/callback, any port).",
     redirectUnusable: "ignored: must be https, or http on localhost/127.0.0.1/[::1], with no user name or fragment",
     secretEntry: "Key entry (server.secret_entry)",
     se_any: "Keys can be entered on the public address (encrypted in the browser before they cross the tunnel) and on LAN hosts.",
@@ -227,17 +229,19 @@ const T = {
     nodeConfirm: "이 PC의 연결을 끊을까요? 새 페어링 코드가 있어야만 다시 연결됩니다.",
     nodeHint: "끊은 PC의 토큰은 바로 쓸 수 없게 되고 작업 스트림이 닫히며, 다음 요청은 거부됩니다.",
     remote: "원격", remoteTitle: "원격·홈서버",
-    remoteIntro: "claude.ai(웹, 데스크톱, 모바일)와 Claude Code가 이 홈서버에 원격 MCP 커넥터로 연결합니다. 아래 설정은 홈서버의 config.yaml에 있으며, 이 화면은 그 값과 연결된 앱을 보여 줍니다.",
+    remoteIntro: "claude.ai(웹, 데스크톱, 모바일), Claude Code, Codex가 이 홈서버에 원격 MCP 커넥터로 연결합니다. 아래 설정은 홈서버의 config.yaml에 있으며, 이 화면은 그 값과 연결된 앱을 보여 줍니다.",
     publicUrl: "공개 주소(server.public_url)",
     noPublicUrl: "먼저 server.public_url을 설정하세요. 그 전에는 원격 앱이 연결하거나 로그인할 수 없고 /mcp는 404로 답합니다.",
     howPublicUrl: "터널이 내주는 주소(https, 호스트만, 경로 없이)를 홈서버의 config.yaml에 적은 뒤 홈서버를 다시 시작하세요:",
     paste: "붙여 넣을 주소", copy: "복사", copied: "복사했습니다.", copyFailed: "이 브라우저에서는 여기서 복사할 수 없습니다. 주소를 선택해 두었으니 직접 복사하세요.",
-    pasteHint: "claude.ai에서는 사용자 지정 커넥터로, Claude Code에서는 아래 명령으로 추가하세요. 그러면 앱이 이 홈서버로 보내 로그인과 승인을 받습니다.",
+    pasteHint: "앱마다 연결 방법이 다릅니다. 로그인할 수 있는 앱은 이 화면으로 보내 승인을 받으므로 토큰이 필요 없습니다.",
     apps: "연결된 앱", noApps: "연결된 앱이 없습니다.", scope: "범위", connectedAt: "연결 시각", lastUsed: "마지막 사용",
     disconnect: "끊기", disconnectAll: "모두 끊기", disconnected: "끊었습니다",
     personalToken: "고정 토큰", expiresAt: "만료",
     personalTitle: "고정 토큰 발급",
-    personalIntro: "OAuth로 로그인할 수 없는 앱(커넥터 설정 없이 HTTP 요청만 보내는 앱)용입니다. 앱이 위 주소를 이 토큰과 함께 부릅니다. 그냥 발급하면 연결된 앱처럼 모든 도구를 쓸 수 있고, 아래에서 허용할 것이나 막을 것을 정할 수 있습니다. 여기서 끊으면 바로 무효가 됩니다.",
+    howHere: "Sonbal을 설치한 PC의 앱(Codex, Claude Code, Claude 앱): 설치할 때 이미 연결됩니다.", howWeb: "claude.ai와 휴대폰의 Claude 앱: 사용자 지정 커넥터에 위 주소를 넣고 로그인합니다.", howCode: "다른 컴퓨터의 Claude Code: 아래 명령을 실행하고 /mcp에서 로그인합니다.", howCodex: "다른 컴퓨터의 Codex: 아래 명령을 실행하면 로그인 화면이 열립니다.", howToken: "로그인할 수 없는 앱: 아래에서 고정 토큰을 발급합니다.",
+    howEach: "토큰 하나를 여러 앱에 써도 되지만, 앱마다 따로 만드는 편이 좋습니다. 하나만 끊을 수 있고, 어느 앱이 한 일인지 기록에서 구분됩니다.",
+    personalIntro: "로그인할 수 없는 앱(커넥터 설정 없이 HTTP 요청만 보내는 앱)용입니다. 앱이 위 주소를 이 토큰과 함께 부릅니다. 그냥 발급하면 연결된 앱처럼 모든 도구를 쓸 수 있고, 아래에서 허용할 것이나 막을 것을 정할 수 있습니다. 여기서 끊으면 바로 무효가 됩니다.",
     personalName: "앱 이름", personalDays: "유효 기간(일, 1~3650)", personalIssue: "발급",
     personalOnce: "토큰(지금 한 번만 보입니다. 이 페이지를 떠나기 전에 복사하세요)",
     personalUse: "앱이 모든 요청에 이 주소와 아래 헤더를 쓰게 하세요:",
@@ -254,7 +258,7 @@ const T = {
     disconnectHint: "끊은 앱의 다음 요청은 거부됩니다. 다시 로그인하고 승인을 받아야만 다시 연결됩니다.",
     lifetimes: "토큰 수명", accessLife: "접근 토큰: {n}초", refreshLife: "갱신 토큰: {n}일, 쓸 때마다 새로 바뀌고 기간이 늘어남",
     redirects: "추가 되돌아오는 주소(server.oauth.extra_redirects)",
-    redirectsBuiltIn: "항상 허용: claude.ai 콜백과 Claude Code의 루프백 콜백(http://localhost/callback 또는 http://127.0.0.1/callback, 포트 무관).",
+    redirectsBuiltIn: "항상 허용: claude.ai 콜백과 Claude Code, Codex의 루프백 콜백(http://localhost/callback 또는 http://127.0.0.1/callback, 포트 무관).",
     redirectUnusable: "무시됨: https이거나 localhost/127.0.0.1/[::1]의 http여야 하고, 사용자 이름이나 # 조각이 없어야 합니다",
     secretEntry: "키 입력(server.secret_entry)",
     se_any: "공개 주소(터널을 지나기 전에 브라우저에서 암호화)와 내부망 주소 모두에서 키를 입력할 수 있습니다.",
@@ -1250,11 +1254,13 @@ export function appName(client: string): { name: string; id?: string } {
 export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0): string {
   const t = T[lang];
   const example = `server:\n  public_url: https://${BRAND.cli}.example.com`;
+  const cmd = (c: string): string => `<pre><code>${esc(`${c} ${v.mcp_url}`)}</code></pre>`;
   const address = v.mcp_url === undefined
     ? `<p class="warn" role="alert">${esc(t.noPublicUrl)}</p><p>${esc(t.howPublicUrl)}</p><pre><code>${esc(example)}</code></pre>`
     : `<div class="card"><label for="addr">${esc(t.paste)}</label><div class="sec"><input id="addr" readonly value="${esc(v.mcp_url)}" spellcheck="false">`
       + `<button type="button" class="eye" id="copy">${esc(t.copy)}</button></div><p id="copied" role="status"></p>`
-      + `<p class="mut">${esc(t.pasteHint)}</p><pre><code>${esc(`claude mcp add --transport http ${BRAND.cli} ${v.mcp_url}`)}</code></pre></div>`;
+      + `<p class="mut">${esc(t.pasteHint)}</p><ul class="det"><li>${esc(t.howHere)}</li><li>${esc(t.howWeb)}</li><li>${esc(t.howCode)}${cmd(`claude mcp add --transport http ${BRAND.cli}`)}</li>`
+      + `<li>${esc(t.howCodex)}${cmd(`codex mcp add ${BRAND.cli} --url`)}</li><li>${esc(t.howToken)}</li></ul></div>`;
   const store = v.store.available ? "" : `<p class="warn" role="alert">${esc(t.storeDown.replace("{why}", v.store.reason))}</p>`;
   const restart = v.restart_to_apply?.length
     ? `<p class="warn" role="alert">${esc(t.restartToApply.replace("{keys}", v.restart_to_apply.join(", ")))}</p>` : "";
@@ -1277,7 +1283,8 @@ export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0
     copied: t.copied, copyfailed: t.copyFailed, working: t.sending, disconnected: t.disconnected, failed: t.notDone,
     unreachable: t.unreachable, confirmall: t.confirmAll, issued: t.tokenIssued, editname: t.editName, editdays: t.editDays,
   };
-  const issue = !v.store.available ? "" : `<h2>${esc(t.personalTitle)}</h2><p class="mut">${esc(t.personalIntro)}</p>`
+  const issue = !v.store.available ? "" : `<h2>${esc(t.personalTitle)}</h2>`
+    + `<p class="mut">${esc(t.personalIntro)}</p><p class="mut">${esc(t.howEach)}</p>`
     + `<form id="newtoken"><label for="ntname">${esc(t.personalName)}</label><input id="ntname" maxlength="60" required placeholder="Pickle">`
     + `<label for="ntdays">${esc(t.personalDays)}</label><input id="ntdays" type="number" min="1" max="3650" value="365" required>`
     + limitFields(t, "new")

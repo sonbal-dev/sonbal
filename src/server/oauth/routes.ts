@@ -26,7 +26,7 @@ import type { LookupFn } from "../../core/netaddr.js";
 import { SonbalError, type Clock, type FetchLike } from "../../core/types.js";
 import { serverText, setupNeededPage, unencryptedBanner } from "../login-pages.js";
 import { isHttps, loginPath, safeNext, type OwnerAccount } from "../owner.js";
-import { OAuthError, fetchCimd, newCimdCache, redirectAllowed, validateRegistration } from "./clients.js";
+import { OAuthError, fetchCimd, loopbackCallback, newCimdCache, redirectAllowed, validateRegistration } from "./clients.js";
 import { authorizeErrorPage, consentPage } from "./pages.js";
 import { CIMD_CACHE_MS, clientLabel, type CodeRequest, type Grant, type OAuthClient, type OAuthStore } from "./store.js";
 import { errorText, isRecord } from "../../core/util.js";
@@ -128,12 +128,10 @@ function sameString(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** Claude Code's loopback callback reduced to what must match when the port is ignored; undefined for anything else. */
+/** A coding agent's loopback callback reduced to what must match when the port is ignored; undefined for anything else. */
 function loopbackKey(uri: string): string | undefined {
-  let u: URL;
-  try { u = new URL(uri); } catch { return undefined; }
-  if (u.protocol !== "http:" || (u.hostname !== "localhost" && u.hostname !== "127.0.0.1") || u.pathname !== "/callback") return undefined;
-  if (u.username !== "" || u.password !== "" || uri.includes("#")) return undefined;
+  if (!loopbackCallback(uri)) return undefined;
+  const u = new URL(uri);
   return `${u.protocol}//${u.hostname}${u.pathname}${u.search}`;
 }
 

@@ -388,6 +388,12 @@ describe("OAuth code flow", () => {
     expect(otherPort.status).toBe(200);
     expect(otherPort.body).toContain(LOOPBACK_SENTENCE);
     expect(otherPort.body).toContain(esc(SENTENCE));
+    // Codex: a path part of its own, registered without a port. Another part is another address.
+    const codex = await register(h, { client_name: "Codex", redirect_uris: ["http://127.0.0.1/callback/88ccMTMRaS_K"] });
+    const part = await get({ ...ok, client_id: codex, redirect_uri: "http://127.0.0.1:64236/callback/88ccMTMRaS_K" });
+    expect(part.status).toBe(200);
+    expect(part.body).toContain(LOOPBACK_SENTENCE);
+    expect((await get({ ...ok, client_id: codex, redirect_uri: "http://127.0.0.1:64236/callback/other" })).status).toBe(400);
     // Korean: the same rule for trades and the same warning.
     const ko = await h.req("GET", authorizePath(ok), { headers: { cookie, "accept-language": "ko" } });
     expect(ko.status).toBe(200);

@@ -71,10 +71,12 @@ describe("redirect rule", () => {
     expect(redirectAllowed("http://localhost/callback", [])).toBe(true);
     expect(redirectAllowed("http://127.0.0.1/callback", [])).toBe(true);
     expect(redirectAllowed("http://localhost:3118/callback?state=1", [])).toBe(true);
+    // Codex adds one part of its own.
+    expect(redirectAllowed("http://127.0.0.1:64236/callback/88ccMTMRaS_K", [])).toBe(true);
     for (const bad of [
       `${CALLBACK}/`, `${CALLBACK}?x=1`, `${CALLBACK}#x`, "https://claude.ai/api/mcp/auth_callbac", "https://claude.ai.example.net/api/mcp/auth_callback",
       "http://claude.ai/api/mcp/auth_callback",
-      "https://localhost:3118/callback", "http://localhost:3118/callback/", "http://localhost:3118/callback#frag", "http://localhost:3118/callback#",
+      "https://localhost:3118/callback", "http://localhost:3118/callback/", "http://localhost:3118/callback/a/b", "http://localhost:3118/callback/%2e%2e", "http://example.com/callback/88ccMTMRaS_K", "http://localhost:3118/callback#frag", "http://localhost:3118/callback#",
       "http://user@localhost:3118/callback", "http://user:pw@127.0.0.1/callback", "http://localhost.example.com/callback",
       "http://local\nhost/callback", " http://localhost/callback", "http:\\\\localhost\\callback", "http://0.0.0.0/callback",
       "http://localhost/%63allback", "javascript:alert(1)//localhost/callback", "", "not a url",

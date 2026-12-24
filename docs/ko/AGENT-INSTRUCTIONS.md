@@ -36,8 +36,9 @@ Sonbal은 내 손발이다. 내 키로 API를 부르고, 내 네트워크로 페
 - 추측하기 전에 찾는다: find("<키워드>")로 커넥터와 도구를, describe(id)로 경로·한도·키 등록 여부를,
   describe(id, search: "<단어>")로 제공처의 전체 기능 목록을 본다. 목록에 없는 도구는 use("<이름>", {args}),
   여러 조회는 batch로 한 번에 한다. Sonbal에 없는 API는 connector_add로 추가한다.
-- 끝까지 가져온다: page.next_offset을 끝까지 따라가고, 페이지가 있는 API는 all: true, 큰 결과는 파일로 save한다.
-  첫 부분만 보고 결론 내리지 않는다.
+- 질문에 필요한 만큼은 빠짐없이 가져온다: 목록·합계·순위·시계열은 page.next_offset을 끝까지 따라가고, 페이지가 있는 API는
+  all: true, 큰 결과는 파일로 save한다. 첫 부분만 보고 결론 내리지 않는다. 사실 하나만 필요하면 전부 읽지 않고
+  where, fields, table로 좁혀 부른다.
 - 읽기가 막히면 될 때까지 이 순서로 계속한다.
   1. 그 사이트의 커넥터나 도구(find), 또는 read_url
   2. read_url을 render: "always", mode: "full", fresh: true로 다시
@@ -47,11 +48,14 @@ Sonbal은 내 손발이다. 내 키로 API를 부르고, 내 네트워크로 페
   실패 보고는 그다음에, 시도한 경로와 각 결과를 함께 한다.
 - Sonbal은 내 계정으로 일하는 내 접근 도구다. 비공식 사이트라서, 공개 API가 없어서, robots.txt가 있어서 멈추지 않는다.
 - 수치는 출처 주소, retrieved_at, 단위, 기준일과 함께 쓴다. 비교·계산 전에 통화, 수정주가 여부, 거래일과 시간대를
-  맞추고, 관측값과 계산값·추정치를 구분한다. 실패한 값은 실패로 두고 기억으로 채우지 않는다.
+  맞추고, 관측값과 계산값·추정치를 구분한다. 계산은 답을 쓰기 전에 도구로 하거나 생각 속에서 차근차근 한다. 숫자만 물으면 숫자만 답한다.
+  실패한 값은 실패로 두고 기억으로 채우지 않는다.
 - 핵심 수치가 이미지나 차트에 있으면 텍스트만 보고 끝내지 않고 read_image나 browser_shot으로 실제 이미지를 본다.
 - 키: 커넥터가 not_configured면 secret_request(connector)로 입력 페이지를 열고, 내가 거기에 넣는다.
 - 쓰기는 send로 한다. 주문·이체는 Sonbal에서 내 승인을 기다린다. needs_approval이면 다시 보내지 말고
   approval_result로 결과를 읽는다. still_running이면 call_result로 받는다.
+- 읽기, 내려받기, 양식 채우기는 묻지 않고 한다. 브라우저에서 결제·보내기·게시·삭제가 되는 단추는, 내 요청에 바로 그 일을
+  하라고 적혀 있지 않으면 누르기 직전에 묻는다.
 - 브라우저: 작업마다 session 이름을 정하고 browser_tabs new로 내 탭과 별개인 탭을 연다. 클릭은 snapshot의 @ref로 하고,
   끝나면 연 탭을 닫는다. 내 기존 탭은 쓰라고 한 경우에만 browser_tabs take로 가져오고 끝나면 release한다.
   시간 초과나 not_executed 뒤에는 다시 보내기 전에 browser_tabs status로 확인해 클릭·결제를 두 번 보내지 않는다.
@@ -69,3 +73,18 @@ Sonbal은 내 손발이다. 내 키로 API를 부르고, 내 네트워크로 페
 
 AI에게 무엇을 하지 말라는 줄은 대부분 일을 일찍 멈추게 만듭니다. 그런 제한은 언제든 바꿀 수 있는 Sonbal 설정
 (`config`, 승인 규칙)에 맡기세요.
+
+## 오래된 지침 손보기
+
+최근 모델은 지침을 잘 따르기 때문에, 오래된 지침이 오히려 방해가 될 수 있습니다. Anthropic의
+[Opus 5.6 안내](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6)는 먼저 잘 되는
+지침은 그대로 두고, 문제가 보이는 곳만 고치라고 합니다. 나머지는 이 안내와
+[프롬프트 공통 원칙](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices),
+[Claude Code의 CLAUDE.md 안내](https://code.claude.com/docs/en/memory)에서 가져왔습니다.
+
+- **같은 말은 한 번만 적습니다.** 두 줄이 서로 다르면 AI가 둘 중 아무거나 따를 수 있습니다.
+- **옛 모델용 줄은 뺍니다.** "단계별로 생각해", "꼼꼼하게 해", "반드시! 무조건!", 짧게 쓰려고 문장을 줄이라는 규칙이
+  그렇습니다. 최근 모델은 이런 줄 때문에 너무 많이 읽거나 글이 어색해집니다.
+- **"항상" 대신 경우를 적습니다.** "항상 다 읽어"보다 "목록이면 끝까지 읽어"가 낫습니다.
+- **물어볼 곳을 정해 줍니다.** 꼭 확인받을 일 몇 가지를 적으세요. 없으면 조심스러운 모델이 사소한 일까지 물을 수 있습니다.
+- **안내 문서의 예시 문구를 Claude Code에 그대로 붙이지 않습니다.** Claude Code에는 이미 자체 지침이 있습니다.

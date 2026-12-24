@@ -7,6 +7,7 @@ import type { SessionInfo } from "../core/types.js";
 import { ActionGate, type Press, type Verdict } from "./actions.js";
 import { appOf, onApp, type Caller } from "./apps.js";
 import { Judge, type Judged } from "./judge.js";
+import { joinRules } from "./joint.js";
 import { applyFilter, isLabel, orphanCandidates, plan, pointsBack, type Removed, type RuleCount, type RuleView } from "./remove.js";
 import { ScoreStore } from "./scores.js";
 import { plainDoc, segment, type Doc, type Unit } from "./segment.js";
@@ -34,7 +35,7 @@ const ORPHAN_AT = 0.7;
 /** One request to the hub holds at most this many characters. */
 const PIECES_CHARS = 400_000;
 
-export const removeAtOf = (r: TextRule): number => r.remove_at ?? 0.8;
+export const removeAtOf = (r: TextRule): number => r.remove_at ?? 0.7;
 export const unsureAtOf = (r: TextRule): number => Math.min(r.unsure_at ?? 0.5, removeAtOf(r));
 
 /** Whether a rule's `sites` hold for the host: a name matches the host and what is under it, "*" every one, "!name" takes one out. */
@@ -143,6 +144,34 @@ export class ContextFilter {
     if (this.recent.length > 50) this.recent.shift();
   }
 
+  /** The rules asked about as one, by their joint name, with the session that asked: for naming what went (nameRecent). */
+  private readonly joined = new Map<string, { of: TextRule[]; session: SessionInfo }>();
+  private join(rules: TextRule[], session: SessionInfo): TextRule[] {
+    return joinRules(rules).map(({ rule, of }) => {
+      if (of.length > 1) { this.joined.delete(rule.name); this.joined.set(rule.name, { of, session }); if (this.joined.size > 20) this.joined.delete(this.joined.keys().next().value!); }
+      return rule;
+    });
+  }
+
+  /** Which of the joined rules each sentence of the list fits best. Asked when the user opens the list, never while an AI reads. */
+  async nameRecent(last: number): Promise<void> {
+    const removed = this.recent.slice(-last).flatMap((r) => r.removed);
+    await Promise.all([...this.joined].map(async ([name, { of, session }]) => {
+      const some = removed.filter((x) => x.rule === name).slice(-Math.floor(PACK_QUESTIONS / of.length));
+      if (some.length === 0) return;
+      const ko = of.some((r) => hangul(r.text) || hangul(r.name));
+      const line = (t: string): string => shown({ text: t, block: 0 } as Unit, { blocks: [{ kind: "paragraph" }] } as unknown as Doc);
+      const state = `${preamble(of.map((r) => r.text), ko)}\n\n${ko ? "글" : "Text"}:\n${some.map((x, n) => `[${n + 1}] ${line(x.text)}`).join("\n")}`;
+      const questions = Object.fromEntries(some.flatMap((_, n) => of.map((_r, k) => [`${RULE_KEYS[k]}${n + 1}`, `[${n + 1}] ${RULE_KEYS[k]}?`])));
+      const got = await this.judge.ask({ state, questions }, { session, timeoutMs: TEXT_TIMEOUT_MS });
+      some.forEach((x, n) => {
+        let best = -1, at = -1;
+        of.forEach((_, k) => { const p = got.answers.get(`${RULE_KEYS[k]}${n + 1}`) ?? -1; if (p > best) { best = p; at = k; } });
+        if (at >= 0) x.rule = of[at]!.name;
+      });
+    }));
+  }
+
   /** The rules in force: none while the filter is switched off, not the ones switched off, only those that hold for the caller's app. */
   private rules(by?: Caller): FilterRule[] {
     const f = this.hub ?? this.core.config.get().filters;
@@ -184,14 +213,15 @@ export class ContextFilter {
   /** The text without the sentences that fit the rules of its site; the same text when no rule applies there. */
   async text(i: FilterInput): Promise<FilterOutput> {
     const same = { markdown: i.markdown, ...(i.title !== undefined ? { title: i.title } : {}), removed: [] };
-    const rules = this.textRules(i.url, i.session);
-    if (rules.length === 0) return same;
+    const own = this.textRules(i.url, i.session);
+    if (own.length === 0) return same;
     if (this.hub !== undefined) {
       const why = "the hub that applies the context filter did not answer";
       return this.hides ? { markdown: "", removed: [], failed: `${why}; the text is left out (filters.on_error: hide)` } : { ...same, failed: `${why}; it is given unfiltered` };
     }
+    const rules = this.join(own, i.session);
     const locked = this.core.config.get().filters.locked;
-    const views: RuleView[] = rules.map((r, n) => ({ name: r.name, ...(locked ? { shown: String(n + 1) } : {}), do: r.do, removeAt: removeAtOf(r), unsureAt: unsureAtOf(r) }));
+    const views: RuleView[] = rules.map((r) => ({ name: r.name, ...(locked ? { shown: String(own.indexOf(r) + 1) } : {}), do: r.do, removeAt: removeAtOf(r), unsureAt: unsureAtOf(r) }));
     const started = performance.now();
     const doc = segment(i.markdown);
     const asked = doc.units.filter((u) => u.ask);
@@ -249,8 +279,9 @@ export class ContextFilter {
         return given(`the hub that applies the context filter did not answer (${e instanceof Error ? e.message : String(e)})`);
       }
     }
-    const rules = this.textRules(i.url, i.session).filter((r) => r.do !== "mark");
-    if (rules.length === 0 || i.texts.length === 0) return none();
+    const own = this.textRules(i.url, i.session).filter((r) => r.do !== "mark");
+    if (own.length === 0 || i.texts.length === 0) return none();
+    const rules = this.join(own, i.session);
     const started = performance.now();
     const doc = plainDoc(i.texts);
     const asked = doc.units.filter((u) => u.ask);
@@ -280,7 +311,7 @@ export class ContextFilter {
   flush(): void { this.store.flush(); }
 
   /**
-   * The sentences' scores: the ones judged within the last day as they were, the others from the models. A sentence that
+   * The sentences' scores: the ones judged within the last 30 days as they were, the others from the models. A sentence that
    * stands on its own counts the same everywhere, on a screen and in a page's text; a label ("경제") only on its own site,
    * and one that points back ("그는 ...") only after the same sentence.
    */

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.1.21 (2026-12-24)
+
+- **The context filter empties the page itself before the AI looks** (`filters.cover.page`, on). An AI that counted the page's letters with its own code could tell that something had been taken out; now a length, a count and a yes/no of its own agree with the text it is given. The words are gone from that tab for you too until it is reloaded; fields and editors you write in are left alone.
+- The context filter makes the AI wait less: a page in a tab it opened is judged right after each call, while it thinks, and a judgement is kept for 30 days instead of one (a changed rule or model is judged anew).
+- The context filter takes out a sentence at 0.7 (was 0.8) and a short label at 0.9 (was 0.95): fewer misses, measured on 26 real pages. A rule's own `remove_at` still wins.
+- Rules of the context filter that take out alike are asked about in one question per sentence: about a third less is sent and the answer comes sooner. The Filter page still names the rule each removed sentence fits; the audit log has the joint name.
+- The hub's admin page has one **Connections** tab for the connected apps and the attached PCs (were Remote and Attached PCs). `/nodes` leads there.
+- Fixed: the context filter knew a hub's app that drives a PC's browser as "remote|Claude", another app than "Claude". A filter set for Claude alone did not hold in the browser, and the Filter tab listed the app twice.
+- The admin pages are laid out anew: each group of settings is one list, long explanations are short or folded, and it all fits a phone. The Locks page says in plain words what each lock does.
+- The Filter page shows how many of today's free OpenRouter calls are used and when the count starts again.
+- Fixed: the admin pages showed times in UTC on a hub; they are shown in the reader's own time zone.
+- The guides say how far the context filter goes and what it does on a phone; the README has both in its examples. The instruction block for assistants (`docs/agent-instructions.md`, Korean too) was gone over with Anthropic's guide for Claude Opus 5.6.
+
 ## 0.1.20 (2026-12-24)
 
 - **Codex on another computer can sign in to a hub** (`codex mcp add sonbal --url <address>/mcp`). The hub refused its return address (`/callback/<id>`), so a personal token was the only way.

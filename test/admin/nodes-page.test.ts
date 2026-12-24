@@ -1,4 +1,4 @@
-// The hub's "Attached PCs" admin page (/nodes, /api/nodes, /api/nodes/pair-code, /api/nodes/revoke) and a PC's own admin
+// The attached PCs on the hub's Connections page (/remote, /api/nodes, /api/nodes/pair-code, /api/nodes/revoke) and a PC's own admin
 // page while it is attached (a redirect to the hub, or a banner while standalone).
 import { writeFileSync } from "node:fs";
 import type { Server } from "node:http";
@@ -38,23 +38,23 @@ async function signedIn(): Promise<{ hub: NodeHub; cookie: string; api(method: s
   return { hub: h, cookie, api };
 }
 
-describe("hub /nodes page", () => {
+describe("the PCs on the Connections page", () => {
   it("is for the owner only", async () => {
     const h = await nodeHub();
     hub = h;
-    const page = await fetch(`${h.base}/nodes`, { redirect: "manual" });
+    const page = await fetch(`${h.base}/remote`, { redirect: "manual" });
     expect(page.status).toBe(302);
-    expect(page.headers.get("location")).toBe("/login?next=%2Fnodes");
+    expect(page.headers.get("location")).toBe("/login?next=%2Fremote");
     expect((await fetch(`${h.base}/api/nodes`)).status).toBe(401);
     const post = await fetch(`${h.base}/api/nodes/revoke`, { method: "POST", headers: { origin: h.base, "content-type": "application/json" }, body: "{}" });
     expect(post.status).toBe(401);
     // A keys-only session (from a link handed to a client) is not the owner: no list either.
     const keys = `${COOKIE_NAME}=${new AdminAuth(h.core.paths, h.core.clock).newSession("keys")}`;
-    expect((await fetch(`${h.base}/nodes`, { redirect: "manual", headers: { cookie: keys } })).status).toBe(302);
+    expect((await fetch(`${h.base}/remote`, { redirect: "manual", headers: { cookie: keys } })).status).toBe(302);
     expect((await fetch(`${h.base}/api/nodes`, { headers: { cookie: keys } })).status).toBe(401);
   });
 
-  it("lists a node with its version, pairing time, last signal and connection, and the nav links to it", async () => {
+  it("lists a node with its version, pairing time, last signal and connection, beside the apps; its old address leads there", async () => {
     const s = await signedIn();
     const n = s.hub.pair("Desk PC");
     s.hub.nodes.seen(n.node_id, { last_seen: s.hub.core.clock.now() });
@@ -64,14 +64,16 @@ describe("hub /nodes page", () => {
     expect(JSON.stringify(api)).not.toContain(n.device_token);
     expect(JSON.stringify(api)).not.toMatch(/token_hash/);
 
-    const page = await (await s.api("GET", "/nodes")).text();
+    const page = await (await s.api("GET", "/remote")).text();
     expect(page).toContain("Desk PC");
     expect(page).toContain(`data-node="${n.node_id}"`);
     expect(page).toContain("not connected");
-    expect(page).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Attached PCs<\/span>/);
+    expect(page).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Connections<\/span>/);
     expect(page).not.toContain(n.device_token);
-    // The other pages of a hub link to it.
-    expect(await (await s.api("GET", "/remote")).text()).toContain('href="/nodes"');
+    expect(page.indexOf("Connected apps")).toBeLessThan(page.indexOf("Attached PCs"));
+    expect(page).not.toContain('href="/nodes"');
+    const old = await s.api("GET", "/nodes");
+    expect([old.status, old.headers.get("location")]).toEqual([302, "/remote#pcs"]);
   });
 
   it("shows a connected node as connected", async () => {
@@ -97,7 +99,7 @@ describe("hub /nodes page", () => {
     const audit = await s.hub.core.audit.query({ text: "pairing code" });
     expect(audit.some((a) => a.tool === "admin_nodes_pair_code" && a.effect === "admin" && a.session.route === "admin")).toBe(true);
     // The code is on the page only when it was just made (the API answer), never in the page source.
-    expect(await (await s.api("GET", "/nodes")).text()).not.toContain(j.code);
+    expect(await (await s.api("GET", "/remote")).text()).not.toContain(j.code);
   });
 
   it("disconnect revokes the node, closes its stream, and its reconnect gets 401 (audited)", async () => {

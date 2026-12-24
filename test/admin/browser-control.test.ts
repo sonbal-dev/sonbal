@@ -99,7 +99,6 @@ describe("admin: browser control (local)", () => {
     expect(page.body).toContain('data-act="reload_extension"');
     expect(page.body).toContain('name="quiet_sites"');
     expect(page.body).toContain("browser.block_admin");
-    expect(page.body).toContain("config.yaml");
     const api = JSON.parse((await l.get("/api/browser-control")).body) as Record<string, unknown>;
     expect(api).toMatchObject({
       mode: "local", running: true,
@@ -210,7 +209,7 @@ describe("admin: browser control (hub)", () => {
     const page = await (await s.api("GET", "/browser")).text();
     expect(page).toContain("browser extension install");
     expect(page).toContain('data-act="reload_extension"');
-    expect(page).toContain('href="/nodes"');
+    expect(page).toContain('href="/remote"');
     expect(page).toContain('id="signout"');
     expect((await s.api("GET", "/api/extension")).status).toBe(200);
   });
@@ -228,7 +227,7 @@ describe("admin: browser control (hub)", () => {
     expect(page).toContain("the hub&#39;s own browser");
     expect(page).toContain('data-act="release"');
     expect(page).toContain('name="quiet_sites"');
-    expect(await (await s.api("GET", "/nodes")).text()).toContain('href="/browser"');
+    expect(await (await s.api("GET", "/remote")).text()).toContain('href="/browser"');
     const api = await (await s.api("GET", "/api/browser-control")).json() as { mode: string; sessions: Array<{ id: string; backend: string }>; usable: string[] };
     expect(api.mode).toBe("hub");
     expect(api.usable).toEqual(["server"]);

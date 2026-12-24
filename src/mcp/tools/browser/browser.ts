@@ -664,6 +664,7 @@ const MAY_LEAVE = new Set(["click", "dblclick", "press", "tap", "find", "dialog"
 /** The command run; words it looks for that stand only in what the user's context filter takes out are not found. */
 async function sought(x: BrowserCallCtx, runner: Runner, p: Planned, cx: BrowserCallCtx, ms: number): Promise<Ran> {
   const tab = runner.next, words = tab === undefined || x.ts.session.filterCover?.search !== true ? [] : soughtIn(p.c.argv);
+  if (tab !== undefined) await x.ts.session.erase(tab);
   if (p.how.kind === "eval" || (p.how.kind === "wait" && p.c.argv.includes("--fn"))) refuseCode(x, tab);
   if (words.length === 0) return runner.run(p, cx, ms);
   const look = (): ReturnType<typeof hiddenWords> => hiddenWords(x.ts, tab!, words, cx.running.signal);

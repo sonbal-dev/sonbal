@@ -73,7 +73,7 @@ export interface AdminOptions {
     mcp?: RemoteMcp;
     /** Serves `/node/*` (it answers 503 itself while its store is unavailable). */
     node?: NodeRoutes;
-    /** The Attached PCs page (/nodes): the store (undefined while unavailable: `unavailable` says why) and the job streams to close on a disconnect. */
+    /** The attached PCs on the Connections page (/remote): the store (undefined while unavailable: `unavailable` says why) and the job streams to close on a disconnect. */
     nodes?: { store?: NodeStore; unavailable?: string; jobs?: JobHub };
     /** The daemon's one transport-key opener (shared with /node/* and the CLI); absent: the admin server opens its own. */
     transportKey?: () => Promise<TransportKey>;

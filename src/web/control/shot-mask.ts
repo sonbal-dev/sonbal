@@ -3,6 +3,7 @@
 // are hidden by a constructed style sheet; right after it both are taken away. The scripts run in an isolated world of
 // each frame, so the page's own scripts neither see nor change them.
 import { BRAND } from "../../brand.js";
+import { evaluateIn, worldsOf, type World } from "./frame-worlds.js";
 import type { ToolSession } from "./tool-session.js";
 import { untilAborted } from "./types.js";
 
@@ -10,18 +11,16 @@ const STEP_TIMEOUT_MS = 10_000;
 /** A page that keeps changing is looked at again this often; what is new after that stays as it is. */
 const ROUNDS = 4;
 
-/** `S.hide(region, add)`: paints over what is known to go; answers the texts in the region that are not judged yet. */
-const SCRIPT = `(function () {
-  var S = globalThis.__shotMask;
-  if (S) { S.show(); S.known = new Map(); return true; }   // another screenshot: the rules may have changed since
-  S = globalThis.__shotMask = { known: new Map(), sheets: [] };
-  var NAME = "${BRAND.cli}-filter";
-  var SKIP = /^(?:script|style|noscript|template|textarea|option|select|title)$/;
+/**
+ * The page's texts by the block they stand in, each letter with its text node (`scan(region)`: what is in the region or the
+ * window; `scan(null, true)`: the whole page, shown or not, but what the user may be writing). Shared with erase.ts.
+ */
+export const SCAN = `  var SKIP = /^(?:script|style|noscript|template|textarea|option|select|title)$/;
   var words = function (s) { var m = s.match(/\\p{L}/gu); return !!m && m.length >= 2; };
-  function scan(region) {
+  function scan(region, whole) {
     var view = region ? { l: region.x - scrollX, t: region.y - scrollY, r: region.x - scrollX + region.width, b: region.y - scrollY + region.height }
       : { l: 0, t: 0, r: innerWidth, b: innerHeight };
-    var inside = function (r) { return r.width > 0 && r.height > 0 && r.right > view.l && r.left < view.r && r.bottom > view.t && r.top < view.b; };
+    var inside = whole ? function () { return true; } : function (r) { return r.width > 0 && r.height > 0 && r.right > view.l && r.left < view.r && r.bottom > view.t && r.top < view.b; };
     var groups = [], media = [], spaces = [], roots = [document], inline = new Map(), range = document.createRange();
     var blockOf = function (e) {
       for (;;) {
@@ -39,7 +38,7 @@ const SCRIPT = `(function () {
           if (n.shadowRoot) roots.push(n.shadowRoot);
           var tag = n.localName;
           if (tag === "br") gap();
-          else if ((tag === "img" || tag === "video" || tag === "canvas" || tag === "svg") && inside(n.getBoundingClientRect())) {
+          else if ((tag === "img" || tag === "video" || tag === "canvas" || tag === "svg") && (whole || inside(n.getBoundingClientRect()))) {
             media.push({ el: n, root: root });
             var alt = tag === "img" ? (n.getAttribute("alt") || "").replace(/\\s+/g, " ").trim() : "";
             if (words(alt)) groups.push({ el: n, root: root, text: alt, alt: true });
@@ -47,10 +46,9 @@ const SCRIPT = `(function () {
           continue;
         }
         var p = n.parentElement || root.host;
-        if (!p || SKIP.test(p.localName)) continue;
+        if (!p || SKIP.test(p.localName) || (whole && p.isContentEditable)) continue;
         if (!/\\S/.test(n.data)) { gap(); spaces.push(n); continue; }
-        range.selectNodeContents(n);
-        if (!inside(range.getBoundingClientRect())) continue;
+        if (!whole) { range.selectNodeContents(n); if (!inside(range.getBoundingClientRect())) continue; }
         var b = blockOf(p);
         if (!cur || cur.el !== b) { cur = { el: b, root: root, text: "", nodes: [], n: [], o: [] }; groups.push(cur); }
         var at = cur.nodes.push(n) - 1, d = n.data;
@@ -61,8 +59,16 @@ const SCRIPT = `(function () {
       }
     }
     groups.forEach(function (g) { g.text = g.text.trimEnd(); });
-    return { groups: groups.filter(function (g) { return words(g.text); }), media: media, spaces: spaces, blockOf: blockOf };
-  }
+    return { groups: groups.filter(function (g) { return words(g.text); }), media: media, spaces: spaces, roots: roots, blockOf: blockOf };
+  }`;
+
+/** `S.hide(region, add)`: paints over what is known to go; answers the texts in the region that are not judged yet. */
+const SCRIPT = `(function () {
+  var S = globalThis.__shotMask;
+  if (S) { S.show(); S.known = new Map(); return true; }   // another screenshot: the rules may have changed since
+  S = globalThis.__shotMask = { known: new Map(), sheets: [] };
+  var NAME = "${BRAND.cli}-filter";
+  ${SCAN}
   function pathOf(el, root) {
     var out = [];
     for (var e = el; e && e !== root; e = e.parentElement) {
@@ -139,44 +145,19 @@ export const maskScript = {
 export interface Region { x: number; y: number; width: number; height: number }
 export interface Mask { notes: string[]; restore(): Promise<void> }
 
-interface FrameNode { frame?: { id?: unknown }; childFrames?: FrameNode[] }
-interface World { child?: string; root: boolean; contextId: number }
-const idsOf = (n: FrameNode | undefined): string[] => (typeof n?.frame?.id === "string" ? [n.frame.id, ...(n.childFrames ?? []).flatMap(idsOf)] : []);
-
 /** Paints over what the user's rules take out of the tab's `region`; nothing is done (undefined) where no rule applies. */
 export async function maskTab(ts: ToolSession, tab: number, region: Region, signal?: AbortSignal): Promise<Mask | undefined> {
   const s = ts.session;
   const run = s.textFilter(tab, signal);
   if (run === undefined) return undefined;
-  const send = (method: string, params: Record<string, unknown>, child?: string): Promise<unknown> =>
-    s.command(tab, method, params, { ...(child !== undefined ? { child } : {}), timeoutMs: STEP_TIMEOUT_MS });
-  const evaluate = async (w: World, expression: string): Promise<unknown> => {
-    const r = await send("Runtime.evaluate", { expression, contextId: w.contextId, returnByValue: true }, w.child) as { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string }; text?: string } } | undefined;
-    if (r?.exceptionDetails !== undefined) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "the page's script failed");
-    return r?.result?.value;
-  };
+  const evaluate = (w: World, expression: string): Promise<unknown> => evaluateIn(s, tab, w, expression, STEP_TIMEOUT_MS);
   let worlds: World[] = [];
   const notes = new Set<string>();
   const restore = async (): Promise<void> => {
     await Promise.all(worlds.map((w) => evaluate(w, maskScript.show).catch(() => undefined)));   // a frame that is gone needs nothing
   };
   try {
-    const made = await untilAborted(Promise.all(s.frames(tab).map(async ({ child }): Promise<World[]> => {
-      try {
-        const ids = idsOf((await send("Page.getFrameTree", {}, child) as { frameTree?: FrameNode } | undefined)?.frameTree);
-        const got = await Promise.all(ids.map(async (frameId, i): Promise<World | undefined> => {
-          try {
-            const w = await send("Page.createIsolatedWorld", { frameId, worldName: `${BRAND.cli}-filter`, grantUniveralAccess: false }, child) as { executionContextId?: unknown } | undefined;
-            if (typeof w?.executionContextId !== "number") return undefined;
-            const world: World = { ...(child !== undefined ? { child } : {}), root: child === undefined && i === 0, contextId: w.executionContextId };
-            await evaluate(world, maskScript.install);
-            return world;
-          } catch (e) { if (child === undefined && i === 0) throw e; return undefined; }
-        }));
-        return got.filter((w): w is World => w !== undefined);
-      } catch (e) { if (child === undefined) throw e; return []; }
-    })), signal);
-    worlds = made.flat();
+    worlds = await untilAborted(worldsOf(s, tab, `${BRAND.cli}-filter`, maskScript.install, STEP_TIMEOUT_MS), signal);
     if (!worlds.some((w) => w.root)) throw new Error("its frame is not known");
     let add: Array<[string, Array<[number, number]>]> = [];
     for (let round = 0; round < ROUNDS; round++) {

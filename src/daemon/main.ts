@@ -186,7 +186,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   let stopping = false;
   const owner = hubMode ? new OwnerAccount(p, core.clock, core.log) : undefined;
   // The public base is read once: discovery, the Host allow-list, links and /mcp all use this start-time value, so an
-  // edit of server.public_url applies everywhere at the next start (the Remote page says a restart is needed).
+  // edit of server.public_url applies everywhere at the next start (the Connections page says a restart is needed).
   const hubBase = hubMode ? publicBase(core.config.get()) : undefined;
   // Hub mode: the OAuth token store. A locked vault cannot hold its key, so apps cannot sign in until it opens and the
   // daemon restarts; the OAuth endpoints then say so (503) while the rest of the hub runs.

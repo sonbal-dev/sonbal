@@ -538,6 +538,8 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
           tab = r.tab;
           if (r.hint !== undefined) lead.push(r.hint);
         } else tab = args.tab;
+        // What the user's rules take out is gone from the page before the call looks at it.
+        if (tab !== undefined) await timed("filter", () => s.erase(tab!), [], rec);
         const done = await timed(o.label === "browser_run" ? "code" : "engine",
           () => fn({ ts: opened, ...(tab !== undefined ? { tab } : {}), running, deadline, t, ...(args.onDialogCode ? { onDialogCode: true as const } : {}) }), [], rec);
         // The last guard (Gap 15): what the page autofilled is held before the answer is rendered.
@@ -603,6 +605,9 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
   }
   await clean(env);
   const url = result?.audit?.url ?? (tab !== undefined ? ts?.session.owned().find((x) => x.tabId === tab)?.url : undefined) ?? "";
+  // While the AI thinks about its next command, the page is judged already.
+  const now = ts?.session.live === true ? ts.current() ?? tab : undefined;
+  if (now !== undefined) ts!.session.eraseAhead(now);
   if (unpinLater !== undefined) queueMicrotask(unpinLater);
   const removed = ts?.session.takeFiltered() ?? [];
   return withAuditDetail(env, {

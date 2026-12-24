@@ -2,6 +2,7 @@
 // started (10.1), and the tabs it holds. It is the GateTarget the CDP gate hands a connection to and the BrowserScope the
 // emulation and the relay work in. Ownership is written to core.kv on every change (ControlSessions does the writing),
 // so the next daemon can give the same key its tabs back.
+import { Eraser, READS } from "./erase.js";
 import type { FilterCover } from "../../core/config.js";
 import { describeExpression, pressOf, refusalText } from "../../filter/actions.js";
 import type { ContextFilter, PiecesAnswer } from "../../filter/filter.js";
@@ -144,6 +145,8 @@ const openDialogIds = (s: ControlSession, tabId: number): string[] => s.dialogs.
 
 /** The client id of Sonbal's own commands (ControlSession.command) in the session's stages. */
 export const SONBAL_CLIENT = "sonbal";
+/** When a tab is looked at ahead of the next command, after a call. */
+const AHEAD_MS = [0, 700, 2_000];
 
 /** A CDP event of an owned tab as a Sonbal listener hears it (`child`: the child session it came on; none for the root). */
 export type TabEventListener = (method: string, params: Record<string, unknown>, child?: string) => void;
@@ -328,6 +331,8 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
     });
     // The user's action rules (design 2026-12-22): a press that fits one is held back before it reaches the page.
     this.pipeline.add("steps", (c) => this.checkPress(c));
+    // A client's command that reads the page waits until what the user's rules take out is gone from it (erase.ts).
+    this.pipeline.add("steps", (c) => (c.tabId !== undefined && c.clientId !== SONBAL_CLIENT && READS.has(c.method) ? this.erase(c.tabId) : undefined));
     // A client's mouse press may have revealed an autofilled value (F2): the tool session probes shortly after.
     this.pipeline.add("steps", (c) => {
       if (c.method === "Input.dispatchMouseEvent" && c.params.type === "mousePressed" && c.tabId !== undefined) this.mousePressed?.(c.tabId);
@@ -651,11 +656,41 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
   /** How far the user's context filter goes. */
   get filterCover(): FilterCover | undefined { return this.host.core.filter?.cover; }
   /** Whether the AI's own code may not run on the tab: the user switched it off where a rule holds for this client. */
-  codeBlocked(tabId: number): boolean {
+  codeBlocked(tabId: number): boolean { return this.host.core.filter?.cover.scripts === "block" && this.ruled(tabId); }
+
+  /** Whether a text rule holds for this client on the tab's page. */
+  private ruled(tabId: number): boolean {
     const f = this.host.core.filter;
-    if (f === undefined || f.cover.scripts !== "block") return false;
+    if (f === undefined) return false;
     const url = this.owned().find((t) => t.tabId === tabId)?.url ?? "";
     return f.textRules(url, { client: this.key.client, route: "local", ...(f.pc !== undefined ? { pc: f.pc } : {}) }).length > 0;
+  }
+
+  private readonly eraser = new Eraser(this);
+  /** Empties what the user's rules take out in the tab's page, before the AI looks at it (filters.cover.page). */
+  async erase(tabId: number): Promise<void> {
+    // A hub of an older version does not name the setting: it is on, as here.
+    if (this.filterCover === undefined || this.filterCover.page === false || !this.owns(tabId) || this.quietCheck?.(tabId) === true || !this.ruled(tabId)) return;
+    if (openDialogIds(this, tabId).length > 0) return;   // a page a dialog holds answers nothing
+    const judge = this.textFilter(tabId);
+    if (judge !== undefined) await this.eraser.ready(tabId, judge, { pictures: this.filterCover.screenshots });
+  }
+
+  private readonly ahead = new Map<number, NodeJS.Timeout[]>();
+  private eraseStop(tabId: number): void { for (const t of this.ahead.get(tabId) ?? []) clearTimeout(t); this.ahead.delete(tabId); }
+  /**
+   * After a call: a tab this session opened is looked at while the AI thinks, so its next command finds the work done. Again
+   * a little later, for what the page brings by itself; a page that did not change costs nothing. The user's own tabs are
+   * looked at only when a command reads them.
+   */
+  eraseAhead(tabId: number): void {
+    this.eraseStop(tabId);
+    if (this.held.get(tabId)?.own.how === "taken" || this.filterCover === undefined || this.filterCover.page === false || !this.ruled(tabId)) return;
+    this.ahead.set(tabId, AHEAD_MS.map((ms) => {
+      const t = setTimeout(() => { if (this.state === "live" && this.owns(tabId)) this.erase(tabId).catch(() => undefined); }, ms);
+      t.unref?.();
+      return t;
+    }));
   }
 
   /** Whether what the context filter cannot judge is kept from the AI. */
@@ -1246,6 +1281,8 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
   private tabClosed(tabId: number): void {
     if (this.state !== "live" || !this.held.has(tabId)) return;
     this.drop(tabId);
+    this.eraser.forget(tabId);
+    this.eraseStop(tabId);
     this.windowGoneWithLastTab();
     this.changedLater();
   }

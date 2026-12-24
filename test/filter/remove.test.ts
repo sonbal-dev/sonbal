@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { removeAtOf } from "../../src/filter/filter.js";
 import { segment } from "../../src/filter/segment.js";
 import { applyFilter, orphanCandidates, type RuleView, type Scores } from "../../src/filter/remove.js";
 
 // Design: docs/design/2026-12-22-context-filter.md (나누기, 지우는 방법).
-const POL: RuleView = { name: "정치", do: "remove", removeAt: 0.8, unsureAt: 0.5 };
-const AD: RuleView = { name: "광고", do: "remove", removeAt: 0.8, unsureAt: 0.5 };
+const POL: RuleView = { name: "정치", do: "remove", removeAt: 0.7, unsureAt: 0.5 };
+const AD: RuleView = { name: "광고", do: "remove", removeAt: 0.7, unsureAt: 0.5 };
 
 /** Scores by words in the unit's text: a unit holding the word gets that probability for the rule at that index. */
 const by = (md: string, words: Array<[string, number, number?]>): Scores => {
@@ -21,6 +22,10 @@ const run = (md: string, words: Array<[string, number, number?]>, rules: RuleVie
   return applyFilter(doc, rules, by(md, words), orphans);
 };
 const sentences = (md: string): string[] => segment(md).units.map((u) => u.text.trim());
+
+it("goes at 0.7 unless the rule says otherwise", () => {
+  expect([removeAtOf({ name: "a", text: "b", do: "remove" }), removeAtOf({ name: "a", text: "b", do: "remove", remove_at: 0.85 })]).toEqual([0.7, 0.85]);
+});
 
 describe("segment", () => {
   it("cuts a paragraph into sentences, not at numbers, dates, abbreviations or initials", () => {
@@ -76,8 +81,8 @@ describe("applyFilter", () => {
   });
   it("a label of a word or two has to be surer than a sentence", () => {
     const md = "- [경제](https://a.test/politics/economy)\n- 총선\n\n총선이다.\n";
-    expect(run(md, [["경제", 0.91], ["총선", 0.94]]).markdown).toBe("- [경제](https://a.test/politics/economy)\n- 총선\n");
-    expect(run(md, [["경제", 0.91], ["총선", 0.97]]).markdown).toBe("- [경제](https://a.test/politics/economy)\n");
+    expect(run(md, [["경제", 0.85], ["총선", 0.89]]).markdown).toBe("- [경제](https://a.test/politics/economy)\n- 총선\n");
+    expect(run(md, [["경제", 0.89], ["총선", 0.9]]).markdown).toBe("- [경제](https://a.test/politics/economy)\n");
   });
   it("do: mark keeps the text and only notes it", () => {
     expect(run("총선이다. 끝.", [["총선", 0.97]], [{ ...POL, do: "mark" }]).markdown).toBe("총선이다. [필터 표시: 정치] 끝.");

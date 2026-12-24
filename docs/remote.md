@@ -180,7 +180,7 @@ docker compose restart sonbal
 Sonbal reads `server.public_url`, `server.listen`, `server.lan_hosts` and the token lifetimes when it starts:
 restart the container after changing them. The other settings apply as soon as the file is saved.
 
-The admin page's **Remote** page (`/remote`) shows these settings as the running hub uses them and says when
+The admin page's **Connections** page (`/remote`) shows these settings as the running hub uses them and says when
 `config.yaml` has a change that needs a restart. It does not edit them. An assistant cannot change them either:
 the `config` tool refuses every `server.*` and `audit.*` key, and `hub.*` (an attached PC's own link to its hub,
 step 9) (it can still read them, and it can change other
@@ -234,8 +234,8 @@ new owner password.
 - Do not put an access gate (Cloudflare Access or similar) in front of `/mcp`, `/.well-known/*`, `/oauth/*` or
   `/node/*`. Anthropic's cloud has to reach the first three without signing in; Sonbal does its own OAuth sign-in
   there. `/node/*` is where attached PCs (step 9) connect with their own device token. A gate in
-  front of the admin pages only (every other path: `/`, `/login`, `/setup`, `/approvals`, `/settings/*`,
-  `/secrets/*`, `/remote`, `/nodes`, `/logout`, `/api/*`) is fine; it adds a second sign-in before the owner's.
+  front of the admin pages only (every other path: `/`, `/login`, `/setup`, `/allow`, `/filter`, `/browser`, `/approvals`,
+  `/settings/*`, `/locks`, `/backup`, `/secrets/*`, `/remote`, `/logout`, `/api/*`) is fine; it adds a second sign-in before the owner's.
 - Forward the original `Host` header (the public hostname). Do not rewrite it to `localhost` or the container
   name: Sonbal tells tunnel requests from LAN ones by it.
 - Turn off response buffering. The MCP connection streams events and long calls need them to arrive as they are
@@ -258,7 +258,7 @@ new owner password.
 
 ## 6. Add the connector
 
-The address to paste is your public URL plus `/mcp`. The admin page's Remote page shows it with a copy button:
+The address to paste is your public URL plus `/mcp`. The admin page's Connections page shows it with a copy button:
 
 ```
 https://sonbal.example.com/mcp
@@ -337,7 +337,7 @@ it refuses a locked key as `blocked_by_policy` and names the admin page; `config
 `config.yaml` applies alone until the vault opens (a notice says so). Locking or unlocking needs a full owner
 session on the admin page, and every change is written to the audit log.
 
-**Connected apps.** The admin page's Remote page lists each connection as `<app name> (<client id>)` with its
+**Connected apps.** The admin page's Connections page lists each connection as `<app name> (<client id>)` with its
 scope, when it connected and when it was last used, with **Disconnect** and **Disconnect all**. On the hub:
 
 ```sh
@@ -355,7 +355,7 @@ installer. claude.ai, the Claude app on a phone, Claude Code and Codex on anothe
 several apps, but one per app is better: you can end just that one, and the log says which app did what.
 
 **Apps that cannot sign in with OAuth (personal tokens).** Some agents have no connector setting at all and can
-only send HTTP requests from a shell. For those, issue a personal token on the Remote page (**Issue a personal
+only send HTTP requests from a shell. For those, issue a personal token on the Connections page (**Issue a personal
 token**: an app name and 1-3650 days, default 365) or on the hub:
 
 ```sh
@@ -490,7 +490,7 @@ The container's `node` user (uid 1000) cannot read the key file. Fix the owner a
 (`sudo chown 1000:1000 sonbal_master_key.txt && chmod 400 sonbal_master_key.txt`), then
 `docker compose up -d --force-recreate sonbal`. The daemon keeps running while the vault is locked, so the
 container will look healthy; meanwhile apps cannot sign in (`/mcp` and `/oauth/*` answer 503 with the reason,
-and the Remote page shows it).
+and the Connections page shows it).
 
 **`/mcp` or the sign-in answers 404 "Set server.public_url first".** Set `server.public_url` (step 3) and
 restart the container.
@@ -518,7 +518,7 @@ automated tests drive the local connection program directly.
 
 ### Pair
 
-On the hub, make a pairing code: on the admin page's **Attached PCs** page (`/nodes`), or with
+On the hub, make a pairing code: on the admin page's **Connections** page (`/remote`), or with
 
 ```sh
 docker compose exec sonbal node dist/cli.mjs server pair-code
@@ -651,7 +651,7 @@ A device token opens the same tool set a connected app gets: the PC's Claude ses
 chat approval on that PC: an attached PC's Claude apps are asked to approve a trade in their chat even under
 `chat_approval: local_only` (section 6), so whoever holds the token can approve trades in a chat. Attach over `https`
 when the hub is reachable from outside, and disconnect a PC you lose at once with
-`sonbal server nodes --revoke <id>` on the hub or on the **Attached PCs** page: its token stops working on the next
+`sonbal server nodes --revoke <id>` on the hub or on the **Connections** page: its token stops working on the next
 request. Besides the tool set, it can run only
 these hub CLI commands over `/node/cli`: `status`, `secret-check`, `secret-list`, `secret-delete`, `connector-list`,
 `connector-remove`, `connector-test`, `redaction-check`, `server-nodes` and `server-tokens` (listing only),
@@ -740,7 +740,7 @@ moved with `--keys move` stay on the hub only. If the hub could not be told, dis
 names its node id). If the detach stops after the daemon's link to the hub has ended, the daemon is restarted
 anyway, in whatever mode its settings now say; if a restart fails, the report is printed with what to do.
 
-On the hub, the **Attached PCs** page (`/nodes`) lists each PC with its name, id, version, whether it is connected
+On the hub, the **Connections** page (`/remote`) lists each PC with its name, id, version, whether it is connected
 and when it was last heard from. It makes pairing codes and disconnects a PC; both need a full owner session and
 are recorded in the audit log. On the command line:
 

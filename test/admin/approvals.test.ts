@@ -161,7 +161,7 @@ describe("admin approval queue", () => {
     const id = (env.approval as { id: string }).id;
     const cookie = await login();
     const page = await raw("GET", "/approvals", { host, cookie });
-    expect(page.body).toMatch(new RegExp(`data-approval="${id}"[\\s\\S]*Also sent:[\\s\\S]*<code>qty</code> = 1[\\s\\S]*<code>stopPrice</code> = &lt;b&gt;91000&lt;/b&gt;`));
+    expect(page.body).toMatch(new RegExp(`data-approval="${id}"[\\s\\S]*Also sent[\\s\\S]*>qty</dt><dd>1</dd>[\\s\\S]*>stopPrice</dt><dd>&lt;b&gt;91000&lt;/b&gt;`));
     expect(page.body).not.toContain("<b>91000</b>");
     const j = JSON.parse((await raw("GET", "/api/approvals", { host, cookie })).body) as { pending: Array<{ details?: unknown }> };
     expect(j.pending[0]!.details).toEqual([

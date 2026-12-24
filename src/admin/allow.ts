@@ -162,13 +162,13 @@ export function allowPage(lang: Lang, v: AllowView, nonce: string, o: { pending?
         + i.choices.map(([x, name]) => `<label${x === std ? ` title="${esc(t.standard)}"` : ""}><input type="radio" name="${id}" value="${esc(JSON.stringify(x))}"${x === value ? " checked" : ""}${off}>${esc(name[n])}</label>`).join("") + `</div></div>`;
     }
     if (i.kind === "number") return `<div class="line" data-key="${esc(i.key)}">${label}<span class="money"><input type="number" min="0" step="1" required aria-labelledby="${id}" value="${esc(value)}"${off}> ${esc(t.minutes)}</span></div>`;
-    return `<div class="line list" data-key="${esc(i.key)}">${label}<textarea rows="2" spellcheck="false" aria-labelledby="${id}"${off}>${esc((Array.isArray(value) ? value : []).join("\n"))}</textarea></div>`;
+    return `<div class="line list" data-key="${esc(i.key)}">${label}<textarea rows="${Math.max(1, Array.isArray(value) ? value.length : 1)}" spellcheck="false" aria-labelledby="${id}"${off}>${esc((Array.isArray(value) ? value : []).join("\n"))}</textarea></div>`;
   };
   const body = `<h1>${esc(t.title)}</h1>${nav(lang, "/allow", o.pending, v.hub)}<div id="cf" class="al"><div id="al" data-saved="${esc(t.saved)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}" data-ask="${esc(!v.pc ? t.allHubAsk : t.allAsk)}">`
     + `<div class="head"><p class="sub">${esc(t.intro)}</p><button type="button" class="sec" name="all"${o.full === false ? " disabled" : ""}>${esc(t.all)}</button></div>`
     + (o.full === false ? `<p class="warn" role="alert">${esc(t.keysOnly)}</p>` : "")
     + (!v.pc ? `<p class="card">${esc(t.hub)}<code>${esc(`${BRAND.cli} open allow`)}</code>${esc(t.hubEnd)}</p>` : "")
-    + shown(v.pc).map((g) => `<div class="head sect"><h2>${esc(g.title[n])}</h2></div><div class="card">${g.items.map(row).join("")}</div>`).join("")
+    + shown(v.pc).map((g) => `<div class="head sect"><h2>${esc(g.title[n])}</h2></div><div class="card list">${g.items.map(row).join("")}</div>`).join("")
     + `<p class="hint">${esc(t.fixed)}</p></div></div><p id="al-st" class="st fresh card" role="status" hidden></p>`;
   return layout(lang, t.title, body, nonce, SCRIPT);
 }

@@ -130,7 +130,7 @@ export function configTool(core: Core): ToolSpec {
         });
       }
       if (ADMIN_ONLY.has(top)) {
-        // The admin page shows server.* (its Remote page) but does not change them; nothing but the file does.
+        // The admin page shows server.* (its Connections page) but does not change them; nothing but the file does.
         return fail(`${key} cannot be changed through this tool (it decides who may connect, or what is audited); change it in config.yaml on the hub.`, "blocked_by_policy", {
           setting: "config.yaml", next_steps: ["Ask the user to change it in config.yaml on the hub (then restart the hub if the key is read at start)."],
         });

@@ -1,4 +1,4 @@
-// What the models said about each sentence, kept for a day: a page read again, another page with the same menu, or a
+// What the models said about each sentence, kept for 30 days (a rule or a model that changes is another key): a page read again, another page with the same menu, or a
 // screenshot of a page that was read asks only about what is new. The file holds a hash and a number per sentence and
 // rule, never a word of the page.
 import { createHash } from "node:crypto";
@@ -7,8 +7,8 @@ import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Core } from "../core/index.js";
 
-const TTL_MS = 24 * 3600_000;
-const MAX = 50_000;
+const TTL_MS = 30 * 24 * 3600_000;
+const MAX = 150_000;
 /** Written at most this often; a clean stop writes what is left. */
 const SAVE_MS = 5 * 60_000;
 const VERSION = 1;
@@ -41,6 +41,7 @@ export class ScoreStore {
     if (x === undefined) return undefined;
     const age = this.core.clock.now() - x.at;
     if (age > TTL_MS || age < -TTL_MS) { m.delete(key); return undefined; }
+    m.delete(key); m.set(key, x);   // the one used longest ago goes first when it is full
     return x.p;
   }
 

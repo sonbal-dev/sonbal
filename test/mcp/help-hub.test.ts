@@ -18,7 +18,7 @@ describe('help("hub")', () => {
   });
 
   it("names the fallback setting and the user's commands", () => {
-    for (const s of ["hub.fallback: local", "hub.fallback: fail", "hub status", "detach", "server nodes", "/nodes"]) expect(text).toContain(s);
+    for (const s of ["hub.fallback: local", "hub.fallback: fail", "hub status", "detach", "server nodes", "/remote"]) expect(text).toContain(s);
   });
 });
 

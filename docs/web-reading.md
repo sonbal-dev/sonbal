@@ -109,6 +109,9 @@ nothing changes and no model is called.
   `browser_run` returns and screenshots (the words are blank while the picture is taken).
 - It holds on an Android phone too (the [`android`](connectors.md) connector): its screens, notifications, messages and
   clipboard. A rule's `sites` take an app's package name (`!com.example.app`).
+- In the browser the words are taken out of the page itself before the assistant looks, so a length or a count its own
+  code makes agrees with the text it is given. They are gone from that tab for you too until it is reloaded. Fields and
+  editors you write in are left alone.
 - **Not filtered:** words inside pictures and videos, saved original files, connector answers, and what a script writes to
   a file itself.
 - What was removed is shown to you on the Filter tab and kept in the audit log.
@@ -132,6 +135,7 @@ filters:
       do: ask                 # deny, ask, allow (an exception)
   phone: true                 # false: not on the phone
   cover:                      # how far it goes beside the words of a page
+    page: true                # take the words out of the browser's page itself
     screenshots: true         # blank them in pictures
     search: true              # "is this word there?" answers that it is not
     scripts: filter           # block: do not run the assistant's own code on filtered pages
@@ -142,10 +146,10 @@ filters:
 ```
 
 It needs an OpenRouter key. Free models are tried first and a cheap paid one last; the Filter tab lets you choose others
-and shows their use and cost (one OpenRouter account has a fixed number of free calls a day, for all free models
-together). A judgment is kept for a day, so a page read again takes no extra time.
+and shows their use and cost, with how many of today's free calls are left (one OpenRouter account has a fixed number a
+day for all free models together). A judgment is kept for 30 days, so a page read again takes no extra time.
 
-A sentence is left out when the model is at least 80% sure that it fits, a short label at 95%; `remove_at` on a rule sets
+A sentence is left out when the model is at least 70% sure that it fits, a short label at 90%; `remove_at` on a rule sets
 its own number. The padlock on the Filter tab (`filters.locked`) hides the rules and what was removed from the page and
 from the assistant, and nobody can change them until you open it there.
 

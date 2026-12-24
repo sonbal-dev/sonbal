@@ -1,4 +1,4 @@
-// Judgements kept per sentence: what was judged within a day is not asked about again, on a page or on a screen.
+// Judgements kept per sentence: what was judged within 30 days is not asked about again, on a page or on a screen.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,7 +38,7 @@ async function open(o: { saved?: string; model?: string; clock?: ReturnType<type
 }
 const PAGE = "# 오늘의 여러 가지 소식 모음\n\n비가 온다는 예보가 나왔다. 총선 이야기가 길게 이어졌다. 내일은 날이 맑다고 한다.\n\n- [경제](https://news.example.test/e)\n";
 
-describe("a sentence is judged once a day", () => {
+describe("a sentence is judged once in 30 days", () => {
   it("a page that changed a little asks only about what is new, with its neighbours beside it", async () => {
     const { read, questions, asked } = await open();
     expect(await read(PAGE)).not.toContain("총선");
@@ -85,7 +85,7 @@ describe("a sentence is judged once a day", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("is kept over a restart for a day, without a word of the page; other models judge anew", async () => {
+  it("is kept over a restart for 30 days, without a word of the page; other models judge anew", async () => {
     const clock = fakeClock();
     const first = await open({ clock });
     await first.read(PAGE);
@@ -96,10 +96,13 @@ describe("a sentence is judged once a day", () => {
     const second = await open({ saved, clock });
     expect(await second.read(PAGE)).not.toContain("총선");
     expect(second.questions()).toEqual([]);
-    clock.advance(25 * 3600_000);
+    clock.advance(29 * 24 * 3600_000);
+    await second.read(PAGE);
+    expect(second.questions()).toEqual([]);
+    clock.advance(2 * 24 * 3600_000);
     await second.read(PAGE);
     expect(second.questions()).toHaveLength(5);
-    clock.advance(-25 * 3600_000);
+    clock.advance(-31 * 24 * 3600_000);
     const third = await open({ saved, clock, model: "typesafe/jev-1.16" });
     await third.read(PAGE);
     expect(third.questions()).toHaveLength(5);

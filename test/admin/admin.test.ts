@@ -840,22 +840,22 @@ describe("admin: locks page", () => {
     const page = await raw("GET", "/locks", { host, cookie });
     expect(page.status).toBe(200);
     for (const k of Object.keys(LOCKABLE)) expect(page.body).toContain(`data-key="${k}"`);
-    expect(page.body).toContain("cannot be changed through the config tool or the chat");
+    expect(page.body).toContain("only this page can");
     expect(page.body).toContain('href="/locks"');
     expect(page.body).toMatch(/<input type="checkbox" data-lock="files\.save"[^>]*>/);
     expect(page.body).not.toMatch(/<input type="checkbox" data-lock="[^"]*"[^>]*\bdisabled\b/);
     const ko = await raw("GET", "/locks", { host, cookie, "accept-language": "ko" });
-    expect(ko.body).toContain("config 도구나 대화로는");
+    expect(ko.body).toContain("이 화면에서만 풀 수 있습니다");
   });
 
   it("marks no lock as not enforced (secret_scope and plugin_sandbox are read now), and notes the policy.writes caveat; english and korean", async () => {
     const cookie = await login();
     const en = (await raw("GET", "/locks", { host, cookie })).body;
     expect(en).not.toContain("not enforced yet");
-    expect(en).toContain("declares its own effects");
+    expect(en).toContain("itself declares a sending request to be a read");
     const ko = (await raw("GET", "/locks", { host, cookie, "accept-language": "ko" })).body;
     expect(ko).not.toContain("아직 적용되지 않음");
-    expect(ko).toContain("자체 effects");
+    expect(ko).toContain("스스로 조회라고 적어 둔 요청");
   });
 
   it("renderer plugins: listed on the keys page; under a locked policy.extensions confirm one waits until a full session confirms it", async () => {
@@ -867,7 +867,7 @@ describe("admin: locks page", () => {
     try {
       expect((await jsonPost(cookie, { key: "policy.extensions", locked: true })).status).toBe(200);
       const page = (await raw("GET", "/", { host, cookie })).body;
-      expect(page).toContain("Renderer plugins");
+      expect(page).toContain("Page reading plugins");
       expect(page).toContain('data-plugin="demo-r"');
       expect(page).toContain('href="/secrets/plugin-demo-r"');
       const post = (body: unknown) => raw("POST", "/api/plugins/confirm", { host, origin: `http://${host}`, cookie, "content-type": "application/json" }, JSON.stringify(body));
@@ -889,7 +889,7 @@ describe("admin: locks page", () => {
     try {
       await waitFor(() => core.mcpCatalog.get("fxm") !== undefined);
       const page = (await raw("GET", "/", { host, cookie })).body;
-      expect(page).toContain("MCP server: ");
+      expect(page).toContain("MCP server · ");
       expect(page).toContain('data-mcp="fxm"');
       const post = (body: unknown) => raw("POST", "/api/mcp/confirm", { host, origin: `http://${host}`, cookie, "content-type": "application/json" }, JSON.stringify(body));
       expect((await post({ id: "nope" })).status).toBe(404);

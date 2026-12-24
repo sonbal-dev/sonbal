@@ -2,7 +2,7 @@
 // script runs in the installed Chrome on a temporary profile.
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAdmin } from "../../src/admin/server.js";
 import { startHttp } from "../../src/daemon/http.js";
 import { Toolset } from "../../src/mcp/toolset.js";
@@ -12,7 +12,7 @@ import { testCore } from "../helpers/test-core.js";
 import { tmpDir } from "../helpers/tmp-dir.js";
 
 const closers: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const c of closers.splice(0).reverse()) await c(); });
+afterEach(async () => { for (const c of closers.splice(0).reverse()) await c(); }, 60_000);
 
 async function local(config = "") {
   const core = await testCore({ clock: fakeClock(), config });
@@ -81,8 +81,18 @@ describe("the Filter tab", () => {
     expect((await l.raw("POST", "/api/filter", { phone: false })).status).toBe(200);
     expect(l.core.config.get().filters).toMatchObject({ phone: false, enabled: true });
     expect((await l.raw("POST", "/api/filter", { cover: { links: true } })).status).toBe(200);
-    expect(l.core.config.get().filters.cover).toEqual({ screenshots: true, search: true, scripts: "filter", links: true });
+    expect(l.core.config.get().filters.cover).toEqual({ page: true, screenshots: true, search: true, scripts: "filter", links: true });
     expect((await l.raw("POST", "/api/filter", { cover: { scripts: "all" } })).status).toBe(400);
+  });
+  it("tells today's free calls, or nothing when OpenRouter did not say", async () => {
+    const l = await local();
+    const call = vi.spyOn(l.core.pipeline, "call").mockResolvedValue({ ok: true, data: { data: { free_model_daily_requests: { used: 990, limit: 1000, remaining: 10 } } } } as never);
+    const free = JSON.parse((await l.raw("GET", "/api/filter/free")).body) as { resets_at: string };
+    expect(call.mock.calls[0]![0]).toMatchObject({ connector: "openrouter", method: "GET", path: "/api/v1/key" });
+    expect(free).toMatchObject({ used: 990, limit: 1000, remaining: 10 });
+    expect([free.resets_at.slice(10), Date.parse(free.resets_at) > l.core.clock.now(), Date.parse(free.resets_at) - l.core.clock.now() <= 86_400_000]).toEqual(["T00:00:00.000Z", true, true]);
+    call.mockResolvedValue({ ok: false, error: "no key" } as never);
+    expect(JSON.parse((await l.raw("GET", "/api/filter/free")).body)).toEqual({});
   });
   it("shows this month's use per model", async () => {
     const l = await local();
@@ -182,6 +192,8 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     await expect.poll(() => f().enabled).toBe(true);
     await page.getByLabel("휴대폰에도 적용").uncheck();
     await expect.poll(() => f().phone).toBe(false);
+    await page.getByLabel("페이지에서 먼저 지우기").uncheck();
+    await expect.poll(() => f().cover.page).toBe(false);
     await page.getByLabel("링크 주소도 가리기").check();
     await expect.poll(() => f().cover.links).toBe(true);
     await page.getByLabel("실행하지 않기").check();

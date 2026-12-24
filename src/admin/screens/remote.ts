@@ -1,4 +1,4 @@
-// A hub's connected apps and personal tokens: /remote (design 6.4).
+// A hub's connected apps, attached PCs and personal tokens, the Connections page: /remote (design 6.4).
 import { MCP_PATH } from "../../server/mcp-http.js";
 import { publicBase } from "../../server/mode.js";
 import { validExtraRedirect } from "../../server/oauth/clients.js";
@@ -9,12 +9,13 @@ import { clientLabel } from "../../server/oauth/store.js";
 import { remotePage, text, type Lang, type RemoteView } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { isRecord } from "../../core/util.js";
+import { nodesView } from "./nodes.js";
 
 export function remoteScreen(cx: AdminContext): Screen {
   const { core, toolset, o, json, safeJson, safeHtml, local } = cx;
 
   /**
-   * The Remote page's data. public_url, lan_hosts and the token lifetimes are the ones the hub runs with (read at
+   * The Connections page's data. public_url, lan_hosts and the token lifetimes are the ones the hub runs with (read at
    * start); when config.yaml now says otherwise, restart_to_apply names them. Grants carry no token or hash material.
    */
   function remoteView(srv: NonNullable<typeof o.server>): RemoteView {
@@ -137,7 +138,7 @@ export function remoteScreen(cx: AdminContext): Screen {
 
     if (o.server && method === "GET" && path === "/remote") {
       const srv = o.server;
-      return safeHtml(res, 200, (n) => remotePage(lang, remoteView(srv), n, core.approvals.pending().length));
+      return safeHtml(res, 200, (n) => remotePage(lang, remoteView(srv), nodesView(srv, local), n, core.approvals.pending().length));
     }
 
     if (o.server && method === "GET" && path === "/api/remote") return safeJson(res, 200, remoteView(o.server));

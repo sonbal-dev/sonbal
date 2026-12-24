@@ -1,4 +1,4 @@
-// The hub's "Remote & home server" admin page (/remote, /api/remote, /api/remote/revoke) and `server tokens` on the
+// The hub's Connections admin page (/remote, /api/remote, /api/remote/revoke) and `server tokens` on the
 // daemon side. A hub here is createAdmin in server mode on a loopback port; requests carry the public Host.
 import { ECHO2 } from "../helpers/fixtures.js";
 import { writeFileSync } from "node:fs";
@@ -137,7 +137,7 @@ describe("admin /remote page", () => {
     expect(page.body).toContain("https://app.example.com/cb");
     expect(page.body).toContain("lan_only");
     expect(page.body).toContain("1800 s");
-    expect(page.body).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Remote/);
+    expect(page.body).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Connections/);
     for (const t of [a.access, a.refresh]) expect(page.body).not.toContain(t);
     // Every admin page links to it in server mode.
     expect((await h.req("GET", "/", { headers: { cookie } })).body).toContain('href="/remote"');
@@ -321,7 +321,7 @@ describe("admin /remote page", () => {
     connect(h.store, "Claude");
     const cookie = await h.cookie();
     const page = await h.req("GET", "/remote", { headers: { cookie, "accept-language": "ko-KR" } });
-    expect(page.body).toContain("원격·홈서버");
+    expect(page.body).toContain("앱 새로 연결하기");
     expect(page.body).toContain("모두 끊기");
   });
 

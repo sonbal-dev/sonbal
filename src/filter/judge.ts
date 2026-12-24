@@ -27,6 +27,7 @@ export interface Judged {
 }
 
 /** A decision model OpenRouter offers now. usd_per_million: input tokens; some charge per call instead. free: nothing at all is charged. */
+export interface FreeToday { used: number; limit: number; remaining: number; resets_at: string }
 export interface ModelChoice { id: string; name: string; usd_per_million: number; usd_per_call: number; free: boolean }
 
 /** The filter's own calls are not the token's: a personal token's deny list does not hold for them. */
@@ -74,6 +75,17 @@ export class Judge {
   async choices(session: SessionInfo): Promise<ModelChoice[]> {
     await this.look(session);
     return this.prices?.list ?? [];
+  }
+
+  /** The account's calls of free models today (one count for all of them, whoever calls); undefined when OpenRouter did not say. */
+  async freeToday(session: SessionInfo): Promise<FreeToday | undefined> {
+    const env = await this.core.pipeline.call(
+      { connector: OPENROUTER, method: "GET", path: "/api/v1/key" }, { tool: "filter", session: own(session), mode: "get", signal: AbortSignal.timeout(PRICE_TIMEOUT_MS) },
+    );
+    const d = env.ok && isRecord(env.data) && isRecord(env.data.data) ? env.data.data.free_model_daily_requests : undefined;
+    if (!isRecord(d) || typeof d.used !== "number" || typeof d.limit !== "number" || !(d.limit > 0)) return undefined;
+    const DAY = 24 * 3600_000;   // the count starts again at 00:00 UTC
+    return { used: d.used, limit: d.limit, remaining: Math.max(0, typeof d.remaining === "number" ? d.remaining : d.limit - d.used), resets_at: new Date((Math.floor(this.core.clock.now() / DAY) + 1) * DAY).toISOString() };
   }
 
   /** Reads the price list, once a day. */

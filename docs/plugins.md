@@ -96,7 +96,7 @@ Sonbal does not run `npm install`: bring dependencies in the folder (bundled, or
 ## Policy
 
 - `policy.extensions: allow` (the default): an installed plugin is used at once.
-- `policy.extensions: confirm`: a new plugin waits until you confirm it on the admin page (Keys page, Renderer plugins,
+- `policy.extensions: confirm`: a new plugin waits until you confirm it on the admin page (Keys page, Page reading plugins,
   **Confirm**, from a full session); until then its step fails with that reason. Replacing a confirmed plugin keeps
   the confirmation. The owner can lock this setting on the admin page.
 - `policy.plugin_sandbox: on` runs each plugin process under Node's permission model: it reads Sonbal's plugin host,

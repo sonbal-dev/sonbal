@@ -115,7 +115,7 @@ describe("site sign-in entry page", () => {
     await post({ connector: "site", profile: "demo", values: { username: "fakeUser", password: PASSWORD } });
     const r = await get("/");
     expect(r.body).toContain("Site sign-ins");
-    expect(r.body).toContain("<strong>demo</strong>");
+    expect(r.body).toContain("<b>demo</b>");
     expect(r.body).toContain("username, password");
     expect(r.body).toContain('href="/secrets/site?profile=demo"');
     expect(r.body).not.toContain(PASSWORD);

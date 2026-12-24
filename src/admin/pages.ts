@@ -25,8 +25,8 @@ const T = {
     retry: `If the session expired or ${BRAND.product} restarted, run \`${BRAND.cli} open\` to open this page again, then save again.`,
     unreachable: `${BRAND.product} did not answer (it may have stopped).`,
     leaveBlank: "Leave a field empty to keep what is stored.", noCreds: "This connector needs no keys.",
-    plugins: "Renderer plugins", pluginConfirm: "Confirm", pluginOn: "on", pluginWaits: "waits for your confirmation", pluginKeys: "Keys",
-    pluginHint: "Plugins render pages for read_url with their own code, in their own process. Confirm only a plugin you installed and trust.",
+    plugins: "Page reading plugins", pluginConfirm: "Confirm", pluginOn: "on", pluginWaits: "waits for your confirmation", pluginKeys: "Keys",
+    pluginHint: "Programs of others that help read web pages. Confirm only one you installed yourself and trust.",
     pluginFailed: "Could not confirm",
     mcpServer: "MCP server", mcpWaits: "waits for your confirmation", mcpConfirm: "Confirm", mcpTools: "tools",
     siteSignIns: "Site sign-ins", noSites: "No site sign-in is stored.", siteName: "Site name", siteAdd: "Add", siteTitle: "Site sign-in",
@@ -76,18 +76,18 @@ const T = {
     keysLocked: "The vault is locked, so keys cannot be entered.",
     noCrypto: "This browser cannot encrypt the key on this address (encryption needs HTTPS or localhost), and keys are never sent here unencrypted. Open the admin page through its HTTPS address, or a LAN address, and save there. Nothing was sent.",
     sealFailed: "Could not encrypt the key in this browser, so nothing was sent",
-    nodes: "Attached PCs", nodesTitle: "Attached PCs",
+    nodes: "Attached PCs",
     standaloneLocal: "hub unreachable ({cause}); this PC is answering on its own",
     standaloneFail: "hub unreachable ({cause}); hub.fallback is fail, so tool calls fail until it is back",
-    nodesIntro: "PCs running this hub's settings: they send their Claude sessions here and answer jobs for it (opening a page, saving a file). Disconnecting one revokes its token at once.",
+    nodesIntro: "PCs running this hub's settings: they send their Claude sessions here and answer jobs for it (opening a page, saving a file).",
     noNodes: "No PC is attached.", nodeName: "PC", nodeVersion: "Version", nodePaired: "Attached", nodeSignal: "Last signal",
     nodeNever: "never", nodeOn: "connected", nodeOff: "not connected",
     makeCode: "Create pairing code", codeShown: "Pairing code", codeExpires: "Valid for {n} minutes, single use. It is shown only now.",
     codeHow: `On the PC, run \`${BRAND.cli} attach <this hub's address>\` and enter it.`,
     nodeConfirm: "Disconnect this PC? It attaches again only with a new pairing code.",
-    nodeHint: "A disconnected PC's token stops working and its job stream closes; its next request is refused.",
-    remote: "Remote", remoteTitle: "Remote & home server",
-    remoteIntro: "claude.ai (web, desktop, mobile), Claude Code and Codex connect to this hub as a remote MCP connector. These settings live in config.yaml on the hub; this page shows them and lists the connected apps.",
+    nodeHint: "A disconnected PC attaches again only with a new pairing code.",
+    remote: "Connections", connectNew: "Connect another app",
+    remoteIntro: "The apps and PCs that use this hub. Whatever you disconnect here is refused from its next request on.",
     publicUrl: "Public address (server.public_url)",
     noPublicUrl: "Set server.public_url first: until it is set, remote apps cannot connect or sign in, and /mcp answers 404.",
     howPublicUrl: "Add the address your tunnel serves (an origin: https, host, no path) to config.yaml on the hub, then restart the hub:",
@@ -113,7 +113,7 @@ const T = {
     scopeSome: "scope: {n} rules", scopeRate: "{n} calls a minute", scopeAll: "no scope: every tool", scopeRules: "Rules", denySome: "everything except {n} blocked", scopeRateOnly: "every tool",
     editSave: "Save", editCancel: "Cancel",
     confirmAll: "Disconnect every app? Each one must sign in and be approved again to reconnect.",
-    disconnectHint: "A disconnected app's next request is refused; it reconnects only by signing in and being approved again.",
+    disconnectHint: "A disconnected app reconnects only by signing in and being approved again.",
     lifetimes: "Token lifetimes", accessLife: "Access token: {n} s", refreshLife: "Refresh token: {n} days, renewed and replaced on each use",
     redirects: "Extra redirect URIs (server.oauth.extra_redirects)",
     redirectsBuiltIn: "Always allowed: the claude.ai callback and the loopback callback of Claude Code and Codex (http://localhost/callback or http://127.0.0.1/callback, any port).",
@@ -126,8 +126,8 @@ const T = {
     restartToApply: "config.yaml has changed {keys} since the hub started; restart the hub to apply it.",
     readOnly: "Change these in config.yaml on the hub; an assistant's config tool cannot change server.* settings.",
     signOut: "Sign out", signOutFailed: "Sign-out failed, try again",
-    locks: "Locks", locksTitle: "Locked settings",
-    grantsTitle: "Key uses waiting", grantsHint: "policy.secret_scope is confirm: these first uses of a key (by another connector, to a new host, or in raw form) wait for you. Allow one, and the call can be made again.",
+    locks: "Locks", locksTitle: "Locks",
+    grantsTitle: "Key uses waiting", grantsHint: "A key waits here before it goes to another connector or a new address for the first time. Once allowed, the call can be made again.",
     grantAllow: "Allow", grantDeny: "Dismiss",
     backup: "Backup", backupTitle: "Key backup",
     backupIntro: "A backup file holds every key, encrypted with a passphrase you choose. It does not need the master key, so it can rebuild this vault after a lost disk or master key. Keep the file and the passphrase apart.",
@@ -136,10 +136,10 @@ const T = {
     backupDiffer: "The two passphrases differ.", backupShort: "The passphrase must be at least 12 characters.", backupMade: "Downloaded a backup of {n} keys.",
     backupDone: "Restored: {a} added, {r} replaced, {k} kept.", backupNoFile: "Choose a backup file first.",
     backupOnHub: "This PC keeps its keys on the hub: make and restore backups on the hub's admin page.",
-    locksIntro: "A locked setting is stricter than config.yaml and cannot be changed through the config tool or the chat; unlock it here.",
+    locksIntro: "What you lock stays at its stricter setting. Neither the AI nor a chat can undo it; only this page can.",
     lockSetting: "Setting", lockFile: "Value in config.yaml", lockStrict: "Strict value", lockToggle: "Locked",
     lockNotEnforced: "not enforced yet",
-    lockWritesNote: "Note: policy.writes: deny does not stop a connector definition that declares its own effects from classifying a request as a read.",
+    lockWritesNote: "Locking policy.writes does not stop a connector that itself declares a sending request to be a read.",
     lockBlockAdminOff: "Browser control tools can open this page; turn on browser.block_admin to stop them.",
     lockSaved: "Saved.", lockKeysOnly: `This page was opened from a link an assistant was given, so it cannot change locks. Run \`${BRAND.cli} open\` to change them.`,
     ext: "Browser extension", extTitle: "Browser extension", bc: "Browser control",
@@ -167,8 +167,8 @@ const T = {
     retry: `세션이 만료됐거나 ${BRAND.product}이 다시 시작됐다면 \`${BRAND.cli} open\`을 실행해 이 페이지를 다시 연 뒤 다시 저장하세요.`,
     unreachable: `${BRAND.product}이 응답하지 않았습니다(멈췄을 수 있습니다).`,
     leaveBlank: "비워 둔 칸은 저장된 값을 그대로 둡니다.", noCreds: "이 커넥터는 키가 필요 없습니다.",
-    plugins: "렌더러 플러그인", pluginConfirm: "확인", pluginOn: "켜짐", pluginWaits: "확인을 기다림", pluginKeys: "키",
-    pluginHint: "플러그인은 자기 코드로, 자기 프로세스에서 read_url의 페이지를 렌더합니다. 직접 설치했고 믿는 플러그인만 확인하세요.",
+    plugins: "페이지 읽기 플러그인", pluginConfirm: "확인", pluginOn: "켜짐", pluginWaits: "확인을 기다림", pluginKeys: "키",
+    pluginHint: "웹 페이지를 읽을 때 돕는 다른 사람의 프로그램입니다. 직접 설치했고 믿는 것만 확인하세요.",
     pluginFailed: "확인하지 못함",
     mcpServer: "MCP 서버", mcpWaits: "확인을 기다림", mcpConfirm: "확인", mcpTools: "도구",
     siteSignIns: "사이트 로그인", noSites: "저장된 사이트 로그인이 없습니다.", siteName: "사이트 이름", siteAdd: "추가", siteTitle: "사이트 로그인",
@@ -218,18 +218,18 @@ const T = {
     keysLocked: "금고가 잠겨 있어 키를 입력할 수 없습니다.",
     noCrypto: "이 주소에서는 브라우저가 키를 암호화할 수 없습니다(암호화는 HTTPS나 localhost에서만 됩니다). 이 주소로는 키를 암호화하지 않고 보내지 않습니다. HTTPS 주소나 내부망 주소로 관리 화면을 열어 저장하세요. 아무것도 보내지 않았습니다.",
     sealFailed: "이 브라우저에서 키를 암호화하지 못해 아무것도 보내지 않았습니다",
-    nodes: "연결된 PC", nodesTitle: "연결된 PC",
+    nodes: "연결된 PC",
     standaloneLocal: "홈서버에 닿지 않습니다({cause}). 이 PC가 혼자 답하고 있습니다.",
     standaloneFail: "홈서버에 닿지 않습니다({cause}). hub.fallback이 fail이라 홈서버가 돌아올 때까지 도구 호출은 실패합니다.",
-    nodesIntro: "이 홈서버의 설정으로 동작하는 PC입니다. Claude 세션을 이리로 보내고, 홈서버가 맡기는 일(페이지 열기, 파일 저장)에 답합니다. 끊으면 그 PC의 토큰이 바로 취소됩니다.",
+    nodesIntro: "이 홈서버의 설정으로 동작하는 PC입니다. Claude 세션을 이리로 보내고, 홈서버가 맡기는 일(페이지 열기, 파일 저장)에 답합니다.",
     noNodes: "연결된 PC가 없습니다.", nodeName: "PC", nodeVersion: "버전", nodePaired: "연결 시각", nodeSignal: "마지막 신호",
     nodeNever: "없음", nodeOn: "연결됨", nodeOff: "연결 안 됨",
     makeCode: "페어링 코드 만들기", codeShown: "페어링 코드", codeExpires: "{n}분 동안 유효하고 한 번만 쓸 수 있습니다. 지금 한 번만 보여 줍니다.",
     codeHow: `PC에서 \`${BRAND.cli} attach <이 홈서버 주소>\`를 실행하고 입력하세요.`,
     nodeConfirm: "이 PC의 연결을 끊을까요? 새 페어링 코드가 있어야만 다시 연결됩니다.",
-    nodeHint: "끊은 PC의 토큰은 바로 쓸 수 없게 되고 작업 스트림이 닫히며, 다음 요청은 거부됩니다.",
-    remote: "원격", remoteTitle: "원격·홈서버",
-    remoteIntro: "claude.ai(웹, 데스크톱, 모바일), Claude Code, Codex가 이 홈서버에 원격 MCP 커넥터로 연결합니다. 아래 설정은 홈서버의 config.yaml에 있으며, 이 화면은 그 값과 연결된 앱을 보여 줍니다.",
+    nodeHint: "끊은 PC는 새 페어링 코드가 있어야만 다시 연결됩니다.",
+    remote: "연결", connectNew: "앱 새로 연결하기",
+    remoteIntro: "이 홈서버를 쓰는 앱과 PC입니다. 여기서 끊으면 그 앱이나 PC의 다음 요청부터 거부됩니다.",
     publicUrl: "공개 주소(server.public_url)",
     noPublicUrl: "먼저 server.public_url을 설정하세요. 그 전에는 원격 앱이 연결하거나 로그인할 수 없고 /mcp는 404로 답합니다.",
     howPublicUrl: "터널이 내주는 주소(https, 호스트만, 경로 없이)를 홈서버의 config.yaml에 적은 뒤 홈서버를 다시 시작하세요:",
@@ -255,7 +255,7 @@ const T = {
     scopeSome: "허용 범위: 규칙 {n}개", scopeRate: "분당 {n}회", scopeAll: "제한 없음: 모든 도구", scopeRules: "규칙", denySome: "막은 것 {n}개, 나머지는 전부", scopeRateOnly: "모든 도구",
     editSave: "저장", editCancel: "취소",
     confirmAll: "모든 앱의 연결을 끊을까요? 다시 연결하려면 앱마다 로그인과 승인을 다시 거쳐야 합니다.",
-    disconnectHint: "끊은 앱의 다음 요청은 거부됩니다. 다시 로그인하고 승인을 받아야만 다시 연결됩니다.",
+    disconnectHint: "끊은 앱은 다시 로그인하고 승인을 받아야만 다시 연결됩니다.",
     lifetimes: "토큰 수명", accessLife: "접근 토큰: {n}초", refreshLife: "갱신 토큰: {n}일, 쓸 때마다 새로 바뀌고 기간이 늘어남",
     redirects: "추가 되돌아오는 주소(server.oauth.extra_redirects)",
     redirectsBuiltIn: "항상 허용: claude.ai 콜백과 Claude Code, Codex의 루프백 콜백(http://localhost/callback 또는 http://127.0.0.1/callback, 포트 무관).",
@@ -268,8 +268,8 @@ const T = {
     restartToApply: "홈서버가 시작된 뒤 config.yaml의 {keys} 값이 바뀌었습니다. 적용하려면 홈서버를 다시 시작하세요.",
     readOnly: "이 값들은 홈서버의 config.yaml에서 바꿉니다. 어시스턴트의 config 도구로는 server.* 설정을 바꿀 수 없습니다.",
     signOut: "로그아웃", signOutFailed: "로그아웃하지 못했습니다. 다시 누르세요",
-    locks: "잠금", locksTitle: "잠긴 설정",
-    grantsTitle: "허가를 기다리는 키 사용", grantsHint: "policy.secret_scope가 confirm이라, 키를 처음으로 다른 커넥터가 쓰거나 새 주소로 보내거나 원본으로 읽는 일은 허가를 기다립니다. 허가하면 그 호출을 다시 할 수 있습니다.",
+    locks: "잠금", locksTitle: "잠금",
+    grantsTitle: "허가를 기다리는 키 사용", grantsHint: "키를 처음으로 다른 커넥터나 새 주소에 쓰려는 요청입니다. 허가하면 그 호출을 다시 할 수 있습니다.",
     grantAllow: "허가", grantDeny: "지우기",
     backup: "백업", backupTitle: "키 백업",
     backupIntro: "백업 파일에는 모든 키가 직접 정한 암호로 암호화되어 들어갑니다. 마스터 키가 없어도 열 수 있어서, 디스크나 마스터 키를 잃었을 때 이 금고를 다시 만들 수 있습니다. 파일과 암호는 따로 보관하세요.",
@@ -278,10 +278,10 @@ const T = {
     backupDiffer: "두 암호가 다릅니다.", backupShort: "암호는 12자 이상이어야 합니다.", backupMade: "키 {n}개를 담은 백업을 내려받았습니다.",
     backupDone: "되살렸습니다: 추가 {a}, 바꿈 {r}, 그대로 {k}.", backupNoFile: "백업 파일을 먼저 고르세요.",
     backupOnHub: "이 PC는 키를 허브에 둡니다. 백업과 되살리기는 허브 관리 화면에서 하세요.",
-    locksIntro: "잠근 설정은 config.yaml보다 엄격한 값이 적용되며 config 도구나 대화로는 바꿀 수 없습니다. 풀려면 여기서 잠금을 해제하세요.",
+    locksIntro: "잠그면 더 엄격한 설정으로 고정됩니다. AI나 대화로는 풀 수 없고 이 화면에서만 풀 수 있습니다.",
     lockSetting: "설정", lockFile: "config.yaml의 값", lockStrict: "엄격한 값", lockToggle: "잠금",
     lockNotEnforced: "아직 적용되지 않음",
-    lockWritesNote: "참고: policy.writes: deny는 커넥터 정의가 자체 effects를 선언해 요청을 읽기로 분류하는 경우를 막지 못합니다.",
+    lockWritesNote: "policy.writes를 잠가도, 커넥터가 스스로 조회라고 적어 둔 요청은 막지 못합니다.",
     lockBlockAdminOff: "브라우저 제어 도구가 이 페이지를 열 수 있습니다. 막으려면 browser.block_admin을 켜세요.",
     lockSaved: "저장했습니다.", lockKeysOnly: `이 페이지는 어시스턴트에게 준 링크로 열려 잠금을 바꿀 수 없습니다. \`${BRAND.cli} open\`을 실행해 여세요.`,
     ext: "브라우저 확장", extTitle: "브라우저 확장", bc: "브라우저 제어",
@@ -330,7 +330,7 @@ table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card
 td,th{text-align:left;padding:.65rem .8rem;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:0}
 td{overflow-wrap:anywhere}td strong{font-weight:650}
 .sub{margin:0 0 1.4rem;color:var(--mut);max-width:44rem}
-.tools{display:flex;flex-wrap:wrap;gap:.7rem 1rem;align-items:center;justify-content:space-between;margin:1.1rem 0 .4rem}.tools .seg{margin:0}.tools input.find{margin:0;flex:1 1 13rem;max-width:18rem;background:var(--card)}
+.tools{display:flex;flex-wrap:wrap;gap:.7rem 1rem;align-items:center;justify-content:space-between;margin:1.1rem 0 .4rem}.tools .seg{margin:0}.tools input.find{margin:0;order:-1;flex:1 1 100%;max-width:none;background:var(--card)}
 #keys{border:0;background:none;border-radius:0;overflow:visible}#keys tbody[hidden]{display:none}#keys tr.cat th{padding:1.5rem .2rem .5rem;border:0;font-size:.88rem;color:var(--mut);font-weight:650}#keys tr.cat .n{font-weight:500;margin-left:.3rem;opacity:.8}
 #keys tr.k td{background:var(--card);border-bottom:1px solid var(--line);padding:.6rem .5rem}#keys tr.k td:first-child{border-left:1px solid var(--line);padding-left:.9rem}#keys tr.k td:last-child{border-right:1px solid var(--line);padding-right:.9rem}
 #keys tr.k.top td{border-top:1px solid var(--line)}#keys tr.k.top td:first-child{border-top-left-radius:12px}#keys tr.k.top td:last-child{border-top-right-radius:12px}#keys tr.k.end td:first-child{border-bottom-left-radius:12px}#keys tr.k.end td:last-child{border-bottom-right-radius:12px}
@@ -343,7 +343,7 @@ fieldset.lim{margin:1.1rem 0 0;padding:.4rem 1rem 1rem}.lim .seg{display:flex;fl
 .lim .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .6rem}.lim button.chip{margin:0;padding:.3rem .75rem;border-radius:999px;font-size:.88rem;font-weight:500}.lim button.chip::before{content:"+ ";color:var(--mut)}
 .badge{display:inline-block;padding:.12rem .55rem;border-radius:999px;font-size:.82rem;font-weight:600;white-space:nowrap;background:var(--chip);color:var(--mut)}
 .badge.ok{background:var(--ok-bg);color:var(--ok)}.badge.bad{background:var(--bad-bg);color:var(--bad)}.badge.half{background:var(--warn-bg);color:var(--warn)}
-a.act{display:inline-block;padding:.32rem .75rem;border-radius:8px;font-size:.88rem;font-weight:600;white-space:nowrap;color:var(--mut)}a.act:hover{background:var(--chip);color:var(--fg);text-decoration:none}a.act.now{background:var(--acc);color:var(--on)}a.act.now:hover{filter:brightness(1.08)}
+a.act{display:inline-block;padding:.32rem .75rem;border-radius:8px;font-size:.88rem;font-weight:600;white-space:nowrap;color:var(--mut)}a.act:hover{background:var(--chip);color:var(--fg);text-decoration:none}a.act.now{background:var(--acc);color:var(--on)}a.act.now:hover{filter:brightness(1.08)}button.act{margin:0;padding:.32rem .75rem;font-size:.88rem}
 .seg{display:flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0 .8rem}
 .seg label{display:inline-flex;align-items:center;gap:.35rem;margin:0;padding:.32rem .75rem;border:1px solid var(--line);border-radius:999px;background:var(--card);font-weight:500;font-size:.9rem;cursor:pointer}
 .seg input{position:absolute;opacity:0;width:1px;height:1px}.seg label:has(input:checked){background:var(--acc-bg);border-color:var(--acc);color:var(--acc);font-weight:700}
@@ -365,15 +365,22 @@ button.sec{color:var(--fg);background:transparent;border:1px solid var(--line)}b
 .warn{border-left:4px solid var(--bad);background:var(--bad-bg);padding:.6rem .9rem;border-radius:8px}
 fieldset{border:1px solid var(--line);border-radius:10px;margin:.6rem 0;padding:.5rem 1rem .9rem}legend{font-weight:650;padding:0 .3rem}
 label.opt{display:flex;gap:.6rem;align-items:flex-start;font-weight:400;font-size:.95rem}label.opt input{width:auto;margin-top:.3rem;flex:none}fieldset:has(>label.opt){border:0;padding:0}fieldset>label.opt{margin:.5rem 0 0;padding:.8rem 1rem;border:1px solid var(--line);border-radius:11px;cursor:pointer}fieldset>label.opt:hover{background:var(--chip)}fieldset>label.opt:has(:checked){border-color:var(--acc);background:var(--acc-bg)}
-table.lim{border:0;background:none}table.lim td{border:0;padding:.2rem .4rem .2rem 0}table.lim button{margin-top:0;padding:.4rem .8rem}
+table.lim{border:0;background:none}table.lim td,table.lim th{border:0;padding:.2rem .5rem .2rem 0}table.lim th{color:var(--mut);font-size:.88rem;font-weight:600}table.lim td:first-child{width:9rem}table.lim td:last-child{width:1%}table.lim button{margin-top:0;padding:.4rem .8rem}
+h3{font-size:1.02rem;margin:2rem 0 .6rem;font-weight:700}.hint{color:var(--mut);font-size:.88rem;font-weight:400}
+.card.list{padding:0 1.25rem}.list>.line{display:flex;align-items:center;justify-content:space-between;gap:.6rem 1.25rem;margin:0;padding:.95rem 0;border:0;border-radius:0;background:none}.list>.line+.line{border-top:1px solid var(--line)}
+.list>.line>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.list .line b{display:block;font-weight:650}.list .line .hint{display:block}.list .line button{margin:0;padding:.4rem .9rem;font-size:.92rem;flex:none}.list .line .acts{flex:none}
+.list>.line>input:not(.sw){flex:none;width:9rem;text-align:right}.list>.line>select{flex:none;width:auto;max-width:60%}.list>form.line>input:not(.sw){flex:1;width:auto;text-align:left}.list .key{margin-top:.2rem;font-weight:400;color:var(--mut);font-size:.82rem}
+form.plain{padding:0;border:0;background:none}form.plain fieldset{padding:0;border:0;margin:0}form.plain legend{padding:0;font-size:1.1rem;font-weight:700}form.plain{margin-top:1.4rem}form.plain label.opt:not(:has(:checked),:hover){background:var(--card)}#bk input:not([type=checkbox]){max-width:26rem}#bk label input{display:block}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.15rem 1rem;margin:.7rem 0;font-size:.92rem}.kv dt{color:var(--mut)}.kv dd{margin:0;overflow-wrap:anywhere}.amt{font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums}
+table.log td:first-child{width:1%;white-space:nowrap}table.log .mono{font-size:.82rem}table.log td>div{white-space:nowrap}
 .det{margin:.3rem 0;padding-left:1.2rem;font-size:.92rem}.det li{overflow-wrap:anywhere}
 .dup{display:inline-block;margin:.2rem 0;padding:.1rem .5rem;border:1px solid var(--bad);border-radius:4px;color:var(--bad);font-weight:600}
 pre{overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--chip);padding:.6rem .8rem;border-radius:8px}
 table.apps td{padding:.9rem 1rem}table.apps td:last-child{width:1%;white-space:nowrap;vertical-align:top}table.apps button{margin:0;padding:.35rem .8rem;font-size:.9rem}table.apps .av+div{flex:1}table.apps .who{align-items:flex-start}table.apps .ef button{padding:.5rem 1.1rem}.st{min-height:1.5em}table.apps .st:empty{display:none}
-.wide{overflow-x:auto}.wide table{min-width:38rem}.acts{display:flex;gap:.4rem;justify-content:flex-end}table.apps .meta{display:flex;flex-wrap:wrap;gap:.05rem .9rem;color:var(--mut);font-size:.88rem;margin-top:.15rem}table.apps details{font-size:.9rem;margin-top:.35rem}table.apps summary{cursor:pointer;color:var(--mut)}
+.wide{overflow-x:auto}.wide table{min-width:38rem}.acts{display:flex;gap:.4rem;justify-content:flex-end}p.st:empty{margin:0;min-height:0}table.apps .meta{display:flex;flex-wrap:wrap;gap:.05rem .9rem;color:var(--mut);font-size:.88rem;margin-top:.15rem}table.apps details{font-size:.9rem;margin-top:.35rem}table.apps summary{cursor:pointer;color:var(--mut)}
 .bar2{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin:2.4rem 0 .7rem}.bar2 h2,.bar2 button{margin:0}.bar2 button{padding:.4rem .9rem;font-size:.9rem}
-details.more{margin:2.4rem 0 0;background:var(--card);border:1px solid var(--line);border-radius:12px}details.more>summary{padding:.9rem 1.1rem;font-weight:650;cursor:pointer}details.more>div{padding:0 1.1rem 1rem}details.more h2{font-size:.98rem;margin:1.2rem 0 .3rem}
-#bc .line{display:flex;gap:.8rem;align-items:center;justify-content:space-between}#bc .line>div{min-width:0;overflow-wrap:anywhere}#bc .line button{margin:0;flex:none}#bc .st:empty{min-height:0;margin:0}#bc .card:has(.line){padding:.7rem .9rem;margin:0 0 .5rem}#bc .line+.st{margin:0}
+details.more{margin:2.4rem 0 0;background:var(--card);border:1px solid var(--line);border-radius:12px}.folds{background:var(--card);border:1px solid var(--line);border-radius:12px}.folds details.more{margin:0;border:0;background:none}.folds details.more+details.more{border-top:1px solid var(--line);border-radius:0}details.more>summary{padding:.9rem 1.1rem;font-weight:650;cursor:pointer}details.more>div{padding:0 1.1rem 1rem}details.more h2{font-size:.98rem;margin:1.2rem 0 .3rem}
+#bc details.more{margin-top:1.4rem}
 input.find{margin:.6rem 0;max-width:22rem}
 .fresh{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);box-shadow:0 2px 10px rgba(0,0,0,.3)}
 ul{padding-left:1.2rem}li{margin:.2rem 0}
@@ -382,47 +389,56 @@ input.sw::after{content:"";position:absolute;top:.2rem;left:.2rem;width:1.05rem;
 input.sw:checked{background:var(--acc)}input.sw:checked::after{transform:translateX(1.05rem)}input.sw:disabled{opacity:.5;cursor:default}
 input.sw:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){input.sw,input.sw::after{transition:none}}
-#cf{display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}#cf>*,#cf .card,#rules>*{margin:0}#cf .card{padding:1.1rem 1.25rem}
+#cf{display:grid;gap:.9rem;grid-template-columns:minmax(0,1fr)}#cf>*,#cf .card,#rules>*{margin:0}#cf .card{padding:1.1rem 1.25rem}
 #cf label,#cf button,#cf p{margin:0}#cf .hint{color:var(--mut);font-size:.88rem;font-weight:400}
-#cf .head{display:flex;align-items:center;gap:.6rem 1rem;flex-wrap:wrap}#cf .head h2{margin:0;flex:1}#cf .sect{margin-top:1rem}
-#cf .head select{width:auto}#cf .head .sec{padding:.45rem .9rem}#cf .head select{padding:.45rem .7rem}
-#cf .line{display:flex;align-items:center;justify-content:space-between;gap:.6rem 1.25rem}#cf .line+.line{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)}
-#cf .line>div:first-child{min-width:0}#cf .line b{display:block}#cf .line.top{align-items:flex-start}
-#cf .f{display:grid;gap:.35rem;align-content:start}#cf .models{display:grid;gap:.6rem}#cf .two{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))}
-#cf .chips{display:flex;flex-wrap:wrap;gap:.4rem}#cf .chips label{position:relative;padding:.3rem .8rem;border:1px solid var(--line);border-radius:999px;font-weight:500;font-size:.9rem;color:var(--mut);cursor:pointer;user-select:none}
+#cf .head{display:flex;align-items:flex-end;justify-content:space-between;gap:.6rem 1rem;flex-wrap:wrap;margin-top:1.5rem}#cf .head h2{margin:0}#cf .head>div:first-child{min-width:0}#cf .head p{margin-top:.15rem}
+#cf .acts{display:flex;flex-wrap:wrap;gap:.5rem}#cf .head select{width:auto;padding:.45rem .7rem}#cf .head .sec{padding:.45rem .9rem}
+#cf .card.list{padding:0 1.25rem}#cf .line{display:flex;align-items:center;justify-content:space-between;gap:.6rem 1.25rem;padding:1rem 0;margin:0;border:0}#cf .line+.line{border-top:1px solid var(--line)}
+#cf .line>div:not([class]){flex:1;min-width:0}#cf .line b,#cf .line .hint{display:block}#cf .line b{font-weight:650}#cf .line.top{align-items:flex-start}
+#cf .f{display:grid;gap:.35rem;align-content:start}#cf .two{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))}
+#cf .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.3rem}#cf .chips label{position:relative;padding:.3rem .8rem;border:1px solid var(--line);border-radius:999px;font-weight:500;font-size:.9rem;color:var(--mut);cursor:pointer;user-select:none}
 #cf .chips input{position:absolute;opacity:0;width:1px;height:1px}#cf .chips label:has(:checked){background:var(--acc-bg);border-color:var(--acc);color:var(--acc);font-weight:650}
 #cf .chips label:has(:checked)::before{content:"✓ "}#cf .chips label:has(:focus-visible){outline:2px solid var(--acc);outline-offset:2px}#cf .chips label:has(:disabled){opacity:.6;cursor:default}
-#rules{display:grid;gap:.8rem;grid-template-columns:minmax(0,1fr)}#rules:empty{display:none}
-#rules .card{display:grid;gap:.55rem}#rules .card:has([name=on]:not(:checked))>:not(.name){opacity:.5}
-#rules .sum{padding-left:3.3rem;color:var(--mut);font-size:.9rem;overflow-wrap:anywhere}#rules .more{display:grid;gap:1rem;margin-top:.5rem;padding-top:1.1rem;border-top:1px solid var(--line)}#rules .more[hidden]{display:none}#rules .end{display:flex;justify-content:flex-end}#rules [name=edit]{padding:.4rem .85rem;flex:none}
-#cf .jump{display:flex;flex-wrap:wrap;gap:.4rem}#cf .jump a{padding:.35rem .85rem;border-radius:999px;background:var(--chip);color:var(--fg);text-decoration:none;font-size:.9rem;font-weight:550}#cf .jump a:hover{background:var(--acc-bg);color:var(--acc)}#cf .sect{scroll-margin-top:4.5rem}
-#cf .grid{display:grid;gap:.8rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr))}
-#cf .far{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;align-content:start;gap:.55rem .8rem;min-width:0}#cf label.far{cursor:pointer}#cf .far>.hint{grid-column:1/-1}#cf .wide{grid-column:1/-1}
-#cf .ic{display:grid;place-items:center;width:2.2rem;height:2.2rem;border-radius:10px;background:var(--chip);color:var(--mut)}#cf .far:has(.sw:checked) .ic{background:var(--acc-bg);color:var(--acc)}
-#cf .picks{grid-column:1/-1;display:grid;gap:.6rem;margin-top:.3rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}#cf .pick{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem .6rem;align-content:start;padding:.8rem .9rem;border:1px solid var(--line);border-radius:10px;cursor:pointer}#cf .pick .hint{grid-column:2}#cf .pick input{margin:.25rem 0 0;width:auto;accent-color:var(--acc)}#cf .pick:has(:checked){border-color:var(--acc);background:var(--acc-bg)}
-#cf .part{display:grid;gap:.5rem;align-content:start}#cf .part .money{margin-top:.1rem}#cf .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#cf .card>.models{margin-top:.9rem}
-#rules .name{display:flex;align-items:center;gap:.8rem}#rules .name input[name=name]{flex:1;min-width:0;font-weight:650;font-size:1.02rem}
-#cf button.quiet{padding:.45rem .75rem;color:var(--mut);background:none;border:0}#cf button.quiet:hover{color:var(--bad);background:var(--bad-bg);filter:none}
+#cf .free{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem 1rem}#cf .free>div{display:flex;flex-wrap:wrap;gap:0 .8rem;align-items:baseline}#cf .free .of{font-variant-numeric:tabular-nums}#cf .free .left{align-self:baseline;color:var(--fg)}
+#cf .free progress{grid-column:1/-1;grid-row:2;width:100%;height:.55rem;appearance:none;border:0 solid;border-radius:99px;overflow:clip;background:var(--chip)}#cf .free progress[hidden]{display:none}#cf .free p{grid-column:1/-1}
+#cf progress::-webkit-progress-bar{background:none}#cf progress::-webkit-progress-value{background:var(--bar,var(--acc));border-radius:99px}#cf progress::-moz-progress-bar{background:var(--bar,var(--acc));border-radius:99px}#cf .free.low{--bar:var(--bad)}#cf .free.low .left{color:var(--bad)}
+#cf .tiles{display:grid;gap:.8rem 1rem;grid-template-columns:repeat(4,minmax(0,1fr))}#cf .tiles .cap{grid-column:1/-1}#cf .tiles div b{font-size:1.3rem;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
+#cf details.line{display:block}#cf .line summary{cursor:pointer;font-weight:550}#cf .scroll{overflow-x:auto;margin-top:.8rem}
+#rules{display:grid;grid-template-columns:minmax(0,1fr);background:var(--card);border:1px solid var(--line);border-radius:14px}#rules:empty{display:none}
+#cf #rules .card{display:grid;gap:.3rem;padding:.8rem 1.25rem;background:none;border:0;border-radius:0}#rules .card+.card{border-top:1px solid var(--line)!important}#rules .card:has([name=on]:not(:checked))>:not(.name){opacity:.5}
+#rules .sum{padding-left:3.3rem;color:var(--mut);font-size:.88rem;font-weight:400;overflow-wrap:anywhere}#rules .more{display:grid;gap:1rem;margin:.6rem 0 .3rem;padding-top:1.1rem;border-top:1px solid var(--line)}#rules .more[hidden]{display:none}#rules .end{display:flex;justify-content:flex-end}#rules [name=edit]{padding:.35rem .8rem;flex:none}
+#rules .name{display:flex;align-items:center;gap:.8rem}#rules .name input[name=name]{flex:1;min-width:0;font-weight:650;font-size:1rem}#rules .card:not(.open) .name input[name=name]:not(:hover,:focus){background:none;border-color:transparent}#rules .card:not(.open) .name input[name=name]{padding:.3rem .5rem;margin-left:-.5rem}
 #rules textarea{resize:vertical;min-height:4.6rem;display:block}
+#cf .line.two{display:grid;align-items:start}#cf .far{gap:.6rem 1rem;flex-wrap:wrap;border-radius:0}#cf .far>div:not([class]){flex:1 1 60%}#cf label.far{cursor:pointer;flex-wrap:nowrap}
+#cf .ic{flex:none;display:grid;place-items:center;width:2.2rem;height:2.2rem;border-radius:10px;background:var(--chip);color:var(--mut)}#cf .far:has(.sw:checked) .ic{background:var(--acc-bg);color:var(--acc)}
+#cf .picks{flex:1 0 100%;display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}#cf .pick{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.1rem .6rem;align-content:start;padding:.8rem .9rem;border:1px solid var(--line);border-radius:10px;cursor:pointer}#cf .pick .hint{grid-column:2}#cf .pick input{margin:.25rem 0 0;width:auto;accent-color:var(--acc)}#cf .pick:has(:checked){border-color:var(--acc);background:var(--acc-bg)}
+#cf .models{display:grid;gap:.6rem}#cf .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#cf button.quiet{padding:.45rem .75rem;color:var(--mut);background:none;border:0}#cf button.quiet:hover{color:var(--bad);background:var(--bad-bg);filter:none}
+#none{padding:1.6rem 1rem;text-align:center;border:1px dashed var(--line);border-radius:12px}
 #cf .lock{flex:none;vertical-align:-.2em}#cf button:has(.lock){display:inline-flex;align-items:center;gap:.45em}#cf button .lock{width:1.1em;height:1.1em}
 #cf .locked{display:flex;align-items:center;gap:.8rem 1.1rem;flex-wrap:wrap}#cf .locked>.lock{width:1.6rem;height:1.6rem;color:var(--mut)}#cf .locked>div{flex:1;min-width:min(100%,14rem)}#cf .locked b,#cf .locked .hint{display:block}
-#none{padding:1.6rem 1rem;text-align:center;border:1px dashed var(--line);border-radius:12px}
-#cf .order{display:flex;align-items:center;gap:.6rem}#cf .order i{flex:none;width:1.6rem;height:1.6rem;display:grid;place-items:center;border-radius:50%;background:var(--chip);color:var(--mut);font-style:normal;font-weight:650;font-size:.85rem}#cf .order select{min-width:0}
-#cf .money{display:flex;align-items:center;gap:.4rem;flex:none}#cf .money input{width:6rem;text-align:right}#cf .line select{width:auto;max-width:100%}
-#cf .tiles{display:grid;gap:.8rem;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr))}#cf .tiles div{padding:.8rem 1rem;background:var(--card);border:1px solid var(--line);border-radius:12px}
-#cf .tiles b{display:block;font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums}#stats th{font-size:.85rem;color:var(--mut);font-weight:600}
-#stats td{overflow-wrap:normal;white-space:nowrap}#stats td:not(:first-child),#stats th:not(:first-child){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-#al{display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}#al .head p{flex:1;min-width:12rem}#al .hint{display:block}#al .line .hint{max-width:34rem}#al .seg{margin:0;flex:none;max-width:100%}#al .line.list{display:grid;gap:.6rem;justify-content:stretch;justify-items:stretch}#al .hint,#al p{word-break:keep-all}#al .line textarea{resize:vertical;display:block}#al .money input{width:5.5rem}
+#cf .order{display:flex;align-items:center;gap:.7rem}#cf .order i{flex:none;width:1.6rem;height:1.6rem;display:grid;place-items:center;border-radius:50%;background:var(--chip);color:var(--mut);font-style:normal;font-weight:650;font-size:.85rem}#cf .order select{min-width:0}
+#cf .money{display:flex;align-items:center;gap:.4rem;flex:none}#cf .money input{width:6rem;text-align:right}#cf .line>select{width:auto;max-width:100%}
+#stats th{font-size:.85rem;color:var(--mut);font-weight:600}#stats td{overflow-wrap:normal;white-space:nowrap}#stats td:not(:first-child),#stats th:not(:first-child){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#al{display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}#al .head p{flex:1;min-width:12rem}#al .hint{display:block}#al .line .hint{max-width:34rem}#al .seg{margin:0;flex:none;max-width:100%}#al .line.list{display:grid;gap:.6rem;justify-content:stretch;justify-items:stretch}#al .hint,#al p{word-break:keep-all}#al .line textarea{resize:vertical;display:block;field-sizing:content}#al>.head:first-child{margin-top:0;align-items:center}#al>.head .sub{margin:0}#al .money input{width:5.5rem}
 @media(max-width:760px){#al .line.stack{flex-direction:column;align-items:flex-start}#al .seg{flex:initial}}
 #cf .recent{padding:0}#cf .recent details{padding:.7rem 1.1rem}#cf .recent details+details{border-top:1px solid var(--line)}#cf .recent summary{cursor:pointer;overflow-wrap:anywhere}
 #cf .bar{position:sticky;bottom:1rem;z-index:1;display:flex;align-items:center;gap:.6rem;padding:.7rem .7rem .7rem 1.1rem;background:var(--card);border:1px solid var(--acc);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#cf .bar[hidden]{display:none}
 #cf .bar .st{flex:1;min-width:0;min-height:0;overflow-wrap:anywhere}
-@media(max-width:560px){#cf .card:not(.recent){padding:1rem}#cf .line.stack{flex-direction:column;align-items:stretch}#cf .line.stack select{width:100%}}
+@media(max-width:560px){#cf .card:not(.recent,.list){padding:1rem}#cf .card.list{padding:0 1rem}#cf #rules .card{padding:.8rem 1rem}#rules .sum{padding-left:0}#cf .ic{display:none}#cf .free{grid-template-columns:minmax(0,1fr)}#cf .free progress{grid-row:auto}#cf .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#cf .line.stack{flex-direction:column;align-items:stretch}#cf .line.stack select{width:100%}.card.list{padding:0 1rem}.list>.line.stack{flex-direction:column;align-items:stretch}.list>.line.stack>select{width:100%;max-width:none}}
 @media(max-width:560px){td,th{padding:.55rem .6rem}#keys,#keys tbody:not([hidden]),#keys tr.cat,#keys tr.cat th{display:block}#keys tr.k:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.25rem .6rem;padding:.75rem .9rem;background:var(--card);border:1px solid var(--line);border-top:0}#keys tr.k.top{border-top:1px solid var(--line);border-radius:12px 12px 0 0}#keys tr.k.end{border-radius:0 0 12px 12px}#keys tr.k.top.end{border-radius:12px}
 #keys tr.k td,#keys tr.k td:first-child,#keys tr.k td:last-child{width:auto;min-width:0;padding:0;border:0!important;background:none}#keys tr.k td:nth-child(2){grid-row:2;grid-column:1;padding-left:2.9rem;white-space:normal}#keys tr.k td:nth-child(3){grid-row:1/3;grid-column:2}.dot{font-size:.82rem}.tools input.find{max-width:none;flex-basis:100%}
-.tools .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -1rem;padding:0 1rem}.tools .seg label{flex:none;position:relative}table.apps tr{display:grid}table.apps td:last-child{width:auto;border-top:0;padding-top:0}table.apps td:first-child{border-bottom:0;padding-bottom:.6rem}}
+.tools .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -1rem;padding:0 1rem}.tools .seg label{flex:none;position:relative}table.lim td:first-child{width:6.5rem}.wide:has(table.log){overflow:visible}.wide table.log{min-width:0}.wide table.log tr{display:grid;gap:.1rem;padding:.8rem 1rem;border-bottom:1px solid var(--line)}.wide table.log tr:last-child{border:0}.wide table.log tr:has(th){display:none}.wide table.log td{padding:0;border:0;width:auto!important}.wide table.log td:empty{display:none}table.apps tr{display:grid}table.apps td:last-child{width:auto;border-top:0;padding-top:0}table.apps td:first-child{border-bottom:0;padding-bottom:.6rem}}
 `;
 
+/** A time on the page: sent as the server has it, shown by the page in the reader's own time zone (TIME_SCRIPT). day: the date alone. */
+export const timeTag = (iso: string, day = false): string => `<time datetime="${esc(iso)}"${day ? " data-day" : ""}>${esc(day ? when(iso).slice(0, 10) : when(iso))}</time>`;
+const TIME_SCRIPT = `
+for (const t of document.getElementsByTagName?.("time") ?? []) {
+  const d = new Date(t.dateTime), two = (n) => String(n).padStart(2, "0");
+  if (!isNaN(d)) t.textContent = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + ("day" in t.dataset ? "" : " " + two(d.getHours()) + ":" + two(d.getMinutes()));
+}
+`;
 /** An ISO time as a person reads it, to the minute: "2026-12-23 11:57". */
 export const when = (iso: string): string => iso.replace(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d).*$/s, "$1 $2");
 
@@ -430,7 +446,6 @@ export const when = (iso: string): string => iso.replace(/^(\d{4}-\d\d-\d\d)T(\d
 const ICONS: Record<string, string> = Object.fromEntries(Object.entries({
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16 7l3 3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
-  pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   check: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m8 12 3 3 5-6"/>',
   filter: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>',
   window: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01"/>',
@@ -451,7 +466,7 @@ const ICON_V = `?v=${createHash("sha256").update(FAVICON_SVG).digest("hex").slic
 const ICON_LINKS = `<link rel="icon" href="/favicon.ico${ICON_V}" sizes="32x32"><link rel="icon" href="/favicon.svg${ICON_V}" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png${ICON_V}">`;
 
 export function layout(lang: Lang, title: string, body: string, nonce: string, ownScript = ""): string {
-  const script = body.includes(' aria-current="page"') ? NAV_SCRIPT + ownScript : ownScript;
+  const script = body.includes(' aria-current="page"') ? NAV_SCRIPT + TIME_SCRIPT + ownScript : ownScript;
   // The menu stands beside the page (above it on a narrow window), so it comes out of the page's own text.
   const menu = /<nav>[\s\S]*?<\/nav>/.exec(body)?.[0] ?? "";
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
@@ -470,16 +485,16 @@ export function messagePage(lang: Lang, title: string, nonce: string, detail?: s
 
 /**
  * The links between the admin pages; `pending` adds the count of waiting trades to the approvals link, `hub` (server
- * mode) the Remote page and Sign out. A page whose nav has Sign out adds SIGN_OUT_SCRIPT (withSignOut).
+ * mode) the Connections page and Sign out. A page whose nav has Sign out adds SIGN_OUT_SCRIPT (withSignOut).
  * Local mode has no Sign out: its sessions come from links the daemon opens on this computer, not from a password, and
  * there is no POST /logout there.
  */
-export function nav(lang: Lang, current: "/" | "/approvals" | "/settings/trades" | "/locks" | "/backup" | "/remote" | "/nodes" | "/browser" | "/filter" | "/allow", pending?: number, hub = false): string {
+export function nav(lang: Lang, current: "/" | "/approvals" | "/settings/trades" | "/locks" | "/backup" | "/remote" | "/browser" | "/filter" | "/allow", pending?: number, hub = false): string {
   const t = T[lang], ko = lang === "ko";
   type Item = [href: string, label: string, icon: string, count?: number];
   // /browser: the extension page, or on a hub without a screen the browser control page.
   const groups: Array<[string, Item[]]> = [
-    [ko ? "연결" : "Connections", [["/", t.keys, "key"], ...(hub ? [["/remote", t.remote, "globe"], ["/nodes", t.nodes, "pc"]] as Item[] : [])]],
+    [ko ? "기본" : "Basics", [["/", t.keys, "key"], ...(hub ? [["/remote", t.remote, "globe"]] as Item[] : [])]],
     [ko ? "AI가 하는 일" : "What the AI does", [["/allow", ko ? "허용" : "Allowed", "check"], ["/filter", ko ? "필터" : "Filter", "filter"], ["/browser", hub && !hasScreen() ? t.bc : t.ext, "window"]]],
     [ko ? "거래" : "Trades", [["/approvals", t.approvals, "stamp", pending], ["/settings/trades", t.tradeSettings, "sliders"]]],
     [ko ? "보호" : "Protection", [["/locks", t.locks, "lock"], ["/backup", t.backup, "box"]]],
@@ -583,6 +598,7 @@ const CATEGORY_NAMES: Readonly<Record<string, Record<Lang, string>>> = {
   phone: { ko: "휴대폰", en: "Phone" }, travel: { ko: "항공·숙박", en: "Flights and hotels" }, "travel-info": { ko: "날씨·여행 정보", en: "Weather and travel facts" }, ai: { ko: "AI 모델", en: "AI models" },
 };
 /** A tile with the first letter of a name, in one of six colours that stays the same for it. */
+const MCP_STATES: Readonly<Record<string, Record<Lang, string>>> = { running: { ko: "켜짐", en: "running" }, stopped: { ko: "꺼짐", en: "off until used" }, starting: { ko: "켜는 중", en: "starting" }, backoff: { ko: "잠시 뒤 다시 켬", en: "starts again soon" }, failed: { ko: "실패", en: "failed" } };
 const avatar = (name: string): string => `<span class="av h${[...name].reduce((n, c) => n + c.codePointAt(0)!, 0) % 6}" aria-hidden="true">${esc(([...name.trim()][0] ?? "?").toUpperCase())}</span>`;
 
 export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], nonce: string, pending = 0, warning?: string, hub = false, sites: SiteRow[] = [], plugins: PluginRow[] = [], grants: Array<{ key: string; text: string }> = []): string {
@@ -613,9 +629,10 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
     const action = r.needsKeys ? `<a class="act${kind === "half" ? " now" : ""}" href="/secrets/${encodeURIComponent(r.id)}">${esc(kind === "registered" ? (lang === "ko" ? "변경" : "Change") : kind === "half" ? t.enter : lang === "ko" ? "키 추가" : "Add key")}</a>` : "";
     const m = r.mcp;
     const mcp = m === undefined ? ""
-      : `<br><span class="mut">${esc(t.mcpServer)}: ${esc(m.state)}, ${m.tools} ${esc(t.mcpTools)}</span>${m.error ? ` <span class="bad">${esc(m.error)}</span>` : ""}`
-        + (m.waits ? ` <span class="mut">${esc(t.mcpWaits)}</span> <button type="button" data-mcp="${esc(r.id)}">${esc(t.mcpConfirm)}</button>` : "");
-    return `<tr data-state="${kind}" class="k${at}"><td><div class="who">${avatar(r.title)}<div><strong>${esc(r.title)}</strong><span class="id"><span class="mono">${esc(r.id)}</span>${subject === undefined ? "" : ` · ${esc(subject)}`}</span>${mcp.replace(/^<br>/, "")}</div></div></td><td>${state}${exp}</td><td>${action}</td></tr>`;
+      : `<br><span class="hint">${esc(t.mcpServer)} · ${esc(MCP_STATES[m.state]?.[lang] ?? m.state)} · ${lang === "ko" ? `도구 ${m.tools}개` : `${m.tools} tools`}</span>${m.error ? ` <span class="bad">${esc(m.error)}</span>` : ""}`
+        + (m.waits ? ` <span class="hint">· ${esc(t.mcpWaits)}</span>` : "");
+    const confirm = m?.waits ? `<button type="button" class="act now" data-mcp="${esc(r.id)}">${esc(t.mcpConfirm)}</button>` : "";
+    return `<tr data-state="${kind}" class="k${at}"><td><div class="who">${avatar(r.title)}<div><strong>${esc(r.title)}</strong><span class="id"><span class="mono">${esc(r.id)}</span>${subject === undefined ? "" : ` · ${esc(subject)}`}</span>${mcp.replace(/^<br>/, "")}</div></div></td><td>${state}${exp}</td><td>${confirm}${action}</td></tr>`;
   };
   const groups = new Map<string, ConnectorRow[]>();
   for (const r of [...rows].sort((a, b) => place(groupOf(a)) - place(groupOf(b)) || urgent(a) - urgent(b) || a.title.localeCompare(b.title, lang))) {
@@ -626,20 +643,17 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
   const trs = [...groups].map(([g, list]) => `<tbody><tr class="cat"><th colspan="3">${esc(named(g))} <span class="n">${list.length}</span>${g === "+" ? `<div class="hint">${esc(lang === "ko" ? "쓰고 싶은 것만 골라 키를 넣으면 됩니다. 안 쓰는 것은 그대로 두세요." : "Add a key only for those you want to use; leave the rest as they are.")}</div>` : ""}</th></tr>`
     + list.map((r, i) => line(r, `${i === 0 ? " top" : ""}${i === list.length - 1 ? " end" : ""}`)).join("") + `</tbody>`).join("");
   const ns = notices.length === 0 ? `<p class="mut">${esc(t.none)}</p>`
-    : `<table>${notices.map((n) => `<tr><td class="mut">${esc(when(n.ts))}</td><td>${esc(n.message)}</td></tr>`).join("")}</table>`;
+    : `<table class="log">${notices.map((n) => `<tr><td class="mut">${timeTag(n.ts)}</td><td>${esc(n.message)}</td></tr>`).join("")}</table>`;
   const warn = warning === undefined ? "" : `<p class="warn" role="alert">${esc(warning)}</p>`;
   // Site sign-ins stay on the PC whose browser uses them, so a hub without a screen has no such list.
-  const siteTable = sites.length === 0 ? `<p class="mut">${esc(t.noSites)}</p>`
-    : `<table>${sites.map((x) => `<tr><td><strong>${esc(x.name)}</strong> <span class="mut">${esc(x.fields.join(", "))}</span></td>`
-      + `<td><a href="/secrets/site?profile=${encodeURIComponent(x.name)}">${esc(t.enter)}</a></td></tr>`).join("")}</table>`;
-  const siteForm = `<form method="get" action="/secrets/site"><label for="site_name">${esc(t.siteName)}</label>`
-    + `<input id="site_name" name="profile" pattern="[A-Za-z0-9_\\-]+" required autocomplete="off"><button type="submit">${esc(t.siteAdd)}</button></form>`;
-  const siteSection = hub && !hasScreen() ? "" : `<h2>${esc(t.siteSignIns)}</h2>${siteTable}${siteForm}`;
-  const pluginSection = plugins.length === 0 ? "" : `<h2>${esc(t.plugins)}</h2><p class="mut">${esc(t.pluginHint)}</p><table>${plugins.map((x) => `<tr><td><strong>${esc(x.id)}</strong> <span class="mut">${esc(x.label)}</span></td>`
-    + `<td>${x.waits ? `${esc(t.pluginWaits)} <button type="button" data-plugin="${esc(x.id)}">${esc(t.pluginConfirm)}</button>` : esc(t.pluginOn)}</td>`
-    + `<td>${x.keyId ? `<a href="/secrets/${encodeURIComponent(x.keyId)}">${esc(t.pluginKeys)}</a>` : ""}</td></tr>`).join("")}</table>`;
-  const grantSection = grants.length === 0 ? "" : `<h2>${esc(t.grantsTitle)}</h2><p class="mut">${esc(t.grantsHint)}</p><table>${grants.map((g) => `<tr><td>${esc(g.text)}</td>`
-    + `<td><button type="button" data-grant="${esc(g.key)}" data-allow="1">${esc(t.grantAllow)}</button> <button type="button" data-grant="${esc(g.key)}" data-allow="0">${esc(t.grantDeny)}</button></td></tr>`).join("")}</table>`;
+  const item = (main: string, acts: string): string => `<div class="line"><div>${main}</div><div class="acts">${acts}</div></div>`;
+  const siteForm = `<form class="line" method="get" action="/secrets/site"><input id="site_name" name="profile" pattern="[A-Za-z0-9_\\-]+" required autocomplete="off" aria-label="${esc(t.siteName)}" placeholder="${esc(t.siteName)}"><button type="submit" class="sec">${esc(t.siteAdd)}</button></form>`;
+  const siteSection = hub && !hasScreen() ? "" : `<h2>${esc(t.siteSignIns)}</h2><div class="card list">${sites.length === 0 ? `<div class="line"><p class="mut">${esc(t.noSites)}</p></div>` : ""}`
+    + sites.map((x) => item(`<b>${esc(x.name)}</b><span class="hint">${esc(x.fields.join(", "))}</span>`, `<a class="act" href="/secrets/site?profile=${encodeURIComponent(x.name)}">${esc(lang === "ko" ? "변경" : "Change")}</a>`)).join("") + `${siteForm}</div>`;
+  const pluginSection = plugins.length === 0 ? "" : `<h2>${esc(t.plugins)}</h2><p class="mut">${esc(t.pluginHint)}</p><div class="card list">${plugins.map((x) => item(`<b>${esc(x.label)}</b><span class="hint"><span class="mono">${esc(x.id)}</span> · ${esc(x.waits ? t.pluginWaits : t.pluginOn)}</span>`,
+    `${x.keyId ? `<a class="act" href="/secrets/${encodeURIComponent(x.keyId)}">${esc(t.pluginKeys)}</a>` : ""}${x.waits ? `<button type="button" data-plugin="${esc(x.id)}">${esc(t.pluginConfirm)}</button>` : ""}`)).join("")}</div>`;
+  const grantSection = grants.length === 0 ? "" : `<h2>${esc(t.grantsTitle)}</h2><p class="mut">${esc(t.grantsHint)}</p><div class="card list">${grants.map((g) => item(esc(g.text),
+    `<button type="button" class="sec" data-grant="${esc(g.key)}" data-allow="0">${esc(t.grantDeny)}</button><button type="button" data-grant="${esc(g.key)}" data-allow="1">${esc(t.grantAllow)}</button>`)).join("")}</div>`;
   const waiting = plugins.some((x) => x.waits) || rows.some((r) => r.mcp?.waits === true) || grants.length > 0;
   const out = waiting ? `<p id="pl-out" role="status" data-failed="${esc(t.pluginFailed)}"></p>` : "";
   return layout(lang, t.keys, `<h1>${esc(t.keys)}</h1>${warn}${nav(lang, "/", pending, hub)}<p class="sub">${esc(lang === "ko" ? "AI가 쓰는 서비스와 그 키입니다. 저장한 키는 다시 보여 주지 않습니다." : "The services the AI uses and their keys. A stored key is never shown again.")}</p>${filterBar(t, counts)}<table id="keys">${trs}</table>${grantSection}${pluginSection}${out}${siteSection}<h2>${esc(t.notices)}</h2>${ns}`, nonce, withSignOut(FILTER_SCRIPT + (waiting ? PLUGINS_SCRIPT : ""), hub));
@@ -890,7 +904,7 @@ banner.addEventListener("click", () => location.reload());
 
 function amountText(lang: Lang, a: ApprovalRow["amount"]): string {
   if (!a) return "";
-  return `${a.value} ${a.currency}${a.estimated ? ` (${T[lang].estimated})` : ""}`;
+  return `${Number(a.value).toLocaleString("en-US", { maximumFractionDigits: 20 })} ${a.currency}${a.estimated ? ` (${T[lang].estimated})` : ""}`;
 }
 
 const label = (lang: Lang, prefix: "s_" | "by_" | "k_", key: string): string =>
@@ -920,21 +934,18 @@ export function approvalsPage(lang: Lang, o: { pending: ApprovalRow[]; history: 
     return `<section class="card" id="${esc(a.id)}" data-approval="${esc(a.id)}">`
       + `<p class="sum">${esc(a.summary)}</p>`
       + (a.possible_duplicate ? `<p><span class="dup">${esc(t.dup)}</span> <span class="mut">${esc(t.dupHint)}</span></p>` : "")
-      + (a.details?.length
-        ? `<p class="mut">${esc(t.alsoSent)}:</p><ul class="det">${a.details.map((x) => `<li><code>${esc(x.name)}</code> = ${esc(x.value)}</li>`).join("")}</ul>`
-        : "")
-      + `<p class="mut">${esc(label(lang, "k_", a.kind))}${amount ? ` · ${esc(t.amount)} ${esc(amount)}` : ""} · ${esc(t.connector)} <strong>${esc(a.connector)}</strong>`
-      + ` · ${esc(a.session.client || "-")} (${esc(a.session.route)}) · ${esc(t.created)} ${esc(when(a.created))}</p>`
-      + `<p class="mut">${esc(t.expiresIn)} <strong data-left="${esc(a.left_s ?? 0)}">${esc(Math.floor((a.left_s ?? 0) / 60))}:${esc(String((a.left_s ?? 0) % 60).padStart(2, "0"))}</strong>`
-      + ` (${esc(a.expires)}) · <code>${esc(a.id)}</code></p>`
+      + (amount ? `<p class="amt">${esc(amount)}</p>` : "")
+      + (a.details?.length ? `<p class="hint">${esc(t.alsoSent)}</p><dl class="kv">${a.details.map((x) => `<dt class="mono">${esc(x.name)}</dt><dd>${esc(x.value)}</dd>`).join("")}</dl>` : "")
+      + `<p class="hint">${esc(label(lang, "k_", a.kind))} · ${esc(t.connector)} ${esc(a.connector)} · ${esc(a.session.client || "-")} (${esc(a.session.route)}) · ${esc(t.created)} ${timeTag(a.created)} · <span class="mono">${esc(a.id)}</span></p>`
+      + `<p>${esc(t.expiresIn)} <strong data-left="${esc(a.left_s ?? 0)}">${esc(Math.floor((a.left_s ?? 0) / 60))}:${esc(String((a.left_s ?? 0) % 60).padStart(2, "0"))}</strong> <span class="hint">(${timeTag(a.expires)})</span></p>`
       + buttons
       + `<p class="st" role="status"></p></section>`;
   }).join("");
   const rows = o.history.map((a) => {
     const cls = a.status === "executed" ? "ok" : a.status === "failed" ? "bad" : "mut";
-    const by = a.decided ? `${label(lang, "by_", a.decided.by)} · ${when(a.decided.at)}` : "";
-    return `<tr><td class="mut">${esc(when(a.created))}</td><td>${esc(a.summary)}<div class="mut">${esc(a.connector)} · <code>${esc(a.id)}</code></div></td>`
-      + `<td class="${cls}">${esc(label(lang, "s_", a.status))}</td><td class="mut">${esc(by)}</td><td class="mut">${esc(resultText(lang, a))}</td></tr>`;
+    const by = a.decided ? `${esc(label(lang, "by_", a.decided.by))}<div>${timeTag(a.decided.at)}</div>` : "";
+    return `<tr><td class="mut">${timeTag(a.created)}</td><td>${esc(a.summary)}<div class="hint">${esc(a.connector)} · <span class="mono">${esc(a.id)}</span></div></td>`
+      + `<td class="${cls}">${esc(label(lang, "s_", a.status))}</td><td class="mut">${by}</td><td class="mut">${esc(resultText(lang, a))}</td></tr>`;
   }).join("");
   const dict = {
     sending: t.sending, notdone: t.notDone, unreachable: t.unreachable, fresh: t.fresh, gone: t.gone, audit: t.audit,
@@ -948,7 +959,7 @@ export function approvalsPage(lang: Lang, o: { pending: ApprovalRow[]; history: 
     + `<h2>${esc(t.waiting)} (${o.pending.length})</h2><div id="q"${data}>`
     + (o.pending.length ? `<p class="mut">${esc(t.approveNote)}</p>${cards}` : `<p class="mut">${esc(t.noneWaiting)}</p>`) + `</div>`
     + `<h2>${esc(t.history)}</h2>`
-    + (o.history.length ? `<div class="wide"><table><tr><th>${esc(t.created)}</th><th>${esc(t.summary)}</th><th>${esc(t.status)}</th><th>${esc(t.decidedBy)}</th><th>${esc(t.result)}</th></tr>${rows}</table></div>`
+    + (o.history.length ? `<div class="wide"><table class="log"><tr><th>${esc(t.created)}</th><th>${esc(t.summary)}</th><th>${esc(t.status)}</th><th>${esc(t.decidedBy)}</th><th>${esc(t.result)}</th></tr>${rows}</table></div>`
       : `<p class="mut">${esc(t.none)}</p>`);
   return layout(lang, t.approvals, body, nonce, withSignOut(APPROVAL_SCRIPT, hub));
 }
@@ -1037,15 +1048,15 @@ export function tradeSettingsPage(
   const body = `<h1>${esc(t.tradeSettings)}</h1>${nav(lang, "/settings/trades", pending, hub)}`
     + (warning ? `<p class="warn" role="alert">${esc(warning)}</p>` : "")
     + (full ? "" : `<p class="warn" role="alert">${esc(t.keysOnly)}</p>`)
-    + `<form id="ts" data-saving="${esc(t.saving)}" data-saved="${esc(t.savedSettings)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}"`
+    + `<form id="ts" class="plain" data-saving="${esc(t.saving)}" data-saved="${esc(t.savedSettings)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}"`
     + ` data-duplicate="${esc(t.duplicate)}" data-remove="${esc(t.remove)}" data-currency="${esc(t.currency)}" data-max="${esc(t.maxPerRequest)}">`
     + `<fieldset><legend>${esc(t.mode)}</legend>${mode("confirm", t.m_confirm, t.m_confirm_d)}${mode("auto", t.m_auto, t.m_auto_d)}${mode("deny", t.m_deny, t.m_deny_d)}</fieldset>`
-    + `<h2>${esc(t.orderLimits)}</h2><p class="mut">${esc(t.limitsHint)}</p>${limitTable(lang, "order_limits", s.order_limits)}`
-    + `<h2>${esc(t.transferLimits)}</h2><p class="mut">${esc(t.transferHint)}</p>${limitTable(lang, "transfer_limits", s.transfer_limits)}`
-    + `<label for="chat_approval">${esc(t.chatApproval)}</label><select id="chat_approval">`
-    + chatOption(t, "any_session", s.chat_approval) + chatOption(t, "local_only", s.chat_approval) + `</select><p class="mut">${esc(t.chatApprovalHint)}</p>`
-    + `<label for="daily_max">${esc(t.dailyMax)}</label><input id="daily_max" type="number" min="0" step="1" value="${esc(String(s.daily_max))}">`
-    + `<label for="expiry_s">${esc(t.expiry)}</label><input id="expiry_s" type="number" min="60" max="3600" step="1" value="${esc(String(s.expiry_s))}">`
+    + `<h2>${esc(t.orderLimits)}</h2><p class="mut">${esc(t.limitsHint)}</p><div class="card">${limitTable(lang, "order_limits", s.order_limits)}</div>`
+    + `<h2>${esc(t.transferLimits)}</h2><p class="mut">${esc(t.transferHint)}</p><div class="card">${limitTable(lang, "transfer_limits", s.transfer_limits)}</div>`
+    + `<h2>${esc(lang === "ko" ? "그 밖" : "Other")}</h2><div class="card list">`
+    + `<label class="line stack"><div>${esc(t.chatApproval)}<span class="hint">${esc(t.chatApprovalHint)}</span></div><select id="chat_approval">${chatOption(t, "any_session", s.chat_approval)}${chatOption(t, "local_only", s.chat_approval)}</select></label>`
+    + `<label class="line"><div>${esc(t.dailyMax)}</div><input id="daily_max" type="number" min="0" step="1" value="${esc(String(s.daily_max))}"></label>`
+    + `<label class="line"><div>${esc(t.expiry)}</div><input id="expiry_s" type="number" min="60" max="3600" step="1" value="${esc(String(s.expiry_s))}"></label></div>`
     + `<button type="submit"${full ? "" : " disabled"}>${esc(t.save)}</button><p id="out" role="status"></p></form>`;
   return layout(lang, t.tradeSettings, body, nonce, withSignOut(SETTINGS_SCRIPT, hub));
 }
@@ -1058,7 +1069,7 @@ for (const box of document.querySelectorAll("input[data-lock]")) box.addEventLis
   try {
     const r = await fetch("/api/locks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: box.dataset.lock, locked: want }) });
     const j = await r.json().catch(() => ({}));
-    if (r.ok) { out.className = "ok"; out.textContent = D.saved; box.closest("tr").dataset.locked = String(want); }
+    if (r.ok) { out.className = "ok"; out.textContent = D.saved; box.closest("[data-key]").dataset.locked = String(want); }
     else { box.checked = !want; out.className = "bad"; out.textContent = D.failed + ": " + (j.error || ("HTTP " + r.status)); }
   } catch (err) { box.checked = !want; out.className = "bad"; out.textContent = D.failed + ": " + D.unreachable; }
   box.disabled = false;
@@ -1070,27 +1081,44 @@ const NOT_ENFORCED = new Set<string>();
 
 export interface LockRow { key: string; file: string; strict: string; locked: boolean }
 
-/** One table: setting, value in config.yaml, strict value, lock toggle. A keys session sees it without working toggles. */
+/** What locking each setting does, in plain words. */
+const LOCK_NAMES: Readonly<Record<string, Record<Lang, readonly [string, string]>>> = {
+  "policy.writes": { ko: ["보내기·만들기·지우기 막기", "AI가 조회만 할 수 있습니다."], en: ["No sending, creating or deleting", "The AI can only read."] },
+  "policy.extensions": { ko: ["AI가 추가한 연결은 확인한 뒤에만 쓰기", "새 커넥터와 플러그인은 내가 확인해야 켜집니다."], en: ["Use what the AI adds only after a look", "New connectors and plugins start once you confirm them."] },
+  "policy.secret_scope": { ko: ["키를 새로운 곳에 쓸 때 묻기", "키를 처음으로 다른 커넥터나 새 주소에 쓰려면 내 허가가 필요합니다."], en: ["Ask before a key goes somewhere new", "Another connector or a new address needs your yes the first time."] },
+  "policy.plugin_sandbox": { ko: ["플러그인은 제한된 환경에서만 돌리기", "플러그인이 이 컴퓨터의 다른 파일과 프로그램에 닿지 못하게 합니다."], en: ["Run plugins only in a restricted environment", "They cannot reach this computer's other files and programs."] },
+  "policy.secret_set_tool": { ko: ["대화에 붙여 넣은 키를 AI가 저장하지 못하게 하기", "키는 키 화면에서만 넣습니다."], en: ["The AI cannot store a key pasted into a chat", "Keys are entered on the Keys page only."] },
+  "filters.edit": { ko: ["필터 규칙은 필터 화면에서만 바꾸기", "대화로는 바꿀 수 없습니다."], en: ["Change the filter's rules on its page only", "A chat cannot change them."] },
+  "files.save": { ko: ["정한 폴더에만 저장하기", "작업 폴더와 허용 화면에 적은 폴더 밖에는 저장하지 못합니다."], en: ["Save only into listed folders", "The work folder and the ones on the Allowed page."] },
+  "network.private_addresses": { ko: ["집 안 네트워크 주소 막기", "공유기, NAS, 이 PC의 시험 서버를 읽지 못합니다."], en: ["No addresses of the home network", "Routers, a NAS and test servers on this PC cannot be read."] },
+  "audit.reads": { ko: ["조회 기록을 자세히 남기기", "AI가 조회한 내용을 줄이지 않고 기록합니다."], en: ["Keep full records of reads", "What the AI read is recorded without shortening."] },
+  "audit.writes": { ko: ["쓰기 기록을 자세히 남기기", "AI가 보낸 내용을 줄이지 않고 기록합니다."], en: ["Keep full records of writes", "What the AI sent is recorded without shortening."] },
+};
+
+/** One line per setting: what the lock does, the setting with its value now and locked, strict value, lock toggle. A keys session sees it without working toggles. */
 export function locksPage(lang: Lang, rows: LockRow[], nonce: string, o: { pending?: number; full?: boolean; hub?: boolean; vaultLocked?: string; /** browser.block_admin is off: browser control may open this page. */ blockAdmin?: boolean } = {}): string {
   const t = T[lang];
   const { pending = 0, full = true, hub = false, vaultLocked, blockAdmin = true } = o;
   const off = !full || vaultLocked !== undefined;
-  const trs = rows.map((r) => `<tr data-key="${esc(r.key)}" data-locked="${r.locked}"><td><code>${esc(r.key)}</code>${NOT_ENFORCED.has(r.key) ? ` <span class="mut">(${esc(t.lockNotEnforced)})</span>` : ""}</td><td>${esc(r.file)}</td><td>${esc(r.strict)}</td>`
-    + `<td><input type="checkbox" data-lock="${esc(r.key)}" class="sw" aria-label="${esc(t.lockToggle)}: ${esc(r.key)}"${r.locked ? " checked" : ""}${off ? " disabled" : ""}></td></tr>`).join("");
+  const items = rows.map((r) => {
+    const name = LOCK_NAMES[r.key]?.[lang] ?? [r.key, ""];
+    return `<label class="line" data-key="${esc(r.key)}" data-locked="${r.locked}"><div><b>${esc(name[0])}</b>${name[1] ? `<span class="hint">${esc(name[1])}</span>` : ""}`
+      + `<div class="key"><span class="mono">${esc(r.key)}</span>: ${esc(lang === "ko" ? `지금 ${r.file}, 잠그면 ${r.strict}` : `now ${r.file}, locked ${r.strict}`)}${NOT_ENFORCED.has(r.key) ? ` (${esc(t.lockNotEnforced)})` : ""}</div></div>`
+      + `<input type="checkbox" data-lock="${esc(r.key)}" class="sw" aria-label="${esc(t.lockToggle)}: ${esc(r.key)}"${r.locked ? " checked" : ""}${off ? " disabled" : ""}></label>`;
+  }).join("");
   const body = `<h1>${esc(t.locksTitle)}</h1>${nav(lang, "/locks", pending, hub)}<p class="sub">${esc(t.locksIntro)}</p>`
     + (blockAdmin ? "" : `<p class="mut">${esc(t.lockBlockAdminOff)}</p>`)
-    + `<p class="mut">${esc(t.lockWritesNote)}</p>`
     + (full ? "" : `<p class="warn" role="alert">${esc(t.lockKeysOnly)}</p>`)
     + (vaultLocked === undefined ? "" : `<p class="warn" role="alert">${esc(vaultLocked)}</p>`)
     + `<div id="lk" data-saving="${esc(t.saving)}" data-saved="${esc(t.lockSaved)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}">`
-    + `<table class="locks"><thead><tr><th>${esc(t.lockSetting)}</th><th>${esc(t.lockFile)}</th><th>${esc(t.lockStrict)}</th><th>${esc(t.lockToggle)}</th></tr></thead><tbody>${trs}</tbody></table>`
+    + `<div class="card list">${items}</div><p class="hint">${esc(t.lockWritesNote)}</p>`
     + `<p id="out" role="status"></p></div>`;
   return layout(lang, t.locksTitle, body, nonce, withSignOut(LOCKS_SCRIPT, hub));
 }
 
 // ---- remote and home server (hub mode, design 6.4) -------------------------------------------------------------------
 
-/** What GET /api/remote returns and the Remote page shows: settings, connected apps, never a token or a hash. */
+/** What GET /api/remote returns and the Connections page shows: settings, connected apps, never a token or a hash. */
 export interface RemoteView {
   /** The public base the hub runs with (absent: server.public_url not set) and the address to paste, base + /mcp. */
   public_url?: string; mcp_url?: string;
@@ -1251,7 +1279,7 @@ export function appName(client: string): { name: string; id?: string } {
   return m ? { name: m[1]!, id: m[2]! } : { name: client };
 }
 
-export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0): string {
+export function remotePage(lang: Lang, v: RemoteView, pcs: NodesView, nonce: string, pending = 0): string {
   const t = T[lang];
   const example = `server:\n  public_url: https://${BRAND.cli}.example.com`;
   const cmd = (c: string): string => `<pre><code>${esc(`${c} ${v.mcp_url}`)}</code></pre>`;
@@ -1261,15 +1289,16 @@ export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0
       + `<button type="button" class="eye" id="copy">${esc(t.copy)}</button></div><p id="copied" role="status"></p>`
       + `<p class="mut">${esc(t.pasteHint)}</p><ul class="det"><li>${esc(t.howHere)}</li><li>${esc(t.howWeb)}</li><li>${esc(t.howCode)}${cmd(`claude mcp add --transport http ${BRAND.cli}`)}</li>`
       + `<li>${esc(t.howCodex)}${cmd(`codex mcp add ${BRAND.cli} --url`)}</li><li>${esc(t.howToken)}</li></ul></div>`;
-  const store = v.store.available ? "" : `<p class="warn" role="alert">${esc(t.storeDown.replace("{why}", v.store.reason))}</p>`;
+  const down = [...new Set([v.store, pcs.store].flatMap((x) => (x.available ? [] : [x.reason])))];
+  const store = down.map((why) => `<p class="warn" role="alert">${esc(t.storeDown.replace("{why}", why))}</p>`).join("");
   const restart = v.restart_to_apply?.length
     ? `<p class="warn" role="alert">${esc(t.restartToApply.replace("{keys}", v.restart_to_apply.join(", ")))}</p>` : "";
   const apps = v.apps.length === 0 ? `<p class="mut">${esc(t.noApps)}</p>`
     : `<table class="apps">`
       + v.apps.map((a) => { const n = appName(a.client); return `<tr><td><div class="who">${avatar(n.name)}<div><strong${n.id ? ` title="${esc(n.id)}"` : ""}>${esc(n.name)}</strong><div class="meta">`
         + (n.id && !n.id.startsWith("http") && v.apps.filter((x) => appName(x.client).name === n.name).length > 1 ? `<span class="mono">${esc(n.id.slice(0, 8))}</span>` : "")
-        + `<span>${esc(t.lastUsed)} ${esc(when(a.last_used))}</span><span>${esc(t.connectedAt)} ${esc(when(a.created).slice(0, 10))}</span>`
-        + (a.personal ? `<span>${esc(t.personalToken)}</span><span>${esc(t.expiresAt)} ${esc((a.expires ?? "").slice(0, 10))}</span><span>${esc(scopeLine(t, a.limits))}</span>` : "") + `</div>`
+        + `<span>${esc(t.lastUsed)} ${timeTag(a.last_used)}</span><span>${esc(t.connectedAt)} ${timeTag(a.created, true)}</span>`
+        + (a.personal ? `<span>${esc(t.personalToken)}</span><span>${esc(t.expiresAt)} ${a.expires ? timeTag(a.expires, true) : ""}</span><span>${esc(scopeLine(t, a.limits))}</span>` : "") + `</div>`
         + (a.limits && (a.limits.deny ?? a.limits.allow).length > 0 ? `<details><summary>${esc(t.scopeRules)}</summary><pre><code>${esc((a.limits.deny ?? a.limits.allow).join("\n"))}</code></pre></details>` : "")
         + (a.personal ? editForm(t, a) : "")
         + `<div class="st" role="status"></div></div></div></td>`
@@ -1281,7 +1310,7 @@ export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0
   const lan = v.lan_hosts.length === 0 ? `<span class="mut">${esc(t.none)}</span>` : v.lan_hosts.map((h) => `<code>${esc(h)}</code>`).join(" ");
   const dict = {
     copied: t.copied, copyfailed: t.copyFailed, working: t.sending, disconnected: t.disconnected, failed: t.notDone,
-    unreachable: t.unreachable, confirmall: t.confirmAll, issued: t.tokenIssued, editname: t.editName, editdays: t.editDays,
+    unreachable: t.unreachable, confirmall: t.confirmAll, issued: t.tokenIssued, editname: t.editName, editdays: t.editDays, confirm: t.nodeConfirm, expires: t.codeExpires,
   };
   const issue = !v.store.available ? "" : `<h2>${esc(t.personalTitle)}</h2>`
     + `<p class="mut">${esc(t.personalIntro)}</p><p class="mut">${esc(t.howEach)}</p>`
@@ -1294,9 +1323,12 @@ export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0
     + `<button type="button" class="eye" id="ntcopy">${esc(t.copy)}</button></div><p id="ntcopied" role="status"></p>`
     + `<p class="mut">${esc(t.personalUse)}</p>${v.mcp_url === undefined ? "" : `<pre><code>${esc(`POST ${v.mcp_url}\nAuthorization: Bearer <token>`)}</code></pre>`}</div>`;
   const data = Object.entries(dict).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
-  const body = `<h1>${esc(t.remoteTitle)}</h1>${nav(lang, "/remote", pending, true)}<div id="r"${data}>`
-    + `<p class="sub">${esc(t.remoteIntro)}</p>${store}${restart}${address}`
-    + `<div class="bar2"><h2>${esc(t.apps)}</h2>${v.apps.length > 0 ? `<button type="button" class="no" id="all">${esc(t.disconnectAll)}</button>` : ""}</div>${apps}${issue}`
+  const connect = `<h2>${esc(t.connectNew)}</h2>${address}`;
+  const body = `<h1>${esc(t.remote)}</h1>${nav(lang, "/remote", pending, true)}<div id="r"${data}>`
+    // Without a public address no app can connect at all: that is said first.
+    + `<p class="sub">${esc(t.remoteIntro)}</p>${store}${restart}${v.mcp_url === undefined ? connect : ""}`
+    + `<div class="bar2"><h2>${esc(t.apps)}</h2>${v.apps.length > 0 ? `<button type="button" class="no" id="all">${esc(t.disconnectAll)}</button>` : ""}</div>${apps}`
+    + nodesSection(t, pcs) + (v.mcp_url === undefined ? "" : connect) + issue
     + `<details class="more"><summary>${esc(lang === "ko" ? "자세한 설정 보기" : "More settings")}</summary><div>`
     + (v.public_url === undefined ? "" : `<h2>${esc(t.publicUrl)}</h2><p><code>${esc(v.public_url)}</code></p>`)
     + `<h2>${esc(t.lifetimes)}</h2><p>${esc(t.accessLife.replace("{n}", String(v.token_lifetimes.access_s)))}<br>`
@@ -1304,12 +1336,12 @@ export function remotePage(lang: Lang, v: RemoteView, nonce: string, pending = 0
     + `<h2>${esc(t.redirects)}</h2>${redirects}`
     + `<h2>${esc(t.secretEntry)}</h2><p><code>${esc(v.secret_entry)}</code>: ${esc(v.secret_entry === "lan_only" ? t.se_lan_only : t.se_any)}</p>`
     + `<p>${esc(t.lanHosts)}: ${lan}</p><p class="mut">${esc(t.readOnly)}</p></div></details></div>`;
-  return layout(lang, t.remoteTitle, body, nonce, withSignOut(REMOTE_SCRIPT, true));
+  return layout(lang, t.remote, body, nonce, withSignOut(REMOTE_SCRIPT + NODES_SCRIPT, true));
 }
 
 // ---- attached PCs (hub mode, design 6.5) ------------------------------------------------------------------------------
 
-/** What GET /api/nodes returns and the Attached PCs page shows: no token and no hash. */
+/** What GET /api/nodes returns and the Connections page shows of the PCs: no token and no hash. */
 export interface NodesView {
   /** The node store; `reason` (a classified one) when it did not open. */
   store: { available: true } | { available: false; reason: string };
@@ -1317,8 +1349,8 @@ export interface NodesView {
 }
 
 // Creates a pairing code (shown once, in the page, and not kept) and posts disconnections as JSON, like every admin write.
+// Part of the Connections page's script: D is its data (REMOTE_SCRIPT).
 const NODES_SCRIPT = `
-const D = document.getElementById("r").dataset;
 async function post(path, body) {
   try {
     const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -1348,24 +1380,16 @@ for (const b of document.querySelectorAll("button[data-node]")) b.addEventListen
 });
 `;
 
-export function nodesPage(lang: Lang, v: NodesView, nonce: string, pending = 0): string {
-  const t = T[lang];
-  const store = v.store.available ? "" : `<p class="warn" role="alert">${esc(t.storeDown.replace("{why}", v.store.reason))}</p>`;
+/** The PCs on the Connections page, with the pairing code to attach another. */
+function nodesSection(t: (typeof T)[Lang], v: NodesView): string {
   const list = v.nodes.length === 0 ? `<p class="mut">${esc(t.noNodes)}</p>`
     : `<table class="apps">` + v.nodes.map((n) => `<tr><td><div class="who">${avatar(n.name)}<div><strong>${esc(n.name)}</strong><div class="meta"><span class="dot${n.connected ? " ok" : ""}">${esc(n.connected ? t.nodeOn : t.nodeOff)}</span>`
-      + `<span>${esc(t.nodeVersion)} ${esc(n.version)}</span><span>${esc(t.nodeSignal)} ${esc(n.last_signal ? when(n.last_signal) : t.nodeNever)}</span><span>${esc(t.nodePaired)} ${esc(when(n.paired).slice(0, 10))}</span></div>`
-      + `<div class="st" role="status"></div></div></div></td><td><button type="button" class="sec" data-node="${esc(n.id)}">${esc(t.disconnect)}</button></td></tr>`).join("")
+      + `<span>${esc(t.nodeVersion)} ${esc(n.version)}</span><span>${esc(t.nodeSignal)} ${n.last_signal ? timeTag(n.last_signal) : esc(t.nodeNever)}</span><span>${esc(t.nodePaired)} ${timeTag(n.paired, true)}</span></div>`
+      + `<div class="st" role="status"></div></div></div></td><td><div class="acts"><button type="button" class="sec" data-node="${esc(n.id)}">${esc(t.disconnect)}</button></div></td></tr>`).join("")
       + `</table><p class="mut">${esc(t.nodeHint)}</p>`;
-  const dict = {
-    working: t.sending, disconnected: t.disconnected, failed: t.notDone, unreachable: t.unreachable, confirm: t.nodeConfirm, expires: t.codeExpires,
-  };
-  const data = Object.entries(dict).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
-  const body = `<h1>${esc(t.nodesTitle)}</h1>${nav(lang, "/nodes", pending, true)}<div id="r"${data}>`
-    + `<p class="sub">${esc(t.nodesIntro)}</p>${store}${list}`
-    + `<div class="row"><button type="button" id="make"${v.store.available ? "" : " disabled"}>${esc(t.makeCode)}</button></div><p class="st" id="codest" role="status"></p>`
-    + `<div id="code" class="card" hidden><p>${esc(t.codeShown)}: <strong><code id="codevalue"></code></strong></p><p class="mut" id="codeexp"></p><p class="mut">${esc(t.codeHow)}</p></div>`
-    + `</div>`;
-  return layout(lang, t.nodesTitle, body, nonce, withSignOut(NODES_SCRIPT, true));
+  return `<h2 id="pcs">${esc(t.nodes)}</h2><p class="mut">${esc(t.nodesIntro)}</p>${list}`
+    + `<div class="row"><button type="button" class="sec" id="make"${v.store.available ? "" : " disabled"}>${esc(t.makeCode)}</button></div><p class="st" id="codest" role="status"></p>`
+    + `<div id="code" class="card" hidden><p>${esc(t.codeShown)}: <strong><code id="codevalue"></code></strong></p><p class="mut" id="codeexp"></p><p class="mut">${esc(t.codeHow)}</p></div>`;
 }
 
 // ---- the browser extension (local mode, design 4, 7) ------------------------------------------------------------------
@@ -1418,16 +1442,17 @@ export function extensionPage(lang: Lang, v: ExtensionPageView, nonce: string, o
   const name = (b: string): string => ({ chrome: "Chrome", edge: "Edge", chromium: "Chromium" } as Record<string, string>)[b] ?? b;
   const waiting = v.pending.length === 0 ? "" : `<h2>${esc(t.extPending)}</h2><p class="mut">${esc(t.extPendingHint)}</p>`
     + v.pending.map((p) => `<div class="card" data-row data-key="${esc(p.key)}"><p class="sum">${esc(name(p.browser))} ${esc(p.version)}</p>`
-      + `<p class="mut">${esc(t.extAsked)} ${esc(p.at)}</p><div class="row"><button type="button" data-act="accept"${off}>${esc(t.accept)}</button>`
+      + `<p class="mut">${esc(t.extAsked)} ${timeTag(p.at)}</p><div class="row"><button type="button" data-act="accept"${off}>${esc(t.accept)}</button>`
       + `<button type="button" class="no" data-act="reject"${off}>${esc(t.reject)}</button></div><p class="st" role="status"></p></div>`).join("");
   const paired = v.pairings.length === 0 ? `<p class="mut">${esc(t.extNone)}</p>`
     : v.pairings.map((p) => `<div class="card" data-row data-id="${esc(p.id)}"><p class="sum">${esc(p.name)}${p.pinned ? ` <span class="ok">(${esc(t.extDefault)})</span>` : ""}`
-      + ` <span class="${p.connected ? "ok" : "mut"}">${esc(p.connected ? t.extOn : `${t.extSeen} ${p.last_seen}`)}</span></p>`
+      + ` <span class="${p.connected ? "ok" : "mut"}">${p.connected ? esc(t.extOn) : `${esc(t.extSeen)} ${timeTag(p.last_seen)}`}</span></p>`
       + `<p class="mut">${esc(name(p.browser))} ${esc(p.version)}</p>`
       + `<label for="pf-${esc(p.id)}">${esc(t.extProfile)}</label><div class="sec"><input id="pf-${esc(p.id)}" name="profile" value="${esc(p.profile ?? "")}" placeholder="${esc(t.extProfileUnknown)}" spellcheck="false"${off}>`
       + `<button type="button" class="eye" data-act="profile"${off}>${esc(t.save)}</button></div><p class="mut">${esc(t.extProfileHint)}</p>`
       + `<div class="row"><button type="button" class="sec" data-act="${p.pinned ? "unpin" : "pin"}"${off}>${esc(p.pinned ? t.extUnpin : t.extPin)}</button>`
       + `<button type="button" class="no" data-act="remove"${off}>${esc(t.extRemove)}</button></div><p class="st" role="status"></p></div>`).join("");
+  const fold = (title: string, inner: string): string => `<details class="more"><summary>${esc(title)}</summary><div>${inner}</div></details>`;
   const sig = JSON.stringify([v.pending.map((p) => p.key), v.pairings.map((p) => [p.id, p.connected])]);
   const dict = { working: t.sending, failed: t.notDone, unreachable: t.unreachable, confirmremove: t.extRemoveConfirm, sig };
   const data = Object.entries(dict).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
@@ -1437,12 +1462,11 @@ export function extensionPage(lang: Lang, v: ExtensionPageView, nonce: string, o
     + (v.outcome === undefined ? "" : `<p class="warn" role="alert">${esc(t.extOutcome)}: ${esc(v.outcome)}</p>`)
     + waiting
     + `<h2>${esc(t.extPaired)}</h2>${paired}`
-    + `<h2>${esc(t.extInstall)}</h2><p>${esc(t.extInstallCmd)}</p><pre><code>${esc(`${BRAND.cli} browser extension install`)}</code></pre>`
-    + `<p>${esc(t.extOr)} ${esc(v.guide.profile)}</p><ol>${v.guide.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`
-    + `<p>${esc(t.extPerms)}</p><ul class="det">${v.guide.permissions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
-    + (v.guide.fileAccess !== undefined ? `<p class="mut">${esc(v.guide.fileAccess)}</p>` : "")
-    + (v.guide.update !== undefined ? `<p>${esc(v.guide.update)}</p>` : "")
-    + `<p class="mut">${esc(t.extFolder)}: <code>${esc(v.dir)}</code>${v.installed_build ? ` (${esc(t.extBuild)} ${esc(v.installed_build)})` : ""} · ${esc(t.extPort)}: ${esc(String(v.port))}</p>`
+    + `<h2>${esc(t.extInstall)}</h2><div class="card"><p>${esc(t.extInstallCmd)}</p><pre><code>${esc(`${BRAND.cli} browser extension install`)}</code></pre></div>`
+    + `<div class="folds">` + fold(lang === "ko" ? "직접 설치하기" : "Install it by hand", `<p>${esc(v.guide.profile)}</p><ol>${v.guide.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`)
+    + (v.guide.update !== undefined ? fold(lang === "ko" ? "업데이트한 뒤" : "After an update", `<p>${esc(v.guide.update)}</p>`) : "")
+    + fold(lang === "ko" ? "확장이 할 수 있는 일" : "What the extension may do", `<p>${esc(t.extPerms)}</p><ul class="det">${v.guide.permissions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${v.guide.fileAccess !== undefined ? `<p class="mut">${esc(v.guide.fileAccess)}</p>` : ""}`)
+    + fold(lang === "ko" ? "폴더와 포트" : "Folder and port", `<p class="mut">${esc(t.extFolder)}: <code>${esc(v.dir)}</code>${v.installed_build ? ` (${esc(t.extBuild)} ${esc(v.installed_build)})` : ""} · ${esc(t.extPort)}: ${esc(String(v.port))}</p>`) + `</div>`
     + `</div>` + (o.control?.html ?? "");
   return layout(lang, t.extTitle, body, nonce, withSignOut(EXTENSION_SCRIPT + (o.control?.script ?? ""), o.hub === true));
 }

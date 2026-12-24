@@ -1196,7 +1196,7 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
           return own(a, c);
         }
         if (a.new !== undefined || a.edit !== undefined || a.revoke !== undefined || a.all === true) {
-          throw new CliError(`Issuing, editing and ending connections is done on the hub's admin page (Remote) or with the hub's own CLI, not from an attached PC.`, [`${link.base}/remote`]);
+          throw new CliError(`Issuing, editing and ending connections is done on the hub's admin page (Connections) or with the hub's own CLI, not from an attached PC.`, [`${link.base}/remote`]);
         }
         try {
           const r = await hubCli(link, "server-tokens", a);

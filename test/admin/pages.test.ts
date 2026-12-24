@@ -8,8 +8,8 @@ describe("admin: the locks page and browser.block_admin", () => {
   it("shows the line while browser.block_admin is off, and not when it is on", () => {
     const off = locksPage("en", [], "n", { blockAdmin: false });
     expect(off).toContain(LINE);
-    // It sits in the panel that says the config tool and the chat cannot change locks.
-    expect(off.indexOf("cannot be changed through the config tool or the chat")).toBeLessThan(off.indexOf(LINE));
+    // It sits in the panel that says that only this page can undo a lock.
+    expect(off.indexOf("only this page can")).toBeLessThan(off.indexOf(LINE));
     expect(off.indexOf(LINE)).toBeLessThan(off.indexOf('<div id="lk"'));
     expect(locksPage("en", [], "n", { blockAdmin: true })).not.toContain(LINE);
   });

@@ -4,6 +4,9 @@ import { FilterError, filterPage, filterView, saveFilter, unlockFilter, type Kno
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { errorText } from "../../core/util.js";
 
+/** The page waits at most this long for the names of the rules in "taken out lately". */
+const NAMES_MS = 2_000;
+
 export function filterScreen(cx: AdminContext): Screen {
   const { core, o, safeJson, safeHtml } = cx;
 
@@ -31,11 +34,18 @@ export function filterScreen(cx: AdminContext): Screen {
     const { req, res, path, method, lang, full, needFull } = v;
 
     if (method === "GET" && path === "/filter") {
-      return safeHtml(res, 200, (n) => filterPage(lang, filterView(core, connectedApps()), n, { pending: core.approvals.pending().length, full, hub: o.server !== undefined }));
+      // Which rule each removed sentence fits is asked now that the user looks; a slow model leaves the joint names for this time.
+      const named = core.config.get().filters.locked ? Promise.resolve() : core.filter.nameRecent(20).catch(() => undefined);
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<void>((done) => { timer = setTimeout(done, NAMES_MS); });
+      return Promise.race([named, late]).finally(() => { clearTimeout(timer); }).then(() => safeHtml(res, 200, (n) => filterPage(lang, filterView(core, connectedApps()), n, { pending: core.approvals.pending().length, full, hub: o.server !== undefined })));
     }
 
     // The decision models there are, with their prices, for the page's lists.
     if (method === "GET" && path === "/api/filter/models") return core.filter.judge.choices({ ...ADMIN_SESSION, capabilities: {} }).then((models) => safeJson(res, 200, { models }));
+
+    // Today's calls of free models: {} when OpenRouter did not say.
+    if (method === "GET" && path === "/api/filter/free") return core.filter.judge.freeToday({ ...ADMIN_SESSION, capabilities: {} }).then((free) => safeJson(res, 200, free ?? {}));
 
     if (method === "POST" && path === UNLOCK_PATH) {
       needFull();

@@ -1,31 +1,32 @@
-// The PCs attached to a hub: /nodes (design 6.5).
+// The PCs attached to a hub, shown on the Connections page (/remote; design 6.5).
 import { PAIR_TTL_MS, type NodeStore } from "../../server/nodes.js";
-import { nodesPage, text, type Lang, type NodesView } from "../pages.js";
+import { text, type Lang, type NodesView } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { errorText, isRecord } from "../../core/util.js";
 
-export function nodesScreen(cx: AdminContext): Screen {
-  const { core, o, safeJson, safeHtml, local } = cx;
+type Hub = NonNullable<AdminContext["o"]["server"]>;
+const nodesDown = (srv: Hub): string => srv.nodes?.unavailable ?? "the node store did not open";
 
-  const nodesDown = (srv: NonNullable<typeof o.server>): string => srv.nodes?.unavailable ?? "the node store did not open";
+/** What the Connections page shows of the attached PCs: no token and no hash. */
+export function nodesView(srv: Hub, local: AdminContext["local"]): NodesView {
+  const store = srv.nodes?.store;
+  return {
+    store: store ? { available: true } : { available: false, reason: nodesDown(srv) },
+    nodes: (store?.list() ?? []).map((n) => ({
+      id: n.id, name: n.name, version: n.version, paired: local(n.paired_at),
+      ...(n.last_seen === undefined ? {} : { last_signal: local(n.last_seen) }), connected: srv.nodes?.jobs?.connected(n.id) ?? false,
+    })),
+  };
+}
+
+export function nodesScreen(cx: AdminContext): Screen {
+  const { core, o, safeJson, redirect, local } = cx;
 
   const needNodes = (srv: NonNullable<typeof o.server>, lang: Lang): NodeStore => {
     const store = srv.nodes?.store;
     if (!store) throw new HttpError(503, text(lang).storeDown.replace("{why}", nodesDown(srv)));
     return store;
   };
-
-  /** The Attached PCs page's data: no token and no hash. */
-  function nodesView(srv: NonNullable<typeof o.server>): NodesView {
-    const store = srv.nodes?.store;
-    return {
-      store: store ? { available: true } : { available: false, reason: nodesDown(srv) },
-      nodes: (store?.list() ?? []).map((n) => ({
-        id: n.id, name: n.name, version: n.version, paired: local(n.paired_at),
-        ...(n.last_seen === undefined ? {} : { last_signal: local(n.last_seen) }), connected: srv.nodes?.jobs?.connected(n.id) ?? false,
-      })),
-    };
-  }
 
   async function auditNodes(tool: "admin_nodes_pair_code" | "admin_nodes_revoke", note: string): Promise<void> {
     try {
@@ -61,14 +62,12 @@ export function nodesScreen(cx: AdminContext): Screen {
     const { req, res, path, method, lang, needFull } = v;
 
     if (o.server && method === "GET" && path === "/nodes") {
-      const srv = o.server;
-      needFull();   // the owner gate above already asks for a full session; said here too, like the POSTs
-      return safeHtml(res, 200, (n) => nodesPage(lang, nodesView(srv), n, core.approvals.pending().length));
+      return redirect(res, "/remote#pcs");   // its own page until 0.1.20
     }
 
     if (o.server && method === "GET" && path === "/api/nodes") {
       needFull();
-      return safeJson(res, 200, nodesView(o.server));
+      return safeJson(res, 200, nodesView(o.server, local));
     }
 
     if (o.server && method === "POST" && path === "/api/nodes/pair-code") {

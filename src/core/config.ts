@@ -28,7 +28,7 @@ export type FilterRule = TextFilterRule | ActionFilterRule;
  * back, or "block" such code on pages a rule holds for (code can ask yes/no questions no filter sees); links: hide
  * addresses that spell out a title.
  */
-export interface FilterCover { screenshots: boolean; search: boolean; scripts: "filter" | "block"; links: boolean }
+export interface FilterCover { /** The page itself is emptied before the AI looks (web/control/erase.ts). */ page: boolean; screenshots: boolean; search: boolean; scripts: "filter" | "block"; links: boolean }
 
 export interface Config {
   timezone: string;
@@ -160,7 +160,7 @@ export const DEFAULT_CONFIG: Config = {
       { id: "perplexity/pplx-decider-v1.3:free", free_only: true }, { id: "perplexity/pplx-decider-flash-v1.3:free", free_only: true },
       { id: "respan/span-01-lite", free_only: true }, { id: "celeris/celeris-1.1-decision" },
     ],
-    monthly_usd: 1, on_error: "show", edit: "chat", rules: [], phone: true, cover: { screenshots: true, search: true, scripts: "filter", links: false }, locked: false,
+    monthly_usd: 1, on_error: "show", edit: "chat", rules: [], phone: true, cover: { page: true, screenshots: true, search: true, scripts: "filter", links: false }, locked: false,
   },
   audit: { reads: "summary", writes: "full", retention_days: 365, fsync: "writes" },
   tools: { exposure: "auto" },
@@ -297,7 +297,7 @@ const makeSchema = (strict: boolean) => {
       edit: z.enum(["chat", "owner"]).optional(),
       locked: z.boolean().optional(),
       phone: z.boolean().optional(),
-      cover: section({ screenshots: z.boolean().optional(), search: z.boolean().optional(), scripts: z.enum(["filter", "block"]).optional(), links: z.boolean().optional() }),
+      cover: section({ page: z.boolean().optional(), screenshots: z.boolean().optional(), search: z.boolean().optional(), scripts: z.enum(["filter", "block"]).optional(), links: z.boolean().optional() }),
       rules: z.array(filterRule).max(20).refine((r) => new Set(r.map((x) => x.name)).size === r.length, "two rules have the same name").optional(),
     }),
     audit: section({

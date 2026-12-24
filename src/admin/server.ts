@@ -17,7 +17,7 @@
 // `server.secret_entry: lan_only` refuses key entry through the public host altogether. Local mode is unchanged.
 // Deciding a trade and changing trade settings happen only here: no MCP tool reaches these routes, and a request from
 // a connector (it may target 127.0.0.1) has no session cookie.
-// Server mode adds the Remote page (/remote, GET /api/remote, POST /api/remote/revoke): the address to paste, the
+// Server mode adds the Connections page (/remote, GET /api/remote, POST /api/remote/revoke): the address to paste, the
 // connected apps with "disconnect", and the server.* settings, which it shows but does not change (config.yaml does).
 // It also has POST /logout (the nav's Sign out): ends this browser's owner session. Local mode has none (its sessions
 // come from links the daemon opens on this computer).

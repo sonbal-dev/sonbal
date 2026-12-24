@@ -6,6 +6,7 @@
 // is written. The request hash is kept there only as an HMAC under a key that lives in this process: the hash of a
 // request with few unknowns (an account number) cannot be guessed back from the file.
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { testsSkipSync } from "./durable.js";
 import { appendFileSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { Paths } from "./paths.js";
@@ -366,7 +367,7 @@ export class ApprovalStore {
     const fd = openSync(this.file, "a");
     try {
       writeSync(fd, `${line}\n`, null, "utf8");
-      fsyncSync(fd);
+      if (!testsSkipSync()) fsyncSync(fd);
     } finally {
       closeSync(fd);
     }

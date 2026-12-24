@@ -226,16 +226,23 @@ export class Vault extends EventEmitter {
   }
 
   async set(connector: string, profile: string, field: string, value: string, meta: { source: SecretSource; secret: boolean }): Promise<void> {
-    if (field === KEY_EXPIRES && !validExpiryDate(value)) throw new SonbalError("bad_request", EXPIRY_FORMAT_ERROR);
-    const id = idOf(connector, profile, field);
+    await this.setAll([{ connector, profile, field, value, ...meta }]);
+  }
+
+  /** Stores several values in one write of the vault. */
+  async setAll(values: { connector: string; profile: string; field: string; value: string; source: SecretSource; secret: boolean }[]): Promise<void> {
+    if (values.some((v) => v.field === KEY_EXPIRES && !validExpiryDate(v.value))) throw new SonbalError("bad_request", EXPIRY_FORMAT_ERROR);
+    const named = values.map((v) => ({ ...v, id: idOf(v.connector, v.profile, v.field) }));
     await this.write((d) => {
-      d.entries[id] = {
-        id, connector, profile, field, value, secret: meta.secret, source: meta.source,
-        createdAt: new Date(this.clock.now()).toISOString(), usedBy: d.entries[id]?.usedBy ?? [],
-      };
+      for (const { id, connector, profile, field, value, secret, source } of named) {
+        d.entries[id] = {
+          id, connector, profile, field, value, secret, source,
+          createdAt: new Date(this.clock.now()).toISOString(), usedBy: d.entries[id]?.usedBy ?? [],
+        };
+      }
       return { changed: true, result: undefined };
     });
-    if (meta.secret) this.redactor.register(value);
+    for (const v of named) if (v.secret) this.redactor.register(v.value);
     this.notify();
   }
 

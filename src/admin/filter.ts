@@ -4,7 +4,7 @@
 // owner; this page always may, it is the owner's.
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { DEFAULT_CONFIG, editConfigText, type FilterRule } from "../core/config.js";
+import { DEFAULT_CONFIG, editConfigText, type FilterCover, type FilterRule } from "../core/config.js";
 import { writeDurable } from "../core/durable.js";
 import type { Core } from "../core/index.js";
 import { UNLOCK_PATH } from "../filter/lock.js";
@@ -15,6 +15,10 @@ export class FilterError extends Error { constructor(readonly status: number, me
 
 export interface FilterView {
   enabled: boolean; stats: MonthStats;
+  /** The rules hold on the user's phone too. */
+  phone: boolean;
+  /** How far the filter goes beside a page's words. */
+  cover: FilterCover;
   /** The whole filter's list of apps, and the apps there are to choose from. */
   apps: string[]; known: KnownApp[];
   rules: FilterRule[]; models: Array<{ id: string; free_only?: boolean }>; edit: "chat" | "owner"; on_error: "show" | "hide"; monthly_usd: number; spent_usd: number;
@@ -38,14 +42,14 @@ export function filterView(core: Core, connected: readonly KnownApp[] = []): Fil
   let key = false;
   try { key = core.vault.has("openrouter", "default"); } catch { /* a locked vault: shown as no key */ }
   return {
-    enabled: f.enabled, apps: f.apps, known: [...known.values()], stats: core.filter.judge.stats.month(), rules: f.locked ? [] : f.rules,
+    enabled: f.enabled, phone: f.phone, cover: f.cover, apps: f.apps, known: [...known.values()], stats: core.filter.judge.stats.month(), rules: f.locked ? [] : f.rules,
     locked: f.locked, count: { all: f.rules.length, on: f.rules.filter((r) => r.enabled !== false).length }, models: f.models, edit: f.edit, on_error: f.on_error, monthly_usd: f.monthly_usd,
     spent_usd: core.filter.judge.spentUsd(), attached: core.filter.remote !== undefined, key, recent: f.locked ? [] : core.filter.recent.slice(-20).reverse(),
   };
 }
 
 /**
- * POST /api/filter {enabled?, apps?, rules?, models?, on_error?, monthly_usd?} or {switch: {name, enabled}} for one rule: writes
+ * POST /api/filter {enabled?, phone?, cover?, apps?, rules?, models?, on_error?, monthly_usd?} or {switch: {name, enabled}} for one rule: writes
  * them into config.yaml; a bad value changes nothing. {locked: true} closes the padlock; only `unlock` (its own address,
  * UNLOCK_PATH, which browser control refuses) opens it.
  */
@@ -62,7 +66,9 @@ export function saveFilter(core: Core, body: unknown, unlock = false): string {
     if (typeof one !== "object" || one === null || typeof one.enabled !== "boolean" || !rules.some((r) => r.name === one.name)) throw new FilterError(404, "There is no such rule (any more): reload the page. Nothing was changed.");
     b.rules = rules.map((r) => { if (r.name !== one.name) return r; const { enabled: _, ...rest } = r; return one.enabled === true ? rest : { ...rest, enabled: false }; });
   }
-  const keys = (["enabled", "apps", "rules", "models", "on_error", "monthly_usd", "locked"] as const).filter((k) => b[k] !== undefined);
+  // Only what is sent changes.
+  if (typeof b.cover === "object" && b.cover !== null) b.cover = { ...core.config.get().filters.cover, ...b.cover };
+  const keys = (["enabled", "phone", "cover", "apps", "rules", "models", "on_error", "monthly_usd", "locked"] as const).filter((k) => b[k] !== undefined);
   if (keys.length === 0) throw new FilterError(400, 'Send {"rules": [...]}, {"enabled": true} or another setting of the filter.');
   const file = core.paths.config;
   let text = "";
@@ -108,6 +114,12 @@ const T = {
     recent: "Taken out lately", recentHint: "Only you see this. Older ones are in the audit log.", nothing: "Nothing since this daemon started.", with: "with the sentence before",
     privacy: "The text of the pages these rules apply to goes to OpenRouter and the model's provider, signed-in pages too. Leave private sites out with \"!\".",
     apps: "Apps it works for", others: "Apps connected later", all: "every app", noApp: "no app", except: "every app except {a}", only: "only {a}",
+    far: "How far it goes", farHint: "The words of pages are always filtered. These choose what else is covered.",
+    shots: "Cover them in screenshots", shotsHint: "The words are painted over in pictures of a page.",
+    search: "Do not find them in a search", searchHint: "Looking for, waiting for or counting a removed word answers that it is not there, in the browser, on the phone and in the call log.",
+    links: "Hide link addresses too", linksHint: "An address that spells out a title, such as /news/election-results-2026, is cut to its site. The AI cannot open that link by its address then.",
+    code: "Code the AI writes", codeHint: "Code can ask \"is this word here?\" and get yes or no, which no filter can see. Blocking it closes that way, but the AI then only has the ready-made commands on filtered pages.", codeFilter: "Run it, and filter what it brings back", codeBlock: "Do not run it on filtered pages",
+    phone: "Use it on the phone too", phoneHint: "Screens, notifications, messages and presses of a connected Android phone. To leave one app out, write its package name in a rule's sites, such as !com.example.app.",
     master: "Use the filter", count: "{n} of {m} rules on", masterOff: "The filter is off: nothing is filtered. Your rules are kept.", use: "Use this rule", switched: "Applied", unsaved: "Not saved yet.", revert: "Undo",
     free: "free", per: "per million tokens", perCall: "per call", noModel: "(none)", standard: "recommended", pick: "Choose at least one model.",
     modelHint: "Tried in this order: the next model is asked only when the one before fails or does not answer. A free one is no longer used once it costs money. The recommended ones were measured on Korean text; others may take out too much or too little.",
@@ -130,6 +142,12 @@ const T = {
     recent: "최근에 지운 문장", recentHint: "나에게만 보입니다. 더 오래된 것은 감사 기록에 있습니다.", nothing: "데몬이 시작된 뒤로 지운 것이 없습니다.", with: "앞 문장에 이어진 말",
     privacy: "규칙이 적용되는 페이지의 글은 OpenRouter와 모델 제공사로 나갑니다. 로그인한 페이지도 같습니다. 빼고 싶은 사이트는 \"!\"를 붙여 적으세요.",
     apps: "적용할 앱", others: "새로 연결하는 앱", all: "모든 앱", noApp: "적용하는 앱 없음", except: "{a} 빼고 모두", only: "{a}만",
+    far: "어디까지 막을지", farHint: "페이지의 글은 항상 거릅니다. 여기서는 그 밖에 무엇까지 막을지 고릅니다.",
+    shots: "화면 캡처에서 가리기", shotsHint: "캡처한 그림에서 지울 글의 자리를 비웁니다.",
+    search: "낱말로 찾아도 없다고 하기", searchHint: "지운 낱말을 찾거나 기다리거나 세면 없는 것으로 답합니다. 브라우저, 휴대폰, 사용 기록 검색에 적용됩니다.",
+    links: "링크 주소도 가리기", linksHint: "/news/총선-결과처럼 제목이 드러나는 주소를 사이트 첫 주소까지만 남깁니다. AI가 그 링크를 주소로 바로 열 수는 없게 됩니다.",
+    code: "AI가 직접 짠 코드", codeHint: "코드로는 \"이 낱말이 있나?\"를 묻고 예/아니요만 받아 갈 수 있어 필터가 알아채지 못합니다. 막으면 이 길이 닫히지만, 규칙이 적용되는 페이지에서 AI가 정해진 명령만 쓸 수 있습니다.", codeFilter: "실행하고 결과를 거르기", codeBlock: "규칙이 적용되는 페이지에서 실행하지 않기",
+    phone: "휴대폰에도 적용", phoneHint: "연결한 안드로이드 휴대폰의 화면, 알림, 문자와 누르기에 같은 규칙을 씁니다. 앱 하나를 빼려면 규칙의 사이트 칸에 !com.example.app처럼 앱의 패키지 이름을 적으세요.",
     master: "필터 사용", count: "규칙 {m}개 중 {n}개 켜짐", masterOff: "필터가 꺼져 있어 아무것도 거르지 않습니다. 규칙은 그대로 남아 있습니다.", use: "이 규칙 사용", switched: "적용했습니다", unsaved: "아직 저장하지 않았습니다.", revert: "되돌리기",
     free: "무료", per: "/ 100만 토큰", perCall: "/ 호출", noModel: "(사용 안 함)", standard: "추천", pick: "모델을 하나 이상 고르세요.",
     modelHint: "번호 순서대로 씁니다. 앞 모델이 실패하거나 답하지 않을 때만 다음 모델에 묻습니다. 무료 모델은 유료로 바뀌면 자동으로 쓰지 않습니다. 추천 모델은 한국어 글로 정확도를 재 본 것이고, 다른 모델은 덜 지우거나 더 지울 수 있습니다.",
@@ -204,6 +222,15 @@ const SCRIPT = `
     if (!await post({ enabled: master.checked }, D.switched)) master.checked = !master.checked;
     count();
   });
+  // How far it goes: each choice acts at once, as the other switches do.
+  for (const box of F.querySelectorAll("[data-far]")) {
+    let was = box.type === "checkbox" ? box.checked : box.value;
+    box.addEventListener("change", async () => {
+      const now = box.type === "checkbox" ? box.checked : box.value, k = box.dataset.far;
+      if (await post(k === "phone" ? { phone: now } : { cover: { [k]: now } }, D.switched)) was = now;
+      else if (box.type === "checkbox") box.checked = was; else box.value = was;
+    });
+  }
   // The models: the ones in use, the recommended ones, and what the price list has.
   const known = new Map();
   for (const m of [...data.models, ...data.standard]) if (!known.has(m.id)) known.set(m.id, { id: m.id, name: m.id, free_only: m.free_only === true });
@@ -221,7 +248,7 @@ const SCRIPT = `
     for (const m of j.models) known.set(m.id, { id: m.id, name: m.name, usd: m.usd_per_million === null ? undefined : m.usd_per_million, call: m.usd_per_call, free: m.free, free_only: m.free });
     fill();
   }).catch(() => {});
-  F.addEventListener("input", (e) => { if (!["master", "on", "example", "app"].includes(e.target.name)) dirty(); });
+  F.addEventListener("input", (e) => { if (!e.target.dataset.far && !["master", "on", "example", "app"].includes(e.target.name)) dirty(); });
   const add = (r) => {
     const row = tpl.content.firstElementChild.cloneNode(true);
     row.querySelector("[name=kind]").value = r.action !== undefined ? "action" : "text";
@@ -333,6 +360,11 @@ export function filterPage(lang: Lang, v: FilterView, nonce: string, o: { pendin
       ? head(t.rules) + `<div id="rules"></div><div class="card locked">${LOCK}<div><b>${esc(t.lockedTitle)}</b><span class="hint">${esc(t.lockedText.replace("{m}", String(v.count.all)).replace("{n}", String(v.count.on)))}</span></div><button type="button" class="sec" name="unlock"${off}>${esc(t.unlock)}</button></div>`
       : head(t.rules, `<select name="example" aria-label="${esc(t.example)}"${off}><option value="">${esc(t.example)}</option>${EXAMPLES[lang].map((x, i) => option(String(i), x.name)).join("")}</select><button type="button" class="sec" name="add"${off}>+ ${esc(t.add)}</button><button type="button" class="sec" name="lock" title="${esc(t.lockHint)}"${off}>${LOCK}${esc(t.lock)}</button>`)
         + `<div id="rules"></div><p class="mut" id="none">${esc(t.none)}</p><p class="hint">${esc(t.privacy)}</p>`)
+    + head(t.far, `<span class="hint">${esc(t.farHint)}</span>`)
+    + `<div class="card">${(["shots", "search", "links", "phone"] as const).map((k) => {
+      const [name, on] = k === "phone" ? ["phone", v.phone] : k === "shots" ? ["screenshots", v.cover.screenshots] : [k, v.cover[k]];
+      return `<label class="line top"><div><b>${esc(t[k])}</b><span class="hint">${esc(t[`${k}Hint`])}</span></div><input type="checkbox" class="sw" data-far="${name}"${on ? " checked" : ""}${off}></label>`;
+    }).join("")}<label class="line top stack"><div><b>${esc(t.code)}</b><span class="hint">${esc(t.codeHint)}</span></div><select data-far="scripts"${off}>${option("filter", t.codeFilter, undefined, v.cover.scripts === "filter")}${option("block", t.codeBlock, undefined, v.cover.scripts === "block")}</select></label></div>`
     + head(t.models)
     + `<div class="card"><div class="models">${Array.from({ length: Math.max(4, v.models.length) }, (_, i) => `<label class="order"><i>${i + 1}</i><select name="model" aria-label="${esc(t.model)} ${i + 1}"${off}></select></label>`).join("")}</div><p class="hint" style="margin-top:.8rem">${esc(t.modelHint)}</p>`
     + `<label class="line" style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)"><div><b>${esc(t.limit)}</b><span class="hint">${esc(t.cost.replace("{c}", v.spent_usd.toFixed(3)))}</span></div><span class="money">$ <input name="usd" type="number" min="0" max="1000" step="0.5" value="${esc(String(v.monthly_usd))}"${off}></span></label>`

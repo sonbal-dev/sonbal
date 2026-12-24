@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "sonbal",
   "display_name": "Sonbal",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "description": "Lets AI agents call APIs, read web pages and drive your browser with your own keys, logins and network. One local daemon holds the keys; each client connects through a thin stdio shim.",
   "icon": "icon.png",
   "author": {

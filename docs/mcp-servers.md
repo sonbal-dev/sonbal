@@ -48,8 +48,13 @@ effects:
     effect: trade
 timeout_s: 60               # one call's limit, 1 to 200
 idle_minutes: 0             # 0: keep it running (the state it holds survives)
+second_url: https://...     # optional, transport http: the same server at another address, used while url does not answer
+filter: phone               # optional: a phone (the ARC MCP app): the user's context filter reads its answers and looks at its presses
+when_down: "..."            # said first when the server does not answer (a phone whose app is off)
 remote: true                # false: not offered to the hub
 ```
+
+A tool whose own name starts with `<id>_` keeps it (`android_tap`, not `android_android_tap`).
 
 An `http` server takes `url` and `headers` (Streamable HTTP with a fixed header such as a bearer token).
 `{{secret.<field>}}` works in `env`, `args`, `headers` and `url`.
@@ -93,7 +98,10 @@ A stdio command that is not found answers `not_configured` with the command name
 | A read takes longer than `timeout_s` | `unreachable` with `retry_in_s` |
 | A write or trade takes longer than `timeout_s` | `outcome_unknown`: check the state before sending it again |
 | The server crashed | started again on the next call; the answer notes that state it held may be gone |
-| It fails to start 3 times in 30 s | it rests 5 minutes; calls say when it is tried again |
+| A server that listed its tools before does not answer | its tools stay listed; a call says what to do (`when_down`) |
+| An `http` server refuses the key (401) | `not_configured` with the page to enter it again; a new key or address is used from the next call |
+| The connection breaks during a write | `outcome_unknown`: check the state before sending it again |
+| It fails to start 3 times in 30 s | it rests 5 minutes (20 seconds for `http`); calls say when it is tried again |
 | `policy.extensions: confirm` and the server is new or changed | `blocked_by_policy` until you confirm it on the admin page (Keys) |
 
 At most 4 calls run at once per server; more wait their turn. `sonbal mcp list`, `sonbal mcp restart <id>` and

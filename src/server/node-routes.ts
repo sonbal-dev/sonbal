@@ -360,6 +360,7 @@ export function createNodeRoutes(o: NodeRoutesOptions): NodeRoutes {
         res.once("close", () => { if (!res.writableEnded) gone.abort(); });
         return json(res, 200, { ...await o.core.filter.pieces({ texts: body.texts, url: body.url, session: { id: node.id, client, route: "attached", capabilities: {}, pc: node.name }, signal: gone.signal }) });
       }
+      if (body.settings === true) return json(res, 200, { settings: o.core.filter.forPc() });
       const press = pressOf(body.press);
       if (press === undefined) throw new Refused(400, "press is required.");
       // Always this hub's own decision: a hub has no `remote`.

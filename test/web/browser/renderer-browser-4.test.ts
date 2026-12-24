@@ -70,7 +70,7 @@ describe.skipIf(!findBrowser())("LocalRenderer with the installed browser (4)", 
   }, 60_000);
 
   it("another tab of the same browser does not ignore certificate errors meanwhile, nor after the read", async () => {
-    const { renderer, session } = await setup();
+    const { renderer, session } = await setup({ textWaitMs: 8_000 });   // the read is still going on while the other tab loads
     const s = await tls("expired");
     const pending = renderer.render(req(`${s.base}/slow`));
     pending.catch(() => {});

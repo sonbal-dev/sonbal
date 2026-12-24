@@ -205,7 +205,7 @@ export async function captureTab(ts: ToolSession, tab: number, o: ShotOptions, b
   let format: "png" | "jpeg" = params.format as "png" | "jpeg";
   let img: Buffer;
   // What the user's context filter takes out is painted over while the picture is taken.
-  const mask = await maskTab(ts, tab, area, signal);
+  const mask = ts.session.filterCover?.screenshots === false ? undefined : await maskTab(ts, tab, area, signal);
   if (mask !== undefined) notes.push(...mask.notes);
   try {
     img = await shoot(scale);

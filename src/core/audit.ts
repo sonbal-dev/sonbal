@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdir, open, readdir, readFile, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Config } from "./config.js";
-import { corruptName, syncDir } from "./durable.js";
+import { corruptName, syncDir, testsSkipSync } from "./durable.js";
 import type { Paths } from "./paths.js";
 import type { Redactor } from "./redact.js";
 import { localDate } from "./time.js";
@@ -80,7 +80,7 @@ export type AuditInput = Omit<AuditRecord, "ts" | "id" | "body" | "body_ref"> & 
   bodyRule?: "reads" | "writes";
 };
 
-export interface AuditQuery { since?: string; until?: string; connector?: string; effect?: string; tool?: string; text?: string; limit?: number }
+export interface AuditQuery { since?: string; until?: string; connector?: string; effect?: string; tool?: string; text?: string; limit?: number; /** What the asker gets to see of a record: `text` is looked for in that only. */ seen?: (r: AuditRecord) => unknown }
 
 /** The part of a session an audit record keeps. */
 export function auditSession(s: SessionInfo): AuditRecord["session"] {
@@ -137,7 +137,7 @@ async function put(path: string, data: string | Uint8Array, flag: "a" | "w" | "w
       if (bytesWritten <= 0) throw new Error(`writing ${path} made no progress`);
       off += bytesWritten;
     }
-    if (sync) await h.sync();
+    if (sync && !testsSkipSync()) await h.sync();
   } finally { await h.close(); }
   if (created) syncDir(dirname(path));
 }
@@ -509,6 +509,7 @@ export class AuditLog {
         if (q.tool && rec.tool !== q.tool) continue;
         if (q.since && rec.ts < q.since) continue;
         if (q.until && rec.ts > q.until) continue;
+        if (text && q.seen !== undefined && !JSON.stringify(q.seen(rec)).toLowerCase().includes(text)) continue;
         day.push(rec);
       }
       // Stable: records of the same instant keep their newest-written-first order.

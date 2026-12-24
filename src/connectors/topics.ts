@@ -13,6 +13,9 @@ export interface Topic {
 }
 
 export const TOPICS: readonly Topic[] = [
+  { words: ["문자", "문자메시지", "sms"], not: ["발신번호"], tools: ["android_list_sms", "android_send_sms", "android"] },
+  { words: ["휴대폰 화면", "폰 화면", "핸드폰", "휴대폰", "스마트폰", "안드로이드", "android", "phone screen", "my phone"], not: ["수출", "exports"], tools: ["android_get_screen_state", "android_open_app", "android"] },
+  { words: ["폰 알림", "휴대폰 알림", "앱 알림", "phone notifications"], tools: ["android_notification_list", "android"] },
   { words: ["반도체 수출", "디스플레이 수출", "휴대폰 수출", "컴퓨터 수출", "semiconductor exports"], tools: ["kosis_data", "ecos_series"] },
   { words: ["무역수지", "무역", "trade balance"], tools: ["kosis_data", "ecos_series"] },
   { words: ["시총", "시가총액 순위", "시가총액 상위", "거래대금 상위", "거래량 상위", "급등주", "급락주", "상승률 상위", "하락률 상위", "상한가"], not: ["코인", "미국", "나스닥", "비트코인"], tools: ["kis_ranking", "krx_stock_daily"] },

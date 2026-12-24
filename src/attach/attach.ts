@@ -15,7 +15,7 @@
 // settings it had. Key values cross the link only sealed; before every sealing step the hub's current key (from
 // /node/hello) is compared with the pinned one, and a different key stops the step with "the hub's key changed".
 import type { Press, Verdict } from "../filter/actions.js";
-import type { Cut, PiecesAnswer } from "../filter/filter.js";
+import type { Cut, Gate, PiecesAnswer } from "../filter/filter.js";
 import { hasRemoteMcp, MCP_CALL, type HubCatalog } from "./mcp-jobs.js";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
@@ -88,6 +88,13 @@ export async function askFilter(link: HubLink, press: Press, client: string): Pr
     }
   }
   throw new AttachError(status === 404 ? "the hub is older than this PC and has no context filter" : `HTTP ${status}`);
+}
+
+/** POST /node/filter: the hub's filter settings (where its rules hold, not what they say); undefined from a hub that is older. */
+export async function askGate(link: HubLink): Promise<Gate | undefined> {
+  const { status, data } = await post(link, NODE_FILTER_PATH, { settings: true });
+  const g = data.settings as Gate | undefined;
+  return status === 200 && isRecord(g) && Array.isArray(g.rules) && Array.isArray(g.apps) && isRecord(g.cover) ? g : undefined;
 }
 
 /** POST /node/filter with a screen's texts: what the hub's rules take out of each; AttachError when it did not say. */

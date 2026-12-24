@@ -11,9 +11,12 @@ import type { CatalogEntry, CatalogTool } from "./catalog.js";
 
 export const MCP_NAME_MAX = 64;
 
-/** `<id>_<tool>` with characters outside [A-Za-z0-9_-] as "_"; past 64 characters: 55 characters, "_", 8 hex of its sha256. */
+/**
+ * `<id>_<tool>` (a tool whose own name starts with `<id>_` keeps it: android_tap, not android_android_tap) with characters
+ * outside [A-Za-z0-9_-] as "_"; past 64 characters: 55 characters, "_", 8 hex of its sha256.
+ */
 export function mcpToolName(id: string, tool: string): string {
-  const name = `${id}_${tool}`.replace(/[^A-Za-z0-9_-]/g, "_");
+  const name = (tool.startsWith(`${id}_`) && tool.length > id.length + 1 ? tool : `${id}_${tool}`).replace(/[^A-Za-z0-9_-]/g, "_");
   if (name.length <= MCP_NAME_MAX) return name;
   return `${name.slice(0, 55)}_${createHash("sha256").update(`${id}_${tool}`).digest("hex").slice(0, 8)}`;
 }
@@ -44,6 +47,7 @@ export function mcpModule(def: ConnectorDef, core: () => Core | undefined): Conn
       for (const t of entry?.tools ?? []) {
         if (toolMatches(def.exclude, t.name)) continue;
         const short = mcpToolName(def.id, t.name).slice(def.id.length + 1);
+        if (Object.hasOwn(out, short)) continue;   // a server with both "x" and "<id>_x": the first keeps the name
         const info: McpToolInfo = { connector: def.id, tool: t.name, schema: t.inputSchema, listed: toolMatches(def.list, t.name) };
         out[short] = {
           description: t.description, effect: mcpEffect(def, t), mcp: info,

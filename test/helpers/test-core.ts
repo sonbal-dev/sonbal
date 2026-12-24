@@ -101,14 +101,15 @@ export async function testCore(o: TestCoreOptions = {}): Promise<Core & { reques
   });
 
   let core = await open(masterKey);
-  for (const [id, value] of Object.entries(o.secrets ?? {})) {
+  const values = Object.entries(o.secrets ?? {}).map(([id, value]) => {
     const [connector, profile, ...rest] = id.split(".");
     const field = rest.join(".");
     if (!connector || !profile || !field) throw new Error(`secret id must be <connector>.<profile>.<field>: ${id}`);
     const decl = core.registry.get(connector)?.def.credentials;
     const secret = decl && Object.hasOwn(decl, field) ? decl[field]!.secret ?? true : true;
-    await core.vault.set(connector, profile, field, value, { source: "cli", secret });
-  }
+    return { connector, profile, field, value, source: "cli" as const, secret };
+  });
+  if (values.length > 0) await core.vault.setAll(values);
   if (o.lockedVault) {
     await core.close();
     core = await open(fixedKey(Buffer.alloc(32, 9)));

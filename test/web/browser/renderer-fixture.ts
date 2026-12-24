@@ -144,11 +144,13 @@ export async function site(privatePort = 0): Promise<Site> {
   return s;
 }
 
-export async function setup(o: { config?: string; challengeWaitMs?: number; session?: BrowserSessionOptions } = {}): Promise<{ core: Core; session: BrowserSession; renderer: LocalRenderer }> {
+export async function setup(o: { config?: string; challengeWaitMs?: number; textWaitMs?: number; session?: BrowserSessionOptions } = {}): Promise<{ core: Core; session: BrowserSession; renderer: LocalRenderer }> {
   const core = await testCore(o.config !== undefined ? { config: o.config } : {});
   const session = new BrowserSession(core, { forceHeadless: true, loadPlaywright: devPlaywright, ...o.session });
   const renderer = new LocalRenderer(core, {
     session,
+    // These pages are a line long: each read would wait the full 8 s for more. The wait itself is tested in thin-page.test.ts.
+    textWaitMs: o.textWaitMs ?? 1_000,
     ...(o.challengeWaitMs !== undefined ? { challengeWaitMs: o.challengeWaitMs } : {}),
     proxy: { isPrivateIp: loopbackIsPublic, lookup: async (h) => (h === "lan.example.test" ? ["::1"] : ["127.0.0.1"]) },
   });

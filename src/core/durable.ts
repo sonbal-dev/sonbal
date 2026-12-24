@@ -45,6 +45,13 @@ function testPause(): void {
   if (ms > 0) sleepSync(ms);
 }
 
+/**
+ * Test hook: unit tests write thousands of small files for homes that live a moment, and power loss is nothing they can
+ * show; the tests of this file watch the calls through their own `fs`. Never set outside tests.
+ */
+export const testsSkipSync = (): boolean => process.env[`${BRAND.envPrefix}_TEST_NO_FSYNC`] === "1";
+const noSync = (fs: DurableFs): boolean => fs === (nodeFs as unknown as DurableFs) && testsSkipSync();
+
 function tmpName(path: string): string {
   return `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 }
@@ -58,7 +65,7 @@ function writeTemp(fs: DurableFs, path: string, data: string | Uint8Array, mode:
     const buf = typeof data === "string" ? Buffer.from(data, "utf8") : data;
     let off = 0;
     while (off < buf.length) off += fs.writeSync(fd, buf, off, buf.length - off);
-    fs.fsyncSync(fd);
+    if (!noSync(fs)) fs.fsyncSync(fd);
     const done = fd; fd = undefined;
     fs.closeSync(done);
     testPause();
@@ -85,6 +92,7 @@ function renameRetrying(fs: DurableFs, from: string, to: string): void {
 
 /** fsync of the folder makes the rename itself durable. Windows refuses to open a folder; that is skipped, not an error. */
 export function syncFolder(fs: DurableFs, dir: string): void {
+  if (noSync(fs)) return;
   let fd: number;
   try { fd = fs.openSync(dir, "r"); } catch { return; }
   try { fs.fsyncSync(fd); } catch (e) {

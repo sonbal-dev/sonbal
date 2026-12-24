@@ -94,6 +94,7 @@ Not on the list? Say "connect this API too": the AI reads its documentation and 
 - **You approve real money.** Orders, cancels and transfers wait for you. Testnets and paper accounts do not.
 - **Everything is recorded.** You can look up what the AI called, and when.
 - **It works from your phone.** Leave one PC on, set up [remote access](docs/remote.md), and claude.ai has the same hands.
+- **It drives an Android phone too.** With one app on the phone, the AI reads its screen and uses its apps. [How to connect it](docs/ko/ANDROID.md) (in Korean)
 
 ## What it connects to
 

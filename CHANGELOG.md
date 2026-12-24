@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+## 0.1.19 (2026-12-24)
+
+- **The context filter goes further, and you choose how far** (the Filter tab's "How far it goes", `filters.cover`). A search by words (find text, wait --text, get count, a phone search, the call log) answers that a removed word is not there. The copy of a page's text in its source, the names of fields and the errors of the AI's own code are filtered too. New choices: hide link addresses that spell out a title (off unless you turn it on), and do not run the AI's own code on filtered pages.
+- **A PC attached to a hub follows the hub's filter settings.** Before, its browser went by its own settings file: with no rule there, nothing was filtered in that PC's browser. Update the hub and the PC both.
+- **New: `android`, the user's Android phone.** With the ARC MCP app on the phone (danielealbano/android-remote-control-mcp) the AI reads its screen, presses and types in any app, and uses SMS, calls, notifications, contacts, calendar, camera and files. The phone's address and token go in the vault; sending an SMS, placing a call and replying to a notification wait for the user's approval. See docs/ko/ANDROID.md.
+- The context filter holds on the phone too (`android`): words on its screens, in notifications, messages and the clipboard, their place in a picture of the screen, and presses that an action rule is against. A search by words does not find what was taken out. A rule's sites take an app's package name; `filters.phone` or the Filter tab's switch turns only the phone off.
+- External MCP servers: one that is away keeps the tools it last listed; an `http` one is tried again after 20 seconds, not 5 minutes; an address or key the user enters anew is used from the next call; a refused key, an address that does not answer and a connection that breaks during a write are each told as what they are; `when_down` says what to do.
+- `android` and any `http` MCP server: a second address (`second_url`), used by itself while the first does not answer and left again once the first is back: a phone's VPN address with its tunnel behind it.
+- External MCP servers: one whose tools could not be listed is asked again at once when it is described or one of its tools is called; before, it could stay unknown for up to 80 minutes after the user had started it.
+- External MCP servers: the check of a tool's answer is made when that tool first answers, not for every tool each time the list is read.
+
 ## 0.1.18 (2026-12-24)
 
 The short version; every change is listed below it.

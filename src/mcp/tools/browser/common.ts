@@ -482,7 +482,9 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
   let queuedAt: number | undefined;
   /** A call without a settle list (no toolset around it): the session's values are let go when this runner returns. */
   let unpinLater: (() => void) | undefined;
-  const clean = (e: Envelope): Promise<void> => filterBeside(core, ts, tab, e);
+  // As the page's words stand in an answer: without the command line's quoting.
+  const asked = [a.cmd, ...(Array.isArray(a.cmds) ? a.cmds : [])].filter((c): c is string => typeof c === "string").join("\n");
+  const clean = (e: Envelope): Promise<void> => filterBeside(core, ts, tab, e, o.label === "browser_run" || /\beval\b/.test(asked), asked);
   try {
     const args = commonArgs(a, o);
     o.check?.();
@@ -615,18 +617,26 @@ export async function filterRead(x: BrowserCallCtx, tab: number | undefined, val
   const run = tab === undefined ? undefined : x.ts.session.textFilter(tab, x.running.signal);
   if (run === undefined) return { value };
   x.running.step("applying the context filter");
-  return filterValue(value, run);
+  return filterValue(value, run, { links: x.ts.session.filterCover?.links === true });
+}
+
+/** The refusal of the AI's own code on a page the user's context filter holds for (filters.cover.scripts: block). */
+export function refuseCode(x: BrowserCallCtx, tab: number | undefined): void {
+  if (tab === undefined || !x.ts.session.codeBlocked(tab)) return;
+  throw new SonbalError("blocked_by_policy", "the user switched code of your own (eval, browser_run, wait --fn) off on this page; nothing was run.", {
+    next_steps: ["Use the browser tool's commands instead: snapshot -i, get text <selector>, find, click, fill, scroll. browser_read gives the page as text."],
+  });
 }
 
 /** Tab titles, dialog texts and the page's words in a failure, without what the user's context filter takes out. */
-async function filterBeside(core: Core, ts: ToolSession | undefined, tab: number | undefined, env: Envelope): Promise<void> {
+async function filterBeside(core: Core, ts: ToolSession | undefined, tab: number | undefined, env: Envelope, code: boolean, asked: string): Promise<void> {
   if (ts === undefined || core.filter === undefined) return;
   const s = ts.session;
   const url = s.owned().find((t) => t.tabId === (tab ?? ts.current()))?.url ?? "";
   const failed = await filterAsides(env, url, (at) => {
     const run = s.filterAt(at);
     return run === undefined ? undefined : { key: core.filter.textRules(at).map((r) => r.name).join("\n"), run };
-  });
+  }, { code, asked });
   if (failed !== undefined) env.hints = [...(Array.isArray(env.hints) ? env.hints as unknown[] : []), failed];
 }
 

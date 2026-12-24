@@ -3,6 +3,8 @@
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
+process.env.SONBAL_TEST_NO_FSYNC = "0";   // this file watches the fsyncs themselves
+
 const order: string[] = [];
 vi.mock("node:fs", async (load) => {
   const real = await load<typeof import("node:fs")>();

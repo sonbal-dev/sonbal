@@ -96,6 +96,7 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 - **실제 돈은 내가 승인합니다.** 주문, 취소, 이체는 승인을 기다립니다. 테스트넷과 모의투자는 바로 나갑니다.
 - **전부 기록에 남습니다.** AI가 언제 무엇을 불렀는지 나중에 찾아볼 수 있습니다.
 - **휴대폰에서도 됩니다.** PC 한 대를 켜 두고 [외부 접속](docs/ko/HUB.md)을 설정하면 claude.ai와 휴대폰에서 같은 손발을 씁니다.
+- **안드로이드 휴대폰도 조작합니다.** 휴대폰에 앱 하나를 설치하면 AI가 휴대폰의 화면을 읽고 앱을 씁니다. [연결 방법](docs/ko/ANDROID.md)
 
 ## 연결되는 곳
 

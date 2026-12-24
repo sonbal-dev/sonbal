@@ -4,6 +4,7 @@
 import type { Core } from "../core/index.js";
 import type { Envelope, SessionInfo } from "../core/types.js";
 import { filterAsides } from "./asides.js";
+import { hideLinks } from "./links.js";
 import type { Removed } from "./remove.js";
 
 /** The tools whose answer is a page's text (data is Markdown). */
@@ -23,6 +24,11 @@ export async function filterAnswer(
   const notes = Array.isArray(env.notes) ? [...env.notes as unknown[]] : [];
   env.data = r.markdown;
   if (title !== undefined) { if (r.title === undefined) delete env.title; else env.title = r.title; }
+  if (core.filter.cover.links) {
+    const url = addressOf(env);
+    const l = await hideLinks(env.data, (texts) => core.filter.pieces({ texts, url, session, ...(o.signal ? { signal: o.signal } : {}) }));
+    env.data = l.value;
+  }
   if (r.failed !== undefined) { notes.push(r.failed); env.filter_failed = true; }
   if (r.removed.length > 0) {
     core.filter.remember(addressOf(env), r.removed);

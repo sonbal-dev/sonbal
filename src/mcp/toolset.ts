@@ -965,7 +965,7 @@ export class Toolset extends EventEmitter {
   private excludedReason(name: string): string | undefined {
     for (const c of this.core.registry.list()) {
       if (c.def.kind !== "mcp" || !name.startsWith(`${c.def.id}_`) || !c.def.exclude?.length) continue;
-      const tool = c.def.exclude.find((t) => wildcard(`${c.def.id}_${t}`.replace(/[^A-Za-z0-9_*-]/g, "_")).test(name));
+      const tool = c.def.exclude.find((t) => [`${c.def.id}_${t}`, t].some((p) => wildcard(p.replace(/[^A-Za-z0-9_*-]/g, "_")).test(name)));
       if (tool !== undefined) return `${name} is excluded by ${c.def.id}'s definition (exclude: ${tool}); it is not offered.`;
     }
     return undefined;
@@ -992,6 +992,10 @@ export class Toolset extends EventEmitter {
     let scopeEnv: Envelope | undefined;
     try {
       if (t.session.incompatible === undefined) target = this.resolve(name);
+      // A server whose list failed (a phone whose app was off) has no tools here: ask it again before saying there is no such tool.
+      const away = t.session.incompatible === undefined && !target ? this.core.registry.list().find((c) => c.def.kind === "mcp" && name.startsWith(`${c.def.id}_`))?.def.id : undefined;
+      const list = away !== undefined ? await this.core.mcpCatalog.asked(away) : undefined;
+      if (away !== undefined) target = this.resolve(name);
       // A hub-local MCP tool and a PC's of the same name: `node` names the PC's.
       if (target?.schema !== undefined && !Object.hasOwn(target.input, "node") && isRecord(args) && typeof args.node === "string") target = this.remoteTarget(name) ?? target;
       if (target) args = dropAllFalse(target.connector === undefined ? properNames(this.core, name, args, target.input) : args, target.input);
@@ -1001,6 +1005,10 @@ export class Toolset extends EventEmitter {
         env = fail(this.excludedReason(name)!, "bad_request");
       } else if (!target && this.core.hubMcp?.refusal(name) !== undefined) {
         env = fail(this.core.hubMcp.refusal(name)!, "blocked_by_policy");
+      } else if (!target && list?.error !== undefined && list.tools.length === 0) {
+        env = fail(`${name} cannot run: ${list.error}`, this.core.registry.usable(away!) ? "unreachable" : "not_configured", {
+          next_steps: [this.core.registry.usable(away!) ? this.core.registry.get(away!)?.def.when_down ?? `describe("${away!}") says what it needs; then call ${name} again.` : `secret_request("${away!}") asks the user for the keys.`],
+        });
       } else if (!target) {
         // A guessed name mostly has the connector right: say what that connector has.
         const near = this.core.registry.exposedTools().filter((x) => name.startsWith(`${x.id}_`)).map((x) => x.name);

@@ -22,6 +22,14 @@ export interface TextFilterRule extends FilterRuleBase { text: string; do: "remo
 export interface ActionFilterRule extends FilterRuleBase { action: string; do: "deny" | "ask" | "allow" }
 export type FilterRule = TextFilterRule | ActionFilterRule;
 
+/**
+ * What the context filter does beside taking out words. screenshots: paint over them in a picture; search: a search by
+ * words (browser, phone, the call log) does not find what was taken out; scripts: "filter" what the AI's own code brings
+ * back, or "block" such code on pages a rule holds for (code can ask yes/no questions no filter sees); links: hide
+ * addresses that spell out a title.
+ */
+export interface FilterCover { screenshots: boolean; search: boolean; scripts: "filter" | "block"; links: boolean }
+
 export interface Config {
   timezone: string;
   policy: { writes: "allow" | "deny"; rules: PolicyRule[]; extensions: "allow" | "confirm"; secret_scope: "open" | "confirm";
@@ -103,6 +111,10 @@ export interface Config {
     /** The apps the filter works for: names, "!name" to leave one out; empty: every app. */
     apps: string[];
     models: { id: string; free_only?: boolean }[]; monthly_usd: number; on_error: "show" | "hide"; edit: "chat" | "owner"; rules: FilterRule[];
+    /** The rules hold on the user's phone too (connectors with `filter: phone`). */
+    phone: boolean;
+    /** How far the filter goes, beside the words of a page (design 2026-12-22, "어디까지 막을지"). */
+    cover: FilterCover;
     /** true: the rules are shown nowhere and changed by nobody until the user opens the lock on the Filter page. */
     locked: boolean;
   };
@@ -148,7 +160,7 @@ export const DEFAULT_CONFIG: Config = {
       { id: "perplexity/pplx-decider-v1.3:free", free_only: true }, { id: "perplexity/pplx-decider-flash-v1.3:free", free_only: true },
       { id: "respan/span-01-lite", free_only: true }, { id: "celeris/celeris-1.1-decision" },
     ],
-    monthly_usd: 1, on_error: "show", edit: "chat", rules: [], locked: false,
+    monthly_usd: 1, on_error: "show", edit: "chat", rules: [], phone: true, cover: { screenshots: true, search: true, scripts: "filter", links: false }, locked: false,
   },
   audit: { reads: "summary", writes: "full", retention_days: 365, fsync: "writes" },
   tools: { exposure: "auto" },
@@ -284,6 +296,8 @@ const makeSchema = (strict: boolean) => {
       on_error: z.enum(["show", "hide"]).optional(),
       edit: z.enum(["chat", "owner"]).optional(),
       locked: z.boolean().optional(),
+      phone: z.boolean().optional(),
+      cover: section({ screenshots: z.boolean().optional(), search: z.boolean().optional(), scripts: z.enum(["filter", "block"]).optional(), links: z.boolean().optional() }),
       rules: z.array(filterRule).max(20).refine((r) => new Set(r.map((x) => x.name)).size === r.length, "two rules have the same name").optional(),
     }),
     audit: section({

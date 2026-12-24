@@ -2,6 +2,7 @@
 // started (10.1), and the tabs it holds. It is the GateTarget the CDP gate hands a connection to and the BrowserScope the
 // emulation and the relay work in. Ownership is written to core.kv on every change (ControlSessions does the writing),
 // so the next daemon can give the same key its tabs back.
+import type { FilterCover } from "../../core/config.js";
 import { describeExpression, pressOf, refusalText } from "../../filter/actions.js";
 import type { ContextFilter, PiecesAnswer } from "../../filter/filter.js";
 import type { Removed } from "../../filter/remove.js";
@@ -647,8 +648,18 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
     throw new CdpError(SERVER_ERROR, message, { cause: v.verdict === "deny" ? "blocked_by_policy" : "needs_approval" });
   }
 
+  /** How far the user's context filter goes. */
+  get filterCover(): FilterCover | undefined { return this.host.core.filter?.cover; }
+  /** Whether the AI's own code may not run on the tab: the user switched it off where a rule holds for this client. */
+  codeBlocked(tabId: number): boolean {
+    const f = this.host.core.filter;
+    if (f === undefined || f.cover.scripts !== "block") return false;
+    const url = this.owned().find((t) => t.tabId === tabId)?.url ?? "";
+    return f.textRules(url, { client: this.key.client, route: "local", ...(f.pc !== undefined ? { pc: f.pc } : {}) }).length > 0;
+  }
+
   /** Whether what the context filter cannot judge is kept from the AI. */
-  get filterHides(): boolean { return this.host.core.config.get().filters.on_error === "hide"; }
+  get filterHides(): boolean { return this.host.core.filter?.hides ?? false; }
 
   private filtered: Removed[] = [];
   /** What the context filter took out of this session's screens since the last call, for the audit record. */

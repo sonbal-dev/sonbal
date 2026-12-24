@@ -8,7 +8,7 @@ import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { urlOpener } from "../admin/open.js";
 import { createAdmin } from "../admin/server.js";
-import { askFilter, askPieces, attachedLink, checkedKey, HUB_NS, linkCheck, pcCapabilities, pushLoginHosts, pushMcpCatalog, pushToHub, syncLoginHosts } from "../attach/attach.js";
+import { askFilter, askGate, askPieces, attachedLink, checkedKey, HUB_NS, linkCheck, pcCapabilities, pushLoginHosts, pushMcpCatalog, pushToHub, syncLoginHosts } from "../attach/attach.js";
 import { createMcpJobHandlers, hubCatalog } from "../attach/mcp-jobs.js";
 import { notSentToHub } from "../mcp-ext/summary.js";
 import { auditUploader, Fallback } from "../attach/fallback.js";
@@ -323,6 +323,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   if (attached) core.filter.pc = hostname();   // the name a PC pairs with unless another was given
   if (attached) core.filter.remote = (press, client) => askFilter({ base: hubUrl(core.config.get())!, fetch: hubFetch, token: deviceToken() }, press, client);
   if (attached) core.filter.remotePieces = (texts, url, client, signal) => askPieces({ base: hubUrl(core.config.get())!, fetch: hubFetch, token: deviceToken() }, texts, url, client, signal);
+  if (attached) core.filter.follow(() => askGate({ base: hubUrl(core.config.get())!, fetch: hubFetch, token: deviceToken() }));
   void core.filter.warm({ id: "filter", client: "daemon", route: "local", capabilities: {} }).catch((e: unknown) => core.log.warn(`filter: not ready ahead: ${String(e)}`));
   const fallback = attached ? new Fallback({
     paths: p, clock: core.clock, audit: core.audit,

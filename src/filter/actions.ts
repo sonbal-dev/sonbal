@@ -114,7 +114,7 @@ export class ActionGate {
     if (rules.length === 0) return { verdict: "pass" };
     const now = this.core.clock.now();
     let where = p.url;
-    try { const u = new URL(p.url); where = `${u.origin}${u.pathname}`; } catch { /* as it is */ }
+    try { const u = new URL(p.url); where = `${u.protocol}//${u.host}${u.pathname}`; } catch { /* as it is */ }
     const key = createHash("sha256").update(JSON.stringify([where, p.name, p.kind, rules.map((r) => [r.name, r.action, r.do])])).digest("hex");
     const until = this.approved.get(key);
     if (until !== undefined) { this.approved.delete(key); if (until > now) return { verdict: "pass" }; }
@@ -158,9 +158,9 @@ export class ActionGate {
     if (open !== undefined && this.core.approvals.get(open)?.status === "pending") return { ...v, approval: open };
     try {
       const a = this.core.approvals.create({
-        expires: this.core.clock.now() + APPROVAL_MS, connector: "browser", tool: "click", session: { client: session.client, route: session.route },
+        expires: this.core.clock.now() + APPROVAL_MS, connector: p.url.startsWith("app:") ? "phone" : "browser", tool: "click", session: { client: session.client, route: session.route },
         description: {
-          kind: "other", summary: `Press "${p.name || p.kind}" on ${p.url.replace(/^https?:\/\//, "").split(/[/?#]/)[0]} (filter rule "${v.rule}")`,
+          kind: "other", summary: `Press "${p.name || p.kind}" on ${p.url.replace(/^[a-z]+:\/\//, "").split(/[/?#]/)[0]} (filter rule "${v.rule}")`,
           details: [{ name: "page", value: p.title }, { name: "address", value: p.url.split("?")[0]! }, { name: "around the button", value: p.around }],
         },
         hash: key,

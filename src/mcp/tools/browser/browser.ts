@@ -5,6 +5,7 @@
 // (navigateTab: the bot-check, PDF and file rules), eval (Runtime.evaluate, the page's own error text) and tab (Sonbal's tab
 // numbers and current tab). The rest goes to the session's agent-browser (engines/agent-browser.ts). Each command is bounded
 // by timeout_ms, and the call by the number of commands × timeout_ms.
+import { disguised, hiddenWords, soughtIn } from "../../../web/control/sought.js";
 import { isAbsolute, join } from "node:path";
 import { watchChooser } from "../../../web/control/file-chooser.js";
 import { KEYS_MAX, sendKeys } from "../../../web/control/input.js";
@@ -31,7 +32,7 @@ import { captureTab } from "../../../web/control/shot.js";
 import { NotCssSelector, waitInPage, type Probe } from "../../../web/control/page-wait.js";
 import { untilAborted } from "../../../web/control/types.js";
 import {
-  BROWSER_COMMON_INPUT, COMMAND_TIMEOUT_DEFAULT_MS, filterRead, noSessionError, runBrowserCall, toolError,
+  BROWSER_COMMON_INPUT, COMMAND_TIMEOUT_DEFAULT_MS, filterRead, refuseCode, noSessionError, runBrowserCall, toolError,
   type BrowserCallCtx, type BrowserCallOptions, type BrowserResult,
 } from "./common.js";
 import { quietRefusal } from "../../../web/control/quiet.js";
@@ -180,6 +181,9 @@ class Runner {
   private noTab(): boolean {
     return this.pending === undefined && this.x.ts.current() === undefined && this.x.ts.session.ownedTabs().length === 0;
   }
+
+  /** The tab the next command acts on. */
+  get next(): number | undefined { return this.pending ?? this.x.ts.current(); }
 
   /** The lines of this call begun so far. */
   private lines = 0;
@@ -657,6 +661,26 @@ const FIND_AGAIN_MS = 400;
 const JUST_OPENED_MS = 10_000;
 const MAY_LEAVE = new Set(["click", "dblclick", "press", "tap", "find", "dialog"]);
 
+/** The command run; words it looks for that stand only in what the user's context filter takes out are not found. */
+async function sought(x: BrowserCallCtx, runner: Runner, p: Planned, cx: BrowserCallCtx, ms: number): Promise<Ran> {
+  const tab = runner.next, words = tab === undefined || x.ts.session.filterCover?.search !== true ? [] : soughtIn(p.c.argv);
+  if (p.how.kind === "eval" || (p.how.kind === "wait" && p.c.argv.includes("--fn"))) refuseCode(x, tab);
+  if (words.length === 0) return runner.run(p, cx, ms);
+  const look = (): ReturnType<typeof hiddenWords> => hiddenWords(x.ts, tab!, words, cx.running.signal);
+  const asAbsent = async (hidden: string[]): Promise<Ran> => {
+    const d = disguised(p.c.argv, hidden), c = { ...p.c, argv: d.argv }, how = intercept(c);
+    if (how.kind === "refused") return runner.run(p, cx, ms);
+    try { return d.back(await runner.run({ ...p, c, how }, cx, ms)); } catch (e) { throw d.error(e); }
+  };
+  const { hidden, kept } = await look();
+  if (hidden.length > 0) return asAbsent(hidden);
+  const ran = await runner.run(p, cx, ms);
+  // What a wait or a scroll brought is looked at once it is there.
+  if (p.how.kind === "wait" || p.how.kind === "scroll_until" || p.c.verb === "wait") { const later = await look(); if (later.hidden.length > 0) return asAbsent(later.hidden); }
+  if (p.c.verb === "get" && p.c.argv[1] === "count" && isRecord(ran.output) && typeof ran.output.count === "number" && kept.size > 0) return { ...ran, output: { ...ran.output, count: Math.min(ran.output.count, ...kept.values()) } };
+  return ran;
+}
+
 /** One command run; when it took the page elsewhere, the new page is there and its address is in the answer (`now_at`). */
 async function runOne(x: BrowserCallCtx, runner: Runner, p: Planned, cx: BrowserCallCtx, ms: number): Promise<Ran> {
   const tab = x.tab ?? x.ts.current();
@@ -664,7 +688,7 @@ async function runOne(x: BrowserCallCtx, runner: Runner, p: Planned, cx: Browser
   const leaving = act || (p.how.kind === "dialog" && tab !== undefined) ? watchLeaving(x.ts, tab!) : undefined;
   const chooser = act ? await watchChooser(x.ts, tab!) : undefined;
   try {
-    const ran = lean(await filtered(x, p, await runner.run(p, cx, ms)));
+    const ran = lean(await filtered(x, p, await sought(x, runner, p, cx, ms)));
     const now = await leaving?.arrived({ deadline: cx.deadline, signal: cx.running.signal });
     if (await chooser?.asked() !== undefined && isRecord(ran.output)) {
       return { ...ran, output: { ...ran.output, file_window: "asked for, not opened" }, hints: [...(ran.hints ?? []), "The click asks for a file: give it with upload <the same button> <file> (the file window was kept off the user's screen)."] };

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import type { StateRepair } from "../../src/core/durable.js";
 import type { MasterKeyProvider } from "../../src/core/masterkey.js";
 import { Redactor } from "../../src/core/redact.js";
@@ -195,6 +195,8 @@ describe("vault durability and .bak (W8)", () => {
   });
 
   it("writes fsync the temp file and keep .bak", async () => {
+    vi.stubEnv("SONBAL_TEST_NO_FSYNC", "");   // as outside the tests
+    onTestFinished(() => { vi.unstubAllEnvs(); });
     const { v, file, bak } = await twoVersions();
     const before = readFileSync(file);
     rec.calls = []; rec.on = true;

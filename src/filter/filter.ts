@@ -1,7 +1,7 @@
 // The context filter (design 2026-12-22-context-filter.md): takes out of what the AI reads the sentences that fit the
 // user's rules (config.yaml filters.rules). The rules say what is meant, a decision model judges each sentence in its
 // context (judge.ts), and the structure of the text decides what goes (remove.ts). Nothing runs without a rule.
-import type { FilterRule } from "../core/config.js";
+import type { FilterCover, FilterRule } from "../core/config.js";
 import type { Core } from "../core/index.js";
 import type { SessionInfo } from "../core/types.js";
 import { ActionGate, type Press, type Verdict } from "./actions.js";
@@ -91,6 +91,10 @@ interface Known { scores: Map<number, number[]>; title: number[]; models: string
 /** A sentence without its Markdown, marks and spaces: the same on a screen as in the page's text. */
 const bare = (s: string): string => s.replace(/^[\s>#*+-]*(?:\d{1,9}[.)]\s)?/, "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
 
+/** A hub's settings as an attached PC gets them; its rules have no words. */
+export interface Gate { enabled: boolean; apps: string[]; cover: FilterCover; on_error: "show" | "hide"; rules: FilterRule[] }
+const GATE_MS = 30_000;
+
 export class ContextFilter {
   readonly judge: Judge;
   readonly gate: ActionGate;
@@ -104,7 +108,32 @@ export class ContextFilter {
   readonly seen = new Set<string>();
   /** Set on a PC attached to a hub, as `remote`: the hub judges the texts of its screens. */
   remotePieces?: (texts: string[], url: string, client: string, signal?: AbortSignal) => Promise<PiecesAnswer>;
+  /** On a PC attached to a hub: what the hub's settings are, as far as this PC has to know them. The hub's rules hold, not this PC's own. */
+  hub?: Gate;
   private readonly store: ScoreStore;
+
+  /** Learns the hub's settings now and again every GATE_MS (an attached PC). A hub that does not answer: the last known ones hold. */
+  follow(ask: () => Promise<Gate | undefined>): () => void {
+    const look = async (): Promise<void> => { try { const g = await ask(); if (g !== undefined) this.hub = g; } catch { /* the last known ones */ } };
+    void look();
+    const t = setInterval(() => void look(), GATE_MS);
+    t.unref();
+    return () => clearInterval(t);
+  }
+
+  /** This hub's settings for an attached PC: where rules hold and for which apps, not what they say. */
+  forPc(): Gate {
+    const f = this.core.config.get().filters;
+    return {
+      enabled: f.enabled, apps: f.apps, cover: f.cover, on_error: f.on_error,
+      rules: f.rules.map((r, i) => ({ name: `rule ${i + 1}`, ..."text" in r ? { text: "" } : { action: "" }, do: r.do, ...(r.sites ? { sites: r.sites } : {}), ...(r.apps ? { apps: r.apps } : {}), ...(r.enabled === false ? { enabled: false } : {}) }) as FilterRule),
+    };
+  }
+
+  /** How far the filter goes; nothing beside the words while no rule is on. */
+  get cover(): FilterCover { return (this.hub ?? this.core.config.get().filters).cover; }
+  /** Whether what cannot be judged is kept from the AI. */
+  get hides(): boolean { return (this.hub ?? this.core.config.get().filters).on_error === "hide"; }
 
   constructor(private readonly core: Core) { this.judge = new Judge(core); this.store = new ScoreStore(core); this.gate = new ActionGate(core, this.judge); }
 
@@ -116,7 +145,7 @@ export class ContextFilter {
 
   /** The rules in force: none while the filter is switched off, not the ones switched off, only those that hold for the caller's app. */
   private rules(by?: Caller): FilterRule[] {
-    const f = this.core.config.get().filters;
+    const f = this.hub ?? this.core.config.get().filters;
     const on = f.enabled ? f.rules.filter((r) => r.enabled !== false) : [];
     if (by === undefined) return on;
     const app = appOf(by);
@@ -126,6 +155,9 @@ export class ContextFilter {
 
   /** Whether any press has to be looked at. */
   get guards(): boolean { return this.rules().some((r) => "action" in r); }
+
+  /** Whether any rule of this kind holds for the caller's app, whatever the site. */
+  holds(kind: "text" | "action", by: Caller): boolean { return this.rules(by).some((r) => kind in r); }
 
   textRules(url: string, by?: Caller): TextRule[] {
     const host = hostOf(url);
@@ -154,6 +186,10 @@ export class ContextFilter {
     const same = { markdown: i.markdown, ...(i.title !== undefined ? { title: i.title } : {}), removed: [] };
     const rules = this.textRules(i.url, i.session);
     if (rules.length === 0) return same;
+    if (this.hub !== undefined) {
+      const why = "the hub that applies the context filter did not answer";
+      return this.hides ? { markdown: "", removed: [], failed: `${why}; the text is left out (filters.on_error: hide)` } : { ...same, failed: `${why}; it is given unfiltered` };
+    }
     const locked = this.core.config.get().filters.locked;
     const views: RuleView[] = rules.map((r, n) => ({ name: r.name, ...(locked ? { shown: String(n + 1) } : {}), do: r.do, removeAt: removeAtOf(r), unsureAt: unsureAtOf(r) }));
     const started = performance.now();
@@ -189,7 +225,7 @@ export class ContextFilter {
    */
   async pieces(i: PiecesInput): Promise<PiecesAnswer> {
     const none = (): PiecesAnswer => ({ cuts: i.texts.map(() => []) });
-    const hide = this.core.config.get().filters.on_error === "hide";
+    const hide = this.hides;
     const given = (why: string): PiecesAnswer => (hide
       ? { cuts: i.texts.map((t) => [{ start: 0, end: t.length, rule: "" }]), failed: `${why}; it is left out (filters.on_error: hide)` }
       : { ...none(), failed: `${why}; it is given unfiltered` });

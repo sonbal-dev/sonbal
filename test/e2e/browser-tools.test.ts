@@ -149,7 +149,7 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     pages.secret = VAULT_VALUE;
     registry = await startRegistry();
     adminPort = await freePort();
-    base = `admin:\n  port: ${adminPort}\nweb:\n  browser:\n    launch: false\n    use: extension\ncalls:\n  budget:\n    default: { wait_s: 50, answer_s: 60 }\n`;
+    base = `admin:\n  port: ${adminPort}\nweb:\n  browser:\n    launch: false\n    use: extension\ncalls:\n  budget:\n    default: { wait_s: 35, answer_s: 40 }\n`;
     home = freshHome({ config: base });
     const elsewhere = tmpDir(`${BRAND.cli}-e2e-appdata-`);
     env = {
@@ -360,21 +360,6 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     expect(JSON.stringify(ok(await b({ cmd: "get text #status", ...S }), "get text").data.output)).toContain("card:4111 1111");
   }, 120_000);
 
-  it("browser_run of 70 s with a client answer budget of 60 s: still_running, then late_results on the next call", async () => {
-    const S = { session: "slow" };
-    ok(await tabs({ action: "new", url: `${A}/blank`, ...S }), "new");
-    const first = await call(x, "browser_run", { ...S, timeout_s: 120, code: "await new Promise((r) => setTimeout(r, 70000)); return 'slept';" });
-    expect(first.env, JSON.stringify(first.env)).toMatchObject({ ok: false, cause: "still_running" });
-    expect(first.ms).toBeGreaterThanOrEqual(59_000);
-    expect(first.ms).toBeLessThan(65_000);
-    const id = first.env.call_id as string;
-    await sleep(Math.max(0, 72_000 - first.ms));
-    const next = ok(await tabs({ action: "status", ...S }), "status");
-    const late = (next.late_results ?? []).find((l: any) => l.call_id === id);
-    expect(late, JSON.stringify(next.late_results)).toMatchObject({ ok: true });
-    expect(ok(await call(x, "call_result", { call_id: id }), "call_result").data).toBe("slept");
-  }, 150_000);
-
   it.skipIf(NO_EDITORS !== "")(`setEditorText into real Monaco, CodeMirror 6 and CodeMirror 5, with brackets and quotes: verified${NO_EDITORS ? ` (skipped: ${NO_EDITORS})` : ""}`, async () => {
     const S = { session: "editors" };
     const text = "function f(a) {\n  return [a, \"x\", 'y', `z`, {k: (1)}];\n}\n";
@@ -490,38 +475,6 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     const bare = ok(await call(x, "browser_read", { ...S, links: "none" }), "browser_read links none");
     expect(bare.data).toContain("See 서울.");
   }, 90_000);
-
-  it("the bot-check page that clears: open waits; the one that never clears: needs_user with an image", async () => {
-    const S = { session: "checks" };
-    const clears = await b({ cmd: `open ${A}/check-clears`, ...S });
-    expect(ok(clears, "clears").data.output ?? clears.env.data).toBeDefined();
-    expect(clears.ms).toBeGreaterThanOrEqual(4_500);
-    expect(JSON.stringify(ok(await b({ cmd: "get title", ...S }), "title").data.output)).toContain("Checked");
-    const never = await b({ cmd: `open ${A}/check-never`, ...S, timeout_ms: 45_000 });
-    // needs_user is an answer, not a failure: the tab is the user's to pass, with a screenshot and the next step.
-    expect(ok(never, "never").data.output, JSON.stringify(never.env).slice(0, 2000)).toMatchObject({ needs_user: true });
-    expect(never.ms).toBeGreaterThanOrEqual(29_000);
-    expect(never.images.length).toBeGreaterThanOrEqual(1);
-    expect(never.env.next_steps.join(" ")).toMatch(/passes the check/);
-  }, 120_000);
-
-  it("a page whose picture never comes is given over after 10 s and can be used", async () => {
-    const S = { session: "hang" };
-    const opened = await tabs({ action: "new", url: `${A}/hanging`, ...S });
-    expect(ok(opened, "new").data).toMatchObject({ title: "Hanging", still_loading: true });
-    expect(opened.ms).toBeLessThan(20_000);
-    expect(JSON.stringify(ok(await b({ cmd: "get text h1", ...S }), "text").data)).toContain("Shops");
-  }, 60_000);
-
-  it("find waits for a control that comes a moment after the page; a nameless find role says how many there were", async () => {
-    const S = { session: "late" };
-    ok(await b({ cmds: [`open ${A}/late`, 'find text "Rating" click'], ...S }), "late");
-    expect(JSON.stringify(ok(await b({ cmd: "get title", ...S }), "title").data)).toContain('"1"');
-    expect(JSON.stringify(ok(await b({ cmd: "find role button hover", ...S }), "role").hints)).toMatch(/2 of this role.*Rating.*Price/);
-    const gone = await b({ cmds: ["get title", 'find text "Nowhere" click'], ...S });
-    expect(gone.env.ok).toBe(false);
-    expect(gone.ms).toBeLessThan(9_000);
-  }, 60_000);
 
   it("on_dialog ask: needs_decision, then browser_dialog answer, then the late result", async () => {
     const S = { session: "ask" };
@@ -661,6 +614,56 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
       }
     } finally { await setConfig(""); }
   }, 90_000);
+
+  // These four mostly wait, each in a session of its own: together they take as long as the longest.
+  it.concurrent("browser_run of 46 s with a client answer budget of 40 s: still_running, then late_results on the next call", async () => {
+    const S = { session: "slow" };
+    const y = client("BT2", home, undefined, env);   // its own client: a late result comes with that client's next call, whichever it is
+    await y.init();
+    ok(await call(y, "browser_tabs", { action: "new", url: `${A}/blank`, ...S }), "new");
+    const first = await call(y, "browser_run", { ...S, timeout_s: 120, code: "await new Promise((r) => setTimeout(r, 46000)); return 'slept';" });
+    expect(first.env, JSON.stringify(first.env)).toMatchObject({ ok: false, cause: "still_running" });
+    expect(first.ms).toBeGreaterThanOrEqual(39_000);
+    expect(first.ms).toBeLessThan(45_000);
+    const id = first.env.call_id as string;
+    await sleep(Math.max(0, 48_000 - first.ms));
+    const next = ok(await call(y, "browser_tabs", { action: "status", ...S }), "status");
+    const late = (next.late_results ?? []).find((l: any) => l.call_id === id);
+    expect(late, JSON.stringify(next.late_results)).toMatchObject({ ok: true });
+    expect(ok(await call(y, "call_result", { call_id: id }), "call_result").data).toBe("slept");
+  }, 150_000);
+
+  it.concurrent("the bot-check page that clears: open waits; the one that never clears: needs_user with an image", async () => {
+    const S = { session: "checks" };
+    const clears = await b({ cmd: `open ${A}/check-clears`, ...S });
+    expect(ok(clears, "clears").data.output ?? clears.env.data).toBeDefined();
+    expect(clears.ms).toBeGreaterThanOrEqual(4_500);
+    expect(JSON.stringify(ok(await b({ cmd: "get title", ...S }), "title").data.output)).toContain("Checked");
+    const never = await b({ cmd: `open ${A}/check-never`, ...S, timeout_ms: 45_000 });
+    // needs_user is an answer, not a failure: the tab is the user's to pass, with a screenshot and the next step.
+    expect(ok(never, "never").data.output, JSON.stringify(never.env).slice(0, 2000)).toMatchObject({ needs_user: true });
+    expect(never.ms).toBeGreaterThanOrEqual(29_000);
+    expect(never.images.length).toBeGreaterThanOrEqual(1);
+    expect(never.env.next_steps.join(" ")).toMatch(/passes the check/);
+  }, 120_000);
+
+  it.concurrent("a page whose picture never comes is given over after 10 s and can be used", async () => {
+    const S = { session: "hang" };
+    const opened = await tabs({ action: "new", url: `${A}/hanging`, ...S });
+    expect(ok(opened, "new").data).toMatchObject({ title: "Hanging", still_loading: true });
+    expect(opened.ms).toBeLessThan(20_000);
+    expect(JSON.stringify(ok(await b({ cmd: "get text h1", ...S }), "text").data)).toContain("Shops");
+  }, 60_000);
+
+  it.concurrent("find waits for a control that comes a moment after the page; a nameless find role says how many there were", async () => {
+    const S = { session: "late" };
+    ok(await b({ cmds: [`open ${A}/late`, 'find text "Rating" click'], ...S }), "late");
+    expect(JSON.stringify(ok(await b({ cmd: "get title", ...S }), "title").data)).toContain('"1"');
+    expect(JSON.stringify(ok(await b({ cmd: "find role button hover", ...S }), "role").hints)).toMatch(/2 of this role.*Rating.*Price/);
+    const gone = await b({ cmds: ["get title", 'find text "Nowhere" click'], ...S });
+    expect(gone.env.ok).toBe(false);
+    expect(gone.ms).toBeLessThan(9_000);
+  }, 60_000);
 
   it("browser.block_admin: true: a link to the admin page from a session tab is blocked before any request reaches the admin server", async () => {
     await setConfig("browser:\n  block_admin: true\n");

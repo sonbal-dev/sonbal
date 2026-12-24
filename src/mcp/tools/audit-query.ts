@@ -62,7 +62,7 @@ export function auditQueryTool(core: Core): ToolSpec {
         ...(typeof a.connector === "string" ? { connector: a.connector } : {}),
         ...(typeof a.tool === "string" ? { tool: a.tool } : {}),
         ...(typeof a.effect === "string" ? { effect: a.effect } : {}),
-        ...(typeof a.text === "string" ? { text: a.text } : {}),
+        ...(typeof a.text === "string" ? { text: a.text, ...(core.config.get().filters.cover.search ? { seen: shown } : {}) } : {}),
         ...(typeof a.limit === "number" ? { limit: Math.max(1, Math.floor(a.limit)) } : {}),
       };
       // The records are the list to page and filter, also when they are few and one holds a longer list.

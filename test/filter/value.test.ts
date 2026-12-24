@@ -46,7 +46,7 @@ describe("a browser tool's value without what fits a rule", () => {
 
   it("addresses, names for programs and numbers are not asked about", async () => {
     asked.length = 0;
-    await of({ cmd: "get text 총선", url: "https://x.example/총선", id: "총선", n: 1, text: "요리" });
+    await of({ cmd: "get text 총선", selector: "text=총선", url: "https://x.example/총선", id: "nav-main", role: "link", n: 1, text: "요리" });
     expect(asked).toEqual(["요리"]);
   });
 });

@@ -570,7 +570,7 @@ const CATEGORY_NAMES: Readonly<Record<string, Record<Lang, string>>> = {
   equity_kr: { ko: "국내 증권·공시", en: "Korean brokers and filings" }, equity: { ko: "해외 주식", en: "Stocks" }, crypto: { ko: "코인", en: "Crypto" },
   macro: { ko: "경제 지표", en: "Economic data" }, "korea-stats": { ko: "국내 통계", en: "Korean statistics" }, "korea-realestate": { ko: "부동산", en: "Korean real estate" },
   "korea-public": { ko: "공공데이터·법령", en: "Korean public data" }, "korea-portal": { ko: "지도·포털", en: "Korean portals and maps" },
-  travel: { ko: "항공·숙박", en: "Flights and hotels" }, "travel-info": { ko: "날씨·여행 정보", en: "Weather and travel facts" }, ai: { ko: "AI 모델", en: "AI models" },
+  phone: { ko: "휴대폰", en: "Phone" }, travel: { ko: "항공·숙박", en: "Flights and hotels" }, "travel-info": { ko: "날씨·여행 정보", en: "Weather and travel facts" }, ai: { ko: "AI 모델", en: "AI models" },
 };
 /** A tile with the first letter of a name, in one of six colours that stays the same for it. */
 const avatar = (name: string): string => `<span class="av h${[...name].reduce((n, c) => n + c.codePointAt(0)!, 0) % 6}" aria-hidden="true">${esc(([...name.trim()][0] ?? "?").toUpperCase())}</span>`;

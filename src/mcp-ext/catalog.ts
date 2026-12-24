@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { BRAND } from "../brand.js";
 import type { ConnectorDef } from "../connectors/schema.js";
+import { SonbalError } from "../core/types.js";
 import { writeDurable } from "../core/durable.js";
 import type { Core } from "../core/index.js";
 import type { SessionInfo } from "../core/types.js";
@@ -34,6 +35,9 @@ export function fingerprintOf(def: ConnectorDef): string {
     : v !== null && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon((v as Record<string, unknown>)[k])])) : v;
   return createHash("sha256").update(JSON.stringify(canon(def))).digest("hex");
 }
+
+/** How long a call waits for a failed list that is fetched again because it was asked for. */
+export const ASKED_WAIT_MS = 10_000;
 
 /** How often a server's own tools/list_changed may start a fetch. */
 export const NOTIFY_PACE_MS = 10_000;
@@ -84,7 +88,23 @@ export class McpCatalog extends EventEmitter {
     }
   }
 
+  /**
+   * Someone asks for this server now: a failed list is fetched again at once, not at its next turn (the user has just
+   * started the phone's app). Answers the entry as it is then; a server that takes longer than ASKED_WAIT_MS goes on alone.
+   */
+  async asked(id: string): Promise<CatalogEntry | undefined> {
+    const e = this.entries[id];
+    if (e?.error === undefined || e.error === WAITING_CONFIRM || !this.core.registry.usable(id)) return e;
+    this.core.mcp.lift(id);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>((ok) => { timer = setTimeout(ok, ASKED_WAIT_MS); });
+    await Promise.race([this.refresh(id).then(() => undefined, () => undefined), late]);
+    clearTimeout(timer);
+    return this.entries[id];
+  }
+
   stop(): void {
+    if (this.saving !== undefined) this.saveNow();
     clearInterval(this.timer);
     for (const t of this.paced.values()) clearTimeout(t);
     this.paced.clear();
@@ -152,7 +172,10 @@ export class McpCatalog extends EventEmitter {
       } catch (e) {
         const before = this.entries[id];
         const failures = before?.error !== undefined && before.fingerprint === fingerprint ? (before.failures ?? 1) + 1 : 1;
-        entry = { id, fingerprint, fetched_at: this.core.clock.now(), tools: [], error: this.core.redactor.redact(e instanceof Error ? e.message : String(e)), failures };
+        entry = { id, fingerprint, fetched_at: this.core.clock.now(), 
+          // A server that is only away (a phone that sleeps, a PC program that crashed) keeps the tools it last told.
+          tools: before?.fingerprint === fingerprint && !(e instanceof SonbalError && e.cause === "not_configured") ? before.tools : [],
+          error: this.core.redactor.redact(e instanceof Error ? e.message : String(e)), failures };
       }
     }
     if (this.def(id) === undefined) return entry;   // removed while fetching
@@ -191,7 +214,15 @@ export class McpCatalog extends EventEmitter {
     return d?.kind === "mcp" ? d : undefined;
   }
 
+  /** Written once for all the lists that came in together (at a start, every server's), and at the stop. */
   private save(): void {
+    this.saving ??= setImmediate(() => this.saveNow());
+  }
+  private saving: NodeJS.Immediate | undefined;
+
+  private saveNow(): void {
+    clearImmediate(this.saving);
+    this.saving = undefined;
     try { writeDurable(this.file, JSON.stringify(this.entries)); } catch (e) { this.core.log.error(`saving the MCP tool lists failed: ${e instanceof Error ? e.message : String(e)}`); }
   }
 }

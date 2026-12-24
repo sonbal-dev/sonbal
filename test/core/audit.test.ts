@@ -24,6 +24,8 @@ function setup(o: { now?: number; tz?: string; retention?: number; fsync?: "alwa
 const opened: AuditLog[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const l of opened.splice(0)) await l.close().catch(() => {}); });
 
+process.env.SONBAL_TEST_NO_FSYNC = "0";   // this file watches the fsyncs themselves
+
 describe("audit log", () => {
   it("writes one redacted line into the local-date file", async () => {
     const { log, p, r } = setup({ now: Date.UTC(2026, 10, 17, 15, 30), tz: "Asia/Seoul" });

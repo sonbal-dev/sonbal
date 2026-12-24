@@ -55,6 +55,8 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
   id: string; kind: "http" | "plugin" | "mcp" | "bundle"; title: string; category?: string; docs?: string; notes?: string;
   /** What works while the user has no key, as a call to make; said wherever the missing key is. */
   without_key?: string;
+  /** kind: mcp: what to do when the server cannot be reached (a phone whose app is off), written for the model. */
+  when_down?: string; /** What the user's context filter treats this MCP server's answers as. */ filter?: "phone";
   hosts: Record<string, string>; routes?: Array<{ prefix: string; host: string }>; profiles?: Record<string, { host?: string }>;
   credentials?: Record<string, CredentialDecl>;
   key_expiry?: { renew?: string; note?: string };   // design 8 section 7: where keys are renewed
@@ -76,7 +78,7 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
   runtime?: "node" | "python"; entry?: string; uses?: Record<string, unknown>;                     // kind: plugin
   // kind: mcp (design 7 section 4)
   transport?: "stdio" | "http"; command?: string; args?: string[]; cwd?: string; env?: Record<string, string>;
-  url?: string; headers?: Record<string, string>; list?: string[]; exclude?: string[];
+  url?: string; second_url?: string; headers?: Record<string, string>; list?: string[]; exclude?: string[];
   timeout_s?: number; idle_minutes?: number; remote?: boolean;
   /** http only: the OAuth sign-in (design 2026-12-18-mcp-oauth); false turns it off. */
   oauth?: false | { required?: boolean; scopes?: string[]; client_id?: string; client_secret?: string };
@@ -155,7 +157,7 @@ const credential = z.strictObject({
 const SCHEMA = z.strictObject({
   [BRAND.formatKey]: z.literal(1),
   id: idString, kind: z.enum(["http", "plugin", "mcp", "bundle"]), title: str.optional(),
-  category: str.optional(), docs: str.optional(), notes: str.optional(), without_key: str.optional(),
+  category: str.optional(), docs: str.optional(), notes: str.optional(), without_key: str.optional(), when_down: str.optional(), filter: z.enum(["phone"]).optional(),
   hosts: z.record(z.string(), z.string().regex(/^https?:\/\/[^/?#\s]+$/i, "must be an http(s) address without a path")).default({}),
   routes: z.array(z.strictObject({ prefix: str, host: str })).optional(),
   profiles: z.record(z.string(), z.strictObject({ host: str.optional() })).optional(),
@@ -183,7 +185,7 @@ const SCHEMA = z.strictObject({
   tools: z.array(toolDecl).optional(), paginate: paginate.optional(), session: siteSession.optional(),
   runtime: z.enum(["node", "python"]).optional(), entry: str.optional(), uses: z.record(z.string(), z.unknown()).optional(),
   transport: z.enum(["stdio", "http"]).optional(), command: str.optional(), args: z.array(str).optional(),
-  env: strMap.optional(), cwd: str.optional(), url: str.optional(), headers: strMap.optional(),
+  env: strMap.optional(), cwd: str.optional(), url: str.optional(), second_url: str.optional(), headers: strMap.optional(),
   list: z.array(str).optional(), exclude: z.array(str).optional(), timeout_s: z.number().optional(), idle_minutes: z.number().optional(),
   remote: z.boolean().optional(), expose: z.unknown().optional(),
   oauth: z.union([z.literal(false), z.strictObject({ required: z.boolean().optional(), scopes: z.array(str).optional(), client_id: str.optional(), client_secret: str.optional() })]).optional(),
@@ -353,7 +355,7 @@ function sessionIssues(def: ConnectorDef, issues: Issue[]): void {
 }
 
 /** Keys only a kind: mcp definition has, and keys an mcp definition does not take (its tools come from the server). */
-const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "headers", "list", "exclude", "idle_minutes", "remote", "oauth"] as const;
+const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "second_url", "headers", "list", "exclude", "idle_minutes", "remote", "oauth", "filter"] as const;
 const NOT_FOR_MCP = ["routes", "profiles", "auth", "defaults", "headers_allowed", "cache", "errors", "health", "money", "redirects", "tools", "runtime", "entry", "uses", "session"] as const;
 
 function mcpIssues(def: ConnectorDef & { expose?: unknown }, hostCount: number, issues: Array<{ path: PropertyKey[]; message: string }>): void {
@@ -374,11 +376,15 @@ function mcpIssues(def: ConnectorDef & { expose?: unknown }, hostCount: number, 
   if (def.transport === undefined) issues.push({ path: ["transport"], message: "a kind: mcp connector needs transport: stdio (a local command) or http (a Streamable HTTP url)" });
   if (def.transport === "stdio") {
     if (def.command === undefined) issues.push({ path: ["command"], message: "a stdio mcp connector needs command (the program that starts the server)" });
-    for (const k of ["url", "headers"] as const) if (def[k] !== undefined) issues.push({ path: [k], message: `${k} applies to transport: http` });
+    for (const k of ["url", "second_url", "headers"] as const) if (def[k] !== undefined) issues.push({ path: [k], message: `${k} applies to transport: http` });
   }
   if (def.transport === "http") {
     if (def.url === undefined) issues.push({ path: ["url"], message: "an http mcp connector needs url (the server's Streamable HTTP address)" });
-    else if (!/^https?:\/\/[^\s/?#]+/i.test(def.url.replace(/\{\{[^}]*\}\}/g, "x"))) issues.push({ path: ["url"], message: "url must be an http(s) address" });
+    // A whole address kept as a key ("{{secret.url}}": the user's own phone) is checked when it is used.
+    for (const k of ["url", "second_url"] as const) {
+      const v = def[k];
+      if (v !== undefined && !/^\{\{\s*secret\.[\w-]+\s*\}\}$/.test(v) && !/^https?:\/\/[^\s/?#]+/i.test(v.replace(/\{\{[^}]*\}\}/g, "x"))) issues.push({ path: [k], message: `${k} must be an http(s) address` });
+    }
     for (const k of ["command", "args", "cwd", "env"] as const) if (def[k] !== undefined) issues.push({ path: [k], message: `${k} applies to transport: stdio` });
   }
   if (def.idle_minutes !== undefined && !(Number.isInteger(def.idle_minutes) && def.idle_minutes >= 0)) {

@@ -145,6 +145,7 @@ describe("authentication", () => {
     const none = await h.req("POST", "/node/filter", { token: p.device_token, json: { press, client: "local|x" } });
     expect([none.status, JSON.parse(none.body)]).toEqual([200, { verdict: "pass" }]);
     expect((await h.req("POST", "/node/filter", { token: p.device_token, json: {} })).status).toBe(400);
+    expect(JSON.parse((await h.req("POST", "/node/filter", { token: p.device_token, json: { settings: true } })).body)).toMatchObject({ settings: { enabled: true, rules: expect.any(Array), cover: { links: false } } });
     const texts = await h.req("POST", "/node/filter", { token: p.device_token, json: { texts: ["a", "b"], url: "https://shop.example.test/", client: "local|x" } });
     expect([texts.status, JSON.parse(texts.body)]).toEqual([200, { cuts: [[], []] }]);
     expect((await h.req("POST", "/node/filter", { token: p.device_token, json: { texts: [1], url: "x" } })).status).toBe(400);

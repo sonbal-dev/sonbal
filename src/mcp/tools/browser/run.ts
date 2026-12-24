@@ -21,7 +21,7 @@ import { captureTab } from "../../../web/control/shot.js";
 import { quietRefusal } from "../../../web/control/quiet.js";
 import { RUN_TIMEOUT_DEFAULT_S, RUN_TIMEOUT_MAX_S } from "./limits.js";
 import { runInput } from "./input.js";
-import { BROWSER_COMMON_INPUT, filterRead, noSessionError, runBrowserCall, toolError, type BrowserCallCtx, type BrowserCallOptions } from "./common.js";
+import { BROWSER_COMMON_INPUT, filterRead, noSessionError, refuseCode, runBrowserCall, toolError, type BrowserCallCtx, type BrowserCallOptions } from "./common.js";
 import { parsePolicy } from "./dialog.js";
 import { shotOptions } from "./shot.js";
 import { navigationResult } from "./tabs.js";
@@ -157,6 +157,7 @@ export function runSpec(core: Core): ToolSpec {
       return runBrowserCall(core, t, a, o, async (x) => {
         const startSeq = x.ts.session.events.last;
         const tab = x.tab!;
+        refuseCode(x, tab);
         // Quiet mode (B4): the child would enable Runtime on the tab: it is not started.
         if (x.ts.quiet.isQuiet(tab)) throw quietRefusal();
         const targetId = x.ts.session.ownedTabs().find((o2) => o2.tabId === tab)?.targetId;
@@ -168,6 +169,7 @@ export function runSpec(core: Core): ToolSpec {
         });
         // What the script read is the page's text too: the user's context filter holds for it.
         const raw = JSON.parse(r.value) as unknown;
+        refuseCode(x, x.ts.current() ?? tab);   // the code may have gone to a page it may not run on
         const f = await filterRead(x, x.ts.current() ?? tab, raw);
         return {
           data: f.value,

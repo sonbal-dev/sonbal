@@ -77,6 +77,12 @@ describe("the Filter tab", () => {
     expect(l.core.config.get().filters.rules[0]).toEqual({ name: "정치", text: "선거 이야기", do: "remove" });
     expect((await l.raw("POST", "/api/filter", { switch: { name: "없음", enabled: false } })).status).toBe(404);
     expect((await l.raw("POST", "/api/filter", {})).status).toBe(400);
+    expect(l.core.config.get().filters.phone).toBe(true);
+    expect((await l.raw("POST", "/api/filter", { phone: false })).status).toBe(200);
+    expect(l.core.config.get().filters).toMatchObject({ phone: false, enabled: true });
+    expect((await l.raw("POST", "/api/filter", { cover: { links: true } })).status).toBe(200);
+    expect(l.core.config.get().filters.cover).toEqual({ screenshots: true, search: true, scripts: "filter", links: true });
+    expect((await l.raw("POST", "/api/filter", { cover: { scripts: "all" } })).status).toBe(400);
   });
   it("shows this month's use per model", async () => {
     const l = await local();
@@ -170,6 +176,12 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     await expect.poll(() => f().enabled).toBe(false);
     await page.getByLabel("필터 사용").check();
     await expect.poll(() => f().enabled).toBe(true);
+    await page.getByLabel("휴대폰에도 적용").uncheck();
+    await expect.poll(() => f().phone).toBe(false);
+    await page.getByLabel("링크 주소도 가리기").check();
+    await expect.poll(() => f().cover.links).toBe(true);
+    await page.locator("[data-far=scripts]").selectOption("block");
+    await expect.poll(() => f().cover.scripts).toBe("block");
     const models = page.locator("[name=model]");
     expect(await models.evaluateAll((l) => l.map((s) => (s as HTMLSelectElement).value))).toEqual(["perplexity/pplx-decider-v1.3:free", "perplexity/pplx-decider-flash-v1.3:free", "respan/span-01-lite", "celeris/celeris-1.1-decision"]);
     await models.nth(0).locator("option", { hasText: "X Free · 무료" }).waitFor({ state: "attached" });

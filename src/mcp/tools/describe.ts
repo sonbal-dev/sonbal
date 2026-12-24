@@ -159,6 +159,7 @@ export function describeTool(core: Core): ToolSpec {
     auditArgs: ["connector", "tool", "search"],
     async handler(a, t) {
       const id = String(a.connector);
+      if (core.registry.get(id)?.def.kind === "mcp") await core.mcpCatalog.asked(id);   // a list that failed: look again now
       const c = core.registry.get(id);
       if (!c) {
         // A hub: an MCP server on an attached PC.

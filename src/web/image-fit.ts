@@ -96,6 +96,24 @@ export function shrinkPng(bytes: Uint8Array, by: number, jpegQuality?: number): 
   return { bytes: new Uint8Array(PNG.sync.write(png, { deflateLevel: 3 })), mime: "image/png" };
 }
 
+export interface Rect { left: number; top: number; right: number; bottom: number }
+
+/** The picture (base64) of a `size` screen with these areas painted over. Throws for one that cannot be decoded here. */
+export function blackOut(base64: string, mime: string, size: Size, areas: readonly Rect[]): string {
+  if (size.width <= 0 || size.height <= 0) throw new Error("the screen's size is not known");
+  const bytes = Buffer.from(base64, "base64");
+  const png = mime === "image/png" ? PNG.sync.read(bytes) : undefined;
+  if (png === undefined && mime !== "image/jpeg") throw new Error(`a ${mime} cannot be painted here`);
+  const d = png ?? jpeg.decode(bytes, { useTArray: true, maxMemoryUsageInMB: 1024 });
+  const kx = d.width / size.width, ky = d.height / size.height;
+  for (const a of areas) {
+    const x0 = Math.max(0, Math.floor(a.left * kx) - 1), x1 = Math.min(d.width, Math.ceil(a.right * kx) + 1);
+    const y0 = Math.max(0, Math.floor(a.top * ky) - 1), y1 = Math.min(d.height, Math.ceil(a.bottom * ky) + 1);
+    for (let y = y0; y < y1; y++) for (let x = x0, p = (y * d.width + x0) * 4; x < x1; x++, p += 4) { d.data[p] = d.data[p + 1] = d.data[p + 2] = 128; d.data[p + 3] = 255; }
+  }
+  return (png !== undefined ? PNG.sync.write(png) : jpeg.encode({ data: Buffer.from(d.data), width: d.width, height: d.height }, JPEG_QUALITY).data).toString("base64");
+}
+
 class CannotShrink extends Error {}
 
 function shrinkTo(bytes: Uint8Array, mime: string, tw: number, th: number, was: string): Fitted {

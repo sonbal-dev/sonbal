@@ -14,10 +14,10 @@ const FILE_FIELDS = new Set(["name", "download"]);
 /** Sonbal's own sentences: only what they quote is the page's. */
 const QUOTING = new Set(["error", "found", "note", "stack", "detail", "code_at"]);
 const QUOTING_LISTS = new Set(["next_steps", "hints", "notes", "stderr_tail"]);
-/** Too short to be about anything (a button's "OK"), and asked about on every click. */
-const FIELD_MIN = 4, QUOTE_MIN = 12;
+/** Too short to be about anything (a button's "OK"). */
+const FIELD_MIN = 4;
 const letters = (s: string): number => s.replace(/[^\p{L}\p{N}]/gu, "").length;
-const QUOTE = /"((?:[^"\\\n]|\\.){6,})"|(?<![\p{L}\p{N}])'([^'\n]{6,})'(?![\p{L}\p{N}])|>([^<>\n]{6,})<|“([^”\n]{6,})”/gu;
+const QUOTE = /"((?:[^"\\\n]|\\.){2,})"|(?<![\p{L}\p{N}])'([^'\n]{2,})'(?![\p{L}\p{N}])|>([^<>\n]{2,})<|“([^”\n]{2,})”/gu;
 /** A page's own words after what Sonbal says of its answer: `the site answered 404: <the page's text>`. */
 const SITE_SAID = /^((?:[^:\n]{0,300}\b(?:answered \d{3}|answered with|\d{3} in [^:]{1,60})[^:\n]{0,80}|\d{3}): )([\s\S]{6,})$/;
 
@@ -30,7 +30,7 @@ function spells(url: string, title: string): boolean {
   return (title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => (/^[\x00-\x7f]+$/.test(w) ? w.length >= 4 && !new URL(url).host.includes(w) : w.length >= 2) && said.includes(w));
 }
 
-function quoted(text: string, url: string, put: (s: string) => void, slots: Slot[]): void {
+function quoted(text: string, url: string, put: (s: string) => void, slots: Slot[], asked: string): void {
   const parts: { at: number; to: number; left: string }[] = [];
   const redo = (): void => {
     let out = "", at = 0;
@@ -46,12 +46,18 @@ function quoted(text: string, url: string, put: (s: string) => void, slots: Slot
   if (said) { add(said[1]!.length, said[2]!); return; }
   for (const m of text.matchAll(QUOTE)) {
     const piece = (m[1] ?? m[2] ?? m[3] ?? m[4])!;
-    if (letters(piece) >= QUOTE_MIN) add(m.index + 1, piece);
+    // What the call itself asked for is no news to its caller; without it the answer would tell that a rule is about it.
+    if (letters(piece) >= FIELD_MIN && !asked.includes(piece)) add(m.index + 1, piece);
   }
 }
 
-function collect(v: unknown, url: string, slots: Slot[]): void {
-  if (Array.isArray(v)) { for (const x of v) collect(x, url, slots); return; }
+/** The words of a failure the AI's own code wrote: any of them may be the page's. */
+function all(text: string, url: string, put: (s: string) => void, slots: Slot[], _asked: string): void {
+  if (letters(text) >= FIELD_MIN) slots.push({ text, url, put });
+}
+
+function collect(v: unknown, url: string, slots: Slot[], asked: string, whole = false): void {
+  if (Array.isArray(v)) { for (const x of v) collect(x, url, slots, asked, whole); return; }
   if (typeof v !== "object" || v === null) return;
   const o = v as Record<string, unknown>;
   const own = typeof o.url === "string" && /^https?:/.test(o.url) ? o.url : typeof o.frame === "string" && /^https?:/.test(o.frame) ? o.frame : url;
@@ -59,9 +65,9 @@ function collect(v: unknown, url: string, slots: Slot[]): void {
   for (const [k, x] of Object.entries(o)) {
     if (k === "snapshot" || k === "steps_started") continue;
     if (Array.isArray(x) && QUOTING_LISTS.has(k)) {
-      x.forEach((s, i) => { if (typeof s === "string") quoted(s, own, (left) => { x[i] = left; }, slots); });
-    } else if (typeof x !== "string") collect(x, own, slots);
-    else if (QUOTING.has(k)) quoted(x, own, (left) => { o[k] = left; }, slots);
+      x.forEach((s, i) => { if (typeof s === "string") (whole && k === "stderr_tail" ? all : quoted)(s, own, (left) => { x[i] = left; }, slots, asked); });
+    } else if (typeof x !== "string") collect(x, own, slots, asked, whole);
+    else if (QUOTING.has(k)) (whole && k !== "code_at" ? all : quoted)(x, own, (left) => { o[k] = left; }, slots, asked);
     else if ((PAGE_FIELDS.has(k) || (file && FILE_FIELDS.has(k))) && letters(x) >= FIELD_MIN && !/^https?:\/\//.test(x)) {
       slots.push({ text: x, url: own, put: (left) => {
         if (k === "title" && left.trim() === "") {
@@ -77,12 +83,12 @@ function collect(v: unknown, url: string, slots: Slot[]): void {
  * Takes what fits a rule out of the words beside the result, in place. `url`: the page the call was on, for words that
  * name none of their own. Answers why when the filter could not judge.
  */
-export async function filterAsides(env: Envelope, url: string, runFor: RunFor): Promise<string | undefined> {
+export async function filterAsides(env: Envelope, url: string, runFor: RunFor, o: { /** The failure is worded by the AI's own code. */ code?: boolean; /** The call's arguments. */ asked?: string } = {}): Promise<string | undefined> {
   const slots: Slot[] = [];
   // An answer that is a page's text has been through the filter as one.
   const { data, ...rest } = env as Envelope & { data?: unknown };
-  collect(rest, url, slots);
-  if (typeof data === "object") collect(data, url, slots);
+  collect(rest, url, slots, o.asked ?? "", o.code);
+  if (typeof data === "object") collect(data, url, slots, o.asked ?? "", o.code);
   // `rest` is a copy of the top level: what changed there goes back.
   const groups = new Map<string, { run: RunPieces; slots: Slot[] }>();
   for (const s of slots) {

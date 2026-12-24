@@ -38,7 +38,15 @@ export async function buildLaunch(def: ConnectorDef, o: LaunchOptions): Promise<
     for (const [k, v] of Object.entries(m ?? {})) out[k] = await fill(v);
     return out;
   };
-  if (def.transport === "http") return { transport: "http", url: await fill(def.url ?? ""), headers: await fillMap(def.headers) };
+  if (def.transport === "http") {
+    const url = (await fill(def.url ?? "")).trim();
+    if (!URL.canParse(url) || !/^https?:/i.test(url)) {
+      throw new SonbalError("not_configured", `${def.id}: the address entered is not a web address (it starts with https:// or http://)`, {
+        next_steps: [`secret_request("${def.id}") opens the page where the user enters it again`],
+      });
+    }
+    return { transport: "http", url, headers: await fillMap(def.headers) };
+  }
 
   const env: Record<string, string> = {};
   const own = `${BRAND.envPrefix}_`;

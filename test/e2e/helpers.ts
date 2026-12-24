@@ -1,6 +1,6 @@
 // End-to-end helpers: real dist/shim.mjs processes speaking line JSON-RPC, temporary homes, and a fake upstream
 // on 127.0.0.1. Fake keys only; nothing here talks to a real API.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
@@ -244,4 +244,16 @@ export async function cleanup(): Promise<void> {
   await upstream.close();
   await sleep(300);   // let killed daemons release their files before removing the folders
   for (const home of homes) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+/** The ids of browser processes started on `profile` (by their --user-data-dir), so none is left running. */
+export function browsersOn(profile: string): number[] {
+  if (process.platform === "win32") {
+    const script = "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' or Name='msedge.exe' or Name='chromium.exe'\" | "
+      + "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:E2E_PROFILE) } | ForEach-Object { $_.ProcessId }";
+    const out = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true, env: { ...process.env, E2E_PROFILE: profile } });
+    return out.split(/\s+/).filter(Boolean).map(Number);
+  }
+  const out = execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" });
+  return out.split("\n").filter((l) => l.includes(`--user-data-dir=${profile}`)).map((l) => Number(l.trim().split(/\s+/)[0]));
 }

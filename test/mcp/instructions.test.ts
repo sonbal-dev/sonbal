@@ -9,7 +9,7 @@ const REAL = { builtinDir: join(__dirname, "..", "..", "connectors"), builtinMod
 
 const many = (n: number, keyed = false): Record<string, string> =>
   Object.fromEntries(Array.from({ length: n }, (_v, i) => [`zzconnector${i}.yaml`, `sonbal: 1\nid: zzconnector${i}\nkind: http\ntitle: Z ${i}\ncategory: extra\nhosts:\n  default: https://z${i}.example.test\n${keyed ? "credentials:\n  api_key: { label: API key, required: true }\nauth:\n  - { in: query, name: k, value: \"{{secret.api_key}}\" }\n" : ""}`]));
-const BUILTIN_CATEGORIES = ["ai", "crypto", "equity", "equity_kr", "korea-portal", "korea-public", "korea-realestate", "korea-stats", "macro", "travel", "travel-info"];
+const BUILTIN_CATEGORIES = ["ai", "crypto", "equity", "equity_kr", "korea-portal", "korea-public", "korea-realestate", "korea-stats", "macro", "phone", "travel", "travel-info"];
 const inUse = (core: Awaited<ReturnType<typeof testCore>>) => (cat: string): boolean => core.registry.list().some((c) => c.def.kind !== "bundle" && c.def.category === cat && core.registry.usable(c.def.id));
 const lineOf = (text: string, cat: string): string => text.split("\n").find((l) => l.startsWith(`${cat} (`)) ?? "";
 const cats = (n: number): Record<string, string> =>

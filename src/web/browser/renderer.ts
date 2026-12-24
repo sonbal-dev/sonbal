@@ -95,6 +95,8 @@ export interface LocalRendererOptions {
   proxy?: Pick<EgressProxyOptions, "lookup" | "isPrivateIp">;
   /** How long a bot check is waited for (tests). Default 30 s. */
   challengeWaitMs?: number;
+  /** The longest a page with little text is read again for more (default: as waitForText has it). Tests, whose pages are short on purpose. */
+  textWaitMs?: number;
   /** How long getting the browser and a tab may take (tests). Default 90 s. */
   openMs?: number;
 }
@@ -696,7 +698,7 @@ export class LocalRenderer implements Renderer {
           stages.begin("wait_text");
           snap = (await race(waitForText(snap,
             () => this.snapshot(p, 1).catch(() => { if (failure) throw failure; return undefined; }),
-            (ms) => race(sleep(ms)), { stop: () => dl.started(), said: () => dialogs.length > 0, ...(pass > 0 ? { waitMs: THIN_WAIT_MS } : {}) }))).snap;
+            (ms) => race(sleep(ms)), { stop: () => dl.started(), said: () => dialogs.length > 0, ...(this.o.textWaitMs !== undefined ? { waitMs: this.o.textWaitMs } : pass > 0 ? { waitMs: THIN_WAIT_MS } : {}) }))).snap;
           stages.chars(snap.text.length);
           if (dl.started()) return await race(this.takeFile(await race(dl.first), dl, answers, req, h.deferred));
           if (!grewSince(first, snap)) break;

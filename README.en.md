@@ -17,7 +17,7 @@ Your AI is smart, but it has no hands. It cannot see your brokerage account or o
 
 <table align="center">
   <tr>
-    <td align="center" width="130"><b>62</b><br>services</td>
+    <td align="center" width="130"><b>63</b><br>services</td>
     <td align="center" width="130"><b>27</b><br>keyless</td>
     <td align="center" width="130"><b>10</b><br>accounts</td>
     <td align="center" width="130"><b>$0</b><br>price</td>
@@ -80,6 +80,8 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 |---|---|
 | "Add up all my accounts and show the allocation" | reads the balances of every broker and exchange you registered at once |
 | "Find flights and hotels for Tokyo next month" | searches the flight and hotel services you signed in to together |
+| "Any parcel notifications on my phone?" | reads an Android phone's notifications and screen, and uses its apps |
+| "Read it to me without spoilers" | gives the AI only the text without what you do not want |
 | "Sign in and download last month's statement" | works in the Chrome you already use; the AI never sees the password |
 | "Buy ₩100,000 of bitcoin at ₩60 million" | prepares a limit order that goes out **only when you approve it** |
 
@@ -87,11 +89,12 @@ Not on the list? Say "connect this API too": the AI reads its documentation and 
 
 ## How it works
 
-<p align="center"><img src="docs/images/readme/how-en.svg" alt="The AI you use reaches the world through Sonbal on your PC, which holds a vault, approvals and a record." width="100%"></p>
+<p align="center"><img src="docs/images/readme/how-en.svg" alt="The AI you use reaches the world through Sonbal on your PC, which holds a vault, approvals, a filter and a record." width="100%"></p>
 
 - **Keys never reach the AI.** They sit in an encrypted vault on your machine and are masked in answers and logs.
 - **Requests leave from your home.** Exchanges and brokers that block cloud addresses work.
 - **You approve real money.** Orders, cancels and transfers wait for you. Testnets and paper accounts do not.
+- **You can leave things out.** Say in your own words what you do not want, and it is gone from web pages, screenshots and phone screens. [The context filter](docs/web-reading.md#the-context-filter)
 - **Everything is recorded.** You can look up what the AI called, and when.
 - **It works from your phone.** Leave one PC on, set up [remote access](docs/remote.md), and claude.ai has the same hands.
 - **It drives an Android phone too.** With one app on the phone, the AI reads its screen and uses its apps. [How to connect it](docs/ko/ANDROID.md) (in Korean)
@@ -107,7 +110,8 @@ Not on the list? Say "connect this API too": the AI reads its documentation and 
 | **Korean data** | data.go.kr, KOSIS, Bank of Korea ECOS, OpenDART, KSD SEIBro, statutes, Seoul and Gyeonggi |
 | **Real estate** | KB, Naver, Korea Real Estate Board (R-ONE) |
 | **Everyday** | Kakao, Naver Calendar, TMAP, flight and hotel search, weather |
-| **Everything else** | web pages, your own Chrome, other MCP servers, any API you add |
+| **Your devices** | the Chrome or Edge you already use, an Android phone |
+| **Everything else** | web pages and files, other MCP servers, any API you add |
 
 You need not use them all: add a key only for those you want. [Connectors](docs/connectors.md) says what each one needs.
 
@@ -115,6 +119,7 @@ You need not use them all: add a key only for those you want. [Connectors](docs/
 
 - Trade approval stops the AI from trading on its own. It does not stop other programs running on the same PC, so for real money keep approval on "confirm" and look at the screen yourself.
 - Sonbal allows by default. Choose how far the AI may go with files, the browser and your home network with `sonbal open allow`.
+- The filter does nothing until you write a rule. Then the text of the pages it applies to goes to OpenRouter and the model's provider to be judged.
 - KB, Naver real estate, Yahoo and a few others use unofficial endpoints; their answers say so.
 
 ## Help and documents

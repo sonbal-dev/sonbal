@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-3A2822?style=flat-square" alt="Windows, macOS, Linux">
 </p>
 
-<p align="center"><a href="#설치">설치</a> · <a href="#이런-걸-시켜-보세요">써 보기</a> · <a href="docs/ko/WEB-BROWSER.md">웹과 브라우저</a> · <a href="docs/ko/HUB.md">휴대폰에서 쓰기</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="#설치">설치</a> · <a href="#이런-걸-시켜-보세요">써 보기</a> · <a href="docs/ko/WEB-BROWSER.md">웹과 브라우저</a> · <a href="docs/ko/HUB.md">밖에서 쓰기</a> · <a href="docs/ko/ANDROID.md">안드로이드 조작</a> · <a href="README.en.md">English</a></p>
 
 AI는 똑똑하지만 손발이 없습니다. 내 증권 계좌를 못 보고, 로그인한 페이지를 못 열고, 거래소는 클라우드에서 온 요청을 막습니다.
 
@@ -17,7 +17,7 @@ AI는 똑똑하지만 손발이 없습니다. 내 증권 계좌를 못 보고, �
 
 <table align="center">
   <tr>
-    <td align="center" width="130"><b>62곳</b><br>서비스</td>
+    <td align="center" width="130"><b>63곳</b><br>서비스</td>
     <td align="center" width="130"><b>27곳</b><br>키 없이</td>
     <td align="center" width="130"><b>10곳</b><br>주문</td>
     <td align="center" width="130"><b>0원</b><br>이용료</td>
@@ -82,6 +82,8 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 |---|---|
 | "내 계좌 전부 합쳐서 자산 비중 보여 줘" | 등록한 증권사와 거래소의 잔고를 한 번에 조회합니다 |
 | "다음 달 도쿄 항공권이랑 호텔 찾아 줘" | 로그인한 항공권·호텔 검색 서비스 여러 곳을 함께 봅니다 |
+| "휴대폰 알림에 택배 온 거 있어?" | 안드로이드 휴대폰의 알림과 화면을 읽고 앱을 씁니다 |
+| "드라마 스포일러는 빼고 읽어 줘" | 원하지 않는 내용을 지운 글만 AI에게 줍니다 |
 | "로그인해서 지난달 이용 내역 내려받아 줘" | 평소 쓰는 Chrome에서 로그인하고 내려받습니다. AI는 비밀번호를 보지 못합니다 |
 | "비트코인 6천만 원에 10만 원어치 사 줘" | 지정가 주문을 만들고, **내가 승인해야** 나갑니다 |
 
@@ -89,11 +91,12 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 
 ## 어떻게 움직이나
 
-<p align="center"><img src="docs/images/readme/how-ko.svg" alt="내가 쓰는 AI가 내 PC에서 도는 Sonbal을 거쳐 세상에 닿는 구조. Sonbal 안에는 금고, 승인, 기록이 있다." width="100%"></p>
+<p align="center"><img src="docs/images/readme/how-ko.svg" alt="내가 쓰는 AI가 내 PC에서 도는 Sonbal을 거쳐 세상에 닿는 구조. Sonbal 안에는 금고, 승인, 필터, 기록이 있다." width="100%"></p>
 
 - **키는 AI에게 가지 않습니다.** 내 기기의 암호화된 금고에 있고, 답과 로그에서 가려집니다.
 - **요청은 우리 집에서 나갑니다.** 클라우드 IP를 막는 거래소와 증권사도 됩니다.
 - **실제 돈은 내가 승인합니다.** 주문, 취소, 이체는 승인을 기다립니다. 테스트넷과 모의투자는 바로 나갑니다.
+- **보고 싶지 않은 내용은 뺄 수 있습니다.** 평소 말로 적어 두면 웹 페이지와 화면 캡처, 휴대폰 화면에서 빠집니다. [쓰는 법](docs/ko/WEB-BROWSER.md#보고-싶지-않은-내용-빼기필터)
 - **전부 기록에 남습니다.** AI가 언제 무엇을 불렀는지 나중에 찾아볼 수 있습니다.
 - **휴대폰에서도 됩니다.** PC 한 대를 켜 두고 [외부 접속](docs/ko/HUB.md)을 설정하면 claude.ai와 휴대폰에서 같은 손발을 씁니다.
 - **안드로이드 휴대폰도 조작합니다.** 휴대폰에 앱 하나를 설치하면 AI가 휴대폰의 화면을 읽고 앱을 씁니다. [연결 방법](docs/ko/ANDROID.md)
@@ -109,7 +112,8 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 | **세계 경제** | FRED, IMF, OECD, 세계은행, ECB, BLS, BEA, 미국 재무부, CFTC |
 | **시세** | Yahoo, Finnhub, Tiingo, Twelve Data, CoinGecko, CoinMarketCap |
 | **생활** | 카카오, 네이버 캘린더, TMAP, 항공권·호텔 검색, 날씨 |
-| **그 밖에** | 웹 페이지, 내 Chrome, 다른 MCP 서버, 직접 추가하는 API |
+| **내 기기** | 평소 쓰는 Chrome과 Edge, 안드로이드 휴대폰 |
+| **그 밖에** | 웹 페이지와 문서, 다른 MCP 서버, 직접 추가하는 API |
 
 전부 쓸 필요는 없습니다. 쓰고 싶은 것만 골라 키를 넣으세요. 서비스마다 필요한 키는 [커넥터 문서](docs/connectors.md)에 있습니다.
 
@@ -117,13 +121,14 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 
 - 거래 승인은 AI가 혼자 거래하는 것을 막습니다. 같은 PC에서 도는 다른 프로그램까지 막지는 못하니, 실제 돈은 승인 방식을 "매번 확인"으로 두고 화면을 직접 보세요.
 - 기본은 허용입니다. AI가 파일, 브라우저, 집 안 네트워크를 어디까지 쓸지는 `sonbal open allow`에서 고릅니다.
+- 필터는 규칙을 만들기 전에는 아무 일도 하지 않습니다. 규칙을 만들면 그 규칙이 적용되는 페이지의 글이 판단을 위해 OpenRouter와 모델 회사로 나갑니다.
 - KB부동산, 네이버 부동산, Yahoo 등은 비공식 주소를 씁니다. 답에 그렇게 표시됩니다.
 
 ## 도움말과 문서
 
 잘 안 되면 AI에게 "sonbal doctor 돌려 줘"라고 하세요. 항목마다 고치는 법이 나옵니다. 그래도 안 되면 [문제 알리기](https://github.com/sonbal-dev/sonbal/issues/new?template=bug.yml)에 남겨 주세요.
 
-**한국어** · [설치](docs/ko/INSTALL.md) · [웹과 브라우저](docs/ko/WEB-BROWSER.md) · [휴대폰과 다른 기기](docs/ko/HUB.md) · [AI 지침 파일에 넣을 내용](docs/ko/AGENT-INSTRUCTIONS.md) · [처음 써 보기](docs/ko/TRY.md)
+**한국어** · [설치](docs/ko/INSTALL.md) · [웹과 브라우저](docs/ko/WEB-BROWSER.md) · [휴대폰과 다른 기기](docs/ko/HUB.md) · [안드로이드 휴대폰 조작](docs/ko/ANDROID.md) · [AI 지침 파일에 넣을 내용](docs/ko/AGENT-INSTRUCTIONS.md) · [처음 써 보기](docs/ko/TRY.md)
 
 **English** · [Connectors](docs/connectors.md) · [Web reading](docs/web-reading.md) · [Browser control](docs/browser-control.md) · [Remote access and security](docs/remote.md) · [MCP servers](docs/mcp-servers.md) · [Plugins](docs/plugins.md)
 

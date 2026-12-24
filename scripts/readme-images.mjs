@@ -41,15 +41,15 @@ const T = {
     h: ["AI에게", "손발을 달아 주세요"], s: ["내 키, 내 로그인, 내 네트워크로", "조회하고, 읽고, 조작하고, 주문까지."],
     q: "지금 김치 프리미엄 얼마야?", cap: "Sonbal이 세 곳을 동시에 조회", rows: [["업비트", "KRW-BTC", "64,143,000원"], ["바이낸스 선물", "BTCUSDT", "47,527 USDT"], ["Yahoo", "USD/KRW", "1,336.68원"]],
     a: "업비트가 해외보다 61만 원 비쌉니다.", note: "2026-12-23 10:22 KST에 실제로 조회한 값",
-    ai: "내가 쓰는 AI", ais: ["Claude", "Codex", "claude.ai", "휴대폰"], me: "내 PC에서 도는 Sonbal", mine: [["금고", "키는 암호화, AI는 못 봄"], ["승인", "돈이 나가면 나에게 물음"], ["기록", "모든 호출이 남음"]],
-    out: "세상", outs: ["거래소와 증권사", "경제와 공공데이터", "웹 페이지와 문서", "로그인된 내 Chrome"],
+    ai: "내가 쓰는 AI", ais: ["Claude", "Codex", "claude.ai", "휴대폰"], me: "내 PC에서 도는 Sonbal", mine: [["금고", "키는 암호화, AI는 못 봄"], ["승인", "돈이 나가면 나에게 물음"], ["필터", "빼 달라는 내용은 거름"], ["기록", "모든 호출이 남음"]],
+    out: "세상", outs: ["거래소와 증권사", "경제와 공공데이터", "웹과 내 Chrome", "내 안드로이드 휴대폰"],
   },
   en: {
     h: ["Give your AI", "hands and feet"], s: ["Your keys, your sign-ins, your network:", "it looks up, reads, clicks and trades."],
     q: "What is the kimchi premium right now?", cap: "Sonbal asks three places at once", rows: [["Upbit", "KRW-BTC", "₩64,143,000"], ["Binance futures", "BTCUSDT", "47,527 USDT"], ["Yahoo", "USD/KRW", "₩1,336.68"]],
     a: "Upbit is ₩610,000 above the world price.", note: "Values as fetched, 2026-12-23 10:22 KST",
-    ai: "The AI you use", ais: ["Claude", "Codex", "claude.ai", "Your phone"], me: "Sonbal on your PC", mine: [["Vault", "Keys the AI never sees"], ["Approval", "Asks before money moves"], ["Record", "Keeps every call"]],
-    out: "The world", outs: ["Exchanges and brokers", "Economic data", "Web pages and files", "Your signed-in Chrome"],
+    ai: "The AI you use", ais: ["Claude", "Codex", "claude.ai", "Your phone"], me: "Sonbal on your PC", mine: [["Vault", "Keys the AI never sees"], ["Approval", "Asks before money moves"], ["Filter", "Drops what you choose"], ["Record", "Keeps every call"]],
+    out: "The world", outs: ["Exchanges and brokers", "Economic data", "Web and your Chrome", "Your Android phone"],
   },
 };
 const svg = (w, h, bg, css, body) =>
@@ -95,14 +95,14 @@ function how(t) {
     return `<path d="${d}" stroke="${LINE}" stroke-width="2.5"/><path class="f" pathLength="96" style="animation-delay:-${[0, 1.7, 0.8, 2.5][i]}s" d="${d}" stroke="${CORAL}" stroke-width="7"/>`;
   }).join("");
   const x = 416, w = 448, label = Math.max(...t.mine.map(([a]) => width(a, 23, "Title")));
-  const mine = t.mine.map(([a, b], i) => { const y = top + 92 + i * 68; return `<path d="M${x + 32} ${y}H${x + w - 32}" stroke="#fff" stroke-opacity=".16" stroke-width="1.5"/>${text(a, x + 32, y + 43, 23, "Title", SUN)}${text(b, x + 32 + label + 24, y + 43, 21, "Medium", "#fff")}`; }).join("");
+  const mine = t.mine.map(([a, b], i) => { const y = top + 82 + i * 56; return `<path d="M${x + 32} ${y}H${x + w - 32}" stroke="#fff" stroke-opacity=".16" stroke-width="1.5"/>${text(a, x + 32, y + 36, 23, "Title", SUN)}${text(b, x + 32 + label + 24, y + 36, 21, "Medium", "#fff")}`; }).join("");
   return svg(1280, 472, MIST, css,
     text(t.ai, 60, 78, 23, "SemiBold", DIM) + text(t.out, 940, 78, 23, "SemiBold", DIM)
     + `<g fill="none" stroke-linecap="round">${wires(296, x, false)}${wires(x + w, 940, true)}</g>`
     + list(t.ais, 60, 236) + list(t.outs, 940, 280)
     + `<rect x="${x}" y="${top}" width="${w}" height="${end - top}" rx="24" fill="${DEEP}"/>`
     + film("keep", x + w - 156, top - 101, 112, 107)
-    + text(t.me, x + 32, top + 56, 27, "Title", "#fff") + mine);
+    + text(t.me, x + 32, top + 51, 27, "Title", "#fff") + mine);
 }
 
 const OUT = new URL("../docs/images/readme/", import.meta.url);

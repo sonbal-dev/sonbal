@@ -105,8 +105,10 @@ nothing changes and no model is called.
 
 - A decision model at OpenRouter judges each sentence, list item and table row. What matches is left out **without a
   trace**, so the assistant may say that a page does not mention the topic. What stays is the page's own text, unchanged.
-- It holds for `read_url`, `browser_read`, and in the browser for snapshots, `get text`, what `browser_run` returns and
-  screenshots (the words are blank while the picture is taken).
+- It holds for `read_url`, `browser_read`, and in the browser for snapshots, `get text`, tab titles, dialogs, what
+  `browser_run` returns and screenshots (the words are blank while the picture is taken).
+- It holds on an Android phone too (the [`android`](connectors.md) connector): its screens, notifications, messages and
+  clipboard. A rule's `sites` take an app's package name (`!com.example.app`).
 - **Not filtered:** words inside pictures and videos, saved original files, connector answers, and what a script writes to
   a file itself.
 - What was removed is shown to you on the Filter tab and kept in the audit log.
@@ -128,13 +130,24 @@ filters:
     - name: payments
       action: "Pressing the button spends money or cancels a subscription."
       do: ask                 # deny, ask, allow (an exception)
+  phone: true                 # false: not on the phone
+  cover:                      # how far it goes beside the words of a page
+    screenshots: true         # blank them in pictures
+    search: true              # "is this word there?" answers that it is not
+    scripts: filter           # block: do not run the assistant's own code on filtered pages
+    links: false              # true: cut link addresses that spell out a title
   on_error: show              # hide: give no text when no model answers
   monthly_usd: 1              # limit for the paid model
   edit: chat                  # owner: the config tool may not change the filter
 ```
 
 It needs an OpenRouter key. Free models are tried first and a cheap paid one last; the Filter tab lets you choose others
-and shows their use and cost. A judgment is kept for a day, so a page read again takes no extra time.
+and shows their use and cost (one OpenRouter account has a fixed number of free calls a day, for all free models
+together). A judgment is kept for a day, so a page read again takes no extra time.
+
+A sentence is left out when the model is at least 80% sure that it fits, a short label at 95%; `remove_at` on a rule sets
+its own number. The padlock on the Filter tab (`filters.locked`) hides the rules and what was removed from the page and
+from the assistant, and nobody can change them until you open it there.
 
 ## Reading with your own browser (the Sonbal extension)
 

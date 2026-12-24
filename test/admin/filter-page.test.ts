@@ -138,7 +138,6 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     expect(await own.locator("[name=do]").inputValue()).toBe("ask");
     await own.locator("[name=name]").fill("결제");
     await own.locator("[name=meaning]").fill("돈이 나가는 버튼");
-    await own.locator("summary").click();
     await own.locator("[name=sites]").fill("shop.example.com, !test.example.com");
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
     await page.getByRole("button", { name: "저장", exact: true }).click();
@@ -149,7 +148,12 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     ]);
     await page.reload();
     expect(await page.locator("#rules .card").count()).toBe(2);
-    await page.locator("#rules .card").first().getByRole("button", { name: "삭제" }).click();
+    // A saved rule is one line; the rest unfolds.
+    const first = page.locator("#rules .card").first();
+    expect(await first.locator(".sum").textContent()).toBe("빼고 싶은 글 지우기 · 모든 사이트 · 모든 앱");
+    expect(await first.locator("[name=meaning]").isVisible()).toBe(false);
+    await first.getByRole("button", { name: "편집" }).click();
+    await first.getByRole("button", { name: "삭제" }).click();
     await page.getByRole("button", { name: "저장", exact: true }).click();
     await page.getByText("저장했습니다").waitFor();
     expect(l.core.config.get().filters.rules.map((r) => r.name)).toEqual(["결제"]);
@@ -180,7 +184,7 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     await expect.poll(() => f().phone).toBe(false);
     await page.getByLabel("링크 주소도 가리기").check();
     await expect.poll(() => f().cover.links).toBe(true);
-    await page.locator("[data-far=scripts]").selectOption("block");
+    await page.getByLabel("실행하지 않기").check();
     await expect.poll(() => f().cover.scripts).toBe("block");
     const models = page.locator("[name=model]");
     expect(await models.evaluateAll((l) => l.map((s) => (s as HTMLSelectElement).value))).toEqual(["perplexity/pplx-decider-v1.3:free", "perplexity/pplx-decider-flash-v1.3:free", "respan/span-01-lite", "celeris/celeris-1.1-decision"]);
@@ -237,7 +241,7 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     await page.goto(l.admin.links.adminUrl());
     await page.goto(new URL("/filter", page.url()).href);
     const f = () => l.core.config.get().filters;
-    const whole = page.locator("#apps"), rule = page.locator("#rules details");
+    const whole = page.locator("#apps"), rule = page.locator("#rules .card");
     expect([await whole.locator(".which").textContent(), await rule.locator(".which").textContent()]).toEqual(["모든 앱", "Old App 빼고 모두"]);
     await whole.getByLabel("muse").uncheck();
     await expect.poll(() => f().apps).toEqual(["!muse"]);
@@ -247,7 +251,7 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     await whole.getByLabel("새로 연결하는 앱").check();
     await whole.getByLabel("muse").check();
     await expect.poll(() => f().apps).toEqual([]);
-    await rule.locator("summary").click();
+    await rule.getByRole("button", { name: "편집" }).click();
     for (const name of ["새로 연결하는 앱", "muse"]) await rule.getByLabel(name).uncheck();
     expect(await rule.locator(".which").textContent()).toBe("Main PC만");
     expect(f().rules[0]!.apps).toEqual(["!Old App"]);
@@ -272,7 +276,6 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
       const row = page.locator("#rules .card").last();
       await row.locator("[name=name]").fill(name);
       await row.locator("[name=meaning]").fill(meaning);
-      await row.locator("summary").click();
       await row.locator("[name=sites]").fill(sites);
     };
     const save = () => page.getByRole("button", { name: "저장", exact: true }).click();

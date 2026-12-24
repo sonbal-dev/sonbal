@@ -114,12 +114,12 @@ const T = {
     recent: "Taken out lately", recentHint: "Only you see this. Older ones are in the audit log.", nothing: "Nothing since this daemon started.", with: "with the sentence before",
     privacy: "The text of the pages these rules apply to goes to OpenRouter and the model's provider, signed-in pages too. Leave private sites out with \"!\".",
     apps: "Apps it works for", others: "Apps connected later", all: "every app", noApp: "no app", except: "every app except {a}", only: "only {a}",
-    far: "How far it goes", farHint: "The words of pages are always filtered. These choose what else is covered.",
+    far: "How far it goes", farHint: "The words of pages are always filtered. Choose what else is covered.", edit: "Edit", fold: "Close", recentNav: "Taken out", statsNav: "Use", order: "Order of the models",
     shots: "Cover them in screenshots", shotsHint: "The words are painted over in pictures of a page.",
-    search: "Do not find them in a search", searchHint: "Looking for, waiting for or counting a removed word answers that it is not there, in the browser, on the phone and in the call log.",
-    links: "Hide link addresses too", linksHint: "An address that spells out a title, such as /news/election-results-2026, is cut to its site. The AI cannot open that link by its address then.",
-    code: "Code the AI writes", codeHint: "Code can ask \"is this word here?\" and get yes or no, which no filter can see. Blocking it closes that way, but the AI then only has the ready-made commands on filtered pages.", codeFilter: "Run it, and filter what it brings back", codeBlock: "Do not run it on filtered pages",
-    phone: "Use it on the phone too", phoneHint: "Screens, notifications, messages and presses of a connected Android phone. To leave one app out, write its package name in a rule's sites, such as !com.example.app.",
+    search: "Do not find them in a search", searchHint: "Finding or counting a removed word answers that it is not there: in the browser, on the phone, in the call log.",
+    links: "Hide link addresses too", linksHint: "An address that spells out a title, such as /news/election-results, is cut to its site. The AI cannot open that link then.",
+    code: "Code the AI writes", codeHint: "Where a rule holds, may the AI run code it wrote on the page?", codeFilter: "Run it and filter the result", codeFilterHint: "The AI can do more. A yes/no question such as \"is this word here?\" cannot be filtered.", codeBlock: "Do not run it", codeBlockHint: "That way is closed too. The AI then has only the ready-made commands: reading, finding, pressing.",
+    phone: "Use it on the phone too", phoneHint: "Screens, notifications, messages and presses of a connected Android phone. To leave an app out, add !com.example.app to a rule's sites.",
     master: "Use the filter", count: "{n} of {m} rules on", masterOff: "The filter is off: nothing is filtered. Your rules are kept.", use: "Use this rule", switched: "Applied", unsaved: "Not saved yet.", revert: "Undo",
     free: "free", per: "per million tokens", perCall: "per call", noModel: "(none)", standard: "recommended", pick: "Choose at least one model.",
     modelHint: "Tried in this order: the next model is asked only when the one before fails or does not answer. A free one is no longer used once it costs money. The recommended ones were measured on Korean text; others may take out too much or too little.",
@@ -142,12 +142,12 @@ const T = {
     recent: "최근에 지운 문장", recentHint: "나에게만 보입니다. 더 오래된 것은 감사 기록에 있습니다.", nothing: "데몬이 시작된 뒤로 지운 것이 없습니다.", with: "앞 문장에 이어진 말",
     privacy: "규칙이 적용되는 페이지의 글은 OpenRouter와 모델 제공사로 나갑니다. 로그인한 페이지도 같습니다. 빼고 싶은 사이트는 \"!\"를 붙여 적으세요.",
     apps: "적용할 앱", others: "새로 연결하는 앱", all: "모든 앱", noApp: "적용하는 앱 없음", except: "{a} 빼고 모두", only: "{a}만",
-    far: "어디까지 막을지", farHint: "페이지의 글은 항상 거릅니다. 여기서는 그 밖에 무엇까지 막을지 고릅니다.",
+    far: "어디까지 막을지", farHint: "페이지의 글은 항상 거릅니다. 그 밖에 무엇까지 막을지 고르세요.", edit: "편집", fold: "접기", recentNav: "지운 문장", statsNav: "사용 통계", order: "모델 순서",
     shots: "화면 캡처에서 가리기", shotsHint: "캡처한 그림에서 지울 글의 자리를 비웁니다.",
-    search: "낱말로 찾아도 없다고 하기", searchHint: "지운 낱말을 찾거나 기다리거나 세면 없는 것으로 답합니다. 브라우저, 휴대폰, 사용 기록 검색에 적용됩니다.",
-    links: "링크 주소도 가리기", linksHint: "/news/총선-결과처럼 제목이 드러나는 주소를 사이트 첫 주소까지만 남깁니다. AI가 그 링크를 주소로 바로 열 수는 없게 됩니다.",
-    code: "AI가 직접 짠 코드", codeHint: "코드로는 \"이 낱말이 있나?\"를 묻고 예/아니요만 받아 갈 수 있어 필터가 알아채지 못합니다. 막으면 이 길이 닫히지만, 규칙이 적용되는 페이지에서 AI가 정해진 명령만 쓸 수 있습니다.", codeFilter: "실행하고 결과를 거르기", codeBlock: "규칙이 적용되는 페이지에서 실행하지 않기",
-    phone: "휴대폰에도 적용", phoneHint: "연결한 안드로이드 휴대폰의 화면, 알림, 문자와 누르기에 같은 규칙을 씁니다. 앱 하나를 빼려면 규칙의 사이트 칸에 !com.example.app처럼 앱의 패키지 이름을 적으세요.",
+    search: "낱말로 찾아도 없다고 하기", searchHint: "지운 낱말을 찾거나 세면 없는 것으로 답합니다. 브라우저, 휴대폰, 사용 기록 검색에 적용됩니다.",
+    links: "링크 주소도 가리기", linksHint: "/news/총선-결과처럼 제목이 드러나는 주소는 사이트 첫 주소만 남깁니다. AI가 그 링크를 바로 열 수 없게 됩니다.",
+    code: "AI가 직접 짠 코드", codeHint: "규칙이 적용되는 페이지에서 AI가 직접 짠 코드를 실행해도 될까요?", codeFilter: "실행하고 결과를 거르기", codeFilterHint: "AI가 더 많은 일을 할 수 있습니다. \"이 낱말이 있나?\"처럼 예/아니요만 묻는 것은 거르지 못합니다.", codeBlock: "실행하지 않기", codeBlockHint: "그 길까지 막습니다. AI는 읽기, 찾기, 누르기 같은 정해진 명령만 쓸 수 있습니다.",
+    phone: "휴대폰에도 적용", phoneHint: "연결한 안드로이드 휴대폰의 화면, 알림, 문자, 누르기입니다. 앱을 빼려면 규칙의 사이트 칸에 !com.example.app처럼 적으세요.",
     master: "필터 사용", count: "규칙 {m}개 중 {n}개 켜짐", masterOff: "필터가 꺼져 있어 아무것도 거르지 않습니다. 규칙은 그대로 남아 있습니다.", use: "이 규칙 사용", switched: "적용했습니다", unsaved: "아직 저장하지 않았습니다.", revert: "되돌리기",
     free: "무료", per: "/ 100만 토큰", perCall: "/ 호출", noModel: "(사용 안 함)", standard: "추천", pick: "모델을 하나 이상 고르세요.",
     modelHint: "번호 순서대로 씁니다. 앞 모델이 실패하거나 답하지 않을 때만 다음 모델에 묻습니다. 무료 모델은 유료로 바뀌면 자동으로 쓰지 않습니다. 추천 모델은 한국어 글로 정확도를 재 본 것이고, 다른 모델은 덜 지우거나 더 지울 수 있습니다.",
@@ -166,11 +166,18 @@ const SCRIPT = `
   const st = F.querySelector(".st"), bar = F.querySelector(".bar"), acts = [...bar.querySelectorAll("button")], none = F.querySelector("#none");
   const data = JSON.parse(document.getElementById("cf-data").textContent);
   const master = F.querySelector("[name=master]");
+  // One line per rule: what it is, what happens, where. The rest unfolds.
+  const sum = (row) => {
+    const one = (n) => row.querySelector("[name=" + n + "]").selectedOptions[0].textContent;
+    row.querySelector(".kind").textContent = one("kind"); row.querySelector(".then").textContent = one("do");
+  };
+  const unfold = (row, open) => { const b = row.querySelector("[name=edit]"); row.querySelector(".more").hidden = !open; b.textContent = open ? D.fold : D.edit; b.setAttribute("aria-expanded", String(open)); };
   const show = (row) => {
     const act = row.querySelector("[name=kind]").value === "action";
     for (const o of row.querySelectorAll("[name=do] option")) o.hidden = o.disabled = (o.dataset.for === "action") !== act;
     const d = row.querySelector("[name=do]");
     if (d.selectedOptions[0].disabled) d.value = act ? "ask" : "remove";
+    sum(row);
   };
   const count = () => {
     if (none) none.hidden = list.children.length > 0;
@@ -223,14 +230,13 @@ const SCRIPT = `
     count();
   });
   // How far it goes: each choice acts at once, as the other switches do.
-  for (const box of F.querySelectorAll("[data-far]")) {
-    let was = box.type === "checkbox" ? box.checked : box.value;
-    box.addEventListener("change", async () => {
-      const now = box.type === "checkbox" ? box.checked : box.value, k = box.dataset.far;
-      if (await post(k === "phone" ? { phone: now } : { cover: { [k]: now } }, D.switched)) was = now;
-      else if (box.type === "checkbox") box.checked = was; else box.value = was;
-    });
-  }
+  const code = [...F.querySelectorAll("[data-far=scripts]")];
+  let ran = code.find((x) => x.checked);
+  for (const box of F.querySelectorAll("[data-far]")) box.addEventListener("change", async () => {
+    const k = box.dataset.far, on = box.checked;
+    if (k === "scripts") { if (await post({ cover: { scripts: box.value } }, D.switched)) ran = box; else ran.checked = true; }
+    else if (!await post(k === "phone" ? { phone: on } : { cover: { [k]: on } }, D.switched)) box.checked = !on;
+  });
   // The models: the ones in use, the recommended ones, and what the price list has.
   const known = new Map();
   for (const m of [...data.models, ...data.standard]) if (!known.has(m.id)) known.set(m.id, { id: m.id, name: m.id, free_only: m.free_only === true });
@@ -266,9 +272,12 @@ const SCRIPT = `
     });
     const sites = row.querySelector("[name=sites]"), where = () => { row.querySelector(".where").textContent = sites.value.trim() || D.allsites; };
     sites.addEventListener("input", where); where();
-    row.apps = apps(row.querySelector("details"), r.apps || [], dirty);
+    row.apps = apps(row, r.apps || [], dirty);
     row.keep = { remove_at: r.remove_at, unsure_at: r.unsure_at };
     row.querySelector("[name=kind]").addEventListener("change", () => show(row));
+    row.querySelector("[name=do]").addEventListener("change", () => sum(row));
+    row.querySelector("[name=edit]").addEventListener("click", () => unfold(row, row.querySelector(".more").hidden));
+    unfold(row, r.saved === undefined);
     row.querySelector("[name=drop]").addEventListener("click", () => { row.remove(); count(); dirty(); });
     show(row); list.append(row); count();
     return row;
@@ -295,11 +304,11 @@ const SCRIPT = `
       const act = v(row, "kind") === "action";
       // A pasted address counts as its host.
       const sites = v(row, "sites").split(/[\\s,]+/).filter(Boolean).map((x) => x.replace(/^(!?)[a-z]+:\\/\\//i, "$1").replace(/[/?#:].*$/, "").toLowerCase());
-      for (const x of sites) if (!/^(\\*|!?(\\*\\.)?[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?)$/.test(x)) say(D.badsite, i + 1, x);
+      for (const x of sites) if (!/^(\\*|!?(\\*\\.)?[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?)$/.test(x)) { say(D.badsite, i + 1, x); unfold(row, true); }
       // One of the two is enough: only a name is also the meaning, and a meaning's first sentence is also the name.
       const meaning = v(row, "meaning") || v(row, "name");
       const name = v(row, "name") || meaning.split(/[.!?]\\s|\\n/)[0].slice(0, 40).replace(/[.!?\\s]+$/, "") || meaning.slice(0, 40);
-      if (!meaning) say(D.empty, i + 1, "");
+      if (!meaning) { say(D.empty, i + 1, ""); unfold(row, true); }
       return { name, ...(row.querySelector("[name=on]").checked ? {} : { enabled: false }), ...(sites.length ? { sites } : {}), ...(row.apps().length ? { apps: row.apps() } : {}), [act ? "action" : "text"]: meaning, do: v(row, "do"),
         ...(!act && row.keep.remove_at !== undefined ? { remove_at: row.keep.remove_at } : {}), ...(!act && row.keep.unsure_at !== undefined ? { unsure_at: row.keep.unsure_at } : {}) };
     });
@@ -318,6 +327,15 @@ const SCRIPT = `
 /** A padlock, in the text's colour. */
 const LOCK = '<svg class="lock" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>';
 
+const icon = (d: string): string => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const FAR_ICONS = {
+  shots: icon('<path d="M4 8a2 2 0 0 1 2-2h1.6l1.2-2h6.4l1.2 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.4"/>'),
+  search: icon('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
+  links: icon('<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/>'),
+  phone: icon('<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
+  code: icon('<path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5"/>'),
+};
+
 /** JSON inside a script element: "<" cannot end it. */
 const inScript = (v: unknown): string => JSON.stringify(v).replace(/</g, "\\u003c");
 
@@ -325,7 +343,7 @@ function statsPart(t: typeof T[Lang], s: MonthStats): string {
   const rows = Object.entries(s.models);
   const sec = (ms: number): string => esc(t.sec.replace("{s}", (ms / 1000).toFixed(1)));
   const tile = (label: string, value: string): string => `<div><span class="hint">${esc(label)}</span><b>${value}</b></div>`;
-  const head = `<div class="head sect"><h2>${esc(t.stats)}</h2></div>`;
+  const head = `<div class="head sect" id="s-stats"><h2>${esc(t.stats)}</h2></div>`;
   if (rows.length === 0) return `${head}<p class="mut">${esc(t.noStats)}</p>`;
   return `${head}<div class="tiles">${tile(t.pages, String(s.pages))}${tile(t.removed, String(s.removed))}${tile(t.added, s.pages > 0 ? sec(s.page_ms / s.pages) : "-")}${tile(t.usd, `$${rows.reduce((a, [, m]) => a + m.usd, 0).toFixed(4)}`)}</div>`
     + `<div style="overflow-x:auto"><table id="stats"><thead><tr>${[t.model, t.calls, t.failed2, t.avg, t.questions, t.usd].map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>`
@@ -337,40 +355,43 @@ export function filterPage(lang: Lang, v: FilterView, nonce: string, o: { pendin
   const off = o.full === false || v.attached ? " disabled" : "";
   const option = (value: string, label: string, kind?: string, chosen = false): string => `<option value="${value}"${kind ? ` data-for="${kind}"` : ""}${chosen ? " selected" : ""}>${esc(label)}</option>`;
   const field = (label: string, control: string, hint = ""): string => `<label class="f"><span>${esc(label)}</span>${control}${hint ? `<span class="hint">${esc(hint)}</span>` : ""}</label>`;
-  const row = `<div class="card">`
-    + `<div class="name"><input type="checkbox" class="sw" name="on" aria-label="${esc(t.use)}" title="${esc(t.use)}"${off}><input name="name" maxlength="60" aria-label="${esc(t.name)}" placeholder="${esc(t.name)}"${off}><button type="button" class="quiet" name="drop"${off}>${esc(t.drop)}</button></div>`
-    + `<div class="two">${field(t.kind, `<select name="kind"${off}>${option("text", t.text)}${option("action", t.action)}</select>`)}`
+  const row = `<div class="card rule">`
+    + `<div class="name"><input type="checkbox" class="sw" name="on" aria-label="${esc(t.use)}" title="${esc(t.use)}"${off}><input name="name" maxlength="60" aria-label="${esc(t.name)}" placeholder="${esc(t.name)}"${off}><button type="button" class="sec" name="edit" aria-expanded="false">${esc(t.edit)}</button></div>`
+    + `<p class="sum"><span class="badge kind"></span> <span class="then"></span> · <span class="where"></span> · <span class="which"></span></p>`
+    + `<div class="more" hidden><div class="two">${field(t.kind, `<select name="kind"${off}>${option("text", t.text)}${option("action", t.action)}</select>`)}`
     + `${field(t.then, `<select name="do"${off}>${option("remove", t.remove, "text")}${option("mark", t.mark, "text")}${option("ask", t.ask, "action")}${option("deny", t.deny, "action")}${option("allow", t.allow, "action")}</select>`)}</div>`
     + field(t.meaning, `<textarea name="meaning" rows="2" maxlength="1000"${off}></textarea>`, t.meaningHint)
-    + `<details><summary><b>${esc(t.scope)}</b> <span class="where"></span> · <span class="which"></span></summary><div class="scope">`
-    + field(t.sites, `<input name="sites" spellcheck="false" placeholder="${esc(t.allSites)}"${off}>`, t.sitesHint)
-    + `<div class="f"><b>${esc(t.apps)}</b><div class="chips apps"></div></div></div></details></div>`;
+    + `<div class="two">${field(t.sites, `<input name="sites" spellcheck="false" placeholder="${esc(t.allSites)}"${off}>`, t.sitesHint)}`
+    + `<div class="f appsof"><b>${esc(t.apps)}</b><div class="chips apps"></div></div></div>`
+    + `<div class="end"><button type="button" class="quiet" name="drop"${off}>${esc(t.drop)}</button></div></div></div>`;
   const attrs = Object.entries({
     empty: t.empty, badsite: t.badsite, working: t.working, failed: t.failed, unreachable: t.unreachable, saved: t.saved, switched: t.switched, unsaved: t.unsaved, nomodel: t.noModel, free: t.free, per: t.per, percall: t.perCall,
-    others: t.others, all: t.all, noapp: t.noApp, except: t.except, only: t.only, standard: t.standard, pick: t.pick, count: t.count, lockfirst: t.lockFirst, byai: t.byAi, off: t.masterOff, allsites: t.allSites,
+    others: t.others, all: t.all, noapp: t.noApp, except: t.except, only: t.only, standard: t.standard, pick: t.pick, count: t.count, lockfirst: t.lockFirst, byai: t.byAi, off: t.masterOff, allsites: t.allSites, edit: t.edit, fold: t.fold,
   }).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
   const when = (ms: number): string => new Date(ms).toLocaleString(lang === "ko" ? "ko-KR" : "en-US", { dateStyle: "short", timeStyle: "short" });
-  const head = (title: string, more = ""): string => `<div class="head sect"><h2>${esc(title)}</h2>${more}</div>`;
+  const head = (id: string, title: string, more = ""): string => `<div class="head sect" id="s-${id}"><h2>${esc(title)}</h2>${more}</div>`;
   const body = `<h1>${esc(t.title)}</h1>${nav(lang, "/filter", o.pending, o.hub ?? false)}<div id="cf"${attrs}><p class="sub">${esc(t.intro)}</p>`
     + (o.full === false ? `<p class="warn" role="alert">${esc(t.keysOnly)}</p>` : "")
     + (v.attached ? `<p class="warn">${esc(t.attached)}</p>` : !v.key ? `<p class="warn">${esc(t.noKey)}</p>` : "")
+    + `<div class="jump" role="navigation" aria-label="${esc(t.title)}">${([["rules", t.rules], ["far", t.far], ["models", t.models], ["stats", t.statsNav], ...(v.locked ? [] : [["recent", t.recentNav]])] as string[][]).map(([id, label]) => `<a href="#s-${id}">${esc(label!)}</a>`).join("")}</div>`
     + `<div class="card"><label class="line"><div><b>${esc(t.master)}</b><span class="hint" id="state"></span></div><input type="checkbox" class="sw" name="master"${v.enabled ? " checked" : ""}${off}></label>`
     + `<div class="line top" id="apps"><div class="f"><div><b>${esc(t.apps)}</b><span class="hint which"></span></div><div class="chips apps"></div></div></div></div>`
     + (v.locked
-      ? head(t.rules) + `<div id="rules"></div><div class="card locked">${LOCK}<div><b>${esc(t.lockedTitle)}</b><span class="hint">${esc(t.lockedText.replace("{m}", String(v.count.all)).replace("{n}", String(v.count.on)))}</span></div><button type="button" class="sec" name="unlock"${off}>${esc(t.unlock)}</button></div>`
-      : head(t.rules, `<select name="example" aria-label="${esc(t.example)}"${off}><option value="">${esc(t.example)}</option>${EXAMPLES[lang].map((x, i) => option(String(i), x.name)).join("")}</select><button type="button" class="sec" name="add"${off}>+ ${esc(t.add)}</button><button type="button" class="sec" name="lock" title="${esc(t.lockHint)}"${off}>${LOCK}${esc(t.lock)}</button>`)
+      ? head("rules", t.rules) + `<div id="rules"></div><div class="card locked">${LOCK}<div><b>${esc(t.lockedTitle)}</b><span class="hint">${esc(t.lockedText.replace("{m}", String(v.count.all)).replace("{n}", String(v.count.on)))}</span></div><button type="button" class="sec" name="unlock"${off}>${esc(t.unlock)}</button></div>`
+      : head("rules", t.rules, `<select name="example" aria-label="${esc(t.example)}"${off}><option value="">${esc(t.example)}</option>${EXAMPLES[lang].map((x, i) => option(String(i), x.name)).join("")}</select><button type="button" class="sec" name="add"${off}>+ ${esc(t.add)}</button><button type="button" class="sec" name="lock" title="${esc(t.lockHint)}"${off}>${LOCK}${esc(t.lock)}</button>`)
         + `<div id="rules"></div><p class="mut" id="none">${esc(t.none)}</p><p class="hint">${esc(t.privacy)}</p>`)
-    + head(t.far, `<span class="hint">${esc(t.farHint)}</span>`)
-    + `<div class="card">${(["shots", "search", "links", "phone"] as const).map((k) => {
+    + head("far", t.far, `<span class="hint">${esc(t.farHint)}</span>`)
+    + `<div class="grid">${(["shots", "search", "links", "phone"] as const).map((k) => {
       const [name, on] = k === "phone" ? ["phone", v.phone] : k === "shots" ? ["screenshots", v.cover.screenshots] : [k, v.cover[k]];
-      return `<label class="line top"><div><b>${esc(t[k])}</b><span class="hint">${esc(t[`${k}Hint`])}</span></div><input type="checkbox" class="sw" data-far="${name}"${on ? " checked" : ""}${off}></label>`;
-    }).join("")}<label class="line top stack"><div><b>${esc(t.code)}</b><span class="hint">${esc(t.codeHint)}</span></div><select data-far="scripts"${off}>${option("filter", t.codeFilter, undefined, v.cover.scripts === "filter")}${option("block", t.codeBlock, undefined, v.cover.scripts === "block")}</select></label></div>`
-    + head(t.models)
-    + `<div class="card"><div class="models">${Array.from({ length: Math.max(4, v.models.length) }, (_, i) => `<label class="order"><i>${i + 1}</i><select name="model" aria-label="${esc(t.model)} ${i + 1}"${off}></select></label>`).join("")}</div><p class="hint" style="margin-top:.8rem">${esc(t.modelHint)}</p>`
-    + `<label class="line" style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)"><div><b>${esc(t.limit)}</b><span class="hint">${esc(t.cost.replace("{c}", v.spent_usd.toFixed(3)))}</span></div><span class="money">$ <input name="usd" type="number" min="0" max="1000" step="0.5" value="${esc(String(v.monthly_usd))}"${off}></span></label>`
-    + `<label class="line stack"><div><b>${esc(t.hide)}</b></div><select name="hide"${off}>${option("show", t.hideNo, undefined, v.on_error === "show")}${option("hide", t.hideYes, undefined, v.on_error === "hide")}</select></label></div>`
+      return `<label class="card far"><span class="ic">${FAR_ICONS[k]}</span><b>${esc(t[k])}</b><input type="checkbox" class="sw" data-far="${name}"${on ? " checked" : ""}${off}><span class="hint">${esc(t[`${k}Hint`])}</span></label>`;
+    }).join("")}<fieldset class="card far wide"><legend class="sr">${esc(t.code)}</legend><span class="ic">${FAR_ICONS.code}</span><b>${esc(t.code)}</b><span class="hint">${esc(t.codeHint)}</span><div class="picks">`
+    + ([["filter", t.codeFilter, t.codeFilterHint], ["block", t.codeBlock, t.codeBlockHint]] as const).map(([k, label, hint]) => `<label class="pick"><input type="radio" name="scripts" data-far="scripts" value="${k}"${v.cover.scripts === k ? " checked" : ""}${off}><b>${esc(label)}</b><span class="hint">${esc(hint)}</span></label>`).join("") + `</div></fieldset></div>`
+    + head("models", t.models)
+    + `<div class="card"><b>${esc(t.order)}</b><p class="hint">${esc(t.modelHint)}</p><div class="models">${Array.from({ length: Math.max(4, v.models.length) }, (_, i) => `<label class="order"><i>${i + 1}</i><select name="model" aria-label="${esc(t.model)} ${i + 1}"${off}></select></label>`).join("")}</div></div>`
+    + `<div class="grid"><label class="card part"><b>${esc(t.limit)}</b><span class="hint">${esc(t.cost.replace("{c}", v.spent_usd.toFixed(3)))}</span><span class="money">$ <input name="usd" type="number" min="0" max="1000" step="0.5" value="${esc(String(v.monthly_usd))}"${off}></span></label>`
+    + `<label class="card part"><b>${esc(t.hide)}</b><select name="hide"${off}>${option("show", t.hideNo, undefined, v.on_error === "show")}${option("hide", t.hideYes, undefined, v.on_error === "hide")}</select></label></div>`
     + statsPart(t, v.stats)
-    + (v.locked ? "" : head(t.recent, `<span class="hint">${esc(t.recentHint)}</span>`)
+    + (v.locked ? "" : head("recent", t.recent, `<span class="hint">${esc(t.recentHint)}</span>`)
     + (v.recent.length === 0 ? `<p class="mut">${esc(t.nothing)}</p>` : `<div class="card recent">${v.recent.map((r) => `<details><summary>${esc(when(r.at))} · ${esc(r.url.slice(0, 120))} <span class="badge">${r.removed.length}</span></summary><ul class="det">`
       + r.removed.map((x) => `<li><b>${esc(x.rule)}</b> <span class="mut">${x.p !== undefined ? `${Math.round(x.p * 100)}%` : esc(t.with)}</span> ${esc(x.text.slice(0, 400))}</li>`).join("") + `</ul></details>`).join("")}</div>`))
     + `<div class="bar" hidden><p class="st" role="status"></p><button type="button" class="sec" name="revert">${esc(t.revert)}</button><button type="button" name="save"${off}>${esc(t.save)}</button></div>`

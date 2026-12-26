@@ -1,21 +1,28 @@
 // The tools one MCP session sees and calls: registered core tools plus the connectors' own tools, filtered by
 // config `tools.exposure`. Every call is validated, run, audited and rendered here; failures come back as
 // `ok: false` envelopes, never as protocol errors.
-import { nearest, properNames } from "./names.js";
+import { bareName, nearest, properNames } from "./names.js";
 import { homeSource } from "./home-source.js";
 import { FILTER_REMOVED } from "../core/audit.js";
+import { recalled } from "./slips.js";
 import { FILTERED_TOOLS, filterAnswer } from "../filter/answer.js";
 import { wildcard } from "../core/effects.js";
 import { EventEmitter } from "node:events";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectorModule } from "../connectors/api.js";
 import { PHASES_OF, PhaseRecorder, timed, withPhases, type Phases } from "../core/phases.js";
-import { toJsonSchema, underNearName, underOwnNames, validateInput } from "../connectors/input.js";
-import { RESERVED_INPUT_NAMES, type InputField } from "../connectors/schema.js";
+import { toJsonSchema, inTheirCase, takenAs, underNearName, underOwnNames, validateInput, withoutRowCount } from "../connectors/input.js";
+import { RESERVED_INPUT_NAMES, type InputField, type PaginateDecl } from "../connectors/schema.js";
+import { getPath } from "../connectors/template.js";
 import { standaloneNotice } from "../attach/fallback.js";
 import { auditSession } from "../core/audit.js";
-import { documentPart, getAt, HARD_MAX_CHARS, render, rowsForSave, whereProblem } from "../core/envelope.js";
-import { checkSave, checkSaveData, checkSaveFormat, saveAnswer, type SaveResult, type TextSaveResult } from "../core/save.js";
+import { documentPart, filtered, getAt, HARD_MAX_CHARS, render, renderSafe, rowsForSave } from "../core/envelope.js";
+import { narrowTables } from "../core/text-rows.js";
+import { GROUP_KEY, whereProblem } from "../core/where.js";
+import { searched } from "../web/find-text.js";
+import { ownTools } from "../connectors/topics.js";
+import { answeredAt } from "./web-search.js";
+import { checkSave, checkSaveData, checkSaveFormat, saveAnswer, withFormat, type SaveResult, type TextSaveResult } from "../core/save.js";
 import { callOption, saveOnSessionPc } from "./tools/common.js";
 import type { CallHandle } from "../core/calls.js";
 import { CallTracker, currentHandle, KEEP_MS, type Finished } from "./calls/tracker.js";
@@ -23,12 +30,13 @@ import type { Core } from "../core/index.js";
 import type { Config } from "../core/config.js";
 import { MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, type PagesInfo } from "../core/pages.js";
 import type { CallOptions, PagesRequest } from "../core/pipeline.js";
-import { CAUSES, PROFILE_PATTERN, SonbalError, type Cause, type Effect, type Envelope, type ViewOptions } from "../core/types.js";
+import { CAUSES, PART_OF, PROFILE_PATTERN, SonbalError, type Cause, type Effect, type Envelope, type PartOf, type ViewOptions } from "../core/types.js";
 import { Session } from "./session.js";
 import { alwaysRefused, CallCounter, SCOPE_WRAPPERS, denyBlocks, scopeBlocks, scopeConnectors, type ParsedScope, type ScopeKnown } from "../server/oauth/scope.js";
 import { runMcpTool } from "../mcp-ext/call.js";
-import { checkArgs, schemaProperties } from "../mcp-ext/schema-check.js";
+import { checkArgs, inSchemaTypes, takes, schemaProperties } from "../mcp-ext/schema-check.js";
 import type { SessionKey } from "../web/control/session.js";
+import { BROWSER_CONTROL_TOOLS } from "../node-link.js";
 import { errorText, isRecord } from "../core/util.js";
 
 /** How long an attached PC has to write a saved file and answer. */
@@ -36,13 +44,15 @@ export const SAVE_JOB_DEADLINE_MS = 15_000;
 
 /** Names of the core tools (Task 19). The daemon passes them to createCore as reservedToolNames. */
 export const CORE_TOOL_NAMES = [
-  "find", "describe", "get", "send", "use", "batch", "status", "connector_add", "connector_remove", "connector_import",
-  "read_url", "read_image", "web_rule_add", "web_rule_remove", "browser_open", "config", "secret_request", "secret_set", "oauth_connect", "oauth_disconnect", "audit_query", "feedback", "approval_result", "call_result", "sequence", "help",
+  "find", "describe", "get", "send", "use", "batch", "align", "status", "connector_add", "connector_remove", "connector_import",
+  "read_url", "read_image", "web_rule_add", "web_rule_remove", "browser_open", "config", "secret_request", "secret_set", "oauth_connect", "oauth_disconnect", "audit_query", "feedback", "room", "room_post", "approval_result", "call_result", "sequence", "remember", "help",
   // Realtime (design 8 section 6).
   "realtime_subscribe", "realtime_read", "realtime_list", "realtime_stop",
   // The browser control tools (B2), registered by registerBrowserTools.
   "browser", "browser_run", "browser_shot", "browser_tabs", "browser_dialog", "browser_read", "browser_login", "browser_input",
 ] as const;
+
+const BROWSER_TOOL_NAMES: ReadonlySet<string> = new Set(BROWSER_CONTROL_TOOLS);
 
 /** An image a handler hands back (envelope field `_images`): an MCP image block after the text, never part of the text. */
 export interface EnvelopeImage { mime: string; base64: string }
@@ -100,6 +110,8 @@ export interface ToolSpec {
   auditArgs?: string[];        // argument names that may be written to the audit log (default none)
   view?: boolean;              // register() adds the view options; call() strips them and renders with them
   viewOmit?: string[];         // view options a tool does not take (send: offset, paging a write would repeat it)
+  /** Short names of the answer's columns (ok for result.ok), taken in where and fields, and as an argument of their own. */
+  columns?: Readonly<Record<string, string>>;
   pages?: boolean;             // register() adds all and max_pages; the handler finds them as t.pages (get)
   /** A result that must never be fetched again by sending the call (browser_read): its paging hint points to call_result, also for a read. */
   pageByCallResult?: boolean;
@@ -126,6 +138,7 @@ interface Target {
   auditArgs: string[];
   /** Other names an argument is known by (the provider's own), and the tool's name for each. */
   names?: Record<string, string>;
+  columns?: Readonly<Record<string, string>>;
   connector?: string;
   description: string;
   noPages?: string;            // a read of a connector without paginate: all and max_pages are left out, and the answer says this
@@ -139,8 +152,8 @@ interface Target {
 const VIEW_INPUT: Record<string, InputField> = {
   offset: { type: "integer", description: "page.next_offset of the previous answer." },
   fields: { type: "array", items: { type: "string" }, description: "Row keys to keep." },
-  where: { type: "object", description: '{"field" (or "a.b" nested): value | [values] | "~substring"}' },
-  fmt: { type: "string", enum: ["auto", "json", "table"], description: "table = {columns, rows}" },
+  where: { type: "object", description: '{"field" (or "a.b" nested): value | [values] | "~substring" | ">=100 <200"}; top rows: {"order_by": "field desc 10"}; totals: {"group_by": "name sum amount"}; only rows where a value moved: {"changes": "field"}' },
+  fmt: { type: "string", enum: ["auto", "json", "table"], description: "table = {columns, rows}", words: { csv: "table", tsv: "table", text: "auto", markdown: "auto", md: "auto", compact: "auto", rows: "json", records: "json" } },
   max_chars: { type: "integer", description: "Default 45000, max 140000." },
   // Repeated on every read tool, so kept short: help("overview") has the details.
   save: { type: "string", description: "The user wants a file (CSV, ...)? Give its name here, e.g. \"rates.csv\" (.csv .json .ndjson .md .txt): this call writes the whole answer to it in the workspace, no other tool is needed; a summary comes back, with the sum, mean, lowest and highest of each number column." },
@@ -212,7 +225,7 @@ const AS_IT_IS = Symbol("as it is");
 
 const fail = (error: string, cause: Cause, extra: Record<string, unknown> = {}): Envelope => ({ ok: false, error, cause, ...extra });
 /** What a token_scope refusal tells the caller to do. */
-const SCOPE_STEP = "Only the token's owner can widen its scope: the admin page, Remote, personal tokens, Edit (or server tokens --edit on the hub).";
+const SCOPE_STEP = "Only the owner can change what this app may use: on the hub's admin page, Connections, Edit beside this app (or server tokens --edit on the hub). Tell the user this; do not look for another way.";
 
 function pick(args: unknown, names: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -241,6 +254,9 @@ export function withView(env: Envelope, view: ViewOptions): Envelope {
   Object.defineProperty(env, VIEW_OF, { value: view, enumerable: false, configurable: true });
   return env;
 }
+
+/** Whether this call answers with a text (a page), not with data. */
+const isText = (tool: string, args: Record<string, unknown>): boolean => (tool === "read_url" || tool === "browser_read") && args.table === undefined;
 
 /** An answer that is given whole whatever view options came with the call: there is nothing in it to cut, shape or save. */
 export function asItIs(env: Envelope): Envelope {
@@ -351,6 +367,30 @@ function pagesOf(extras: Record<string, unknown>): { request?: PagesRequest; ref
   return all ? { request: { max: typeof max === "number" ? max : MAX_PAGES_DEFAULT, reports: [] } } : {};
 }
 
+/** The rows a page of a whole set should have: the connector's own size, unless the caller asked for a number of rows. */
+function pageSize(args: Record<string, unknown>, by: PaginateDecl | undefined): number | undefined {
+  const given = isRecord(args.params) ? { ...args.params, ...args } : args;
+  return by?.size_param === undefined || ["rows", "limit", "display", "size", by.size_param].some((k) => given[k] !== undefined) ? undefined : by.size;
+}
+
+/** Pages fetched without being asked, so that a where (or its order) looks at every row there is. */
+const WHERE_PAGES = 10, GROUP_PAGES = 20;
+/**
+ * The paging of a call whose where looked at some of the provider's rows: on the first 1,000 of 3,011 it found four
+ * months of a year and nothing said so but a note. Undefined when the answer is whole, the caller pages on its own, or
+ * the rest is more than WHERE_PAGES pages (the note on the answer then says what was left out).
+ */
+function restForWhere(env: unknown, where: unknown, args: Record<string, unknown>, by: PaginateDecl | undefined): PagesRequest | undefined {
+  if (!isRecord(env) || env.ok !== true || env.pages !== undefined) return undefined;
+  // A tool that gives the provider's answer as it is does not say how much of it this is: the count stands where the pages say.
+  const here = by === undefined ? undefined : getPath(env.data, by.items), total = by?.total === undefined ? undefined : Number(getPath(env.data, by.total));
+  const part = (env as { [PART_OF]?: PartOf })[PART_OF] ?? (Array.isArray(here) && total !== undefined && total > here.length ? { here: here.length, total } : undefined);
+  if (by === undefined || !isRecord(where) || Object.keys(where).length === 0 || part?.total === undefined || part.here < 1) return undefined;
+  if (["page", "offset", "cursor"].some((k) => args[k] !== undefined)) return undefined;
+  const size = pageSize(args, by), most = where[GROUP_KEY] !== undefined ? GROUP_PAGES : WHERE_PAGES;
+  return Math.ceil(part.total / Math.max(size ?? 0, part.here)) <= most ? { max: most, ...(size !== undefined ? { size } : {}), reports: [] } : undefined;
+}
+
 /**
  * A tool's answer after all: true keeps the pages report of its paged requests even when the tool built its answer
  * without it (connector code may drop fields); a tool that made no paged request says so instead of looking complete.
@@ -384,11 +424,31 @@ function saveHint(text: string, env: Envelope): string {
   return JSON.stringify(out);
 }
 
-/** all: false asks for nothing, so a tool that cannot page takes it as a no-op instead of an unknown argument. */
-function dropAllFalse(args: unknown, input: Record<string, InputField>): unknown {
+/**
+ * all: false asks for nothing, so a tool that cannot page takes it as a no-op instead of an unknown argument. So does
+ * overwrite: save never replaces a file, and the answer names the one it wrote.
+ */
+function dropAllFalse(given: unknown, input: Record<string, InputField>): unknown {
+  let args = given;
+  if (isRecord(args) && typeof args.overwrite === "boolean" && !Object.hasOwn(input, "overwrite")) { const { overwrite: _o, ...rest } = args; args = rest; }
   if (!isRecord(args) || Object.hasOwn(input, "all") || !(args.all === false || args.all === "false")) return args;
   const { all: _off, ...rest } = args;
   return rest;
+}
+
+/** `where`, `fields` and loose arguments with the short names of columns written out: {ok: false} is where {"result.ok": false}. */
+function underColumns(args: unknown, input: Record<string, InputField>, columns: Readonly<Record<string, string>>): unknown {
+  if (!isRecord(args)) return args;
+  const full = (k: string): string => (Object.hasOwn(columns, k) ? columns[k]! : k);
+  const inText = (v: unknown): unknown => (typeof v === "string" ? v.split(",").map((s) => s.replace(/^(\s*)([A-Za-z_]+)(?=\s|$)/, (_m, sp: string, w: string) => sp + full(w))).join(",") : Array.isArray(v) ? v.map(inText) : v);
+  let where: unknown = args.where;
+  if (typeof where === "string") try { where = JSON.parse(where); } catch { /* said by the check of where */ }
+  const loose = Object.entries(args).filter(([k]) => Object.hasOwn(columns, k) && !Object.hasOwn(input, k));
+  if (isRecord(where) || loose.length > 0) {
+    where = { ...(isRecord(where) ? Object.fromEntries(Object.entries(where).map(([k, v]) => (/^(?:order|group)_by$/.test(k) ? [k, inText(v)] : [full(k), v]))) : {}), ...Object.fromEntries(loose.map(([k, v]) => [columns[k]!, v])) };
+  }
+  const rest = Object.fromEntries(Object.entries(args).filter(([k]) => !loose.some(([l]) => l === k)));
+  return { ...rest, ...(where !== undefined ? { where } : {}), ...(args.fields !== undefined ? { fields: inText(args.fields) } : {}) };
 }
 
 /** Takes an envelope's `_images` out of it (in place: hidden markers stay), so they are never rendered or saved as text. */
@@ -566,7 +626,7 @@ export class Toolset extends EventEmitter {
     // the pipeline's resent rule (reads re-run, writes and trades outcome_unknown) apply.
     if (t.resent) {
       const first = this.calls.resentFirstTry(t.session, name, args, t.requestId);
-      if (first !== undefined) return this.withLate(first, t.session);
+      if (first !== undefined) return this.withLate(first, t.session, name);
     }
     const result = await this.calls.run(
       { session: t.session, tool: name, args, requestId: t.requestId, readOnly: this.readOnlyOf(name) ?? true, ...(sender !== undefined ? { progress: sender } : {}) },
@@ -574,7 +634,7 @@ export class Toolset extends EventEmitter {
         ...rest, call: handle, progress: (p) => handle.step(p.message, p.refresh), answerNow: (env) => this.answerEarly(handle, env, t),
       })),
     );
-    return this.withLate(result, t.session);
+    return this.withLate(result, t.session, name);
   }
 
   /** answerNow: `env` rendered (redacted) as the call's answer with its call_id after cause (and step), handed to answerWith. */
@@ -588,17 +648,19 @@ export class Toolset extends EventEmitter {
   }
 
   /** The answer with the client's undelivered late results right after `ok` (they are not paged and not saved), at most LATE_RESULTS_MAX. */
-  private withLate(result: CallToolResult, session: Session): CallToolResult {
+  private withLate(result: CallToolResult, session: Session, tool: string): CallToolResult {
     const first = result.content[0];
     if (first?.type !== "text") return result;
     let obj: unknown;
     try { obj = JSON.parse(first.text); } catch { return result; }
     if (!isRecord(obj)) return result;
     const { late, more } = this.calls.lateFor(session, result);
-    if (late.length === 0) return result;
+    // The user's other AIs wrote to this one: any answer says so, so an AI need not think of looking (the rooms' own tools show it).
+    const rooms = tool === "room" || tool === "room_post" ? undefined : this.core.rooms.waitingLine(session.info);
+    if (late.length === 0 && rooms === undefined) return result;
     const { ok, ...rest } = obj;
     // At most LATE_RESULTS_MAX per answer: late_more says how many come with the next answers.
-    const text = JSON.stringify({ ok, late_results: late, ...(more > 0 ? { late_more: more } : {}), ...rest });
+    const text = JSON.stringify({ ok, ...(rooms !== undefined ? { rooms } : {}), ...(late.length > 0 ? { late_results: late } : {}), ...(more > 0 ? { late_more: more } : {}), ...rest });
     return { ...result, content: [{ type: "text", text }, ...result.content.slice(1)] };
   }
 
@@ -647,6 +709,14 @@ export class Toolset extends EventEmitter {
     if (kept !== undefined) byCall = true;
     const callId = kept ?? t.call?.id;
     const repeatless = { ...(callId !== undefined ? { callId } : {}), byCall };
+    const shown = (e: Envelope, v: ViewOptions): string => renderSafe(e, v, this.core.redactor, main, (x) => {
+      this.core.log.error(`showing the answer of ${name} failed: ${x instanceof Error ? x.stack ?? x.message : String(x)}`);
+      // The call itself was recorded as it went: without a record of its own the issues report would never hear of this.
+      void this.core.audit.write({
+        session: auditSession(t.session.info), tool: name, effect: "read", ...(t.call ? { call_id: t.call.id } : {}),
+        result: { ok: false, cause: "plugin_error", error: `showing the answer failed: ${errorText(x)}` },
+      }).catch((w: unknown) => this.core.log.error(`audit write for a failed display failed: ${errorText(w)}`));
+    });
     const result = (text: string): CallToolResult => ({
       content: [{ type: "text", text }, ...images.map((i) => ({ type: "image" as const, data: i.base64, mimeType: i.mime }))],
     });
@@ -654,9 +724,9 @@ export class Toolset extends EventEmitter {
       const saved = this.withNotice(await this.save(env, view, main, t), t);
       if (saved.save_error === undefined) return { result: result(render(saved, {}, this.core.redactor)), env: saved, view, ...(main !== undefined ? { main } : {}) };
       // The request ran, so its answer is kept whole; only the file is missing.
-      return { result: result(noRepeat(render(saved, { ...view, save: undefined }, this.core.redactor, main), saved, repeatless)), env: saved, view, ...(main !== undefined ? { main } : {}) };
+      return { result: result(noRepeat(shown(saved, { ...view, save: undefined }), saved, repeatless)), env: saved, view, ...(main !== undefined ? { main } : {}) };
     }
-    return { result: result(saveHint(noRepeat(render(env, view, this.core.redactor, main), env, repeatless), env)), env, view, ...(main !== undefined ? { main } : {}) };
+    return { result: result(saveHint(noRepeat(shown(env, view), env, repeatless), env)), env, view, ...(main !== undefined ? { main } : {}) };
   }
 
   /** A session an attached PC answers on its own (design 6.5, SessionInfo.standalone): the answer says so, right after `ok`. */
@@ -749,8 +819,15 @@ export class Toolset extends EventEmitter {
     return endpoint === "item" ? rest : { endpoint, ...rest };
   }
 
+  /** The arguments that bring the rest of a read's rows for a where, when that is a few pages more; undefined when nothing is to do. */
+  forWhere(name: string, env: Envelope, where: unknown, args: Record<string, unknown>): Record<string, unknown> | undefined {
+    const id = this.resolve(name)?.connector;
+    const more = id === undefined || args.all !== undefined ? undefined : restForWhere(env, where, args, this.core.registry.get(id)?.def.paginate);
+    return more === undefined ? undefined : { ...args, all: true, max_pages: more.max };
+  }
+
   /** A document answer (read_url's) cut to one part, redacted like a rendered answer: batch holds it among others. */
-  documentPart(env: Envelope, view: Pick<ViewOptions, "offset" | "max_chars">): Envelope {
+  documentPart(env: Envelope, view: Pick<ViewOptions, "offset" | "max_chars"> & { whole?: boolean }): Envelope {
     return documentPart(env, view, this.core.redactor);
   }
 
@@ -845,14 +922,15 @@ export class Toolset extends EventEmitter {
     return { name, description, inputSchema, annotations: { readOnlyHint: readOnly }, ...sizeMeta(extras) };
   }
 
-  private resolve(name: string): Target | undefined {
+  private resolve(called: string): Target | undefined {
+    const name = bareName(called);
     const spec = this.specs.get(name);
     if (spec) {
       const never = NEVER_AUDITED[name] ?? [];
       return {
         input: spec.input, extras: this.viewKeys.get(name) ?? [], readOnly: spec.readOnly, effect: spec.readOnly ? "read" : "admin",
         auditArgs: (spec.auditArgs ?? []).filter((a) => !never.includes(a)), description: spec.description,
-        ...(spec.pageByCallResult === true ? { pageByCallResult: true } : {}),
+        ...(spec.pageByCallResult === true ? { pageByCallResult: true } : {}), ...(spec.columns !== undefined ? { columns: spec.columns } : {}),
         invoke: (args, extras, t) => spec.handler(args, spec.view ? { ...t, view: pick(extras, VIEW_KEYS) as ViewOptions } : t),
       };
     }
@@ -942,7 +1020,7 @@ export class Toolset extends EventEmitter {
         const denied = t.session.info.denies?.({ connector: id, path: "/", effect });
         if (denied !== undefined) throw new SonbalError("token_scope", `${denied}; nothing was sent`);
         return runMcpTool(this.core, def, entry, args, {
-          session: t.session.info, resent: t.resent,
+          session: t.session.info, resent: t.resent, ...(t.sequenceId !== undefined ? { inSequence: true } : {}),
           ...(t.progress !== undefined ? { progress: t.progress } : {}), ...(t.call !== undefined ? { signal: t.call.signal } : {}),
         });
       },
@@ -956,8 +1034,12 @@ export class Toolset extends EventEmitter {
     const extras: Record<string, unknown> = {}, rest: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(all)) (target.extras.includes(k) ? extras : rest)[k] = v;
     const ex = validateInput(target.input, extras);
-    const own = checkArgs(target.schema!, rest);
-    const errors = [...(ex.ok ? [] : ex.errors), ...(own.ok ? [] : own.errors)];
+    let own = checkArgs(target.schema!, rest);
+    if (!own.ok) {
+      const typed = inSchemaTypes(target.schema!, rest), again = checkArgs(target.schema!, typed);
+      if (again.ok) { Object.assign(rest, typed); own = again; }
+    }
+    const errors = [...(ex.ok ? [] : ex.errors), ...(own.ok ? [] : [...own.errors, takes(target.schema!, rest)].filter(Boolean))];
     return errors.length ? { ok: false, errors } : { ok: true, value: { ...rest, ...(ex.ok ? ex.value : {}) } };
   }
 
@@ -971,7 +1053,8 @@ export class Toolset extends EventEmitter {
     return undefined;
   }
 
-  private async exec(name: string, given: unknown, outer: ToolCtx): Promise<{ env: Envelope; view: ViewOptions }> {
+  private async exec(called: string, given: unknown, outer: ToolCtx): Promise<{ env: Envelope; view: ViewOptions }> {
+    const name = bareName(called);
     // A caller without a settle list (run without one): this call's list is let go once it is audited.
     const t: ToolCtx = outer.settle === undefined ? { ...outer, settle: [] } : outer;
     try {
@@ -999,6 +1082,7 @@ export class Toolset extends EventEmitter {
       // A hub-local MCP tool and a PC's of the same name: `node` names the PC's.
       if (target?.schema !== undefined && !Object.hasOwn(target.input, "node") && isRecord(args) && typeof args.node === "string") target = this.remoteTarget(name) ?? target;
       if (target) args = dropAllFalse(target.connector === undefined ? properNames(this.core, name, args, target.input) : args, target.input);
+      if (target?.columns !== undefined) args = underColumns(args, target.input, target.columns);
       if (t.session.incompatible !== undefined) {
         env = fail(t.session.incompatible, "bad_request");
       } else if (!target && this.excludedReason(name) !== undefined) {
@@ -1057,7 +1141,13 @@ export class Toolset extends EventEmitter {
           }
         }
         args = underOwnNames(args, target.names, target.input);
-        if (target.connector !== undefined && target.readOnly && target.schema === undefined) args = underNearName(args, target.input);
+        let noCount: string | undefined, taken: string | undefined;
+        if (target.readOnly && target.schema === undefined) {
+          const asGiven = args;
+          args = inTheirCase(underNearName(args, target.input), target.input);
+          taken = takenAs(asGiven, args);
+          if (target.connector !== undefined) ({ args, dropped: noCount } = withoutRowCount(args, target.input));
+        }
         const v = target.schema !== undefined ? this.checkMcpArgs(target, args) : validateInput(target.input, args);
         if (!v.ok) {
           env = fail(`Invalid arguments for ${name}: ${v.errors.join("; ")}.`, "bad_request", {
@@ -1073,6 +1163,7 @@ export class Toolset extends EventEmitter {
           for (const [k, val] of Object.entries(v.value)) (target.extras.includes(k) ? extras : rest)[k] = val;
           view = { ...(pick(loose, VIEW_KEYS) as ViewOptions), ...(pick(extras, VIEW_KEYS) as ViewOptions) };
           const pages = pagesOf(extras);
+          if (typeof view.save === "string") view.save = withFormat(view.save, isText(name, rest));
           // A save that cannot work is refused before anything is sent: a write must never run and then look failed.
           const whereBad = whereProblem(view.where);
           const refused = pages.refused
@@ -1081,7 +1172,15 @@ export class Toolset extends EventEmitter {
           // all and max_pages belong to this call only: a tool it runs (use, batch items) gets its own.
           const { pages: _outer, ...own } = t;
           const runner = target;
-          const out: unknown = refused ?? await withPhases(rec, () => runner.invoke(rest, extras, pages.request ? { ...own, pages: pages.request } : own));
+          const whole = pages.request && runner.connector !== undefined ? pageSize(isRecord(args) ? args : {}, this.core.registry.get(runner.connector)?.def.paginate) : undefined;
+          if (whole !== undefined) pages.request!.size = whole;
+          let out: unknown = refused ?? await withPhases(rec, () => runner.invoke(rest, extras, pages.request ? { ...own, pages: pages.request } : own));
+          const more = refused === undefined && pages.request === undefined && runner.readOnly && runner.connector !== undefined
+            ? restForWhere(out, view.where, isRecord(args) ? args : {}, this.core.registry.get(runner.connector)?.def.paginate) : undefined;
+          if (more !== undefined) {
+            const whole = await withPhases(rec, () => runner.invoke(rest, extras, { ...own, pages: more }));
+            if (isRecord(whole) && whole.ok === true) { out = withPages(whole as Envelope, more); }   // a failure on the way keeps the first answer and its note
+          }
           if (out && typeof out === "object" && typeof (out as Envelope).ok === "boolean") {
             env = out as Envelope;
             const scoped = t.session.scope?.get();
@@ -1090,8 +1189,20 @@ export class Toolset extends EventEmitter {
             if (inner) view = { ...inner, ...view };        // options given to this tool itself win
             if ((out as { [AS_IT_IS]?: true })[AS_IT_IS]) view = {};
             if (pages.request && refused === undefined) env = withPages(env, pages.request);
+            if (taken !== undefined) env = { ...env, notes: [...(Array.isArray(env.notes) ? env.notes : []), `taken as: ${taken}`] };
+            if (noCount !== undefined && env.ok) env = { ...env, notes: [...(Array.isArray(env.notes) ? env.notes : []), `${name} takes no ${noCount}: this is every row it found (where, fields and max_chars make the answer shorter)`] };
             if (onePage !== undefined && env.ok && env.pages_note === undefined) env.pages_note = onePage;   // in place, as withPages does
             if (FILTERED_TOOLS.has(name)) { const read = env; env = await timed("filter", () => this.filtered(read, t, isRecord(args) && typeof args.url === "string" ? args.url : undefined), [], rec); }
+            // In the text the filter left: found before it, a count or an offset would tell of what was taken out.
+            if (name === "read_url" && env.ok && isRecord(args) && typeof args.table === "string" && (view.where || view.fields) && typeof env.data === "string" && t.session.info.via !== "hub") {
+              const { where, fields, ...others } = view, cut = narrowTables(env.data, where, fields, (rows, w) => filtered(rows, w) as typeof rows);
+              if (cut && "unknown" in cut) env = fail(`The table has no column "${cut.unknown}". Its columns: ${cut.columns.join(", ")}.`, "bad_request", { next_steps: ["Call again with one of these names in where or fields."] });
+              else if (cut) { env = { ...env, data: cut.text, notes: [...(Array.isArray(env.notes) ? env.notes : []), `${cut.kept} of the table's ${cut.of} rows fit where`] }; view = others; }
+            }
+            if (name === "read_url" && isRecord(args) && typeof args.search === "string" && t.session.info.via !== "hub") {
+              const page = String(args.url ?? "");
+              env = searched(env, args.search, view, (asked) => answeredAt(asked, page, ownTools(asked, (id) => this.core.registry.usable(id))));
+            }
           } else {
             env = fail(`Tool ${name} returned no result envelope.`, "plugin_error");
           }
@@ -1102,7 +1213,14 @@ export class Toolset extends EventEmitter {
       env = fail(`Tool ${name} failed: ${errorText(e)}`, "plugin_error");
     }
     // Calls through the pipeline carry its audit_id already; every other call is recorded here.
-    if (typeof env.audit_id !== "string") env = await this.record(name, target, audited, env, t, Date.now() - started, rec.snapshot());
+    if (typeof env.audit_id !== "string") env = await this.record(name, target, audited, env, t, Date.now() - started, rec.snapshot(), { stages: rec.stages(), tried: rec.tried() });
+    // What is remembered of how to work here, on the first answer of a conversation; a slip is noted. A PC asked by a hub
+    // leaves it to the hub, which every AI's calls pass. After the filter: the user's own lines are not filtered (2026-12-26).
+    const about = BROWSER_TOOL_NAMES.has(name) ? "browser" as const : target?.connector !== undefined && this.core.registry.get(target.connector)?.def.filter === "phone" ? "phone" as const : undefined;
+    if (about !== undefined && t.session.info.via !== "hub") {
+      const known = recalled(this.core.memory[about], about, t.session, name, isRecord(args) ? args : {}, env);
+      if (known !== undefined) env.remembered = known;
+    }
     // After record (it copies the envelope): the mark survives `use`, which returns this envelope as its own.
     const nonRead = target !== undefined && !target.readOnly && !FOLLOWS_MODE.has(name);
     if (target?.pageByCallResult === true || nonRead) Object.defineProperty(env, BY_CALL, { value: true, enumerable: false, configurable: true });
@@ -1124,7 +1242,7 @@ export class Toolset extends EventEmitter {
     });
   }
 
-  private async record(name: string, target: Target | undefined, args: Record<string, unknown>, env: Envelope, t: ToolCtx, elapsedMs: number, phases?: Phases): Promise<Envelope> {
+  private async record(name: string, target: Target | undefined, args: Record<string, unknown>, env: Envelope, t: ToolCtx, elapsedMs: number, phases?: Phases, render: { stages?: Record<string, number> | undefined; tried?: string[] | undefined } = {}): Promise<Envelope> {
     const { audit, log, redactor } = this.core;
     const id = audit.newId();
     const connector = target?.connector ?? (typeof args.connector === "string" ? args.connector : undefined);
@@ -1154,7 +1272,7 @@ export class Toolset extends EventEmitter {
         result: {
           ok: env.ok,
           elapsed_ms: elapsedMs,
-          ...(phases ? { phases } : {}),
+          ...(phases ? { phases } : {}), ...(render.stages ? { stages: render.stages } : {}), ...(render.tried ? { tried: render.tried } : {}),
           ...(typeof env.error === "string" ? { error: redactor.redact(env.error) } : {}),
           ...(cause !== undefined ? { cause } : {}),
         },

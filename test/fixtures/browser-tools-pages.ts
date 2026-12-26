@@ -73,6 +73,16 @@ function routes(o: { A: string; B: string; C: string; pages: ToolPages }): Recor
 <button id="off" disabled>Later</button><div id="src" style="width:60px;height:40px;background:#9cf">Drag me</div><div id="dst" style="width:120px;height:60px;margin-top:90px;border:1px solid">Drop here</div>
 <script>{ let on = 0; src.onmousedown = (e) => { on = 1; e.preventDefault(); }; addEventListener("mousemove", () => { if (on) on++; }); dst.onmouseup = () => { if (on > 4) dst.textContent = "Dropped"; on = 0; }; }</script>
 <script>addEventListener("click", (e) => { out.textContent += (e.target.id || e.target.tagName) + " "; }, true);</script>`),
+    "/way": () => html("Way", `<nav><a href="/way-visit">Visit us</a><ul style="display:none"><li><a href="/way-hours">Opening hours</a></li></ul><div style="position:fixed;left:-900px;top:0"><a href="/way-map">Aside map</a></div></nav>
+<form action="/way-found"><input name="q" placeholder="Search this site"></form><button id="dead">Nothing happens</button>
+<main><h1>Welcome</h1><p>The front page of a museum that has a story to tell, long enough to be read as a page.</p></main>`),
+    "/way-narrow": () => html("Narrow", `<a href="#s" id="glass" aria-label="Search" onclick="fm.style.display='block'">&#8981;</a><form id="fm" style="display:none" action="/way-found"><input name="q"></form>
+<main><h1>Narrow page</h1><p>A page whose search box is behind a button, as phones and narrow windows show it.</p></main>`),
+    "/way-visit": () => html("Visit", `<main><h1>Visit</h1><p>How to reach the museum, by bus and by train, and what to see there.</p><a href="/way-map" target="_blank">Map</a>
+<div id="late"></div></main><script>setTimeout(() => { late.innerHTML = '<a href="/way-hours">Hours and fees</a>'; }, 700);</script>`),
+    "/way-hours": () => html("Hours", `<main><h1>Opening hours</h1><p>Open from nine to five every day of the week, closed on Mondays.</p></main>`),
+    "/way-map": () => html("Map", `<main><h1>Map</h1><p>The map of the museum shows the three halls and the garden behind them.</p></main>`),
+    "/way-found": () => html("Found", `<main><h1>Results</h1><p id="r"></p></main><script>r.textContent = "You looked for " + new URLSearchParams(location.search).get("q") + ", and here is what was found.";</script>`),
     "/find": () => html("Find", `<p id="p1">To finish, press Submit below.</p><div style="display:none"><button id="h1">Save</button></div>
 <button id="b0">Save as draft</button> <button id="b1">Save</button> <button id="b2">Submit order</button> <button id="b3">Submit</button>
 <div style="height:0;overflow:hidden"><a id="h2" href="#x">Menu</a></div><a id="b5" href="#m">Menu</a>

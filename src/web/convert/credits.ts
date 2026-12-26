@@ -63,11 +63,9 @@ function spanOf(v: unknown): string | undefined {
   return all === 0 ? undefined : [Math.floor(all / 60) > 0 ? `${Math.floor(all / 60)} h` : "", all % 60 > 0 ? `${all % 60} min` : ""].filter((x) => x !== "").join(" ");
 }
 
-const RECIPE_LINES_MAX = 100;
-const RECIPE_LINE_MAX = 2_000;
 /** Text as a page's data gives it: often with the page's entities and tags still in it. */
 const plain = (s: string): string => squash(s.replace(/<[^>]*>/g, " ").replace(/&(amp|lt|gt|quot|nbsp|#0?39|#x27);/gi, (_m, k: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " })[k.toLowerCase()] ?? "'"));
-const linesOf = (v: unknown[]): string[] => v.filter((x): x is string => typeof x === "string").map(plain).filter((x) => x !== "" && x.length <= RECIPE_LINE_MAX).slice(0, RECIPE_LINES_MAX);
+const linesOf = (v: unknown[]): string[] => v.filter((x): x is string => typeof x === "string").map(plain).filter((x) => x !== "");
 /** A step is a text, a HowToStep, or a HowToSection holding steps. */
 const stepsIn = (v: unknown): unknown[] => [v].flat().flatMap((x) => (isRecord(x) ? (x.itemListElement !== undefined ? [x.itemListElement].flat().flatMap((y) => (isRecord(y) ? [y.text ?? y.name] : [y])) : [x.text ?? x.name]) : [x]));
 
@@ -149,7 +147,7 @@ const BLOCKS_MAX = 80;
 const PARAGRAPH_MIN = 80;
 /** The same for text that stands in no <p>. */
 const BARE_PARAGRAPH_MIN = 200;
-const PARAGRAPHS_MAX_CHARS = 2_000;
+const PARAGRAPHS_MAX_CHARS = 20_000;
 /** What stands around a headline and is no part of what it says. */
 const NOT_SAID = "nav,footer,aside,button,form,select,textarea,script,style,noscript,template,svg,[role=navigation],[role=toolbar],[aria-hidden=true],[hidden],label,summary,[class*=dropdown],[class*=portlet]";
 /** A headline here with these beside it is the site's name over every page, not the page's own headline. */

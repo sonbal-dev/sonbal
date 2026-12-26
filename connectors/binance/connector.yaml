@@ -4,7 +4,7 @@ kind: http
 title: Binance
 category: crypto
 docs: https://developers.binance.com/docs
-notes: "The host is picked from the path prefix (/api and /sapi: spot, /fapi and /futures/data: USDS-M futures, /dapi: COIN-M futures, /papi: Portfolio Margin). Account (USER_DATA) paths are signed automatically in the core; public market data needs no keys. Orders, cancels, transfers and withdrawals are trades: binance_order and binance_cancel wait for the user's approval and are sent once, with newClientOrderId ap<approval id> unless one is given; binance_order_status looks an order up. account=testnet sends the same paths to the Binance testnet (spot testnet.binance.vision, USD-M demo-fapi, COIN-M demo-dapi) with the testnet profile's own keys, as plain writes with no approval; profiles named testnet_<x> or testnet-<x> (another testnet account) do the same with their own keys. Portfolio Margin (/papi/) has no testnet. A test order (POST /api/v3/order/test, /fapi/v1/order/test) only validates and is a read."
+notes: "The host is picked from the path prefix (/api and /sapi: spot, /fapi and /futures/data: USDS-M futures, /dapi: COIN-M futures, /papi: Portfolio Margin). Account (USER_DATA) paths are signed automatically in the core; public market data needs no keys. Orders, cancels, transfers and withdrawals are trades: binance_order and binance_cancel wait for the user's approval and are sent once, with newClientOrderId ap<approval id> unless one is given; binance_order_status looks an order up. account=testnet sends the same paths to the Binance testnet (spot testnet.binance.vision, USD-M demo-fapi, COIN-M demo-dapi) with the testnet profile's own keys, as plain writes with no approval; profiles named testnet_<x> or testnet-<x> (another testnet account) do the same with their own keys. Portfolio Margin (/papi/) has no testnet. Open orders and waiting conditional orders (stop-loss, take-profit, trailing stop) are two lists: .../openOrders does not show the second, which is .../openAlgoOrders on /fapi/v1, /dapi/v1 and .../algo/openAlgoOrders on /papi/v1/um. For /papi/v1/cm Binance is moving them from .../conditional/openOrders: binance_pm_account section cm_conditional_orders reads the one that works. A test order (POST /api/v3/order/test, /fapi/v1/order/test) only validates and is a read."
 
 hosts:
   api: https://api.binance.com
@@ -65,6 +65,16 @@ effects:
   - { match: { method: "POST|PUT|DELETE", path: "/papi/v1/marginLoan" }, effect: trade }
   - { match: { method: "POST|PUT|DELETE", path: "/papi/v1/asset-collection" }, effect: trade }
   - { match: { method: "POST|PUT|DELETE", path: "/papi/v1/bnb-transfer" }, effect: trade }
+
+# Portfolio Margin conditional orders became algo orders (developers.binance.com change log, 2026-04-14).
+# The COIN-M ones were announced for 2026-12-16, but on 2026-12-25 the new addresses still answered -4084 "Upcoming soon".
+moved:
+  - { from: /papi/v1/um/conditional/openOrders, to: "GET /papi/v1/um/algo/openAlgoOrders (algoType, symbol and algoId are optional)", since: "2026-04-28" }
+  - { from: /papi/v1/um/conditional/openOrder, to: "GET /papi/v1/um/algo/algoOrder (algoId or clientAlgoId)", since: "2026-04-28" }
+  - { from: /papi/v1/um/conditional/allOrders, to: "GET /papi/v1/um/algo/allAlgoOrders (symbol is required)", since: "2026-04-28" }
+  - { from: /papi/v1/um/conditional/orderHistory, to: "GET /papi/v1/um/algo/algoOrder (algoId or clientAlgoId)", since: "2026-04-28" }
+  - { from: /papi/v1/um/conditional/order, to: "/papi/v1/um/algo/order (POST: algoType CONDITIONAL, type, triggerPrice; DELETE: algoId or clientAlgoId)", since: "2026-04-28" }
+  - { from: /papi/v1/um/conditional/allOpenOrders, to: "DELETE /papi/v1/um/algo/allOpenOrders (symbol)", since: "2026-04-28" }
 
 cache: { ttl: 3 }
 limits:

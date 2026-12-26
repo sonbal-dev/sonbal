@@ -5,11 +5,23 @@ import type { ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import { wonInWords } from "../../src/core/amounts.js";
+import { tool } from "../../src/connectors/helpers.js";
+import { byCompany } from "./companies.js";
+import { HOLDER_CHANGES, HOLDER_CHANGES_SAYS, holderChanges } from "./holders.js";
+import { QUARTERS, QUARTERS_SAYS, quarters } from "./quarters.js";
+
+/** What a caller also writes for a report. */
+const REPORT_WORDS: Record<string, string> = {
+  ...Object.fromEntries(["annual", "yearly", "year", "FY", "Q4", "4Q", "사업보고서", "연간", "4분기"].map((w) => [w, "11011"])),
+  ...Object.fromEntries(["Q1", "1Q", "1분기", "1분기보고서"].map((w) => [w, "11013"])),
+  ...Object.fromEntries(["half", "half year", "H1", "1H", "Q2", "2Q", "반기", "반기보고서", "2분기"].map((w) => [w, "11012"])),
+  ...Object.fromEntries(["Q3", "3Q", "3분기", "3분기보고서"].map((w) => [w, "11014"])),
+};
 
 const INPUT: Record<string, InputField> = {
-  corp_code: { type: "string", pattern: "^\\d{8}$", required: true, description: "DART 8-digit company code, not the stock code. To find it from the 6-digit stock code, one call: opendart_filings({type: \"A\", start: \"20261101\", end: \"20261130\", all: true, max_pages: 40, where: {stock_code: \"323410\"}, fields: [\"corp_code\", \"corp_name\"]}) (November has the Q3 report of every listed company; where: {corp_name: \"카카오뱅크\"} for the exact name)." },
+  corp_code: { type: "string", required: true, description: "The company: its 6-digit stock code (005930), its registered name (삼성전자, 현대자동차) or DART's 8-digit code." },
   year: { type: "string", required: true, description: "bsns_year, e.g. 2025 (2015 or later)" },
-  report: { type: "string", default: "11011", enum: ["11013", "11012", "11014", "11011"], description: "reprt_code: 11013 Q1 (out by mid May), 11012 half year (mid August), 11014 Q3 (mid November), 11011 annual (end of March of the next year)" },
+  report: { type: "string", default: "11011", enum: ["11013", "11012", "11014", "11011"], words: REPORT_WORDS, description: "reprt_code: 11013 Q1 (out by mid May), 11012 half year (mid August), 11014 Q3 (mid November), 11011 annual (end of March of the next year)" },
   item: { type: "string", description: "Only this row, by its Korean name: 매출액, 영업이익, 당기순이익, 자산총계, 부채총계, 자본총계. Leave it out for all rows." },
 };
 
@@ -44,9 +56,12 @@ export function pick(rows: Row[], item: string): { rows: Row[]; missed: boolean 
 }
 
 export const opendart: ConnectorModule = {
+  rewrite: byCompany,
   tools: {
+    quarters: tool(QUARTERS, QUARTERS_SAYS, quarters),
+    holder_changes: tool(HOLDER_CHANGES, HOLDER_CHANGES_SAYS, holderChanges),
     key_accounts: {
-      description: "Sales, operating profit, net income, assets, debt (매출액, 영업이익, 당기순이익, 자산총계...) of one company's quarterly, half-year or annual report. Rows: fs_div CFS consolidated (연결, the usual figure) or OFS separate (별도), sj_nm, account_nm, and the amounts in words under names that say what they cover: three_months (that quarter alone), year_so_far (since January), whole_year, at_period_end (balance sheet), each with the year before. Use these names; thstrm_amount and thstrm_dt are DART's own and mislead in Q2 and Q3 reports.",
+      description: "Several quarters in a row (분기별 실적 추이): opendart_quarters, one call. Here: sales, operating profit, net income, assets, debt (매출액, 영업이익, 당기순이익, 자산총계...) of one company's quarterly, half-year or annual report. Rows: fs_div CFS consolidated (연결, the usual figure) or OFS separate (별도), sj_nm, account_nm, and the amounts in words under names that say what they cover: three_months (that quarter alone), year_so_far (since January), whole_year, at_period_end (balance sheet), each with the year before. Use these names; thstrm_amount and thstrm_dt are DART's own and mislead in Q2 and Q3 reports.",
       input: INPUT,
       account_as: "item",
       async handler(args, ctx) {

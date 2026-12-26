@@ -26,6 +26,8 @@ $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershe
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
 `;
 
+const RECENT_DAYS = 7;
+
 export class Notices {
   constructor(private readonly p: Paths, private readonly clock: Clock, private readonly notifier: Notifier) {}
 
@@ -37,6 +39,12 @@ export class Notices {
       void this.notifier(BRAND.product, notice.message).catch(() => {});
     } catch { /* a notifier that throws synchronously must not fail add */ }
     return notice;
+  }
+
+  /** Those of the last RECENT_DAYS days, newest first, without their ids: what an AI asking for the status is told. */
+  recent(limit: number): Array<Omit<Notice, "id">> {
+    const from = this.clock.now() - RECENT_DAYS * 86_400_000;
+    return this.list(limit).filter((n) => Date.parse(n.ts) >= from).map(({ id: _id, ...n }) => n);
   }
 
   /** Newest first. Unreadable lines are skipped. */

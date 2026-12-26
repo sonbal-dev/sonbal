@@ -5,11 +5,12 @@ import type { Core } from "../core/index.js";
 type Args = Record<string, unknown>;
 const plain = (v: unknown): v is Args => typeof v === "object" && v !== null && !Array.isArray(v);
 
-const CALL = { tool: ["name", "tool_name", "toolName"], args: ["arguments", "input", "params", "parameters"] };
+const CALL = { tool: ["name", "tool_name", "toolName", "id"], args: ["arguments", "input", "params", "parameters"] };
 const CONNECTOR = { connector: ["id", "name", "service", "connector_id"] };
 const SAME: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
-  use: CALL,
+  use: CALL, browser_run: { code: ["script", "js", "javascript"] },
   batch: { calls: ["requests", "items", "tools"] },
+  align: { series: ["calls", "items"] },
   get: { connector: CONNECTOR.connector, path: ["url", "endpoint"], params: ["query", "args", "parameters"] },
   describe: { connector: [...CONNECTOR.connector, "query"] }, status: CONNECTOR, secret_request: CONNECTOR,
   call_result: { call_id: ["id"] }, approval_result: { id: ["approval_id"] }, audit_query: { id: ["audit_id"] },
@@ -44,18 +45,35 @@ function ownPath(core: Pick<Core, "registry">, a: Args): Args {
   return owners.length === 1 ? { ...a, connector: owners[0]!.def.id, path } : a;
 }
 
+/** describe("kis kis_screen") and describe("kis_screen"): a connector's tool, asked for as if it were the connector. */
+function ofItsTool(core: Pick<Core, "registry">, a: Args): Args {
+  if (typeof a.connector !== "string" || a.tool !== undefined || core.registry.get(a.connector)) return a;
+  const asked = a.connector.trim(), two = /^(\S+)\s+(\S+)$/.exec(asked);
+  if (two && core.registry.get(two[1]!)) return { ...a, connector: two[1]!, tool: two[2]! };
+  const id = core.registry.list().map((c) => c.def.id).filter((x) => asked.startsWith(`${x}_`)).sort((x, y) => y.length - x.length)[0];
+  return id === undefined || two ? a : { ...a, connector: id, tool: asked };
+}
+
+/** The inner tool's arguments sent as JSON text, as small models do; text that is no object stays, and is refused by its type. */
+function fromText(text: string): unknown {
+  try { const v: unknown = JSON.parse(text); return plain(v) ? v : text; } catch { return text; }
+}
+
 export function properNames(core: Pick<Core, "registry">, tool: string, args: unknown, input: Readonly<Record<string, unknown>>): unknown {
   if (!plain(args)) return args;
   const same = Object.hasOwn(SAME, tool) ? SAME[tool] : undefined;
   let out = same ? rename(args, same, (k) => Object.hasOwn(input, k)) : args;
-  if (tool === "batch" && Array.isArray(out.calls)) {
-    out = { ...out, calls: out.calls.map((c) => {
+  const inner = tool === "batch" ? "calls" : tool === "align" ? "series" : undefined;
+  if (inner !== undefined && Array.isArray(out[inner])) {
+    out = { ...out, [inner]: (out[inner] as unknown[]).map((c) => {
       if (!plain(c)) return c;
       const one = rename(c, CALL, () => false);
       return typeof one.tool === "string" && plain(one.args) ? { ...one, args: properNames(core, one.tool, one.args, {}) } : one;
     }) };
   }
+  if (tool === "use" && typeof out.args === "string") out = { ...out, args: fromText(out.args) };
   if (tool === "use" && typeof out.tool === "string" && plain(out.args)) out = { ...out, args: properNames(core, out.tool, out.args, {}) };
+  if (tool === "describe") return ofItsTool(core, out);
   return tool === "get" || tool === "send" ? ownPath(core, out) : out;
 }
 
@@ -83,3 +101,6 @@ function distance(a: string, b: string): number {
   }
   return row[b.length]!;
 }
+
+/** A tool's own name, where a client's full one was written: mcp__<server>__<tool> is how some show the tools of a server. */
+export const bareName = (name: string): string => name.replace(/^mcp__.+?__(?=[a-z])/i, "");

@@ -23,13 +23,13 @@ const LAN = "nas.example.test:7662";
 const PASSWORD = "correct horse battery";
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const DOC_URL = "https://app.example.com/oauth/client.json";
-const SENTENCE = "This client can use every Sonbal tool, including keys, writes and trade requests. A trade request is asked in this app's chat "
+const SENTENCE = "Unless you choose less below, this client can use every Sonbal tool, including keys, writes and trade requests. A trade request is asked in this app's chat "
   + "when the app can ask there, otherwise on the admin page; whoever answers that question approves the trade.";
 /** The line that warns against consent phishing (final review I1). */
 const OWN_ONLY = "Approve only a connection you started yourself just now.";
-const LOCAL_ONLY_SENTENCE = "This client can use every Sonbal tool, including keys, writes and trade requests. A trade request is answered on the admin page only, "
+const LOCAL_ONLY_SENTENCE = "Unless you choose less below, this client can use every Sonbal tool, including keys, writes and trade requests. A trade request is answered on the admin page only, "
   + "never in this app's chat; whoever answers it there approves the trade.";
-const NEUTRAL_SENTENCE = "This client can use every Sonbal tool, including keys, writes and trade requests. A trade request is always answered on the admin page, "
+const NEUTRAL_SENTENCE = "Unless you choose less below, this client can use every Sonbal tool, including keys, writes and trade requests. A trade request is always answered on the admin page, "
   + "and also in this app's chat when the owner's trade setting allows that; whoever answers it approves the trade.";
 const LOOPBACK_SENTENCE = "Only programs on the computer that started this can receive the answer.";
 
@@ -463,6 +463,56 @@ describe("OAuth code flow", () => {
     const id2 = /data-request="([^"]+)"/.exec(page2.body)![1]!;
     clock.advance(10 * 60_000 + 1);
     expect((await decide({ cookie, origin: PUBLIC }, { request: id2, decision: "approve" })).status).toBe(400);
+  });
+});
+
+describe("what an app that signs in may use (design 2026-12-26-app-limits)", () => {
+  const start = async (h: Hub, cookie: string, client_id: string, challenge: string) => {
+    const page = await h.req("GET", authorizePath({ response_type: "code", client_id, redirect_uri: CALLBACK, code_challenge: challenge, code_challenge_method: "S256", state: "s", scope: "sonbal" }), { headers: { cookie } });
+    return { body: page.body, id: /data-request="([^"]+)"/.exec(page.body)![1]! };
+  };
+  const decide = (h: Hub, cookie: string, json: unknown) => h.req("POST", "/oauth/authorize/decision", { headers: { cookie, origin: PUBLIC }, json });
+  const redeem = async (h: Hub, client_id: string, verifier: string, d: Res) => {
+    const code = new URL(JSON.parse(d.body).next).searchParams.get("code")!;
+    const t = await tokenReq(h, { grant_type: "authorization_code", client_id, code, redirect_uri: CALLBACK, code_verifier: verifier });
+    expect(t.status, t.body).toBe(200);
+    return JSON.parse(t.body) as { refresh_token: string };
+  };
+  const LIMITS = { allow: [], deny: ["trades"], per_minute: 90 };
+
+  it("chosen on the approval page, it holds through a refresh, and a bad rule keeps the request open", async () => {
+    const h = await hub(), cookie = await h.cookie(), client_id = await register(h), { verifier, challenge } = pkce();
+    const { body, id } = await start(h, cookie, client_id, challenge);
+    expect(body).toMatch(/name="mode" value="all" checked/);
+    expect(body).not.toContain("you chose for this app before");
+    const bad = await decide(h, cookie, { request: id, decision: "approve", deny: "connector nosuch" });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toContain("nosuch");
+    const ok = await decide(h, cookie, { request: id, decision: "approve", deny: "trades", per_minute: 90 });
+    expect(ok.status, ok.body).toBe(200);
+    const t = await redeem(h, client_id, verifier, ok);
+    expect(h.store.grants()[0]!.limits).toEqual(LIMITS);
+    expect((await tokenReq(h, { grant_type: "refresh_token", client_id, refresh_token: t.refresh_token })).status).toBe(200);
+    expect(h.store.grants()[0]!.limits).toEqual(LIMITS);
+    expect((await core.audit.query({ effect: "admin" })).some((r) => r.tool === "oauth_grant" && String(r.note).includes("1 deny rule, 90 calls a minute"))).toBe(true);
+  });
+
+  it("an app that signs in again starts with what was chosen, under a new client_id and after a disconnect; everything chosen forgets it", async () => {
+    const h = await hub(), cookie = await h.cookie(), first = await register(h), p1 = pkce();
+    await redeem(h, first, p1.verifier, await decide(h, cookie, { request: (await start(h, cookie, first, p1.challenge)).id, decision: "approve", deny: "trades", per_minute: 90 }));
+    h.store.revokeAll();
+    const second = await register(h), p2 = pkce(), page = await start(h, cookie, second, p2.challenge);
+    expect(page.body).toMatch(/name="mode" value="deny" checked/);
+    expect(page.body).toContain("you chose for this app before");
+    // An answer that says nothing of limits does not widen it.
+    await redeem(h, second, p2.verifier, await decide(h, cookie, { request: page.id, decision: "approve" }));
+    expect(h.store.grants().at(-1)!.limits).toEqual(LIMITS);
+    const other = await register(h, { client_name: "Another app", redirect_uris: [CALLBACK] });
+    expect((await start(h, cookie, other, pkce().challenge)).body).toMatch(/value="all" checked/);
+    const p3 = pkce();
+    await redeem(h, second, p3.verifier, await decide(h, cookie, { request: (await start(h, cookie, second, p3.challenge)).id, decision: "approve", deny: "", per_minute: null }));
+    expect(h.store.grants().at(-1)!.limits).toBeUndefined();
+    expect((await start(h, cookie, second, pkce().challenge)).body).toMatch(/value="all" checked/);
   });
 });
 

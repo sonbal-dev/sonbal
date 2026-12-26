@@ -80,6 +80,7 @@ const CODE_WHY: Record<string, string> = {
  * The matching rules as PowerShell functions (names only, no UI), so a test can run them on fixture name lists.
  * - Get-ExactAccountNames: an entry is the account only when its whole name is "Password for <account>" or
  *   "<account>" + the Korean "'s password" (ordinal, ignoring case); no substring fallback, even for a single entry.
+ * - Get-LoginNames: the entries that are saved logins at all (not "Manage passwords", a passkey or an address).
  * - Test-BubbleNames: a widget is the save-password bubble only when it also has a Never button (the save-card and
  *   save-address bubbles have a Save button too, and no Never).
  * ASCII only: the Korean text is written by character code.
@@ -97,6 +98,15 @@ function Get-ExactAccountNames([string[]]$names, [string]$account) {
   }
   ,@($out)
 }
+function Get-LoginNames([string[]]$names) {
+  $en = 'Password for '
+  $ko = -join [char[]](0xc758, 0x20, 0xbe44, 0xbc00, 0xbc88, 0xd638)
+  $out = New-Object System.Collections.ArrayList
+  foreach ($n in $names) {
+    if (($n.Length -gt $en.Length -and $n.StartsWith($en, [StringComparison]::OrdinalIgnoreCase)) -or ($n.Length -gt $ko.Length -and $n.EndsWith($ko, [StringComparison]::Ordinal))) { [void]$out.Add($n) }
+  }
+  ,@($out)
+}
 function Test-BubbleNames([string[]]$buttonNames) {
   foreach ($n in $buttonNames) { if (Test-NameIn $n $script:NeverNames) { return $true } }
   return $false
@@ -108,7 +118,7 @@ function Test-BubbleNames([string[]]$buttonNames) {
  * Output: the window in front first (`{"fg": <handle>}`), then one JSON line `{code, restore, image?}`. `code`: invoked,
  * not_chrome, no_window, many_windows, ambiguous, ambiguous_button, no_match (with `shown`, the entries seen), no_widget, no_bubble, no_button, time, user_busy, invoke_failed, error.
  * `restore`: none (nothing was acted on), done or failed (the window in front before was given back, or not).
- * Actions: "account" (Invoke the one ListItem whose whole name is the account's entry name, "Password for <account>" or its Korean form, ordinal and case-insensitive; no substring match), "save"
+ * Actions: "account" (Invoke the one ListItem whose whole name is the account's entry name, "Password for <account>" or its Korean form, ordinal and case-insensitive; no substring match), "first" (the topmost saved login), "save"
  * and "dismiss" (Invoke the bubble's Save or Close button, found by name). Exactly one match is pressed, never the first of two.
  * ASCII only: the Korean names are written by character code.
  */
@@ -270,7 +280,7 @@ function Invoke-Control($e) {
 }
 
 function Run-Action {
-  if ($action -cne 'account' -and $action -cne 'save' -and $action -cne 'dismiss') { $script:code = 'error'; return }
+  if ($action -cne 'account' -and $action -cne 'first' -and $action -cne 'save' -and $action -cne 'dismiss') { $script:code = 'error'; return }
   $ppid = [long]$pidIn
   if (-not (Test-Browser $ppid)) { $script:code = 'not_chrome'; return }
   $w = Get-Target
@@ -294,9 +304,18 @@ function Run-Action {
     $bubbles = 0
     foreach ($wd in $widgets) {
       $seenWidget = $true
-      if ($action -ceq 'account') {
+      if ($action -ceq 'account' -or $action -ceq 'first') {
         $items = Get-Named $wd $CT::ListItem
         $shown += $items.Count
+        if ($action -ceq 'first') {
+          # Chrome lists the login used last first, the one it fills by itself: the topmost entry.
+          $top = [double]::MaxValue
+          foreach ($n in (Get-LoginNames ([string[]]@($items.Keys)))) {
+            $y = [double]$items[$n].Current.BoundingRectangle.Top
+            if ($y -lt $top) { $top = $y; $found.Clear(); $found[$n] = $items[$n] }
+          }
+          continue
+        }
         foreach ($n in (Get-ExactAccountNames ([string[]]@($items.Keys)) $account)) { $found[$n] = $items[$n] }
       } else {
         $btns = Get-Named $wd $CT::Button
@@ -311,7 +330,7 @@ function Run-Action {
     if ($found.Count -gt 1) { if ($action -ceq 'account') { $script:code = 'ambiguous' } else { $script:code = 'ambiguous_button' }; return }
     if ($found.Count -eq 1) { foreach ($k in $found.Keys) { $hit = $found[$k] }; break }
     if (-not (Test-ActTime)) {
-      if ($action -ceq 'account') {
+      if ($action -ceq 'account' -or $action -ceq 'first') {
         if ($seenWidget) { $script:shown = $shown; $script:code = 'no_match' } else { $script:code = 'no_widget' }
       } elseif ($bubbles -gt 0) { $script:code = 'no_button' } else { $script:code = 'no_bubble' }
       return
@@ -337,7 +356,7 @@ Send-Result $code
 
 interface Deps { run?: PowerShellRunner; platform?: NodeJS.Platform; now?: () => number; env?: NodeJS.ProcessEnv }
 
-async function runChromeUi(action: "account" | "save" | "dismiss", t: ChromeUiTarget, account: string | undefined, o: { timeoutMs: number }, deps: Deps): Promise<ChromeUiResult> {
+async function runChromeUi(action: "account" | "first" | "save" | "dismiss", t: ChromeUiTarget, account: string | undefined, o: { timeoutMs: number }, deps: Deps): Promise<ChromeUiResult> {
   if ((deps.platform ?? process.platform) !== "win32") return { ok: false, why: UIA_CHROME_WHY.platform };
   const title = typeof t?.windowTitle === "string" ? t.windowTitle : "";
   if (!Number.isSafeInteger(t?.pid) || t.pid <= 0 || title.trim() === "" || title.length > TITLE_MAX || CONTROL.test(title)
@@ -413,6 +432,11 @@ export async function restoreForeground(handle: number, deps: Deps = {}): Promis
 /** Invokes the one entry of Chrome's saved-account list whose whole name is `account`'s entry name (exact, not a substring): that account's login is filled. Never rejects. */
 export function pickAccount(t: ChromeUiTarget, account: string, o: { timeoutMs: number }, deps: Deps = {}): Promise<ChromeUiResult> {
   return runChromeUi("account", t, account, o, deps);
+}
+
+/** Invokes the topmost saved login of Chrome's list (the one used last): for a page Chrome did not fill by itself. Never rejects. */
+export function pickFirstLogin(t: ChromeUiTarget, o: { timeoutMs: number }, deps: Deps = {}): Promise<ChromeUiResult> {
+  return runChromeUi("first", t, undefined, o, deps);
 }
 
 /** Answers Chrome's save-password bubble: "save" presses Save, "dismiss" presses Close (never Never, which stores a rule). Never rejects. */

@@ -614,6 +614,22 @@ describe("Reader: a page its scripts fill in after the load", () => {
     expect(answerOf("r1")).toMatchObject({ ok: true, result: { html: long } });
   });
 
+  it("a page with a little text whose own request for the rest has no answer yet is waited for; only its tab is listened to", async () => {
+    const full = HTML.replace("</body>", `<ul>${"<li>One line of the list that came late.</li>".repeat(20)}</ul></body>`), request = b.chrome.webRequest;
+    b.web.set(PAGE, { html: HTML, title: "A" });
+    read("r1");
+    await runUntil(() => request.onBeforeRequest.listeners.length > 0 && workTabs().length > 0);
+    const tabId = workTabs()[0]!.id;
+    request.onBeforeRequest.emit({ requestId: "7", url: `${new URL(PAGE).origin}/api/list`, frameId: 0, tabId, type: "xmlhttprequest" });
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(answered("r1")()).toBe(false);
+    b.web.set(PAGE, { html: full, title: "A" });
+    request.onCompleted.emit({ requestId: "7", url: "", frameId: 0, tabId });
+    await runUntil(answered("r1"));
+    expect(answerOf("r1")).toMatchObject({ ok: true, result: { html: full } });
+    expect([request.onBeforeRequest, request.onCompleted, request.onErrorOccurred].map((e) => e.listeners.length)).toEqual([0, 0, 0]);
+  });
+
   it("a large frame that is still empty is waited for, and read once it has its text", async () => {
     const F = "https://tool.example.net/view";
     const text = `<body>The tool's own text, which came after the page around it was done.</body>`;

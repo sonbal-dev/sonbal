@@ -35,7 +35,7 @@ describe("armRoot (G3)", () => {
     expect(heartbeat).not.toHaveBeenCalled();
   });
 
-  it("a dialog that stands open (Page.enable silent, the browser answers its heartbeat): blocked at the confirm bound", async () => {
+  it("a page silent while the browser answers, no dialog seen: only unanswered, at the give-up bound (a busy computer looks the same)", async () => {
     const s = session();
     const heartbeat = vi.fn(async () => ({}));
     let done: string | undefined;
@@ -45,7 +45,9 @@ describe("armRoot (G3)", () => {
     expect(heartbeat).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(heartbeat).toHaveBeenCalledTimes(1);
-    expect(done).toBe("blocked");
+    expect(done).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(ARM_GIVE_UP_MS - ARM_CONFIRM_MS);
+    expect(done).toBe("unanswered");
     expect(s.sent).toEqual(["Page.enable"]);
   });
 
@@ -57,11 +59,32 @@ describe("armRoot (G3)", () => {
     expect(done).toBe("blocked");
   });
 
-  it("a heartbeat that fails still shows the browser answered: blocked", async () => {
+  it("a page five seconds late while the browser answers at once: armed, never called a dialog", async () => {
     const s = session();
     let done: string | undefined;
-    void armRoot(s.send, { heartbeat: async () => { throw new Error("no"); } }).then((r) => { done = r; });
-    await vi.advanceTimersByTimeAsync(ARM_CONFIRM_MS);
+    void armRoot(s.send, { heartbeat: async () => ({}), dialogSeen: () => false }).then((r) => { done = r; });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(done).toBeUndefined();
+    s.answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe("armed");
+  });
+
+  it("a dialog the page hook reports only while the page is waited for: blocked", async () => {
+    const s = session();
+    let done: string | undefined, seen = false;
+    void armRoot(s.send, { heartbeat: async () => ({}), dialogSeen: () => seen }).then((r) => { done = r; });
+    await vi.advanceTimersByTimeAsync(ARM_CONFIRM_MS + 500);
+    seen = true;
+    await vi.advanceTimersByTimeAsync(ARM_GIVE_UP_MS);
+    expect(done).toBe("blocked");
+  });
+
+  it("a heartbeat that fails still shows the browser answered: blocked when a dialog was seen", async () => {
+    const s = session();
+    let done: string | undefined;
+    void armRoot(s.send, { heartbeat: async () => { throw new Error("no"); }, dialogSeen: () => true }).then((r) => { done = r; });
+    await vi.advanceTimersByTimeAsync(ARM_STALL_MS);
     expect(done).toBe("blocked");
   });
 

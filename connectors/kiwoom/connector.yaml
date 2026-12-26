@@ -1,7 +1,7 @@
 sonbal: 1
 id: kiwoom
 kind: http
-title: Kiwoom Securities REST API
+title: "Kiwoom Securities REST API (키움증권)"
 category: equity_kr
 docs: https://openapi.kiwoom.com
 notes: "Every call is a POST to a path such as /api/dostk/stkinfo with headers.api-id naming the function (e.g. ka10001, stock basic info); pass the body fields as params (get) or body (send). The api-id decides the effect: the order ids (stock kt10000-kt10003, credit kt10006-kt10009, gold kt50000-kt50003, US ust20000-ust20003) and the currency exchange request ust31302 are trades that wait for the user's approval and are sent once; any other id on an order or exchange path is treated as a trade too, except ust31490 (orderable quantity), ust31300 and ust31301 (exchange estimate and rates); every other call is a read. On the mock (paper) host (account=paper or paper_<x>, its own app key) orders are writes without approval. The app key belongs to one account. Paging: when upstream cont-yn is Y, call again with headers cont-yn=Y and next-key=<upstream next-key>. return_code other than 0 is an error with return_msg; 1700-1702 are rate_limited; 8001, 8002, 8030 are not_configured. Tokens are issued and reused by the connector; /oauth2/* and the WebSocket path are refused. Tools: kiwoom_quote, kiwoom_balance, kiwoom_order_status are reads; kiwoom_order and kiwoom_cancel are trades (writes on paper)."

@@ -8,6 +8,8 @@ import { wildcard } from "../core/effects.js";
 import type { Core } from "../core/index.js";
 import { type Effect, SonbalError } from "../core/types.js";
 import type { CatalogEntry, CatalogTool } from "./catalog.js";
+import { pressNextTools, THEN, THEN_NOTE, THEN_SCHEMA } from "./press-next.js";
+import { carriesScreen, SCREEN_AFTER_NOTE } from "./screen-after.js";
 
 export const MCP_NAME_MAX = 64;
 
@@ -48,9 +50,10 @@ export function mcpModule(def: ConnectorDef, core: () => Core | undefined): Conn
         if (toolMatches(def.exclude, t.name)) continue;
         const short = mcpToolName(def.id, t.name).slice(def.id.length + 1);
         if (Object.hasOwn(out, short)) continue;   // a server with both "x" and "<id>_x": the first keeps the name
-        const info: McpToolInfo = { connector: def.id, tool: t.name, schema: t.inputSchema, listed: toolMatches(def.list, t.name) };
+        const goesOn = pressNextTools(def, entry?.tools ?? [], t.name) !== undefined && !Object.hasOwn((t.inputSchema as { properties?: object }).properties ?? {}, THEN);
+        const info: McpToolInfo = { connector: def.id, tool: t.name, schema: goesOn ? withThen(t.inputSchema) : t.inputSchema, listed: toolMatches(def.list, t.name) };
         out[short] = {
-          description: t.description, effect: mcpEffect(def, t), mcp: info,
+          description: carriesScreen(def, t.name) ? `${t.description.trimEnd()}\n${goesOn ? `${THEN_NOTE} ` : ""}${SCREEN_AFTER_NOTE}` : t.description, effect: mcpEffect(def, t), mcp: info,
           // The toolset runs it (runMcpTool with the call's session, progress and signal); code reaches it with ctx.use.
           handler: async () => { throw new SonbalError("plugin_error", `${def.id}_${short} runs through the toolset: call use("${def.id}_${short}", args)`); },
         };
@@ -61,6 +64,8 @@ export function mcpModule(def: ConnectorDef, core: () => Core | undefined): Conn
     },
   };
 }
+
+const withThen = (schema: object): object => ({ ...schema, properties: { ...(schema as { properties?: object }).properties, [THEN]: THEN_SCHEMA } });
 
 /** Whether a tool name matches a list or exclude entry (* matches any characters, as in effects). */
 export function toolMatches(patterns: readonly string[] | undefined, tool: string): boolean {

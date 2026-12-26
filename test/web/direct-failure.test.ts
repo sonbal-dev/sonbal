@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SonbalError, type FailureExtra } from "../../src/core/types.js";
-import { BOTH_FAILED, botRefusal, errorText, routeOfError, routeOfStatus, stepCode } from "../../src/web/direct-failure.js";
+import { BOTH_FAILED, htmlPageSummary, botRefusal, errorText, routeOfError, routeOfStatus, stepCode } from "../../src/web/direct-failure.js";
 import type { RawResponse } from "../../src/web/fetch.js";
 
 const net = (kind: NonNullable<FailureExtra["net"]>["kind"], code: string, extra: FailureExtra = {}): SonbalError =>
@@ -29,6 +29,8 @@ describe("routeOfError", () => {
     ["refused on loopback", net("refused", "ECONNREFUSED"), "http://127.0.0.1:8080/", "final"],
     ["refused on localhost", net("refused", "ECONNREFUSED"), "http://localhost:3000/x", "final"],
     ["the whole-response timeout", net("timeout", "TIMEOUT"), PUBLIC, "final"],
+    ["no answer at all in that time", net("timeout", "NO_ANSWER"), PUBLIC, "browser"],
+    ["no answer from this computer", net("timeout", "NO_ANSWER"), "http://127.0.0.1:8080/", "final"],
     ["another network error", net("other", "EPROTO"), PUBLIC, "final"],
     ["a redirect loop", new SonbalError("unreachable", "Stopped after 10 redirects", { redirect_loop: true }), PUBLIC, "browser"],
     ["blocked by policy", new SonbalError("blocked_by_policy", "private address", {}), PUBLIC, "final"],
@@ -181,4 +183,14 @@ describe("errorText", () => {
     expect(errorText(raw(500, HTML, `<html><body><script-loader></script-loader><h1>Server error</h1>${" ".repeat(20_000)}</body></html>`))).toBe("Server error");
     expect(errorText(raw(500, HTML, "<html><body><script/><h1>Server error</h1></body></html>"))).toBe("");   // <script/> still opens a script
   });
+});
+
+it("an error page's words come without character references, numbered ones too", () => {
+  expect(htmlPageSummary("<html><head><title>없는 페이지 &#8211; 센터 &hellip;</title></head><body>A &amp; B&nbsp;&#x27;C&#x27; &amp;lt;</body></html>", "text/html"))
+    .toEqual({ page_title: "없는 페이지 – 센터 …", page_text: "A & B 'C' &lt;" });
+});
+
+it("a server whose encryption this process refuses (an old way to agree on it, a weak key) goes to the browser, which speaks to it", () => {
+  for (const code of ["ERR_SSL_UNSAFE_LEGACY_RENEGOTIATION_DISABLED", "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE"]) expect(routeOfError(net("other", code), "https://site.example.com/")).toBe("browser");
+  expect(routeOfError(net("other", "SOMETHING"), "https://site.example.com/")).toBe("final");
 });

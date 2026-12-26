@@ -38,6 +38,14 @@ describe("what article extraction takes out of a page", () => {
     expect(said.match(/teaspoon salt/g)).toHaveLength(1);
   });
 
+  it("a recipe's long step and its lines past a hundred come back too", () => {
+    const long = `Knead ${"and fold ".repeat(300)}until smooth.`, many = Array.from({ length: 130 }, (_, i) => `${i + 1} g thing${i + 1}x`);
+    const data = `<script type="application/ld+json">${JSON.stringify({ "@type": "Recipe", recipeIngredient: many, recipeInstructions: [{ "@type": "HowToStep", text: long }, { "@type": "HowToStep", text: "Bake it." }] })}</script>`;
+    const r = read(page(`<article><h1>Plan agreed</h1>${P.repeat(4)}</article>`, data)).markdown;
+    expect(r).toContain("until smooth.");
+    expect(r).toContain("thing130x");
+  });
+
   it("a date that starts a table's cell is not escaped as a list's number", () => {
     const r = read(page(`<article><h1>Plan agreed</h1>${P.repeat(4)}<table><tr><th>Law</th><th>Day</th></tr><tr><td>Act</td><td>2026. 9. 8.</td></tr></table></article>`)).markdown;
     expect(r).toContain("| Act | 2026. 9. 8. |");
@@ -157,6 +165,12 @@ describe("what article extraction takes out of a page", () => {
     }
   });
 
+  it("lines that part nothing are one line, or none at the start and the end", () => {
+    const md = read(page(`<main><hr><h1>Plan agreed</h1>${P}<hr><div><hr></div><hr>${P.replace("Tuesday", "Friday")}<hr><p><code>* * *</code></p><hr></main>`)).markdown;
+    expect(md.match(/^\* \* \*$/gm)).toHaveLength(2);
+    expect(md).not.toMatch(/^\* \* \*|\n\* \* \*$/);
+  });
+
   it("a page whose table or frame its scripts are still to fill is told; hidden, lazy and nameless ones are not", async () => {
     const { renderNeed } = await import("../../src/web/render-need.js");
     const at = (extra: string): string | undefined => read(page(`<div class="wrap"><h1>Plan agreed</h1>${P.repeat(4)}${extra}</div>`)).toFill;
@@ -167,8 +181,19 @@ describe("what article extraction takes out of a page", () => {
     const quote = (last: string): string => `<div><span class="js-symbol-last">${last}</span><span class="js-symbol-change"></span><span class="js-symbol-ext-hrs-close"></span></div>`;
     expect(at(quote(""))).toBe("places for figures with none in them");
     expect(at(quote("213.4"))).toBeUndefined();
+    // A fund page's holdings: the heading stands, its box comes from a script.
+    const part = (box: string, attr = ""): string => `<div class="sheet"${attr}><h2>Holdings</h2><div class="tab"><div id="divPdfView">${box}</div></div></div><script src="a.js"></script>`;
+    expect(at(part(""))).toBe("a heading with an empty place under it");
+    for (const other of [part("AAPL 7.5"), part("", " hidden"), '<div><h2>Chart</h2><div id="c"></div><canvas></canvas></div>', '<h2>Notes</h2><div id="ad"></div><p>Said below.</p>']) expect(at(other), other).toBeUndefined();
     expect(at('<iframe title="Statistics" id="stbl" class="frame"></iframe>')).toBe("a frame with no address");
     for (const none of [`<div style="display: none">${table}</div>`, table.replace("<tbody>", "<tbody><tr><td>1</td></tr>"), '<iframe name="down"></iframe>', '<iframe title="Video" src="" data-src="https://v.example/1"></iframe>', '<iframe title="x" width="0" height="0"></iframe>']) expect(at(none), none).toBeUndefined();
+    // WHO's news: a box named for a list with nothing in it, and the pattern of a row for the scripts.
+    const row = '<script type="text/x-kendo-tmpl"><a href="#: Url #"><p>#: Title #</p></a></script>', box = (inside: string): string => `<div><div id="listView-1" class="list-view">${inside}</div></div>`;
+    expect(at(box("") + row)).toBe("a list its scripts draw from a pattern");
+    for (const other of [box(""), row, box('<a href="/n/1">A story of the day</a>') + row, `<div hidden>${box("")}</div>${row}`]) expect(at(other), other.slice(0, 80)).toBeUndefined();
+    const none = (shown = ' style="display: none;"'): string => `<div id="hub-notfound"${shown}>Unfortunately we don&#39;t have any results matching your criteria.</div>`;
+    expect(read(page(`<div class="wrap"><h1>Plan agreed</h1>${P.repeat(4)}${none()}<p>Beside it.</p></div>`)).markdown).not.toContain("matching your criteria");
+    expect(read(page(`<div class="wrap"><h1>Plan agreed</h1>${P.repeat(4)}${none("")}<p>Beside it.</p></div>`)).markdown).toContain("matching your criteria");
     const base = { visibleChars: 5000, text: "", botCheck: false, login: false, loginHost: false };
     expect(renderNeed({ ...base, toFill: "a table with no rows" })).toEqual({ needed: true, reason: "a table with no rows: the page's scripts fill it in" });
     expect(renderNeed({ ...base, rule: { render: "never" }, toFill: "x" }).needed).toBe(false);

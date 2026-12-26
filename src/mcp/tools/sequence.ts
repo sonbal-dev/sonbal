@@ -1,11 +1,13 @@
 // sequence: calls run one after another, and a later call can take a value from an earlier answer with $ref.
 // Unlike batch (reads, in parallel) it runs any tool, writes and trades included, and stops at the first failure.
+import { bareName } from "../names.js";
 import { randomBytes } from "node:crypto";
 import type { Core } from "../../core/index.js";
 import type { Cause, Envelope } from "../../core/types.js";
 import { SonbalError } from "../../core/types.js";
 import { resolveRefs } from "../calls/ref.js";
-import { stepCall, withMain, type ToolSpec, type Toolset } from "../toolset.js";
+import { stepCall, withMain, type ToolCtx, type ToolSpec, type Toolset } from "../toolset.js";
+import { screenAfter, screenStep, withScreen } from "../../mcp-ext/screen-after.js";
 import { stepItem } from "./batch.js";
 import { fail } from "./common.js";
 import { isRecord } from "../../core/util.js";
@@ -114,9 +116,21 @@ export function sequenceTool(core: Core, toolset: Toolset): ToolSpec {
         ...(stopped !== undefined ? { stopped_at: stopped.i, stopped_because: stopped.why, ...stopFields(stopped.i, sentBefore, stopped.env) } : {}),
         data: items,
       };
-      return withMain(out, []);
+      return withMain(await withLastScreen(core, out, steps, results, t), []);
     },
   };
+}
+
+/** The screen a sequence left behind on a phone, unless a step after its last press showed it. */
+async function withLastScreen(core: Core, out: Envelope, steps: readonly Step[], results: ReadonlyArray<Envelope | undefined>, t: ToolCtx): Promise<Envelope> {
+  for (let i = results.length - 1; i >= 0; i--) {
+    if (results[i]?.ok !== true) continue;
+    const { tool, args } = steps[i]!, inner = tool === "use" ? args.name ?? args.tool : tool;
+    const s = typeof inner === "string" ? screenStep(core, inner) : undefined;
+    if (s === undefined) continue;
+    return s.pressed ? withScreen(out, await screenAfter(core, s.def, { session: t.session.info, ...(t.call ? { signal: t.call.signal } : {}) })) : out;
+  }
+  return out;
 }
 
 /**
@@ -149,7 +163,7 @@ function parse(calls: unknown): Step[] | string {
     if (!isRecord(c) || typeof c.tool !== "string" || c.tool === "") return `Call ${i} needs a "tool" name.`;
     if (c.args !== undefined && !isRecord(c.args)) return `Call ${i}: "args" must be an object.`;
     if (c.optional !== undefined && typeof c.optional !== "boolean") return `Call ${i}: "optional" must be true or false.`;
-    steps.push({ tool: c.tool, args: (c.args as Record<string, unknown> | undefined) ?? {}, optional: c.optional === true });
+    steps.push({ tool: bareName(c.tool), args: (c.args as Record<string, unknown> | undefined) ?? {}, optional: c.optional === true });
   }
   return steps;
 }

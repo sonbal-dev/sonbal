@@ -197,7 +197,9 @@ export function issueReport(records: readonly AuditRecord[], since: string, unti
         });
       }
     }
-    const ms = res?.elapsed_ms;
+    // An API call's elapsed_ms is the provider's answer alone: the wait for its turn under a rate limit comes before it.
+    const ph = res?.phases, wait = ph?.wait_limit ?? 0;
+    const ms = typeof res?.elapsed_ms === "number" && wait > 0 && ph?.provider !== undefined && res.elapsed_ms <= ph.provider + 5 ? res.elapsed_ms + wait : res?.elapsed_ms;
     if (typeof ms === "number") {
       const key = `${tool}\u0000${r.connector ?? ""}`;
       const t = timings.get(key) ?? { tool, ...(r.connector !== undefined ? { connector: r.connector } : {}), ms: [], slow: 0, max: -1, example: r.id, phases: [], slowPhases: [] };

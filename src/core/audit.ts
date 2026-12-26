@@ -26,7 +26,7 @@ export interface AuditRecord {
   via?: string;
   effect: Effect | "admin";
   request?: { method: string; url: string; params?: string };
-  result?: { ok: boolean; http_status?: number; elapsed_ms?: number; bytes?: number; items?: number; cached?: boolean; error?: string; cause?: Cause; phases?: Phases };
+  result?: { ok: boolean; http_status?: number; elapsed_ms?: number; bytes?: number; items?: number; cached?: boolean; error?: string; cause?: Cause; phases?: Phases; /** What the render phase went into, ms by browser and stage ("pc.load"). */ stages?: Record<string, number>; /** The browsers that did not give the page, with why. */ tried?: string[] };
   body?: { sent?: unknown; received?: unknown };
   body_ref?: string;
   note?: string;
@@ -80,7 +80,7 @@ export type AuditInput = Omit<AuditRecord, "ts" | "id" | "body" | "body_ref"> & 
   bodyRule?: "reads" | "writes";
 };
 
-export interface AuditQuery { since?: string; until?: string; connector?: string; effect?: string; tool?: string; text?: string; limit?: number; /** What the asker gets to see of a record: `text` is looked for in that only. */ seen?: (r: AuditRecord) => unknown }
+export interface AuditQuery { since?: string; until?: string; connector?: string; effect?: string; tool?: string; text?: string; limit?: number; /** Any other condition; a record it refuses does not count towards limit. */ keep?: (rec: AuditRecord) => boolean; /** What the asker gets to see of a record: `text` is looked for in that only. */ seen?: (r: AuditRecord) => unknown }
 
 /** The part of a session an audit record keeps. */
 export function auditSession(s: SessionInfo): AuditRecord["session"] {
@@ -510,6 +510,7 @@ export class AuditLog {
         if (q.since && rec.ts < q.since) continue;
         if (q.until && rec.ts > q.until) continue;
         if (text && q.seen !== undefined && !JSON.stringify(q.seen(rec)).toLowerCase().includes(text)) continue;
+        if (q.keep !== undefined && !q.keep(rec)) continue;
         day.push(rec);
       }
       // Stable: records of the same instant keep their newest-written-first order.

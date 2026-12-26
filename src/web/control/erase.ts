@@ -121,6 +121,3 @@ export class Eraser {
     }
   }
 }
-
-/** The script, for a test that runs it in a page of its own. */
-export const eraseScript = SCRIPT;

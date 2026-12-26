@@ -20,8 +20,11 @@ export function newTurndown(): Td {
   // A cell with blocks in it (a paragraph) broke the row over several lines: a GFM row is one line.
   td.addRule("oneLineCell", {
     filter: ["th", "td"],
-    replacement: (content: string, n: { previousSibling: unknown }) => `${n.previousSibling ? " " : "| "}${content.trim().replace(/\s*\n\s*/g, " ").replace(/^(\d+)\\\. /, "$1. ")} |`,
+    replacement: (content: string, n: { previousSibling: unknown }) => `${n.previousSibling ? " " : "| "}${content.trim().replace(/\s*\n\s*/g, " ").replace(/^(\d+)\\\. /, "$1. ").replace(/^\\-$/, "-")} |`,
   });
+  // "-13.66%" came out as "\-13.66%": a minus sign before a figure starts no list.
+  const escape = td.escape.bind(td);
+  td.escape = (s: string): string => escape(s).replace(/^\\-(?=[\d.,$€£¥₩])/, "-");
   // A link around a card (a picture, a name, a price, each a block of its own) came out as a link broken over a dozen
   // lines, which is no Markdown link at all: its text is put on one line.
   td.addRule("cardLink", {
@@ -40,9 +43,16 @@ export function newTurndown(): Td {
   return td;
 }
 
+/** What a picture font draws (letters of the private-use area) and the invisible pictures that only take up room. */
+const ICON_LETTERS = /[\uE000-\uF8FF]+/g, EMPTY_PICTURE = /!\[[^\]\n]*\]\([^)\s]*\/(?:1x1|cleardot|spacer|blank|transparent)(?:[-_.][\w.-]*)?\.(?:gif|png|svg)[^)\s]*\)/gi;
+const withoutIcons = (md: string): string => (/[\uE000-\uF8FF]|\/(?:1x1|cleardot|spacer|blank|transparent)/i.test(md)
+  ? md.replace(ICON_LETTERS, "").replace(EMPTY_PICTURE, "").replace(/^[ \t]*[-*][ \t]*\n(?![ \t]+\S)/gm, "") : md);
+
 export function toMarkdown(td: Td, root: El): string {
   flattenBold(root);
-  return td.turndown(root.innerHTML).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return withoutIcons(td.turndown(root.innerHTML)).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n")
+    // Lines between parts that were empty (ESA: four in a row) part nothing.
+    .replace(/\n\* \* \*(?:\n\n\* \* \*)+(?=\n)/g, "\n* * *").trim().replace(/^(?:\* \* \*\n+)+|(?:\n+\* \* \*)+$/g, "");
 }
 
 const LONG_LINE_CHARS = 1000, LINE_MARKS = 5, LINE_MARK = / ?(?=[□○◇■●▶※][ ]?[^\s□○◇■●▶※)])/g;

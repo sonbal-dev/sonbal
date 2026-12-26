@@ -10,6 +10,7 @@ import type { ToolCtx } from "../../src/mcp/toolset.js";
 import { BROWSER_CONTROL, CONTROL_WAIT_MS } from "../../src/node-link.js";
 import { forwardBrowserCall, hubBrowserCall, siteOfMissing } from "../../src/server/browser-forward.js";
 import { HubBrowsers } from "../../src/server/browser-route.js";
+import { UserSteps } from "../../src/server/user-steps.js";
 import { JobHub } from "../../src/server/jobs.js";
 import type { NodeRecord } from "../../src/server/nodes.js";
 import { testCore } from "../helpers/test-core.js";
@@ -231,5 +232,27 @@ describe("hubBrowserCall", () => {
     s.core.hubBrowsers = new HubBrowsers(s.jobs, { hubBrowser: () => true, clock: s.core.clock });
     expect(await hubBrowserCall(s.core, s.t, "browser_shot", {}, local)).toMatchObject({ ok: true, data: "local" });
     expect(local).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a sign-in handed to the user", () => {
+  const caps = [BROWSER_CONTROL, "browser.own", "browser.user_step"];
+  const waits = (asks: string) => ({ ok: true, data: { state: "needs_user", tab: 7, site: "shop.example", asks }, next_steps: ["old"] });
+  const login = async (o: { caps?: string[]; asks?: string; base?: boolean; off?: boolean }) => {
+    const s = await setup([node("a", o.caps ?? caps)], waits(o.asks ?? "captcha"));
+    if (o.base !== false) s.core.userSteps = new UserSteps(s.core.clock, "https://hub.example/");
+    if (o.off) s.core.config.get().browser.user_page = false;
+    const env = await hubBrowserCall(s.core, s.t, "browser_login", { url: "https://shop.example/login" }, async () => ({ ok: true }));
+    return { s, env, page: (env.data as { user_page?: string }).user_page };
+  };
+  it("gets a link of the hub's own, which names the tab only on the hub", async () => {
+    const { s, env, page } = await login({});
+    expect(page).toMatch(/^https:\/\/hub\.example\/step\/[\w-]{22}$/);
+    expect(String((env.next_steps as string[])[0])).toContain(page!);
+    expect((env.next_steps as string[])[0]).toMatch(/do not type a CAPTCHA for them/);
+    expect(s.core.userSteps!.get(page!.split("/").at(-1)!)).toMatchObject({ nodeId: "a", tab: 7, site: "shop.example" });
+  });
+  it("gets none for a passkey, with the switch off, from an older PC or without a public address", async () => {
+    for (const o of [{ asks: "passkey" }, { off: true }, { caps: [BROWSER_CONTROL, "browser.own"] }, { base: false }]) expect((await login(o)).page, JSON.stringify(o)).toBeUndefined();
   });
 });

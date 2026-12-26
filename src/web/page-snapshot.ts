@@ -35,6 +35,10 @@ export interface Snapshot {
   quietMs?: number;
   /** A text of its own that is seen says the page is loading ("Loading..", "불러오는 중"), or its main part shows its title alone. */
   loading?: boolean;
+  /** Characters that the large, finished frames of the same site show: a document viewer has its text there. */
+  framed?: number;
+  /** A password field is seen: with little text beside it, this is a sign-in page. */
+  signIn?: boolean;
   /** How many different files (addresses without their query) the frame got so far. */
   fetched?: number;
 }
@@ -51,8 +55,11 @@ export interface Snapshot {
  * serialized: one try/finally sets the marks, serializes and always removes them. Not inside <head>, scripts, styles,
  * templates and noscript, nor inside option, optgroup and datalist, nor below an element already found; at most 5000
  * marks among the first 50000 elements, so a huge page stays cheap. The HTML starts with the document's doctype.
+ *
+ * `null` only looks: `html` is "", nothing is marked and no style is read, `images` is 0. For the many looks at a page that
+ * is still filling in, whose HTML nobody reads (a feed's is 4 MB, twice a second, and the marks wake the page's own observers).
  */
-export function snapshot(hiddenAttr?: string): Snapshot {
+export function snapshot(hiddenAttr?: string | null): Snapshot {
   const doc = document.documentElement;
   const root = document.body || doc;
   const roots: ShadowRoot[] = [];
@@ -85,7 +92,7 @@ export function snapshot(hiddenAttr?: string): Snapshot {
     : "";
   let html = "";
   const marked: Element[] = [];
-  try {
+  if (hiddenAttr !== null) try {
     if (hiddenAttr && root && typeof getComputedStyle === "function") {
       const MARKS_MAX = 5000;
       const LOOKS_MAX = 50000;
@@ -140,7 +147,7 @@ export function snapshot(hiddenAttr?: string): Snapshot {
     for (const el of marked) { try { el.removeAttribute(hiddenAttr!); } catch { /* gone from the page */ } }
   }
   let images = 0;
-  for (const img of Array.from(document.querySelectorAll("img"))) {
+  if (hiddenAttr !== null) for (const img of Array.from(document.querySelectorAll("img"))) {
     if ((img.getAttribute("alt") || "").trim() !== "" || (img.naturalWidth > 100 && img.naturalHeight > 100)) images++;
   }
   const nav = (typeof performance !== "undefined" && performance.getEntriesByType
@@ -174,6 +181,16 @@ export function snapshot(hiddenAttr?: string): Snapshot {
     const seen = main.innerText.trim(), title = (main.querySelector("h1")?.innerText || "").trim();
     loading = title !== "" && seen === title && document.scripts.length > 0;
   }
+  let signIn = false;
+  for (const f of Array.from(document.querySelectorAll("input[type=password]"))) if (f.getClientRects().length > 0) signIn = true;
+  let framed = 0;
+  for (const f of Array.from(document.querySelectorAll("iframe"))) {
+    try {
+      const inside = f.contentDocument, box = f.getBoundingClientRect();
+      if (!inside || !inside.body || inside.readyState !== "complete" || box.width < 480 || box.height < 380) continue;
+      framed += (inside.body.innerText || "").replace(/\s+/g, " ").trim().length;
+    } catch { /* another site's frame: its text is not readable from here */ }
+  }
   return {
     url: location.href,
     html,
@@ -185,6 +202,8 @@ export function snapshot(hiddenAttr?: string): Snapshot {
     status: nav && typeof nav.responseStatus === "number" ? nav.responseStatus : 0,
     quietMs,
     loading,
+    signIn,
+    framed,
     fetched: files.size,
   };
 }

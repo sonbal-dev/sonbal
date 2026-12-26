@@ -11,6 +11,7 @@ import { CAUSES, SonbalError, type Envelope } from "../../../core/types.js";
 import { clientKey } from "../../calls/tracker.js";
 import type { Session } from "../../session.js";
 import { withAuditDetail, type EnvelopeImage, type ToolCtx } from "../../toolset.js";
+import { SAVED_LOGIN_HINT, signInRule } from "../../../web/control/sign-in-rule.js";
 import { CdpError, INVALID_PARAMS } from "../../../web/control/cdp.js";
 import { probeVisibility, PROBE_MS } from "../../../web/control/diagnose.js";
 import type { DialogPolicy, OpenDialog } from "../../../web/control/dialogs.js";
@@ -21,7 +22,7 @@ import { condense, hintsFor, type ControlEvent } from "../../../web/control/even
 import { callDetail, limitSignal, type RunningCall } from "../../../web/control/queue.js";
 import { findBrowser, type FoundBrowser } from "../../../web/browser/find.js";
 import { sessionId, type SessionKey } from "../../../web/control/session.js";
-import type { ToolSession } from "../../../web/control/tool-session.js";
+import type { ToolSession, ToolSessions } from "../../../web/control/tool-session.js";
 import { ExtensionFailure } from "../../../web/extension/hub.js";
 import { CMDS_MAX } from "../../../web/control/engines/ab-command.js";
 import { RUN_ABORT_GRACE_MS } from "../../../web/control/engines/run-host.js";
@@ -310,6 +311,19 @@ export function noSessionError(what: string): SonbalError {
 }
 
 /**
+ * A mistyped session name reads as "no session": the same app's open ones are named, so the call goes on in the right one.
+ * Only the caller's own, and only those given a name: one made for another conversation (c-…) is that conversation's.
+ */
+function namingOpen(e: unknown, key: SessionKey, tools: ToolSessions): unknown {
+  if (!(e instanceof SonbalError) || !e.message.startsWith("there is no browser session yet")) return e;
+  const names = tools.list().map((ts) => ts.session.key).filter((k) => k.client === key.client && k.name !== key.name && !/^c-[0-9a-f]{8}$/.test(k.name)).map((k) => k.name).slice(0, 5);
+  if (names.length === 0) return e;
+  return new SonbalError("bad_request", `there is no browser session "${key.name}"; nothing was done. Open now: ${names.map((n) => `"${n}"`).join(", ")}.`, {
+    next_steps: [`If you meant one of those, call again with session: "${names[0]!}".`, NO_SESSION_STEP],
+  });
+}
+
+/**
  * The limit of a browser call as its tool computes it, from the tool's name and arguments alone (the hub's job deadline
  * is this plus the grace). A value the tool would refuse falls back to the default: the PC refuses the call itself.
  */
@@ -317,9 +331,10 @@ export function callLimitMs(tool: string, args: Record<string, unknown>): number
   const whole = (v: unknown, min: number, max: number): number | undefined => (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : undefined);
   const most = (v: unknown, max: number): number | undefined => { const n = whole(v, 1, Number.MAX_SAFE_INTEGER); return n === undefined ? undefined : Math.min(n, max); };
   const per = most(args.timeout_ms, COMMAND_TIMEOUT_MAX_MS) ?? COMMAND_TIMEOUT_DEFAULT_MS;
+  const more = Array.isArray(args.then) ? Math.min(args.then.length, 8) : 0;   // THEN_MAX of then.ts
   if (tool === "browser") {
-    const n = Array.isArray(args.cmds) ? Math.min(Math.max(args.cmds.length, 1), CMDS_MAX) : 1;
-    return n * per;
+    const n = Array.isArray(args.cmds) ? Math.min(Math.max(args.cmds.length, 1), CMDS_MAX) : args.cmd === undefined && more > 0 ? 0 : 1;
+    return (n + more) * per;
   }
   if (tool === "browser_run") return (most(args.timeout_s, RUN_TIMEOUT_MAX_S) ?? RUN_TIMEOUT_DEFAULT_S) * 1000 + RUN_ABORT_GRACE_MS;
   if (tool === "browser_login") {
@@ -329,7 +344,7 @@ export function callLimitMs(tool: string, args: Record<string, unknown>): number
     }
     return whole(args.timeout_ms, 1, COMMAND_TIMEOUT_MAX_MS) ?? LOGIN_LIMIT_MS;
   }
-  return per;
+  return (1 + more) * per;
 }
 
 /**
@@ -433,6 +448,10 @@ export function toolError(e: unknown, ts?: ToolSession, tab?: number): SonbalErr
   return new SonbalError("engine_failed", errorText(e));
 }
 
+const hostOfTab = (ts: ToolSession, tab: number): string => {
+  try { return new URL(ts.session.owned().find((x) => x.tabId === tab)?.url ?? "").hostname; } catch { return ""; }
+};
+
 /** The audit's short form of an answer: the error, or the start of the data. Redacted before it is cut: half a value no longer matches. */
 const SUMMARY_CHARS = 300;
 function summaryOf(core: Core, env: Envelope): string {
@@ -494,7 +513,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
     const { key, hint } = sessionKeyOf(t.session, args.session, t.meta, liveUseOf(core), Date.now(), t.browserKey);
     // A session kept from before a daemon restart is not missing: the call opens it, which takes its tabs back (FC-15).
     if (o.whenMissing !== undefined && o.openFirst === undefined && o.opensPage?.() !== true && tools.get(key) === undefined && !tools.kept(key)) {
-      result = o.whenMissing();
+      try { result = o.whenMissing(); } catch (e) { throw namingOpen(e, key, tools); }
       const missing: Envelope = {
         ok: true, data: result.data, hints: [...(result.hints ?? [])],
         ...(result.note !== undefined ? { note: result.note } : {}),
@@ -544,6 +563,8 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
           () => fn({ ts: opened, ...(tab !== undefined ? { tab } : {}), running, deadline, t, ...(args.onDialogCode ? { onDialogCode: true as const } : {}) }), [], rec);
         // The last guard (Gap 15): what the page autofilled is held before the answer is rendered.
         await guardAutofill(running, deadline);
+        const at = tab ?? opened.current(), host = o.label === "browser_login" || at === undefined ? "" : hostOfTab(opened, at);
+        if (at !== undefined && host !== "" && signInRule(core, host) !== "never" && await opened.autofill.signInWaits(at, host)) lead.push(SAVED_LOGIN_HINT);
         return done;
       } catch (e) {
         // Mapped while the tab's ownership is as the failure left it (I4).
@@ -603,6 +624,7 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
   } catch (e) {
     env = failure(e, { ts, ran, startSeq, ...(visibility !== undefined ? { visibility } : {}), lead });
   }
+  const at = tab ?? ts?.current();
   await clean(env);
   const url = result?.audit?.url ?? (tab !== undefined ? ts?.session.owned().find((x) => x.tabId === tab)?.url : undefined) ?? "";
   // While the AI thinks about its next command, the page is judged already.
@@ -696,7 +718,7 @@ function failure(e: unknown, c: { ts?: ToolSession; ran: boolean; startSeq: numb
     extra.retry = typeof extra.retry === "boolean" ? extra.retry : true;
     next.push("browser_tabs reset restarts this session's engines; the tabs stay.", "browser_tabs status shows the session's line, tabs and engines.");
     if (state === "hidden") {
-      if (c.visibility?.tab !== undefined) next.push(`browser_tabs show ${c.visibility.tab} brings the tab to the front.`);
+      if (c.visibility?.tab !== undefined) next.push(`Send the call again; only if the tab is hidden again: browser_tabs show ${c.visibility.tab} (it comes in front of what the user is doing).`);
       hints.push(HIDDEN_NOTE);
     }
   }

@@ -251,6 +251,11 @@ describe("read_url and the settings", () => {
     // Nothing of the answer says that something is missing.
     expect(JSON.stringify(env)).not.toMatch(/필터|정치|"filter/);
     expect(JSON.stringify(env)).not.toContain("총선이 다가온다");
+    // A search looks in what is left: neither the sentence nor a count of it comes back.
+    const sought = await ts.run("read_url", { url: "https://news.example.test/a", search: "총선이" }, { session } as never);
+    expect(sought).toMatchObject({ ok: true });
+    expect(JSON.stringify(sought.notes)).toContain("stands nowhere");
+    expect(String(sought.data)).not.toContain("총선");
     const id = String(env.audit_id);
     expect(JSON.stringify(await core.audit.get(id))).toContain("총선이 다가온다");
     const seen = await ts.run("audit_query", { id }, { session } as never);

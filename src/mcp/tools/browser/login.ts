@@ -72,7 +72,7 @@ function parse(a: Record<string, unknown>): Args {
 /** What the user is asked to do, and how the AI goes on after. */
 function needsUserSteps(asks: LoginAsk | undefined, noScreen: boolean): string[] {
   if (noScreen) return [HUB_NO_SCREEN];
-  return [`the user completes ${ASKS_TEXT[asks ?? "unknown"]} in the browser window, then call browser_login {wait: true}`];
+  return [`the user completes ${ASKS_TEXT[asks ?? "unknown"]} in the browser window (browser_tabs show brings it to the front when they want that), then call browser_login {wait: true}`];
 }
 
 /** The tool's answer for an outcome: the screenshot goes to the images, the rest is the data. */
@@ -121,17 +121,17 @@ export function loginSpec(core: Core, injected: Partial<LoginToolDeps> = {}): To
   const deps: LoginToolDeps = { ...DEFAULT_DEPS, ...injected };
   return {
     name: "browser_login",
-    description: "Sign in to a website in the browser session's tab with the user's saved login: Chrome's saved password (method chrome), or the vault's "
-      + "site.<name> entry (method vault, set with secret_request(\"site:<name>\")). Give url, site "
-      + "or both. It fills, submits, fills a TOTP code when the entry has a totp, and judges the "
-      + "result. Without a tab it opens one. When only the user can go on (a code, a CAPTCHA, a passkey) the answer is ok with data.state \"needs_user\", a "
-      + "screenshot and the window shown: ask the user, then call again with wait: true (judges every 2 s). "
+    description: "Sign in to a website with the login the user saved in their browser, whenever a page is signed out: do not ask the user to sign in before trying this. "
+      + "Without url and site: the page the tab shows. With url: any page of the site; it finds the sign-in link itself. It uses Chrome's saved password, else "
+      + "the vault's site.<name> entry (set with secret_request(\"site:<name>\")), submits, fills a TOTP code when the entry has a totp, and says whether it is signed in (data.state). "
+      + "Without a tab it opens one. When only the user can go on (a code, a CAPTCHA, a passkey) the answer is ok with data.state \"needs_user\", a "
+      + "screenshot (the user's own window stays in front; the browser's taskbar button flashes): ask the user, then call again with wait: true (judges every 2 s). "
       + "Passwords never reach you. help {topic: \"browser\"} has the limits.",
     readOnly: false,
     input: {
       ...BROWSER_COMMON_INPUT,
-      url: { type: "string", description: "The sign-in page's address. With site only, the site's first origin (or its rule's login url)." },
-      site: { type: "string", description: "The site entry's name (site.<name> in the vault). With url only, found from the address." },
+      url: { type: "string", description: "Any page of the site, or its sign-in page. Left out (with site too): the page the tab shows now." },
+      site: { type: "string", description: "The vault entry's name (site.<name>) when it differs from the address; a domain such as example.com works like url." },
       account: { type: "string", description: "Which saved account to choose when Chrome has several. Held as a secret: masked in answers and the audit." },
       method: { type: "string", enum: ["auto", "chrome", "vault"], description: "auto (default): Chrome's saved password if it filled one, else the vault's entry." },
       submit: { type: "boolean", description: "Press the sign-in button after filling (default true); false only fills." },
@@ -153,7 +153,7 @@ export function loginSpec(core: Core, injected: Partial<LoginToolDeps> = {}): To
         check: () => {
           args = parse(a);
           // The site is looked up only where a session can open (no browser here: runBrowserCall answers no_browser).
-          if (!args.wait && core.browserTools !== undefined) siteFor(args.req, core);
+          if (!args.wait && core.browserTools !== undefined && (args.req.url !== undefined || args.req.site !== undefined)) siteFor(args.req, core);
         },
         // Read after the check. A wait has its own limit (Q10): the 300 s bound of timeout_ms does not cut it.
         get limitMs() { return args.wait ? args.timeoutS * 1000 + WAIT_MARGIN_MS : typeof a.timeout_ms === "number" ? a.timeout_ms : LOGIN_LIMIT_MS; },
@@ -165,14 +165,21 @@ export function loginSpec(core: Core, injected: Partial<LoginToolDeps> = {}): To
         const hints: string[] = [];
         if (args.req.account !== undefined && !ts.secrets.hold(args.req.account, "login").masked) hints.push(SHORT_ACCOUNT_HINT);
         const tab = await tabFor(x, ts);
+        // No address: the sign-in goes on on the page the tab shows.
+        if (args.req.url === undefined && args.req.site === undefined) {
+          const at = ts.session.owned().find((x) => x.tabId === tab)?.url ?? "";
+          if (!/^https?:/i.test(at)) throw bad("the tab shows no web page to sign in to", ["Give url: any page of the site."]);
+          args.req = { ...args.req, url: at, here: true };
+        }
         const { site, url } = siteFor(args.req, core);
         const o = await deps.signIn(ts, tab, args.req, {
           running: x.running, deadline: x.deadline, core, route, session: auditSession(t.session.info),
           onAudited: (id) => { flowAudit = id; },
         });
-        if (o.state === "signed_in") ts.loginContext.delete(tab);
-        else ts.loginContext.set(tab, { req: args.req, site, url, origin: o.origin, method: o.method, ...(o.asks !== undefined ? { asks: o.asks } : {}) });
-        const r = answer(o, tab, noScreen, { url: o.origin, sent: { ...given, ...loginAudit(o, args.req) } });
+        const at = o.tab ?? tab;
+        if (o.state === "signed_in") ts.loginContext.delete(at);
+        else ts.loginContext.set(at, { req: args.req, site, url, origin: o.origin, method: o.method, ...(o.asks !== undefined ? { asks: o.asks } : {}) });
+        const r = answer(o, at, noScreen, { url: o.origin, sent: { ...given, ...loginAudit(o, args.req) } });
         return { ...r, hints: [...new Set([...hints, ...o.hints])] };
       }).then((env) => (flowAudit !== undefined && !env.ok ? tagAudited(env, flowAudit) : env));
     },

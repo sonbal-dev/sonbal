@@ -22,7 +22,7 @@ export async function ohlcv(args: Record<string, unknown>, ctx: ConnectorContext
   const v = validateInput(OHLCV_INPUT, args);
   const bad = (error: string): Envelope => ({ ok: false, cause: "bad_request", error });
   if (!v.ok) return bad(v.errors.join("; "));
-  const a = v.value, step = MS[String(a.interval)]!, base = String(a.base).trim().toUpperCase();
+  const a = v.value, step = MS[String(a.interval)]!, base = String(a.base).trim().toUpperCase().replace(a.exchange === "upbit" ? /^KRW-(?=.)/ : /(?<=.)[-/_]?USDT$/, "");
   if (!/^[A-Z0-9]{1,15}$/.test(base)) return bad(`base is one coin such as BTC, not "${base}"`);
   for (const k of ["start", "end"]) if (a[k] !== undefined && day(a[k]) === undefined) return bad(`${k} must be a date as YYYY-MM-DD`);
   const to = a.end !== undefined ? day(a.end)! + MS["1d"]! - 1 : ctx.now(), from = day(a.start) ?? to - 100 * step;

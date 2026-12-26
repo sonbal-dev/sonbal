@@ -18,6 +18,12 @@ const NS = "web.cooldown";
  */
 export const BROWSER_FIRST_NS = "web.browser_first";
 export const BROWSER_FIRST_MS = 7 * 24 * 60 * 60_000;
+/**
+ * Hosts whose pages asked this machine's own browser to sign in while the user's browser then read them: for this long
+ * their reads go straight to the user's (survey forms read one after another each cost ten seconds at the sign-in page).
+ */
+export const NEEDS_SIGN_IN_NS = "web.needs_sign_in";
+export const NEEDS_SIGN_IN_MS = 60 * 60_000;
 /** All cooldowns in one value ({"renderer|host": until}), so each write can drop the ones that ended. */
 const KEY = "all";
 

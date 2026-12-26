@@ -254,7 +254,7 @@ describe("admin /remote page", () => {
     const cookie = await h.cookie();
     // This test's toolset has no core tools: get rules only (a tool rule is checked against the hub's tools).
     const rules = "get echo2 /fapi/v1/klines\nget echo2 /uapi/overseas-futureoption/v1/quotations/\n# comment\nbatch";
-    const r = await h.req("POST", "/api/remote/token", { headers: { cookie }, json: { name: "intraday-trend-app", days: 365, allow: rules, per_minute: 60 } });
+    const r = await h.req("POST", "/api/remote/token", { headers: { cookie }, json: { name: "my-web-app", days: 365, allow: rules, per_minute: 60 } });
     expect(r.status, r.body).toBe(200);
     const j = JSON.parse(r.body);
     expect(h.store.grants()[0]!.limits).toEqual({ allow: ["get echo2 /fapi/v1/klines", "get echo2 /uapi/overseas-futureoption/v1/quotations/", "batch"], per_minute: 60 });
@@ -301,6 +301,27 @@ describe("admin /remote page", () => {
       expect((await post("/api/remote/token", { name: "x", ...json })).status, JSON.stringify(json)).toBe(400);
     }
     expect(h.store.grants()).toHaveLength(1);
+  });
+
+  it("what an app that signed in may use is changed the same way; its name and days are not", async () => {
+    const h = await hub();
+    expect(core.registry.add("echo2", ECHO2).ok).toBe(true);
+    const cookie = await h.cookie(), app = connect(h.store, "Claude");
+    const post = (json: unknown) => h.req("POST", "/api/remote/token/edit", { headers: { cookie }, json: { grant: app.id, ...(json as object) } });
+    const form = /<form class="ef"[^]*?<\/form>/.exec((await h.req("GET", "/remote", { headers: { cookie } })).body)![0];
+    expect(form).toContain('name="mode"');
+    expect(form).not.toContain('name="days"');
+    const r = await post({ deny: "trades\nconnector echo2", per_minute: 30 });
+    expect(r.status, r.body).toBe(200);
+    expect(JSON.parse(r.body).expires).toBeUndefined();
+    expect(h.store.grants()[0]!.limits).toEqual({ allow: [], deny: ["trades", "connector echo2"], per_minute: 30 });
+    expect(h.store.keptLimits({ client_id: "new-id", client_name: "Claude" })).toEqual(h.store.grants()[0]!.limits);
+    expect((await h.req("GET", "/remote", { headers: { cookie } })).body).toContain("everything except 2 blocked");
+    expect((await post({ name: "x" })).status).toBe(400);
+    expect((await post({ days: 5 })).status).toBe(400);
+    expect((await post({ deny: "", per_minute: null })).status).toBe(200);
+    expect(h.store.grants()[0]!.limits).toBeUndefined();
+    expect(h.store.keptLimits({ client_id: app.client_id })).toBeUndefined();
   });
 
   it("refuses a bad body, a foreign Origin and a non-JSON body; nothing is disconnected", async () => {
@@ -389,7 +410,7 @@ describe("server tokens (daemon side)", () => {
     const store = await OAuthStore.open(core.paths, core.vault, core.redactor, clock, { access_s: 3600, refresh_days: 30 });
     const known = { tool: (n: string) => (n === "send" ? { readOnly: false } : ["yahoo_chart", "describe"].includes(n) ? { readOnly: true } : undefined), connector: (id: string) => id === "binance" };
     const cmd = serverCommands(owner, { store, publicBase: PUBLIC, known })["server-tokens"]!;
-    const made = (await cmd({ new: "intraday-trend-app", allow: "yahoo_chart\nget binance /fapi/v1/klines", per_minute: 60 }, ctx())) as { id: string };
+    const made = (await cmd({ new: "my-web-app", allow: "yahoo_chart\nget binance /fapi/v1/klines", per_minute: 60 }, ctx())) as { id: string };
     expect(store.grants()[0]!.limits).toEqual({ allow: ["yahoo_chart", "get binance /fapi/v1/klines"], per_minute: 60 });
     const listed = (await cmd({}, ctx())) as { grants: Array<Record<string, unknown>> };
     expect(listed.grants[0]!.limits).toMatchObject({ per_minute: 60 });

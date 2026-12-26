@@ -1,5 +1,6 @@
 // The context filter on a phone: the android connector against a stand-in for the phone's app, the decision model
 // answered by words (총선: politics; 송금: a payment button).
+import { registerCoreTools } from "../../src/mcp/tools/index.js";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { PNG } from "pngjs";
@@ -57,7 +58,7 @@ async function phone(says: Record<string, Say>, config: string) {
       const line = (k: string): string => new RegExp(`^\\[${k.slice(1)}\\] (.*)$`, "m").exec(b.state)?.[1] ?? "";
       return { status: 200, json: { answers: Object.fromEntries(Object.keys(b.questions).map((k) => [k, { type: "noul", noul: (k[0] === "P" ? /^(?!.*놓침).*총선/ : /버튼: .*송금/).test(line(k)) ? 0.95 : 0.02 }])), usage: { cost: 0 } } };
     },
-  } });
+  }, register: (toolset, core) => registerCoreTools(toolset, core, { secretUrl: () => "fake", open: async () => true, adminUrl: () => "fake", approvalUrl: () => "fake" }, { pid: 1, version: "0", started: 0, sessions: () => [] }) });
   open.push(() => c.core.close());
   await waitFor(() => (c.core.mcpCatalog.get("android")?.tools.length ?? 0) > 0, 10_000);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -81,6 +82,17 @@ describe("the words and pictures of a phone", () => {
     expect(env.data).toContain("내일은 눈이 온다고 한다.");
     expect(env.data).toContain("* node_a1: -¦선택");
     expect([pixel(image!, 25, 62), pixel(image!, 25, 90), pixel(image!, 25, 10)]).toEqual([128, 255, 255]);
+  });
+
+  it("the screen that comes with a press loses the same words, alone and at the end of a sequence", async () => {
+    const p = await phone({ android_press_home: () => ({ text: "done" }), android_get_screen_state: () => ({ text: screenOf(NEWS) }) }, config(POLITICS));
+    const one = (await p.use("android_press_home")).env;
+    expect(one).toMatchObject({ ok: true, data: "done" });
+    expect(one.screen_after).toContain("내일은 눈이 온다고 한다.");
+    expect(JSON.stringify(one)).not.toContain("총선");
+    const all = (await p.use("sequence", { calls: [{ tool: "android_press_home", args: {} }] })).env;
+    expect(all.screen_after).toContain("내일은 눈이 온다고 한다.");
+    expect(JSON.stringify(all)).not.toContain("총선");
   });
 
   it("a word on a later part of the screen is painted over in the picture too; without that part there is no picture", async () => {
@@ -181,11 +193,11 @@ describe("a press on a phone", () => {
     expect((await p.use("android_notification_action", { action_id: "x2" })).env.ok).toBe(true);
     const q = await phone(says, config(POLITICS));
     await q.use("android_tap", { x: 50, y: 30 });
-    expect(q.calls).toEqual(["android_tap"]);
+    expect(q.calls).toEqual(["android_tap", "android_get_screen_state"]);   // looked at after the press only, for its answer
     // A rule that holds for other apps only: this caller's press needs no look either.
     const o = await phone(says, config(PAY, "  apps: [Some Other App]\n"));
     expect((await o.use("android_tap", { x: 50, y: 30 })).env.ok).toBe(true);
-    expect(o.calls).toEqual(["android_tap"]);
+    expect(o.calls).toEqual(["android_tap", "android_get_screen_state"]);
   });
 
   it("the press is described by what is written in it and near it", () => {

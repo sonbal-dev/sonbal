@@ -9,6 +9,11 @@ describe("version rule", () => {
     expect(compatibleVersions("1.2.0", "2.0.0")).toBe(false);
     expect(compatibleVersions("0.3.1-beta.1", "0.3.2")).toBe(true);
     expect(compatibleVersions("nonsense", "0.3.2")).toBe(false);
+    // 0.2 speaks the link of 0.1: a hub that is updated first keeps its older PCs. A PC newer than the hub is not known to it.
+    expect(compatibleVersions("0.1.0", "0.2.0")).toBe(true);
+    expect(compatibleVersions("0.1.21", "0.2.3")).toBe(true);
+    expect(compatibleVersions("0.0.9", "0.2.0")).toBe(false);
+    expect(compatibleVersions("0.99.0", "0.2.0")).toBe(false);
   });
   it("the node protocol is 1", () => { expect(NODE_PROTOCOL).toBe(1); });
 });

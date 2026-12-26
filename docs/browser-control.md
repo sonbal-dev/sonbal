@@ -80,6 +80,14 @@ one connection pass different names.
   took from you are left open. `browser_tabs reset` restarts only the session's engines (the tabs stay). The tabs a
   session owns are kept in the Sonbal home, so after a daemon restart the same session name gets them back (in your own
   browser; the dedicated window closes with the daemon).
+- **Going on by the words on the page.** `browser_tabs new` and `browser` take `then: ["Visit", "Opening hours"]`: the things to press next, by the
+  words shown on them; `"type: sundial"` searches with the page's search box, `"type into <field>: <words>"` fills another field. Late links are waited
+  for, a link in a closed menu is opened by its address, a new tab is followed. The answer has the text of the page it ends on; a name that is not there
+  presses nothing, and the answer has the page and the names on it.
+- **How to work here.** Sonbal keeps a few lines in `memory/browser.md` (and `phone.md`) in its home, the hub's when there is one: what you asked for
+  ("open tabs in the back", kept by the assistant with `remember`), and slips that came back in another conversation, with what to do instead. Every
+  assistant is told them on its first answer (`remembered`). No address and no words of a page are kept. Change or delete any line; one you deleted is
+  not written again. `memory.enabled: false` switches it off. The context filter does not apply to it.
 - **Dialogs** never leave a call hanging: what nobody answers within 3 s is answered by policy (accept by default; per
   kind, per site, per site rule, per session with `browser_dialog policy`, per call with `on_dialog`). `on_dialog: "ask"`
   answers `needs_decision` at once with the dialog, for `browser_dialog answer`. A tab that opens dialogs in a loop
@@ -207,15 +215,28 @@ applies only after that reload; until then the features that need it fail (a pas
 - **Saved logins.** `secret_request("site:<name>", { url })` opens the entry page for a login kept on this PC: `username`,
   `password`, `totp` (a base32 seed or an `otpauth://` address) and `origins`. Entries are typed by name, in the daemon:
   the value never goes to the AI or to the automation engine.
-- **`browser_login`.** `method: auto` signs in with Chrome's saved password when Chrome filled one, else with the vault's
-  entry; `chrome` and `vault` force one. `account` chooses among several saved accounts (Chrome's account list is driven
-  through Windows UI Automation on the dedicated window). When only you can go on (a code the entry has no `totp` for, a
-  CAPTCHA, a passkey) the answer is not a failure: `data.state` is `needs_user`, with a screenshot and the window in
-  front, and `browser_login {wait: true}` judges the tab every 2 seconds (120 s by default, 600 s at most) until you
-  have finished. The screenshot of a `needs_user` answer, and of a `wait` that ran out, is taken automatically and shows
-  the screen as it is: it may show the user name and a code you typed. Account picking drives Chrome's account list
-  through Windows UI Automation, which needs the dedicated window's browser process; the extension backend (your own
-  Chrome) has none, so an `account` the flow cannot pick there ends as `needs_user` for you to choose in the window.
+- **`browser_login`** signs in for you, with no question asked unless you want one. It starts from any page of the site
+  (or, without `url`, from the page the tab shows): it follows the sign-in link, picks "with an ID" or "with e-mail" where
+  a site offers several ways, fills the form with the login your browser saved, submits it and says whether it worked.
+  Pages that ask for the account first and the password on the next page work too. It answers `already: true` when the
+  site is signed in, and `page` is where the site went (some ask to change an old password first).
+  - **Which login.** `method: auto` uses Chrome's saved password, else the vault's entry; `chrome` and `vault` force one.
+    `chrome` also looks in Chrome's own list when a form stays empty, and `account` chooses another of several saved
+    accounts there (Windows; Chrome opens that list only in the front window, so it comes to the front for a moment).
+    Everything else happens behind the window you work in.
+  - **What is left to you.** A code the entry has no `totp` for, a CAPTCHA, a passkey: `data.state` is `needs_user`, with a
+    screenshot; the tab is open in its window and the taskbar button flashes, and `browser_login {wait: true}` judges the tab every 2 seconds (120 s by
+    default, 600 s at most) until you have finished. That screenshot shows the screen as it is: it may show the user name
+    and a code you typed.
+  - **By hand from a phone.** On a home server the answer also has `data.user_page`: a link where you finish the sign-in yourself, from any
+    browser. It shows the tab; you tap the field, type, and press Sign in, which presses the page's own button. It stays open until ten minutes after your last input and only where you are signed
+    in to the home server, reaches only that one tab, and takes no input while it is open in a tab an assistant drives. What you type is not
+    sent to the assistant and not recorded. A passkey still needs the PC. Switch: `browser.user_page` (on the Allowed page).
+- **Always, ask, never.** On the settings page, **Allowed**, **Sign-in** (`browser.sign_in`): sign in without asking (the
+  default), ask you each time, or never, and the sites where that is different (`example.com` covers its subdomains; a
+  site in two lists follows the stricter one). "Ask" puts the question on the approvals page of the computer whose
+  browser is used: allow it once (one sign-in, within 10 minutes) or always for that site. It holds for every app and for scheduled
+  work. The AI cannot change it. No kind of site is left out by Sonbal itself; that choice is yours.
 - **What is masked.** The values Sonbal types, the saved password Chrome filled and the account given are masked in
   answers, events and the audit log. TOTP codes are not masked: a code lasts 30 seconds, and masking six digits would
   hide any other number that happens to match. **Screenshots show the screen as it is**, passwords and personal text

@@ -13,7 +13,7 @@
 // each is bound to the call that added it: it acts while that call runs and throws once the call ended. Code that runs
 // for no call at all cannot act, and its uploads are refused. Only the child's own lookups run in an `own` scope.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { RUN_PARAMS, runBody } from "./run-code.js";
+import { inPage, isPageCode, RUN_PARAMS, runBody } from "./run-code.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -44,6 +44,8 @@ interface CallState {
   approved: Set<string>;
   /** The call's helper requests waiting for their answer, by hid. */
   helpers: Map<number, { resolve(v: unknown): void; reject(e: unknown): void }>;
+  /** The call's own `sonbal`. */
+  sonbal?: SonbalHelpers;
 }
 /** A call's code (`inner`: inside a wrapped method), or the child's own use (finding a page). */
 type Scope = { call: CallState; inner: boolean } | { own: true };
@@ -159,7 +161,8 @@ function onHelperResult(m: RunHelperResult): void {
 /**
  * The call's `sonbal` object (run-helpers.ts), each method bound to the call: it stops once the call was aborted or
  * ended, reports one step (the helper, never the text it types), and runs as the call's inner code, so the Playwright
- * methods it uses are not reported again.
+ * methods it uses are not reported again. A function kept in `state` holds the `sonbal` of the call that made it: run by
+ * a later call it uses that call's, as `page` in it does. Code the ended call itself left behind stays stopped.
  */
 function sonbalOf(call: CallState, page: Pw): SonbalHelpers {
   const helpers = makeSonbal({
@@ -171,9 +174,11 @@ function sonbalOf(call: CallState, page: Pw): SonbalHelpers {
   const out: Record<string, (...a: unknown[]) => Promise<unknown>> = {};
   for (const [name, fn] of Object.entries(helpers)) {
     out[name] = function bound(...a: unknown[]): Promise<unknown> {
+      const scope = als.getStore();
+      const now = scope && "call" in scope ? scope.call : undefined;
+      if (call.ended && now?.sonbal && !now.ended) return (now.sonbal as unknown as typeof out)[name]!(...a);
       const stop = stopped(call);
       if (stop) return Promise.reject(stop);
-      const scope = als.getStore();
       if (!(scope && "call" in scope && scope.inner)) {
         let what = `sonbal.${name}`;
         try { what = HELPER_STEPS[name as keyof SonbalHelpers](a); } catch { /* the bare name */ }
@@ -546,8 +551,8 @@ async function run(m: RunCall): Promise<void> {
     context.setDefaultTimeout(m.timeoutMs > 0 ? m.timeoutMs : PLAYWRIGHT_DEFAULT_TIMEOUT_MS);
     if (m.onDialogCode) { context.off("dialog", noDialogAnswer); listening.delete(context); }
     try {
-      const fn = new AsyncFunction(...RUN_PARAMS, runBody(m.code));
-      const sonbal = sonbalOf(call, page);
+      const fn = isPageCode(m.code) ? () => page.evaluate(inPage(m.code)) as Promise<unknown> : new AsyncFunction(...RUN_PARAMS, runBody(m.code));
+      const sonbal = call.sonbal = sonbalOf(call, page);
       const value = await als.run({ call, inner: false }, () => fn(page, context, browser, m.args, state, sonbal, m.files));
       done = { type: "done", id: m.id, ok: true, value: toJson(value) };
     } finally {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { withoutRepeats } from "../../../src/mcp/tools/browser/browser.js";
 import { parseCommand } from "../../../src/web/control/engines/ab-command.js";
-import { chooseName, exactFirst, parseFind } from "../../../src/web/control/find-target.js";
+import { asMeant, chooseName, chooseTarget, exactFirst, parseFind } from "../../../src/web/control/find-target.js";
 
 describe("find: the element meant", () => {
   it("the same words come before more words, whatever their case, and several are counted", () => {
@@ -13,6 +13,18 @@ describe("find: the element meant", () => {
     // A page number is a whole number.
     expect(chooseName(["Open API 52", "1566-0025", "Page 2"], "2")).toEqual({ name: "Page 2", same: 1, others: [] });
     expect(chooseName(["Open API 52"], "2")).toBeUndefined();
+  });
+
+  it("a name that differs only in its spacing is the same name, when nothing has it as it was given", async () => {
+    expect(chooseName(["공지사항", "관람안내"], "관람 안내")).toEqual({ name: "관람안내", same: 1, others: [] });
+    expect(chooseName(["Login help", "Login"], "Log in")).toEqual({ name: "Login", same: 1, others: [] });
+    expect(chooseName(["관람안내", "관람 안내"], "관람 안내")!.name).toBe("관람 안내");
+    const asked: string[] = [];
+    const ts = { session: { textFilter: () => undefined, command: async (_t: number, _m: string, p: { expression: string }) => { asked.push(p.expression); return { result: { value: asked.length === 1 ? null : { css: "#v", kind: "link", text: "관람안내", same: 1 } } }; } } };
+    const got = await chooseTarget(ts as never, 1, parseFind(["find", "text", "관람 안내", "click"])!, 1_000);
+    expect(got).toMatchObject({ argv: ["click", "#v"], chosen: 'link "관람안내"' });
+    expect(asked[0]).toContain('replace(/\\s+/g, " ").trim()');
+    expect(asked[1]).toContain('replace(/\\s+/g, "").toLowerCase()');
   });
 
   it("reads a find line; a locator or flag it does not know is left to the engine", () => {
@@ -53,5 +65,17 @@ describe("the words of a command line", () => {
   it("where no element can be chosen first (a frame), the exact name is tried before the line as given", () => {
     expect(exactFirst(["find", "role", "button", "click", "--name", "Save"])).toEqual([["find", "role", "button", "click", "--name", "Save", "--exact"], ["find", "role", "button", "click", "--name", "Save"]]);
     expect(exactFirst(["find", "nth", "1", "a"])).toEqual([["find", "nth", "1", "a"]]);
+  });
+});
+
+describe("asMeant", () => {
+  const line = (s: string): string[] => asMeant(s.split("|"));
+  it("words without quotes are one text; words after a role are its name", () => {
+    expect(line("find|text|관람|안내|click")).toEqual(["find", "text", "관람 안내", "click"]);
+    expect(line("find|label|First|name|fill|Kim|Lee")).toEqual(["find", "label", "First name", "fill", "Kim", "Lee"]);
+    expect(line("find|role|link|View|history|click")).toEqual(["find", "role", "link", "click", "--name", "View history"]);
+  });
+  it("a line that is right already is left alone", () => {
+    for (const s of ["find|text|Fees|click", "find|role|button|click|--name|Save as", "find|text|a b|fill|click", "find|first|.x|click", "find|role|link|--name|a|click", "click|@e3"]) expect(line(s), s).toEqual(s.split("|"));
   });
 });

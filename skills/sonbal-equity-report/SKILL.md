@@ -17,8 +17,9 @@ Goal: a report where every number can be traced to a source and a date, and gaps
 - Yahoo answers carry `unofficial: true`: say so when you use them.
 
 ## 3. Financials and filings
-- Korean companies: `opendart_company`, `opendart_key_accounts` (pick report and year), `opendart_filings` for recent disclosures. More functions: `describe("opendart", search: "<words>")`.
-- US companies: `finnhub_profile`, then `describe("finnhub", search: "financials")` or `describe("massive", ...)` for statements; SEC filings with `read_url` on the filing page.
+- Korean companies: `opendart_company`, `opendart_key_accounts` (pick report and year), `opendart_quarters` (results quarter by quarter), `opendart_filings` for recent disclosures. More functions: `describe("opendart", search: "<words>")`.
+- Finding stocks by PER, PBR or market value: `kis_screen` (Korea), `yahoo_ranking` (US).
+- US companies: `yahoo_financials` (quarters or years, no key), `finnhub_profile`, then `describe("finnhub", search: "financials")` or `describe("massive", ...)` for statements; SEC filings with `read_url` on the filing page.
 - State the period (fiscal year, quarter) and whether figures are consolidated.
 - Dividends: the record date and the payment date are in each dividend decision filing (현금ㆍ현물배당결정, found with `opendart_filings`); read the filing with `read_url` and give both dates for every dividend listed.
 

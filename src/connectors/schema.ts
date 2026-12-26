@@ -22,6 +22,8 @@ export interface InputField {
   type: InputType | readonly InputType[]; required?: boolean; description?: string; pattern?: string; enum?: readonly unknown[]; default?: unknown;
   /** Left out: the day (YYYYMMDD, for an integer its year) this many days before `before`, or today; with `with`, only when that one is given. The answer says so. */
   default_days?: { days: number; before?: string; with?: string };
+  /** What callers also write for one of the choices, whatever its letter case: { KOSPI: domestic_stock }. Not shown to the model. */
+  words?: Readonly<Record<string, unknown>>;
   items?: InputItems;      // element type of an array argument (any element when omitted)
 }
 /** A rate limit of one group of a provider's functions (design 2026-12-21): the first group whose match fits a request applies. */
@@ -33,6 +35,8 @@ export interface EffectRule {
 }
 export interface ToolDecl {
   name: string; description: string; input?: Record<string, InputField>; effect?: Effect;
+  /** What callers also call an argument, and the argument meant: { query: id }. Not shown to the model. */
+  names?: Record<string, string>;
   /** session: sent from a tab of the user's browser on the connector's session site (a read only). */
   via?: "session";
   request: { method?: string; path: string; params?: Record<string, string>; headers?: Record<string, string>; json?: unknown; /** A form body (application/x-www-form-urlencoded); needs content-type in headers_allowed. */ form?: Record<string, string> };
@@ -71,6 +75,8 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
   };
   defaults?: { params?: Record<string, string>; headers?: Record<string, string> }; headers_allowed?: string[];
   cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string>; groups?: LimitGroup[]; back_off_by?: string }; errors?: Array<{ when: Cond; message: string; no_data?: boolean }>;
+  /** Addresses the provider retired: an answer from one says so and gives the new address (`to`: method, path, what differs). */
+  moved?: Array<{ from: string; to: string; since?: string }>;
   health?: { path: string; params?: Record<string, string>; headers?: Record<string, string>; method?: string; account?: string; json?: unknown };
   effects?: EffectRule[]; money?: boolean; redirects?: "none" | "same_host"; tools?: ToolDecl[]; paginate?: PaginateDecl;
   /** Requests sent from a tab of the user's own browser on this site (design 2026-12-18-browser-session-requests). */
@@ -80,6 +86,12 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
   transport?: "stdio" | "http"; command?: string; args?: string[]; cwd?: string; env?: Record<string, string>;
   url?: string; second_url?: string; headers?: Record<string, string>; list?: string[]; exclude?: string[];
   timeout_s?: number; idle_minutes?: number; remote?: boolean;
+  /** A server with one screen (a phone): one session at a time changes it (design 2026-12-24-phone-turns). */
+  turns?: { idle_s?: number; look: string[]; start: string[]; press: string[] };
+  /** The screen as it is after a tool of `turns.start` or `turns.press`, in that tool's own answer (screen_after). */
+  screen_after?: { look: string; args?: Record<string, unknown>; wait?: string; wait_args?: Record<string, unknown> };
+  /** Tools that take `then` (names to press next in the same call), and the tools that press by node_id, tap at x and y, and scroll. */
+  press_next?: { on: string[]; press: string; tap?: string; scroll?: string };
   /** http only: the OAuth sign-in (design 2026-12-18-mcp-oauth); false turns it off. */
   oauth?: false | { required?: boolean; scopes?: string[]; client_id?: string; client_secret?: string };
   members?: string[];                                                                             // kind: bundle
@@ -105,8 +117,9 @@ const inputField = z.strictObject({
   default_days: z.strictObject({ days: z.number().int().min(0), before: str.optional(), with: str.optional() }).optional(),
   // The form a text must have (a country code, a date): many APIs answer "nothing found" to any other.
   pattern: str.refine((s) => { try { new RegExp(s, "u"); return true; } catch { return false; } }, { error: "must be a regular expression" }).optional(),
+  words: z.record(str, z.unknown()).optional(),
   items: z.strictObject({ type: typeSpec, enum: z.array(z.unknown()).optional() }).optional(),
-});
+}).refine((f) => f.words === undefined || Object.values(f.words).every((w) => f.enum?.includes(w)), { error: "words must each stand for one of enum" });
 
 /** Connector ids that mean something else in a core tool: status("all"). */
 export const RESERVED_CONNECTOR_IDS: readonly string[] = ["all", "site"];
@@ -117,7 +130,7 @@ export const RESERVED_CONNECTOR_IDS: readonly string[] = ["all", "site"];
 export const RESERVED_INPUT_NAMES: readonly string[] = ["account", "offset", "fields", "where", "fmt", "max_chars", "save", "all", "max_pages"];
 
 const toolDecl = z.strictObject({
-  name: idString, description: str, input: z.record(z.string(), inputField).optional(), effect: effect.optional(),
+  name: idString, description: str, input: z.record(z.string(), inputField).optional(), effect: effect.optional(), names: strMap.optional(),
   via: z.literal("session").optional(),
   request: z.strictObject({ method: str.optional(), path: str, params: strMap.optional(), headers: strMap.optional(), json: z.unknown().optional(), form: strMap.optional() }),
   result: z.strictObject({ rows: str.optional(), total: str.optional(), empty_when_absent: z.boolean().optional(), note_from: str.optional(), empty_note: str.optional(), fields: z.array(str).optional(), plain: z.array(str.min(1)).optional(), man_won: z.array(str.min(1)).optional(), won: z.array(str.min(1)).optional(), drop: z.array(str.min(1)).optional(), meta: z.record(z.string(), z.unknown()).optional() }).optional(),
@@ -180,6 +193,7 @@ const SCHEMA = z.strictObject({
   cache: z.strictObject({ ttl: z.number().nonnegative() }).optional(),
   limits: z.strictObject({ enforce: str.optional(), documented: str.optional(), hosts: strMap.optional(), groups: z.array(limitGroup).optional(), back_off_by: str.min(1).optional() }).optional(),
   errors: z.array(z.strictObject({ when: cond, message: str, no_data: z.boolean().optional() })).optional(),
+  moved: z.array(z.strictObject({ from: str.regex(/^\//, "must be a path starting with /"), to: str, since: str.optional() })).optional(),
   health: z.strictObject({ path: str, params: strMap.optional(), headers: strMap.optional(), method: str.optional(), account: str.optional(), json: z.unknown().optional() }).optional(),
   effects: z.array(effectRule).optional(), money: z.boolean().optional(), redirects: z.enum(["none", "same_host"]).optional(),
   tools: z.array(toolDecl).optional(), paginate: paginate.optional(), session: siteSession.optional(),
@@ -188,6 +202,9 @@ const SCHEMA = z.strictObject({
   env: strMap.optional(), cwd: str.optional(), url: str.optional(), second_url: str.optional(), headers: strMap.optional(),
   list: z.array(str).optional(), exclude: z.array(str).optional(), timeout_s: z.number().optional(), idle_minutes: z.number().optional(),
   remote: z.boolean().optional(), expose: z.unknown().optional(),
+  turns: z.strictObject({ idle_s: z.number().int().min(5).max(600).optional(), look: z.array(str).min(1), start: z.array(str), press: z.array(str) }).optional(),
+  screen_after: z.strictObject({ look: str, args: z.record(z.string(), z.unknown()).optional(), wait: str.optional(), wait_args: z.record(z.string(), z.unknown()).optional() }).optional(),
+  press_next: z.strictObject({ on: z.array(str).min(1), press: str, tap: str.optional(), scroll: str.optional() }).optional(),
   oauth: z.union([z.literal(false), z.strictObject({ required: z.boolean().optional(), scopes: z.array(str).optional(), client_id: str.optional(), client_secret: str.optional() })]).optional(),
   members: z.array(idString).optional(),
 });
@@ -355,8 +372,8 @@ function sessionIssues(def: ConnectorDef, issues: Issue[]): void {
 }
 
 /** Keys only a kind: mcp definition has, and keys an mcp definition does not take (its tools come from the server). */
-const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "second_url", "headers", "list", "exclude", "idle_minutes", "remote", "oauth", "filter"] as const;
-const NOT_FOR_MCP = ["routes", "profiles", "auth", "defaults", "headers_allowed", "cache", "errors", "health", "money", "redirects", "tools", "runtime", "entry", "uses", "session"] as const;
+const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "second_url", "headers", "list", "exclude", "idle_minutes", "remote", "oauth", "filter", "turns", "screen_after", "press_next"] as const;
+const NOT_FOR_MCP = ["routes", "profiles", "auth", "defaults", "headers_allowed", "cache", "errors", "moved", "health", "money", "redirects", "tools", "runtime", "entry", "uses", "session"] as const;
 
 function mcpIssues(def: ConnectorDef & { expose?: unknown }, hostCount: number, issues: Array<{ path: PropertyKey[]; message: string }>): void {
   if (def.expose !== undefined) issues.push({ path: ["expose"], message: "expose was replaced by list and exclude (list: tools to show in the tool list; exclude: tools to hide entirely)" });
@@ -373,6 +390,8 @@ function mcpIssues(def: ConnectorDef & { expose?: unknown }, hostCount: number, 
   }
   if (hostCount > 0) issues.push({ path: ["hosts"], message: "hosts does not apply to kind: mcp (a stdio server runs locally; an http server has url)" });
   for (const k of NOT_FOR_MCP) if (def[k] !== undefined) issues.push({ path: [k], message: `${k} does not apply to kind: mcp (its tools and their inputs come from the server)` });
+  if (def.screen_after !== undefined && def.turns === undefined) issues.push({ path: ["screen_after"], message: "screen_after needs turns: its start and press tools are the ones that get the screen" });
+  if (def.press_next !== undefined && def.screen_after === undefined) issues.push({ path: ["press_next"], message: "press_next needs screen_after: its look tool shows where the next thing stands" });
   if (def.transport === undefined) issues.push({ path: ["transport"], message: "a kind: mcp connector needs transport: stdio (a local command) or http (a Streamable HTTP url)" });
   if (def.transport === "stdio") {
     if (def.command === undefined) issues.push({ path: ["command"], message: "a stdio mcp connector needs command (the program that starts the server)" });

@@ -1,7 +1,7 @@
 // The article: the extraction, and what it lost.
 import { Readability } from "../../deps.js";
 import { collapseSpace } from "../../detect.js";
-import { LINKS_MAX, dense, plain, queryAll, type Doc, type El } from "./dom.js";
+import { LINKS_MAX, dense, elementsById, plain, queryAll, type Doc, type El } from "./dom.js";
 import { PAGE_CHROME, PROBE_CHARS, largestMain } from "./main-part.js";
 
 export function readTitle(document: Doc, spec: string | undefined, fallback: string | undefined): string | undefined {
@@ -57,14 +57,14 @@ export function tocContainer(document: Doc, parsed: El | null, pageUrl: string):
   const heads: El[] = [];
   // Some sites spell the page's own address out before the "#".
   const page = pageUrl.replace(/[?#].*$/s, "");
-  const main = largestMain(document);
+  const main = largestMain(document), byId = elementsById(document);
   for (const a of queryAll(document, "a[href*='#']").slice(0, TOC_LINKS_MAX)) {
     const href = a.getAttribute("href") ?? "", at = href.indexOf("#");
     const raw = href.slice(at + 1);
     if (!raw || (at > 0 && href.slice(0, at).replace(/\?.*$/s, "") !== page)) continue;
     let id = raw;
     try { id = decodeURIComponent(raw); } catch { /* keep it as written */ }
-    const target = (document.getElementById(id) ?? document.getElementById(raw)) as El | null;
+    const target = byId(id) ?? byId(raw);
     // The address of the part the link stands in (a comment's date) lists nothing.
     if (target?.contains(a)) continue;
     const head = headingAt(target);
@@ -97,6 +97,24 @@ function codeLanguages(document: Doc): string[] {
 
 /** The longest articles (an encyclopedia's, a law's) have some 30,000 elements. */
 export const ARTICLE_ELEMENTS_MAX = 60_000;
+
+/** Text from here on is a law, a filing or a book: the extraction takes most of the time on it, and has nothing to choose. */
+export const HUGE_CHARS = 600_000;
+const HUGE_STEP = 0.97, HUGE_SHARE = 0.9;
+
+/** The box that holds nearly all the text of a page this long (its shown text: a page's scripts can be longer): the extraction would only find it again, in many seconds. */
+export function hugeText(document: Doc): El | undefined {
+  const body = document.body as El | null, chars = (e: El): number => (e.textContent ?? "").length;
+  const all = body === null ? 0 : chars(body);
+  if (body === null) return undefined;
+  let at = body, held = all;
+  for (;;) {
+    const next = (Array.from(at.children) as El[]).find((c) => chars(c) >= HUGE_STEP * held);
+    if (next === undefined || /^(?:TABLE|UL|OL|DL|PRE|P)$/.test(next.tagName)) break;
+    at = next; held = chars(next);
+  }
+  return at !== body && held >= HUGE_SHARE * all ? at : undefined;
+}
 
 export function readArticle(document: Doc, clean: boolean): Article {
   try {

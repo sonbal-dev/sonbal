@@ -2,6 +2,7 @@
 // people know, refuses with 401, and "the ten largest US companies" ended there.
 import type { ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
+import { overTime } from "../../src/core/numbers.js";
 import type { InputField } from "../../src/connectors/schema.js";
 
 const LISTS = { market_cap: "largest_market_cap", gainers: "day_gainers", losers: "day_losers", most_traded: "most_actives" } as const;
@@ -38,13 +39,28 @@ export function overdue(symbol: string, newest: string, now: number): string {
 }
 const CHART: Record<string, InputField> = {
   symbol: { type: "string", required: true, description: "Yahoo's symbol, never a company's name. US: AAPL. Korea: the 6-digit code with .KS (KOSPI, 005930.KS) or .KQ (KOSDAQ). Index: ^GSPC (S&P 500), ^KS11 (KOSPI). Coin: BTC-USD. Won per dollar: KRW=X" },
-  range: { type: "string", description: "1d, 5d, 1mo, 3mo, 6mo, 1y, 2y, 5y, 10y, ytd, max (or give period1/period2)" },
+  range: { type: "string", description: "1d, 5d, 1mo, 3mo, 6mo, 1y, 2y, 5y, 10y, ytd, max (or give start/end)" },
   interval: { type: "string", default: "1d", description: "1m, 5m, 15m, 1h, 1d, 1wk, 1mo" },
+  start: { type: "string", pattern: "^\\d{4}-?\\d{2}-?\\d{2}$", description: "First day, YYYY-MM-DD, instead of range" },
+  end: { type: "string", pattern: "^\\d{4}-?\\d{2}-?\\d{2}$", description: "Last day, YYYY-MM-DD (with start; left out: today)" },
   period1: { type: "integer", description: "Start, epoch seconds" },
   period2: { type: "integer", description: "End, epoch seconds" },
   events: { type: "string", description: "div,split to include dividends and splits" },
 };
-type Chart = { meta?: { exchangeTimezoneName?: string; dataGranularity?: string; regularMarketPrice?: number; regularMarketTime?: number }; timestamp?: number[]; indicators?: { quote?: Array<{ close?: unknown[]; high?: unknown[]; low?: unknown[] }> } };
+const MONTHS = "FGHJKMNQUVXZ";
+/** What to ask for instead of a symbol Yahoo does not have: a futures contract that has expired, a Korean stock's bare code. */
+export function otherSymbol(symbol: string, now: number): string | undefined {
+  if (/^\d{6}$/.test(symbol)) return `A Korean stock needs its market: call again with ${symbol}.KS (KOSPI) or ${symbol}.KQ (KOSDAQ).`;
+  const m = /^([A-Z0-9]{1,4})([FGHJKMNQUVXZ])(\d{2})\.([A-Z]{3})$/.exec(symbol.toUpperCase());
+  if (m === null) return undefined;
+  const at = new Date(now), month = MONTHS.indexOf(m[2]!), age = (at.getUTCFullYear() - 2000 - Number(m[3])) * 12 + at.getUTCMonth() - month;
+  if (age < 0) return undefined;
+  // Share index and currency futures run by quarters (H, M, U, Z); others have a contract most months.
+  const step = month % 3 === 2 ? 3 : 1, next = month + step * (Math.floor(age / step) + 1), year = Number(m[3]) + Math.floor(next / 12);
+  return `${symbol} is a futures contract of ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][month]!} 20${m[3]}: Yahoo drops a contract once it has expired. Call again with ${m[1]}=F, the contract traded most now with its history behind it, or with the next one, ${m[1]}${MONTHS[next % 12]!}${String(year).padStart(2, "0")}.${m[4]}.`;
+}
+
+type Chart = { meta?: { exchangeTimezoneName?: string; chartPreviousClose?: number; dataGranularity?: string; regularMarketPrice?: number; regularMarketTime?: number }; timestamp?: number[]; indicators?: { quote?: Array<{ close?: unknown[]; high?: unknown[]; low?: unknown[] }>; adjclose?: Array<{ adjclose?: unknown[] }> } };
 /** The most bars whose closes the summary lists by date. */
 const CLOSES_SHOWN = 31;
 /**
@@ -56,9 +72,10 @@ function summary(data: unknown): Record<string, unknown> | undefined {
   const times = c?.timestamp, q = c?.indicators?.quote?.[0];
   if (!Array.isArray(times) || !Array.isArray(q?.close)) return undefined;
   const byDay = /^\d+(?:d|wk|mo)$/.test(c?.meta?.dataGranularity ?? "");
-  const stamp = (t: number): string => {
-    try { return new Date(t * 1000).toLocaleString("sv-SE", { timeZone: c?.meta?.exchangeTimezoneName ?? "UTC" }); } catch { return new Date(t * 1000).toISOString().slice(0, 19).replace("T", " "); }
-  };
+  // One formatter for all bars: making one for each took most of the time of a long chart.
+  let local: Intl.DateTimeFormat | undefined;
+  try { local = new Intl.DateTimeFormat("sv-SE", { timeZone: c?.meta?.exchangeTimezoneName ?? "UTC", dateStyle: "short", timeStyle: "medium" }); } catch { /* a zone this computer does not know: UTC */ }
+  const stamp = (t: number): string => (local !== undefined ? local.format(new Date(t * 1000)) : new Date(t * 1000).toISOString().slice(0, 19).replace("T", " "));
   const at = (i: number): string => stamp(times[i]!).slice(0, byDay ? 10 : 16);
   const points = (v: unknown[] | undefined): Array<[number, number]> => (v ?? []).flatMap((x, i) => (num(x) !== undefined && times[i] !== undefined ? [[num(x)!, i] as [number, number]] : []));
   const best = (v: unknown[] | undefined, up: boolean): Record<string, unknown> | undefined => {
@@ -70,9 +87,22 @@ function summary(data: unknown): Record<string, unknown> | undefined {
   const closes = points(q!.close);
   if (closes.length < 2) return undefined;
   const [first, last] = [closes[0]!, closes.at(-1)!];
+  // chartPreviousClose of the answer is the close before the first bar: over a year it was told as yesterday's.
+  const before = c?.meta?.dataGranularity === "1d" ? closes.findLast(([, i]) => at(i) !== at(last[1])) : undefined;
+  // The day still trading may have two bars: its last one counts.
+  const over = byDay ? overTime([...new Map(closes.map(([v, i]) => [at(i), { v, row: { at: at(i) } }])).values()], "at") : undefined;
+  // Two funds on one index were ranked by price alone: the one that pays more out falls behind, and it was the better one.
+  const paid = c?.indicators?.adjclose?.[0]?.adjclose, [from, to] = [num(paid?.[first[1]]), num(paid?.[last[1]])];
+  const price = Number(((last[0] / first[0] - 1) * 100).toFixed(2)), whole = from && to !== undefined ? Number(((to / from - 1) * 100).toFixed(2)) : undefined;
   return {
     bars: closes.length, first_close: { value: first[0], at: at(first[1]) }, last_close: { value: last[0], at: at(last[1]) },
-    change_pct: Number(((last[0] / first[0] - 1) * 100).toFixed(2)),
+    change_pct: price, ...(whole !== undefined && Math.abs(whole - price) > 0.015 ? { with_dividends_pct: whole } : {}),
+    ...(before !== undefined ? { last_day: { change_pct: Number(((last[0] / before[0] - 1) * 100).toFixed(2)), from: { value: before[0], at: at(before[1]) } } } : {}),
+    // A year's return is told from the last close of the year before, which is not among the bars.
+    ...(byDay && num(c?.meta?.chartPreviousClose) ? { close_before_first_bar: num(c!.meta!.chartPreviousClose), change_from_it_pct: Number(((last[0] / num(c!.meta!.chartPreviousClose)! - 1) * 100).toFixed(2)) } : {}),
+    ...(over?.yearly_pct !== undefined ? { yearly_growth_pct: over.yearly_pct } : {}),
+    ...(over?.yearly_volatility_pct !== undefined ? { yearly_volatility_pct: over.yearly_volatility_pct } : {}),
+    ...(over?.note !== undefined ? { max_drawdown: over.note } : over !== undefined ? { max_drawdown: { pct: over.max_drawdown_pct, ...(over.drawdown_from ? { from: over.drawdown_from, to: over.drawdown_to } : {}) } } : {}),
     highest_close: best(q!.close, true), lowest_close: best(q!.close, false), highest_in_a_bar: best(q!.high, true), lowest_in_a_bar: best(q!.low, false),
     // A day just over may lack its bar while the price is known.
     ...(num(c?.meta?.regularMarketPrice) !== undefined && num(c?.meta?.regularMarketTime) !== undefined
@@ -92,15 +122,22 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 export const yahoo: ConnectorModule = {
   tools: {
     chart: {
-      description: "Price history of one symbol from Yahoo's UNOFFICIAL chart endpoint: summary has the first, last, highest and lowest close with their dates, the change in percent, and up to 31 bars every close by its date (closes); chart.result[0] has timestamp[], indicators.quote[0] (open, high, low, close, volume; split-adjusted) and indicators.adjclose[0].adjclose (split- and dividend-adjusted). For prices as plain date rows, or to save them as a file, equity_ohlcv is easier (a coin: crypto_ohlcv).",
+      description: "Price history of one symbol from Yahoo's UNOFFICIAL chart endpoint: summary has the first, last, highest and lowest close with their dates, the change in percent of the price (change_pct) and with dividends or distributions put back in (with_dividends_pct, there when it differs: compare funds and dividend payers by it), the last day's change from the day before it (last_day; chartPreviousClose in data is the close before the first bar, not yesterday's), the average yearly growth (CAGR), the maximum drawdown (MDD, 최대 낙폭) with its dates (these two with interval 1d only), all of the split-adjusted closes, and up to 31 bars every close by its date (closes); chart.result[0] has timestamp[], indicators.quote[0] (open, high, low, close, volume; split-adjusted) and indicators.adjclose[0].adjclose (split- and dividend-adjusted). For prices as plain date rows, or to save them as a file, equity_ohlcv is easier (a coin: crypto_ohlcv). Why a price moved is in the news, not here: read_url({url: \"https://search.naver.com/search.naver?ssc=tab.news.all&query=<name, day and 마감 or 급등>\", links: \"none\"}).",
       input: CHART,
       async handler(args, ctx) {
         const v = validateInput(CHART, args);
         if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
-        const { symbol, ...rest } = v.value;
+        const { symbol, start, end, ...rest } = v.value;
+        const midnight = (d: unknown): number => Date.parse(`${String(d).replace(/^(\d{4})-?(\d{2})-?(\d{2})$/, "$1-$2-$3")}T00:00:00Z`) / 1000;
+        if (start !== undefined || end !== undefined) {
+          const from = start === undefined ? rest.period1 : midnight(start), to = end === undefined ? rest.period2 ?? Math.floor(Date.now() / 1000) : midnight(end) + DAY_S;
+          if (from === undefined || !(Number(from) < Number(to))) return { ok: false, cause: "bad_request", error: "end needs a start before it, both days of the calendar (YYYY-MM-DD)." };
+          delete rest.range;
+          Object.assign(rest, { period1: from, period2: to });
+        }
         const params = Object.fromEntries(Object.entries(rest).filter(([, x]) => x !== undefined && x !== "").map(([k, x]) => [k, String(x)]));
         const env = await ctx.get("yahoo", `/v8/finance/chart/${encodeURIComponent(String(symbol))}`, { params });
-        if (!env.ok) return env;
+        if (!env.ok) { const other = otherSymbol(String(symbol), Date.now()); return other === undefined || env.http_status !== 404 ? env : { ...env, next_steps: [other, ...(Array.isArray(env.next_steps) ? env.next_steps.slice(1) : [])] }; }
         const s = summary(env.data);
         return { ...env, unofficial: "Yahoo Finance has no official API; values may differ from exchange data", ...(s !== undefined ? { summary: s } : {}),
           // Yahoo starts a year to date by months at February: the bar of January begins before the first trading day.
@@ -109,7 +146,7 @@ export const yahoo: ConnectorModule = {
       },
     },
     ranking: {
-      description: "US-listed stocks ranked by market value (largest companies), by today's rise or fall in percent, or by shares traded: symbol, name, price, change_pct, market_cap, volume. No key needed. Use it for \"top 10 by market cap\", \"biggest gainers\". US listings only. UNOFFICIAL Yahoo data.",
+      description: "US-listed stocks ranked by market value (largest companies), by today's rise or fall in percent, or by shares traded: symbol, name, price, change_pct, market_cap, volume. No key needed. Use it for \"top 10 by market cap\", \"biggest gainers\". US listings only, today only: for a week, a month or a year read_url({url: \"https://finviz.com/screener.ashx?v=141&f=idx_sp500&o=perf1w\"}) has the S&P 500, biggest falls first (-perf1w: rises; perf4w, perf13w, perfytd, perf52w; idx_ndx: Nasdaq 100). UNOFFICIAL Yahoo data.",
       input: RANK,
       async handler(args, ctx) {
         const v = validateInput(RANK, args);
@@ -129,7 +166,7 @@ export const yahoo: ConnectorModule = {
           at.set(name, row);
           rows.push(row);
         }
-        return { ...r, data: rows.slice(0, limit), meta: META, note: `US listings only, ${v.value.by === "market_cap" ? "largest first, one row per company; market_cap in currency" : "today's session"}. Name the source as Yahoo Finance (unofficial)` };
+        return { ...r, data: rows.slice(0, limit), meta: META, note: `US listings only, ${v.value.by === "market_cap" ? "largest first, one row per company; market_cap in currency" : "the last session only, not the week"}. Name the source as Yahoo Finance (unofficial)` };
       },
     },
     financials: {

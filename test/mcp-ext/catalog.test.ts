@@ -61,6 +61,14 @@ describe("McpCatalog", () => {
     expect(c.registry.get("bad")).toBeDefined();
   }, 40_000);
 
+  it("every failed list is asked for again at once when the program has come up (its address was not known at the first try)", async () => {
+    const c = await core();
+    expect(c.registry.add("early", fixtureDef("early", "env:\n  FIXTURE_MODE: fail_start\n"))).toMatchObject({ ok: true });
+    await waitFor(() => c.mcpCatalog.get("early")?.error !== undefined, 20_000);
+    c.mcpCatalog.retryAll();
+    await waitFor(() => c.mcpCatalog.get("early")?.failures === 2, 20_000);
+  }, 40_000);
+
   it("a failed list is fetched again once it is five minutes old (not before), under an unchanged definition", async () => {
     const c = await core();
     const clock = c.clock as unknown as { advance(ms: number): void };

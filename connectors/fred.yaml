@@ -33,7 +33,7 @@ health: { path: /fred/series, params: { series_id: DGS10 } }
 
 tools:
   - name: series
-    description: "Observations of one FRED series, oldest first; for the latest N pass limit N and sort_order desc."
+    description: "Observations of one FRED series, oldest first; for the latest N pass limit N and sort_order desc. Which figures came or come out this week, with date, importance and forecast: read_url(\"https://nfs.faireconomy.media/ff_calendar_thisweek.json\") first; the result of each is then the newest row of its series here."
     input:
       series_id: { type: string, required: true, description: "FRED series code, e.g. DGS10 (US 10-year yield), UNRATE (US unemployment), CPIAUCSL (US consumer prices). Unknown: get(\"fred\", \"/fred/series/search\", {search_text: \"<words>\"})." }
       start: { type: string, description: "YYYY-MM-DD" }

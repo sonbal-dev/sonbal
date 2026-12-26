@@ -50,6 +50,11 @@ timeout_s: 60               # one call's limit, 1 to 200
 idle_minutes: 0             # 0: keep it running (the state it holds survives)
 second_url: https://...     # optional, transport http: the same server at another address, used while url does not answer
 filter: phone               # optional: a phone (the ARC MCP app): the user's context filter reads its answers and looks at its presses
+turns:                      # optional: a server with one screen (a phone); one session at a time changes it
+  idle_s: 60                #   the turn ends this long after that session's last call
+  look: ["*_screen"]        #   shows the screen: always done
+  start: ["*_open_app"]     #   changes the screen whatever is on it: waits for the turn
+  press: ["*_tap"]          #   acts on what was seen: also not done when another session changed the screen since
 when_down: "..."            # said first when the server does not answer (a phone whose app is off)
 remote: true                # false: not offered to the hub
 ```

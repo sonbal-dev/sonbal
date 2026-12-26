@@ -106,6 +106,22 @@ describe("equity_ohlcv", () => {
     expect(hourly.data[0].close).toBe(1.5);
   });
 
+  it("period counts back from end or today, over months of other lengths; nonsense and a start beside it are refused", async () => {
+    const asked = async (args: Record<string, unknown>): Promise<string> => {
+      const core = await equity({ clock: fakeClock(Date.UTC(2026, 11, 26, 3)), respond: () => ({ status: 200, json: chart([[sec(2026, 11, 2), 1, 1, 1, 1, 1, 1]]) }) });
+      const env = await run(core, { symbol: "AAPL", provider: "yahoo", ...args });
+      return charts(core).length > 0 ? new Date(Number(q(charts(core)[0]!).period1) * 1000).toISOString().slice(0, 10) : String(env.cause);
+    };
+    expect(await asked({ period: "1mo" })).toBe("2026-11-26");
+    expect(await asked({ period: "ytd" })).toBe("2026-01-01");
+    expect(await asked({ period: "2wk" })).toBe("2026-12-12");
+    expect(await asked({ period: "1mo", end: "2026-03-31" })).toBe("2026-02-28");
+    expect(await asked({ period: "1y", end: "2024-02-29" })).toBe("2023-02-28");
+    expect(await asked({ period: "1mo", end: 20260331 })).toBe("2026-02-28");
+    expect(await asked({ period: "long" })).toBe("bad_request");
+    expect(await asked({ period: "1y", start: "2026-01-01" })).toBe("bad_request");
+  });
+
   it("a range wholly before listing is ok with no data and a reason", async () => {
     const core = await equity({
       respond: (r) => {
@@ -251,6 +267,22 @@ describe("equity_ohlcv", () => {
     expect(q(daily[0]!)).toMatchObject({ FID_INPUT_ISCD: "005930", FID_INPUT_DATE_1: "20260102", FID_INPUT_DATE_2: "20260105", FID_ORG_ADJ_PRC: "0" });
   });
 
+  it("an index comes 50 bars a call: all of them are read, back to start", async () => {
+    const all = Array.from({ length: 130 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10).replaceAll("-", "")).reverse();
+    const core = await equity({
+      secrets: { ...KEYS, ...FAKE_KIS },
+      respond: (r) => {
+        if (!r.url.pathname.endsWith("/inquire-daily-indexchartprice")) return undefined;
+        const [from, to] = [q(r).FID_INPUT_DATE_1!, q(r).FID_INPUT_DATE_2!];
+        return { status: 200, json: { rt_cd: "0", msg1: "OK", output1: {}, output2: all.filter((d) => d >= from && d <= to).slice(0, 50).map((d) => ({ stck_bsop_date: d, bstp_nmix_prpr: "4100" })) } };
+      },
+    });
+    const env = await run(core, { symbol: "KOSPI", start: "2026-01-01", end: "2026-05-10" });
+    expect((env.data as { date: string }[]).map((r) => r.date)).toHaveLength(130);
+    expect((env.data as { date: string }[])[0]!.date).toBe("2026-01-01");
+    expect(env).toMatchObject({ complete: true, kis_calls: 3 });
+    expect(env.note).toBeUndefined();
+  });
   it("a KRX index name goes to the KIS index chart, unadjusted, and Yahoo gets its own symbol when KIS fails", async () => {
     const row = (d: string, c: string) => ({ stck_bsop_date: d, bstp_nmix_oprc: "4000.1", bstp_nmix_hgpr: "4050.2", bstp_nmix_lwpr: "3990.3", bstp_nmix_prpr: c, acml_vol: "300000" });
     const core = await equity({

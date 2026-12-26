@@ -350,7 +350,7 @@ describe("browser_shot", () => {
     const before = picks;
     const none = parsed(await call({ session: "fresh" }));
     expect(none).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("no browser session") });
-    expect(none.next_steps).toEqual([expect.stringContaining("browser_tabs new <url>")]);
+    expect((none.next_steps as string[]).at(-1)).toContain("browser_tabs new <url>");   // before it, the open sessions of the same app
     const badScale = parsed(await call({ session: "fresh", scale: 3 }));
     expect(badScale).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("scale must be") });
     expect(tools.get(fresh)).toBeUndefined();

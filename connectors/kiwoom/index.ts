@@ -1,6 +1,7 @@
 // Kiwoom Securities REST API code module (design 8 section 5.3): every call is a POST with headers api-id (the
 // function) and a bearer token issued from the profile's app key and secret key (kept in the vault, reused). The
 // api-id decides the effect (connector.yaml); prepare lower-cases it so the rules always see it as written there.
+import { INVESTOR_RANKING, INVESTOR_RANKING_SAYS, investorRanking } from "./investors.js";
 import { kiwoomRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
 import { brokerToken, dropToken } from "../../src/connectors/broker/token.js";
@@ -194,6 +195,7 @@ export const kiwoom: ConnectorModule = {
   },
   tools: {
     quote: tool({ symbol: { type: "string", required: true, description: "6-digit stock code." }, venue: VENUE }, "Basic info and current price of a domestic stock (ka10001).", quote),
+    investor_ranking: tool(INVESTOR_RANKING, INVESTOR_RANKING_SAYS, investorRanking),
     balance: tool({ venue: { type: "string", enum: ["KRX", "NXT"], description: "Whose price values the shares: KRX (default) or NXT." } }, "Account evaluation and positions (kt00018) of the account the profile's app key belongs to. Never places orders.", balance),
     order_status: tool({ symbol: { type: "string", description: "Only this stock (6-digit code)." } }, "Open (unfilled) orders of the profile's account (ka10075). Check it after an unclear order before ordering again.", orderStatus),
     order: tool({

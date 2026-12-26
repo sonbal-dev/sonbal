@@ -23,6 +23,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { Core } from "../core/index.js";
+import type { SessionInfo } from "../core/types.js";
 import { createMcpServer } from "../mcp/server.js";
 import { Session } from "../mcp/session.js";
 import type { Toolset } from "../mcp/toolset.js";
@@ -52,6 +53,8 @@ export interface SessionOwner {
   route: "remote" | "attached";
   /** What the audit and the approval rows call a new session (an attached one adds the client's name once it is known). */
   label(): string;
+  /** The connection behind a remote session, for the rooms. */
+  app?(): SessionInfo["app"];
   /** The attached PC (route attached), with the hub's address as it uses it. */
   node?: { id: string; name: string; hub_url?: string };
   /** False once the owner ended (grant revoked or expired, PC detached): its sessions close. */
@@ -223,7 +226,7 @@ export function createMcpSessions(o: McpSessionsOptions): McpSessions {
   function open(owner: SessionOwner): Entry {
     makeRoom();
     const session: Session = new Session({
-      id: "", client: owner.label(), route: owner.route, capabilities: {},
+      id: "", client: owner.label(), route: owner.route, capabilities: {}, ...(owner.app ? { app: owner.app() } : {}),
       ...(owner.scope ? { denies: (r) => { const d = session.scope?.get()?.deny; return d === undefined ? undefined : denyBlocksRequest(d, r); } } : {}),
       ...(owner.node ? { node: owner.node.id, pc: owner.node.name, ...(owner.node.hub_url ? { hubBase: owner.node.hub_url } : {}) } : {}),
     });
@@ -389,6 +392,11 @@ export function createRemoteMcp(o: RemoteMcpOptions): RemoteMcp {
     return name === undefined ? id : `${name} (${id})`;
   }
 
+  function appOf(grantId: string, clientId: string): NonNullable<SessionInfo["app"]> {
+    const g = store.grants().find((x) => x.id === grantId), name = g?.client_name ?? store.client(clientId)?.client_name;
+    return { grant: grantId, client_id: clientId, ...(name !== undefined ? { name } : {}), ...(g?.personal ? { personal: true as const } : {}) };
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const base = o.base();
     if (base === undefined) return send(res, 404, { error: "not_found", error_description: MCP_PUBLIC_URL_MISSING });
@@ -416,7 +424,7 @@ export function createRemoteMcp(o: RemoteMcpOptions): RemoteMcp {
     }
     const { grant, client_id } = access;
     return pool.serve(req, res, {
-      key: `grant:${grant}`, route: "remote", label: () => labelOf(grant, client_id), live: () => grantLive(grant),
+      key: `grant:${grant}`, route: "remote", label: () => labelOf(grant, client_id), live: () => grantLive(grant), app: () => appOf(grant, client_id),
       scope: () => store.grants().find((g) => g.id === grant)?.limits,
     });
   }

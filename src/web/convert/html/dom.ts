@@ -16,6 +16,16 @@ export function absolute(value: string, base: string): string | undefined {
 export function queryAll(root: El | Doc, css: string): El[] { try { return Array.from(root.querySelectorAll(css)); } catch { return []; } }
 export function removeAll(root: El | Doc, selectors: string[]): void { for (const s of selectors) for (const el of queryAll(root, s)) el.remove(); }
 // Compared without any whitespace: Readability rebuilds the blocks, so the spaces between them differ.
+/**
+ * The page's elements by id, the first of each, as getElementById gives them. The library's own walks the whole page for
+ * every one it is asked: a third of the time of a long encyclopedia article went into its links to its own sections.
+ */
+export function elementsById(document: Doc): (id: string) => El | null {
+  const all = new Map<string, El>();
+  for (const e of queryAll(document, "[id]")) { const id = e.getAttribute("id") ?? ""; if (!all.has(id)) all.set(id, e); }
+  return (id) => all.get(id) ?? null;
+}
+
 export const dense = (s: string): string => s.replace(/\s+/g, "");
 export const linkChars = (el: El): number => queryAll(el, "a[href]").reduce((n, a) => n + dense(a.textContent ?? "").length, 0);
 

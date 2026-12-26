@@ -6,15 +6,16 @@ import { IMAGE_MIN_PX } from "../render-types.js";
 import { creditLine, headMatter, readCredits, withRecipe } from "./credits.js";
 import { growingListNote } from "./growing-list.js";
 import { isFrameset, type HtmlFrame, type HtmlSelect } from "./html-types.js";
-import { ARTICLE_ELEMENTS_MAX, LIST_TITLES_MIN, ROWS_ALONE, SITE_NAME_AFTER, listTitles, popUpSetHolding, readArticle, readTitle, startsWithHeadline, strippedTitles, tableHolding, tocContainer } from "./html/article.js";
-import { CLOSED_DIALOGS, FAILURE_CLASS, HOVER_HELP, NEW_WINDOW, POP_UPS, SCREEN_READER_CLASS, UNSHOWN, UNSHOWN_MESSAGE, WIKI_TOOLS, addressedScripts, boardLinks, commentsLeftOut, coverLinks, dropChoices, dropHiddenBefore, dropHiddenMenus, dropHiddenSigns, dropLinkTitles, dropOtherSteps, dropWordlessLinks, oneLineHeadings, ownCommentSections, plainCode, scriptLinks, shortenChoices, spaceCounts, texFormulas } from "./html/clean.js";
+import { ARTICLE_ELEMENTS_MAX, LIST_TITLES_MIN, ROWS_ALONE, SITE_NAME_AFTER, listTitles, HUGE_CHARS, hugeText, popUpSetHolding, readArticle, readTitle, startsWithHeadline, strippedTitles, tableHolding, tocContainer } from "./html/article.js";
+import { CLOSED_DIALOGS, FAILURE_CLASS, HOVER_HELP, NEW_WINDOW, NONE_FOUND, POP_UPS, SCREEN_READER_CLASS, UNSHOWN, UNSHOWN_MESSAGE, WIKI_TOOLS, addressedScripts, boardLinks, commentsLeftOut, coverLinks, dropChoices, dropHiddenBefore, dropHiddenMenus, dropHiddenSigns, dropStandIns, dropLinkTitles, dropOtherSteps, dropWordlessLinks, oneLineHeadings, ownCommentSections, plainCode, scriptLinks, shortenChoices, spaceCounts, texFormulas } from "./html/clean.js";
 import { HIDDEN_SELECTOR_MARKED, dense, queryAll, removeAll, type El } from "./html/dom.js";
-import { framesetBody, inlineFrames, linkFrames } from "./html/frames.js";
+import { framesetBody, inlineFrames, linkFrames, unboxPages } from "./html/frames.js";
 import { ARTICLE_MIN_CHARS, ARTICLE_MIN_SHARE, DEFAULT_IMAGE_ATTRS, absolutize, dropCardPictures, dropMapTiles, dropRepeatedIcons, meaningfulImages } from "./html/images.js";
-import { FRONT_ARTICLE_SHARE, INDEX_CHARS, INDEX_KEPT_CHARS, INDEX_LINKS, LOSSY_SHARE, LOST_LEAD_EXTRA_SHARE, MAIN_SHARE_SAID, MAIN_SHARE_SAID_ALL, MAIN_SHARE_SHOWN, PROSE_SHARE, SLIDE_COPIES, dropAround, dropMenus, dropRepeatedLinks, dropTemplates, fromHeading, frontPart, inFooter, isFrontPage, isGoods, largestMain, linksLost, proseChars, proseShare, semanticContainer, textOutsideChrome, withoutChrome } from "./html/main-part.js";
-import { EMPTY_TABLE_PAGE_CHARS, ariaTables, dropTwinColumns, normalizeTables, noscriptTables, threadTables, untangleTables } from "./html/tables.js";
+import { FRONT_ARTICLE_SHARE, INDEX_CHARS, INDEX_KEPT_CHARS, INDEX_LINKS, LOSSY_SHARE, LOST_LEAD_EXTRA_SHARE, MAIN_PROSE_SHOWN, MAIN_ALL_SAID, PROSE_SHARE, SLIDE_COPIES, dropAround, dropMenus, dropRepeatedLinks, dropTemplates, fromHeading, frontPart, inFooter, isFrontPage, isGoods, largestMain, linksLost, proseChars, proseShare, semanticContainer, textOutsideChrome, withoutChrome } from "./html/main-part.js";
+import { EMPTY_TABLE_PAGE_CHARS, ariaTables, captionsOut, dropTwinColumns, normalizeTables, noscriptTables, threadTables, untangleTables } from "./html/tables.js";
+import { functionAddresses } from "./html/script-address.js";
 import { breakAtMarks, newTurndown, toMarkdown } from "./html/turndown.js";
-import { LABELS_LOST_MIN, headlineLost, labelsLost, putBack, putBackFiles, putBackSections, unfilled } from "./lost.js";
+import { LABELS_LOST_MIN, headlineLost, heldShare, labelsLost, putBack, putBackFiles, putBackHeadings, putBackPassages, putBackSections, putBackSeries, unfilled } from "./lost.js";
 
 export { isFrameset, type HtmlFrame, type HtmlSelect };
 
@@ -62,6 +63,9 @@ export interface HtmlResult {
 
 export { IMAGE_MIN_PX };
 
+/** Closed boxes shorter than this together ("Copied", "Sign in") are not worth a line. */
+const UNSEEN_SAID = 300;
+
 export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   const sel = o.select ?? {};
   const notes: string[] = [];
@@ -69,6 +73,7 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   framesetBody(document);
   // The link sign beside a heading: later its label would be taken for a link's words.
   for (const e of queryAll(document, 'a[href^="#"][aria-label^="Permalink"]')) if (collapseSpace(e.textContent ?? "") === "") e.remove();
+  functionAddresses(document);   // while the scripts are still here
   untangleTables(document);
   threadTables(document);
   ownCommentSections(document);
@@ -78,6 +83,7 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   coverLinks(document);
   const forSale = o.mode === "article" && isGoods(document);
   const credits = readCredits(document);
+  unboxPages(document, o.baseUrl, sel.imageAttr ?? DEFAULT_IMAGE_ATTRS, o.frames ?? []);
   const toFill = unfilled(document, o.baseUrl);
   if (o.mode === "article") { dropHiddenSigns(document); shortenChoices(document); }
   const imageAttrs = sel.imageAttr ?? DEFAULT_IMAGE_ATTRS;
@@ -94,8 +100,11 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   // The marks were for the judgment only: the Markdown keeps those elements (a closed accordion stays readable), not the marks.
   const otherSteps = o.hiddenMarks && o.asShown && o.mode === "article" ? dropOtherSteps(document) : 0;
   if (otherSteps > 0) notes.push(`${otherSteps} other step${otherSteps === 1 ? "" : "s"} of this form, not shown now, left out (mode full has them)`);
-  if (o.hiddenMarks && o.mode === "article") { dropHiddenBefore(document); dropHiddenMenus(document); }
-  if (o.hiddenMarks) for (const el of queryAll(document, HIDDEN_SELECTOR_MARKED)) if (o.mode === "article" && el.matches(POP_UPS)) el.remove(); else el.removeAttribute(HIDDEN_ATTR);
+  /** Characters of what the page does not show and an article is given without: no reader sees them, but one who looks for them should know. */
+  let unseen = 0;
+  const takeUnseen = (el: El): void => { if (!document.contains(el)) return; unseen += dense(el.textContent ?? "").length; el.remove(); };
+  if (o.hiddenMarks && o.mode === "article") { unseen += dropHiddenBefore(document); dropHiddenMenus(document); }
+  if (o.hiddenMarks) for (const el of queryAll(document, HIDDEN_SELECTOR_MARKED)) if (o.mode === "article" && el.matches(POP_UPS)) takeUnseen(el); else el.removeAttribute(HIDDEN_ATTR);
   boardLinks(document, o.baseUrl);
   scriptLinks(document, sel.links ?? []);
   addressedScripts(document);
@@ -103,7 +112,7 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   if (sel.drop?.length) removeAll(document, sel.drop);
   texFormulas(document);
   if (o.mode === "article") {
-    for (const e of queryAll(document, CLOSED_DIALOGS)) e.remove();
+    for (const e of queryAll(document, CLOSED_DIALOGS)) takeUnseen(e);
     dropWordlessLinks((document.body ?? document.documentElement) as El);
   }
   const drawn = ariaTables(document);
@@ -118,10 +127,11 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   dropLinkTitles(document);
   plainCode(document);
   oneLineHeadings(document);
+  dropStandIns(document);
   spaceCounts(document);
   for (const e of queryAll(document, UNSHOWN_MESSAGE)) e.remove();
   for (const e of queryAll(document, UNSHOWN)) {
-    const failure = FAILURE_CLASS.test(e.getAttribute("class") ?? "") && (e.textContent ?? "").length < 400;
+    const said = (e.textContent ?? "").replace(/\s+/g, " ").trim(), failure = (FAILURE_CLASS.test(`${e.getAttribute("class") ?? ""} ${e.getAttribute("id") ?? ""}`) && said.length < 400) || (said.length < 160 && NONE_FOUND.test(said));
     if (failure || (o.mode === "article" && e.querySelector("[role=listbox], [role=radiogroup]") !== null)) e.remove();
   }
   dropTwinColumns(document);
@@ -133,7 +143,10 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   // A list box that holds tab lists is a filter panel (Naver's search options), shown or not.
   if (o.mode === "article") for (const e of queryAll(document, "[role=listbox]")) if (queryAll(e, "[role=tablist]").length >= 2) e.remove();
   for (const e of queryAll(document, "a span, a em, a i, a small")) if (NEW_WINDOW.test(collapseSpace(e.textContent ?? ""))) e.remove();
-  if (o.mode === "article") for (const e of queryAll(document, HOVER_HELP)) e.remove();
+  if (o.mode === "article") for (const e of queryAll(document, HOVER_HELP)) takeUnseen(e);
+  if (unseen >= UNSEEN_SAID) notes.push(`boxes the page keeps closed (pop-ups, hover help) are left out (${unseen} characters; mode full has them)`);
+  // A chart's picture: the numbers along its axes run together, and say nothing without the lines.
+  if (o.mode === "article") for (const e of queryAll(document, "svg")) if (/^created with (?:high|rapha)/i.test(collapseSpace(e.querySelector("desc")?.textContent ?? ""))) e.remove();
   const headlines = queryAll(document, "h1").map((h) => collapseSpace(h.textContent ?? "")).filter((t) => t.length >= 4);
 
   let title = readTitle(document, sel.title, undefined);
@@ -146,8 +159,12 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
   let head: ReturnType<typeof headMatter> | undefined;
   const main = sel.main ? queryAll(document, sel.main)[0] : undefined;
   if (sel.main && !main) notes.push(`main selector "${sel.main}" matched nothing; whole page shown`);
+  const huge = main === undefined && o.mode === "article" && text.length >= HUGE_CHARS ? hugeText(document) : undefined;
   if (main) {
     root = main;
+  } else if (huge) {
+    root = huge;
+    articleRoot = true;
   } else if (o.mode === "article") {
     // A page of so many elements is a list of everything a site has, and the extraction alone takes many seconds on it.
     let article = document.querySelectorAll("*").length > ARTICLE_ELEMENTS_MAX ? null : readArticle(document, true);
@@ -186,6 +203,7 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
       root = toc;
       if (!sel.title && article?.title) title = readTitle(document, undefined, collapseSpace(article.title));
       articleRoot = true;
+      head = headMatter(document, title ?? "", collapseSpace(root.textContent ?? ""));
       notes.push("article extraction missed the sections the table of contents lists; the part holding them is shown");
     } else if (parsed && kept > 0) {
       // Only the part shown is converted: the whole page is converted (below) only when it is the one shown.
@@ -212,16 +230,17 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
         const whole = head.paragraphs.length > 0 && root === parsed ? semanticContainer(document, collapseSpace(parsed.textContent ?? ""), LOST_LEAD_EXTRA_SHARE) : undefined;
         if (whole) {
           root = whole;
-          head = undefined;
+          // A lead beside the headline may stand outside that container (<main> with the headline, <article> under it).
+          head = headMatter(document, title ?? "", collapseSpace(root.textContent ?? ""));
           notes.push("article extraction dropped the first paragraphs; the page's main part is shown");
         }
         // Of a page of many parts (a question with its answers, a shop's page with its FAQ) the extraction takes one and says nothing.
         const part = largestMain(document);
         // Counted in prose: a page's lists (every release of a package) are not what an article lacks.
         const holds = part === undefined ? 1 : proseChars(root) / Math.max(1, proseChars(part));
-        if (part !== undefined && holds < MAIN_SHARE_SHOWN) {
+        if (part !== undefined && holds < MAIN_PROSE_SHOWN && heldShare(part, root) < MAIN_PROSE_SHOWN) {
           root = part;
-          head = undefined;
+          head = headMatter(document, title ?? "", collapseSpace(root.textContent ?? ""));
           byline = undefined;
           notes.push(`article extraction kept ${Math.round(holds * 100)}% of the prose in the page's main part; the main part is shown`);
         }
@@ -229,13 +248,17 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
         if (comments > 0) notes.push(`the page's comments (${comments} characters) are left out; mode full has them`);
         const sections = putBackSections(document, root);
         if (sections > 0) notes.push(`article extraction had dropped ${sections} section${sections === 1 ? "" : "s"}; put back between those beside ${sections === 1 ? "it" : "them"}`);
+        const series = putBackSeries(document, root);
+        if (series > 0) notes.push(`article extraction had dropped ${series} of a run of parts that look alike; put back in their places`);
         const files = putBackFiles(document, root);
-        if (files > 0) notes.push(`${files} file${files === 1 ? "" : "s"} attached to the page, listed at the end`);
+        if (files < 0) notes.push(`${-files} files the page links beside this text are not listed (mode full has them)`);
+        if (files > 0) notes.push(`${files} file${files === 1 ? "" : "s"} attached to the page, listed under their heading or at the end`);
+        putBackHeadings(document, root, title ?? "");
         const back = putBack(document, root);
         if (back.tables + back.code > 0) notes.push(`article extraction had dropped ${[...(back.tables > 0 ? [`${back.tables} table${back.tables === 1 ? "" : "s"}`] : []), ...(back.code > 0 ? [`${back.code} code block${back.code === 1 ? "" : "s"}`] : [])].join(" and ")}; put back under their headings`);
         if (part !== undefined && root !== part) {
           const prose = proseChars(root) / Math.max(1, proseChars(part)), all = dense(root.textContent ?? "").length / Math.max(1, dense(part.textContent ?? "").length);
-          if (prose < MAIN_SHARE_SAID || all < MAIN_SHARE_SAID_ALL) notes.push(`the extract holds ${Math.round(all * 100)}% of the text in the page's main part (mode full: the whole page)`);
+          if (prose < MAIN_PROSE_SHOWN || all < MAIN_ALL_SAID) notes.push(`the extract holds ${Math.round(all * 100)}% of the text in the page's main part (mode full: the whole page)`);
         }
       }
     } else {
@@ -243,6 +266,11 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
     }
   }
 
+  if (o.mode === "article" && articleRoot && !main) {
+    const gap = putBackPassages(document, root);
+    if (gap.back > 0) notes.push(`article extraction had dropped ${gap.back} passage${gap.back === 1 ? "" : "s"} between the parts it kept; put back in ${gap.back === 1 ? "its place" : "their places"}`);
+    if (gap.left > 0) notes.push(`${gap.left} passage${gap.left === 1 ? "" : "s"} between or after the parts shown ${gap.left === 1 ? "is" : "are"} left out, the first: "${gap.first}" (mode full has ${gap.left === 1 ? "it" : "them"})`);
+  }
   for (const s of sel.last ?? []) for (const el of queryAll(root, s)) root.appendChild(el);
   if (o.mode === "article") {
     dropTemplates(root);
@@ -267,6 +295,7 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
     if (src && !images.includes(src)) images.push(src);
   }
   cardPictures();
+  captionsOut(document, root);
   let markdown = breakAtMarks(toMarkdown(newTurndown(), root));
   // Readability takes the headline out of the article (it becomes the title): put it back on top, unless the text
   // already starts with it or with the part's own <h1>.
@@ -276,7 +305,9 @@ export function htmlToMarkdown(html: string, o: HtmlOptions): HtmlResult {
     markdown = recipe.markdown;
     if (recipe.back.length > 0) notes.push(`article extraction had dropped the recipe's ${recipe.back.join(" and ")}; put back from the page's own data`);
   }
-  const under = head === undefined ? "" : [head.line, ...head.paragraphs].filter((s) => s !== "").join("\n\n");
+  // What was put back since may hold a paragraph of the lead already.
+  const letters = (s: string): string => s.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase(), held = head === undefined || head.paragraphs.length === 0 ? "" : letters(root.textContent ?? "");
+  const under = head === undefined ? "" : [head.line, ...head.paragraphs.filter((p) => !held.includes(letters(p)))].filter((s) => s !== "").join("\n\n");
   const credit = byline === undefined ? "" : [under, creditLine(credits, byline || undefined, `${under}\n${markdown}`)].filter((s) => s !== "").join("\n\n");
   if (credit !== "") markdown = /^# .*\n/.test(markdown) ? markdown.replace(/^# .*\n/, (h) => `${h}\n${credit}\n`) : `${credit}\n\n${markdown}`;
   const contentChars = root === body ? text.length : collapseSpace(root.textContent ?? "").length;

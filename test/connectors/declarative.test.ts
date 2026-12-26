@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { declarativeModule } from "../../src/connectors/declarative.js";
+import { declarativeModule, fewerThanAsked } from "../../src/connectors/declarative.js";
 import { splitPath, toParams } from "../../src/connectors/paths.js";
 import { renderTyped } from "../../src/connectors/template.js";
 import { parseConnector } from "../../src/connectors/schema.js";
@@ -195,6 +195,17 @@ auth:
     expect(await m.tools.rows!.handler({}, ctx)).toMatchObject({ ok: false, cause: "upstream_error" });
     ctx.getReturns({ ok: false, error: "x" });
     expect(await m.tools.rows!.handler({}, ctx)).toEqual({ ok: false, error: "x" });
+  });
+});
+
+describe("fewer rows than asked for", () => {
+  const input = { market: { type: "string" }, count: { type: "integer", default: 200 }, to: { type: "string" } } as never;
+  it("a provider's own most is said, with the argument that goes on", () => {
+    expect(fewerThanAsked(input, { count: 500 }, 200)).toMatch(/500 rows were asked for and 200 came.*the argument "to" goes on from there$/);
+    expect(fewerThanAsked({ limit: { type: "integer" } } as never, { limit: "5000" }, 1000)).toMatch(/there may be more$/);
+  });
+  it("a list that simply ended, one that is whole, and a count nobody gave say nothing", () => {
+    for (const [args, given] of [[{ count: 500 }, 137], [{ count: 200 }, 200], [{}, 200], [{ count: 30 }, 0], [{ count: 100 }, 20], [{ count: "many" }, 200]] as const) expect(fewerThanAsked(input, args, given), JSON.stringify([args, given])).toBeUndefined();
   });
 });
 

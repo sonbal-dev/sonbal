@@ -408,6 +408,12 @@ export function startRelay(o: RelayOptions): Relay {
 
   async function forward(msg: JSONRPCMessage): Promise<void> {
     const request = isJSONRPCRequest(msg) ? msg : undefined;
+    // Claude Code opens every connection with this question about the newer, session-less protocol, which the hub does
+    // not speak. It would refuse the request (no session yet), a round trip later; the client then goes on to initialize.
+    if (request?.method === "server/discover") {
+      o.deliverToShim({ jsonrpc: "2.0", id: request.id, error: { code: -32601, message: "Method not found" } });
+      return;
+    }
     if (isInitializeRequest(msg)) {
       // The client starts its session (again): a fresh hub session for it.
       if (transport?.sessionId !== undefined) retire();

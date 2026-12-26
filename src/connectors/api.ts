@@ -19,6 +19,8 @@ export interface ConnectorContext {
   // The host key the selected profile uses by declaration (its own profiles.<name>.host, or its family's); undefined when
   // none is declared. Code that maps a profile to a host (paper trading, testnet) checks this, not the name.
   profileHost?: string;
+  /** The provider's own list of functions (apis.json beside the definition), when there is one. */
+  catalog?: readonly CatalogEntry[];
   secret(field: string): string;                                           // opaque placeholder token, never the value
   secretId(field: string): string | undefined;                             // vault id after profile fallback, e.g. "kis.default.app_key"
   secretValue(field: string): Promise<string | undefined>;                 // raw value; first use recorded and notified
@@ -107,13 +109,18 @@ export interface ConnectorModule {
   /** Realtime channels over WebSocket (design 8 section 6). */
   realtime?: RealtimeAdapter;
   prepare?(req: CallerRequest, ctx: ConnectorContext): Promise<PrepareResult>;
+  /** Changes a request before the definition's own prepare builds it (a company's name into the provider's code). Not used with prepare. */
+  rewrite?(req: CallerRequest, ctx: ConnectorContext): Promise<CallerRequest>;
+  /** Code around a tool the definition declares (by its name), for a call that must be made again with other arguments. `run` is the declared tool. */
+  around?: Record<string, (run: (args: Record<string, unknown>) => Promise<Envelope>, args: Record<string, unknown>, ctx: ConnectorContext) => Promise<Envelope>>;
   // `info.profile`: the profile the request was sent for (for a next step naming it).
   softError?(data: unknown, res: UpstreamResponse, info?: { profile: string }): string | SoftError | undefined;
   /** The provider's words when its answer means "nothing matched": no failure, an empty result (an `errors` rule with no_data). */
   noData?(data: unknown): string | undefined;
   retryHint?(prepared: PreparedRequest, res: UpstreamResponse, data: unknown, ctx: ConnectorContext): Promise<boolean>;
   rejectedForSure?(res: UpstreamResponse, data: unknown): boolean;         // lets a write be rebuilt and sent once (6.9 step 6)
-  upstreamMeta?(res: UpstreamResponse): Record<string, unknown>;
+  /** Facts about an answer that belong beside it (`upstream`): the next page's mark, that a list is only a part. `data` is the parsed body. */
+  upstreamMeta?(res: UpstreamResponse, data?: unknown): Record<string, unknown>;
   /**
    * Describes a trade (a request classified `trade`) for the person who approves it: what it does and, when it can be
    * worked out, the amount in one currency. Without it a default description (method, path, shown params) is used.

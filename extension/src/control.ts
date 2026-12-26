@@ -22,8 +22,10 @@ import { HIDDEN_ATTR, snapshot, type Snapshot } from "./page-scripts.js";
 import { PageHook } from "./hook-sites.js";
 import type { OpenedVia, Openers } from "./openers.js";
 import { PassFlow, type PassSubject } from "./pass.js";
+import { lastFocusedWindow, newWindowBounds, windowInfo } from "./window-bounds.js";
 
 export { isAttachable };
+export { DEFAULT_WINDOW_BOUNDS, NEW_WINDOW_OFFSET_PX, newWindowBounds } from "./window-bounds.js";
 
 /** After the daemon has been gone this long, open dialogs are answered and every debugger is detached. */
 export const OFFLINE_DETACH_MS = 60_000;
@@ -34,10 +36,6 @@ export const OFFLINE_DETACH_MS = 60_000;
 export const STARTUP_ONLINE_MS = 10_000;
 /** The dialog answers when the daemon has sent none (design 5 6.4, ruling J3). */
 export const DEFAULT_ANSWERS = { alert: "accept", confirm: "accept", beforeunload: "accept", prompt: "default" } as const;
-/** A session's new window sits this far right and down of the last focused one. */
-export const NEW_WINDOW_OFFSET_PX = 40;
-/** A new window's bounds when there is no normal window to take them from. */
-export const DEFAULT_WINDOW_BOUNDS = { left: 40, top: 40, width: 1280, height: 800 } as const;
 /** `chrome.storage.session`: the sessions the user paused (id -> label), kept across a service worker restart. */
 export const PAUSED_KEY = "paused_sessions";
 /**
@@ -61,6 +59,10 @@ export const PERMISSION_SETTINGS = {
 export type ControlPermission = keyof typeof PERMISSION_SETTINGS;
 /** The navigation error of a control tab's cancelled HTTP authentication (RB4). */
 export const AUTH_CANCELLED_ERROR = "net::ERR_INVALID_AUTH_CREDENTIALS";
+/** What a tabs.create request made so far. */
+interface Creation { gone: boolean; done: boolean; windowId?: number; tabId?: number }
+/** How many finished ones are remembered, for a cancel that crossed the answer on its way. */
+const CREATIONS_KEPT = 20;
 /** That error's own webNavigation report, this soon after the cancel, is the same failure: it is not sent twice. */
 const AUTH_ERROR_SAME_MS = 10_000;
 /** At most this many paused sessions are kept. */
@@ -306,30 +308,10 @@ function permissionSetting(p: string): (typeof PERMISSION_SETTINGS)[ControlPermi
   return PERMISSION_SETTINGS[p as ControlPermission];
 }
 
-/**
- * The largest shift d (each way) that keeps at least half of a w x h window on its old area: (w - d)(h - d) >= wh / 2.
- */
-function halfShift(w: number, h: number): number {
-  const s = w + h;
-  return Math.max(0, Math.floor((s - Math.sqrt(s * s - 2 * w * h)) / 2));
-}
-
-/**
- * A session's new window: the last focused window's bounds, moved by +40/+40, but never so far that more than half of
- * it leaves that window's area (a small window moves less). Without a usable window (none, or a minimized one whose
- * bounds are off the screen), DEFAULT_WINDOW_BOUNDS.
- */
-export function newWindowBounds(lastFocused: WindowInfo | undefined): Bounds {
-  const w = lastFocused;
-  if (!w || w.state === "minimized" || ![w.left, w.top, w.width, w.height].every((n) => Number.isFinite(n)) || w.width <= 0 || w.height <= 0) {
-    return { ...DEFAULT_WINDOW_BOUNDS };
-  }
-  const d = Math.min(NEW_WINDOW_OFFSET_PX, halfShift(w.width, w.height));
-  return { left: w.left + d, top: w.top + d, width: w.width, height: w.height };
-}
-
-function windowInfo(w: chrome.windows.Window): WindowInfo {
-  return { windowId: w.id ?? -1, left: w.left ?? 0, top: w.top ?? 0, width: w.width ?? 0, height: w.height ?? 0, state: w.state ?? "normal", focused: w.focused === true };
+/** An address a content-settings pattern covers ("*://*.example.com/*": https://www.example.com/), to ask what holds there; none for every site. */
+function addressIn(pattern: string): string | undefined {
+  const m = /^(\*|https?):\/\/(\*\.)?([^/*]+)\/\*$/.exec(pattern);
+  return m ? `${m[1] === "*" ? "https" : m[1]}://${m[2] ? "www." : ""}${m[3]}/` : undefined;
 }
 
 function tabInfo(t: chrome.tabs.Tab, targetId?: string): TabInfo {
@@ -383,6 +365,8 @@ export class ControlOps implements ControlTabs {
   /** Each control tab's navigation as its warning pass needs it, and the running pass.starts by request id. */
   private readonly navs = new Map<number, ControlNav>();
   private readonly passRuns = new Map<string, ControlNav>();
+  /** The daemon's latest tabs.create requests: what each made, and whether the daemon still waits for it. */
+  private readonly creations = new Map<string, Creation>();
   /** Control tabs' Page.downloadWillBegin not tied to a chrome.downloads item yet (DOWNLOAD_TIE_MS at most). */
   private readonly begun: { tabId: number; url: string; name: string; at: number }[] = [];
   /** chrome.downloads items no control tab's download was tied to yet (DOWNLOAD_TIE_MS at most): a Page.downloadWillBegin may come after them. */
@@ -396,7 +380,7 @@ export class ControlOps implements ControlTabs {
    * Registers its browser event listeners: make it at the service worker's top level. `other`: the tabs and windows of
    * the Reader (evaluated when needed, so it may name a Reader made after this).
    */
-  constructor(private readonly link: Link, private readonly dbg: DebuggerOps, openers: Openers, private readonly other?: OtherTabs, o: { passes?: PassFlow; /** Tests only: CONTROL_PASS_ENABLED overridden. */ passEnabled?: boolean } = {}) {
+  constructor(private readonly link: Link, private readonly dbg: DebuggerOps, private readonly openers: Openers, private readonly other?: OtherTabs, o: { passes?: PassFlow; /** Tests only: CONTROL_PASS_ENABLED overridden. */ passEnabled?: boolean } = {}) {
     this.passes = o.passes ?? new PassFlow({ send: (m) => link.sendLarge(m) });
     this.passEnabled = o.passEnabled ?? CONTROL_PASS_ENABLED;
     // A restarted worker closed a pass window with a control tab in it: the tab was let go there, and is attached again.
@@ -483,25 +467,29 @@ export class ControlOps implements ControlTabs {
    * the debugger is there. The window's first tab is the work tab: no blank placeholder is left. When the attach fails,
    * the tab (or the window) is closed again.
    */
-  async tabsCreate(o: { url: string; windowId?: number; newWindow?: { focused: false }; attach: false }): Promise<TabInfo>;
-  async tabsCreate(o: { url: string; windowId?: number; newWindow?: { focused: false }; attach?: true }): Promise<TabInfo & { armed: AttachResult }>;
-  async tabsCreate(o: { url: string; windowId?: number; newWindow?: { focused: false }; attach?: boolean }): Promise<TabInfo | (TabInfo & { armed: AttachResult })> {
+  async tabsCreate(o: { url: string; windowId?: number; newWindow?: { focused: false }; attach: false }, made?: Creation): Promise<TabInfo>;
+  async tabsCreate(o: { url: string; windowId?: number; newWindow?: { focused: false }; attach?: true }, made?: Creation): Promise<TabInfo & { armed: AttachResult }>;
+  async tabsCreate(o: { url: string; windowId?: number; newWindow?: { focused: false }; attach?: boolean }, made?: Creation): Promise<TabInfo | (TabInfo & { armed: AttachResult })> {
     let tabId: number;
     let madeWindow: number | undefined;
     if (o.windowId !== undefined && !o.newWindow) {
       const t = await chrome.tabs.create({ windowId: o.windowId, url: "about:blank", active: false });
       if (t.id === undefined) throw new DebuggerError("upstream_error", "the browser did not open the tab");
       tabId = t.id;
+      if (made !== undefined) made.tabId = tabId;
     } else {
-      const bounds = newWindowBounds(await this.lastFocused());
+      const bounds = newWindowBounds(await lastFocusedWindow());
       const w = await chrome.windows.create({ url: "about:blank", focused: false, ...bounds });
+      if (made !== undefined && w?.id !== undefined) made.windowId = w.id;
       const first = w?.tabs?.[0]?.id;
+      if (w?.id !== undefined && first === undefined) await chrome.windows.remove(w.id).catch(() => {});
       if (w?.id === undefined || first === undefined) throw new DebuggerError("upstream_error", "the browser did not open the window");
       madeWindow = w.id;
       this.windows.add(w.id);
       void this.saveWindows();
       tabId = first;
     }
+    if (made?.gone === true) throw new DebuggerError("unreachable", "the daemon gave the request up");
     this.created.add(tabId);
     this.adminTabsChanged();
     if (o.attach === false) {
@@ -579,22 +567,29 @@ export class ControlOps implements ControlTabs {
     return w ? windowInfo(w) : undefined;
   }
 
-  /** Moves, sizes or restores a window; it takes the focus only when `focused: true` says so. */
-  async windowsUpdate(windowId: number, o: Partial<Bounds> & { focused?: boolean; state?: "normal" }): Promise<WindowInfo> {
+  /** Moves, sizes or restores a window; it takes the focus only when `focused: true` says so; `attention` flashes its taskbar button. */
+  async windowsUpdate(windowId: number, o: Partial<Bounds> & { focused?: boolean; attention?: boolean; state?: "normal" }): Promise<WindowInfo> {
     const upd: chrome.windows.UpdateInfo = {};
     for (const k of ["left", "top", "width", "height"] as const) if (o[k] !== undefined) upd[k] = o[k];
     if (o.focused !== undefined) upd.focused = o.focused;
+    if (o.attention === true) upd.drawAttention = true;
     if (o.state !== undefined) upd.state = o.state;
     return windowInfo(await chrome.windows.update(windowId, upd));
   }
 
   // Site settings.
 
-  /** Lets these sites open pop-ups (`<all_urls>`: every site). */
+  /**
+   * Lets these sites open pop-ups (`<all_urls>`: every site). Only what is not allowed yet is written: Chrome keeps the
+   * rules, and tells every open tab of each one written. The whole list comes at every start of the daemon; writing it
+   * anew kept a browser with 40 tabs busy for 7 s (446 rules), with 100 tabs for 16 s. Asking takes 0.1 s.
+   */
   async popupsAllow(patterns: string[]): Promise<void> {
     await this.editPopups(async (allowed) => {
       for (const p of patterns) {
-        await chrome.contentSettings.popups.set({ primaryPattern: p, setting: "allow" });
+        const at = addressIn(p);
+        const now = at === undefined ? undefined : await chrome.contentSettings.popups.get({ primaryUrl: at }).catch(() => undefined);
+        if (now?.setting !== "allow") await chrome.contentSettings.popups.set({ primaryPattern: p, setting: "allow" });
         allowed.add(p);
       }
     });
@@ -789,13 +784,45 @@ export class ControlOps implements ControlTabs {
     return { passed: false, why: got.why ?? PASS_WHY.noAnswer, ...(got.pressed ? { pressed: true as const } : {}) };
   }
 
-  /** The daemon gave pass.start `target` up (its timeout, a cancel): the pass stops. */
-  cancelPass(target: unknown): void {
-    if (typeof target === "string") this.passRuns.get(target)?.fail("the pass was cancelled");
+  /**
+   * The daemon gave request `target` up (its timeout, a cancel): a pass stops, and what a tabs.create made is closed, now
+   * or as soon as the browser has made it. Nobody owns it, and a blank window would stay for good.
+   */
+  cancel(target: unknown): void {
+    if (typeof target !== "string") return;
+    this.passRuns.get(target)?.fail("the pass was cancelled");
+    const c = this.creations.get(target);
+    if (c !== undefined) { c.gone = true; if (c.done) void this.closeCreation(target); }
   }
 
-  /** The link closed: every pass stops (its answer would reach nobody). */
+  /** Opens the tab request `id` asks for; one the daemon does not wait for any more is closed again. */
+  async tabsCreateFor(id: string, o: { url: string; windowId?: number; newWindow?: { focused: false }; attach?: false }): Promise<TabInfo> {
+    const c: Creation = { gone: false, done: false };
+    this.creations.set(id, c);
+    for (const old of this.creations.keys()) { if (this.creations.size <= CREATIONS_KEPT) break; if (this.creations.get(old)!.done) this.creations.delete(old); }
+    try {
+      const { attach, ...at } = o;
+      return attach === false ? await this.tabsCreate({ ...at, attach }, c) : await this.tabsCreate(at, c);
+    } catch (e) {
+      // It failed and closed what it had made.
+      if (!c.gone) this.creations.delete(id);
+      throw e;
+    } finally {
+      c.done = true;
+      if (c.gone) await this.closeCreation(id);
+    }
+  }
+
+  private async closeCreation(id: string): Promise<void> {
+    const c = this.creations.get(id);
+    this.creations.delete(id);
+    if (c?.windowId !== undefined) await chrome.windows.remove(c.windowId).catch(() => {});
+    else if (c?.tabId !== undefined) await chrome.tabs.remove(c.tabId).catch(() => {});
+  }
+
+  /** The link closed: every pass stops, and a tab still being opened is closed (their answers would reach nobody). */
   stopPasses(): void {
+    for (const c of this.creations.values()) if (!c.done) c.gone = true;
     for (const nav of [...this.passRuns.values()]) nav.fail("the link to the daemon closed");
   }
 
@@ -978,12 +1005,6 @@ export class ControlOps implements ControlTabs {
 
   private send(e: ExtEvent): void { this.link.sendLarge(e); }
 
-  private async lastFocused(): Promise<WindowInfo | undefined> {
-    const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => undefined);
-    if (!w || w.left === undefined || w.top === undefined || w.width === undefined || w.height === undefined) return undefined;
-    return windowInfo(w);
-  }
-
   /** Attaches and arms a tab before an op that may ask `beforeunload`; a paused tab fails, any other failure goes on. */
   private async armFirst(tabId: number): Promise<void> {
     try {
@@ -1088,6 +1109,7 @@ export class ControlOps implements ControlTabs {
     const ownsOpener = this.owns(openerTabId);
     const session = this.tabSession.get(openerTabId);
     if (ownsOpener) {
+      void this.openers.focus.giveBack(tabId, openerTabId);
       this.popups.add(tabId);
       if (session !== undefined) this.tabSession.set(tabId, session);
       void this.saveSessions();

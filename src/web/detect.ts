@@ -12,10 +12,23 @@ type Doc = ReturnType<typeof parseHTML>["document"];
 export const HIDDEN_SELECTOR = "script, style, noscript, template";
 export const collapseSpace = (s: string): string => s.replace(/\s+/g, " ").trim();
 
+const END_TAG = /<\/(?:body|html)\s*>/i;
+/**
+ * A page may close <body> and <html> and go on (a server that puts one whole page into another): a browser keeps reading,
+ * the parser drops the rest. Closing tags with an element after them are taken out; the end of the page is its end.
+ */
+function endOnce(html: string): string {
+  const first = html.search(END_TAG);
+  if (first === -1) return html;
+  let last = html.length;   // the last opening tag of the page
+  do last = html.lastIndexOf("<", last - 1); while (last > first && !/[a-z]/i.test(html[last + 1] ?? ""));
+  return last <= first ? html : html.slice(0, last).replace(new RegExp(END_TAG, "gi"), "") + html.slice(last);
+}
+
 /** Parse a page or a bare fragment (a fragment without <html>/<body> is wrapped so nothing is lost). */
 export function parsePage(html: string): Doc {
   const whole = /<(?:html|body)[\s>]/i.test(html);
-  const document = parseHTML(whole ? html : `<html><body>${html}</body></html>`).document;
+  const document = parseHTML(whole ? endOnce(html) : `<html><body>${html}</body></html>`).document;
   tidyRoot(document);
   return document;
 }

@@ -10,10 +10,13 @@ Goal: an answer built on primary sources in the local language and in English, w
 ## 1. Plan the sources
 - Primary first: laws (law.go.kr), ministries and regulators (*.go.kr), the Bank of Korea, statistics (kosis.kr), courts, company filings (dart.fss.or.kr), official press releases. Then reputable press, then everything else.
 - Search in Korean and in English; Korean terms often differ from a literal translation (e.g. "시행령" for an enforcement decree, "보도자료" for a press release, "고시" for a notice).
+- Laws: `law_articles` for the article, `law_tables` for the tables behind it (fines, fees, standards).
+- Address unknown: read a search page first (`https://search.naver.com/search.naver?query=<Korean words>`), then an address it gives; never guess one.
 - Structured data has connectors: `opendart_*`, `ecos_series`, `krx_*`, `datagokr` (`find("<topic>")`).
 
 ## 2. Read pages
 - `read_url(url)` reads HTML, PDF, HWP/HWPX, DOCX and XLSX into Markdown from the user's own network.
+- One point of a long page or document: `read_url(url, {search: "<words>"})`; one table: `table: "<words of its heading>"`.
 - Long pages come in parts: follow `page.next_offset` until it is gone.
 - If the body looks missing: `read_url(url, {render: "always", mode: "full"})`; for changed content add `fresh: true`.
 - Pages that need clicks, a search form or a login: `browser_tabs new <url>`, then `browser` (snapshot, click, fill) or `browser_read`. Page through result lists to the end.

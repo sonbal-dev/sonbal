@@ -8,7 +8,7 @@ import { isFrameset, type HtmlFrame } from "../convert/html-types.js";
 import { BROWSER_FIRST_MS, BROWSER_FIRST_NS, Cooldowns } from "../cooldown.js";
 import { STEP_CODES, errorText, networkBlockQuote, routeOfError, routeOfStatus, stepCode } from "../direct-failure.js";
 import { fetchRaw, type RawResponse } from "../fetch.js";
-import { FRAMES_BUDGET_MS, fetchFrames } from "../frameset.js";
+import { FRAMES_BUDGET_MS, contentFrames, fetchFrames } from "../frameset.js";
 import { isBadPcAnswer, pcFetchRaw } from "../pc-fetch.js";
 import { PcUnavailable } from "../pc-renderer.js";
 import { PLUGIN_PREFIX } from "../plugin-renderer.js";
@@ -24,6 +24,12 @@ export function framesetHtml(raw: RawResponse): string | undefined {
   const text = utf16 ? decodeText(raw.bytes, raw.contentTypeHeader, true) : new TextDecoder("latin1").decode(raw.bytes);
   if (!isFrameset(text)) return undefined;
   return utf16 ? text : decodeText(raw.bytes, raw.contentTypeHeader, true);
+}
+
+/** The decoded HTML of a page with an <iframe> in it, else undefined: most pages are not decoded for this. */
+function framedHtml(raw: RawResponse): string | undefined {
+  if (!/html/i.test(raw.contentType) || !/<iframe\b/i.test(new TextDecoder("latin1").decode(raw.bytes))) return undefined;
+  return decodeText(raw.bytes, raw.contentTypeHeader, true);
 }
 
 function fetchDetail(raw: RawResponse): string {
@@ -139,10 +145,11 @@ export async function readDirect(run: ReadRun, tools: ReadTools) {
       visited.push(next, ...raw.redirects, raw.finalUrl);
       // A frameset page has no text of its own: its same-origin frames are fetched through the same guards (W1).
       let frames: HtmlFrame[] | undefined;
-      const pageHtml = framesetHtml(raw);
-      if (pageHtml !== undefined) {
+      const setHtml = framesetHtml(raw), pageHtml = setHtml ?? framedHtml(raw);
+      const sources = setHtml === undefined && pageHtml !== undefined ? contentFrames(pageHtml, raw.finalUrl) : undefined;
+      if (pageHtml !== undefined && (sources === undefined || sources.length > 0)) {
         const got = await fetchFrames(core, raw.finalUrl, pageHtml, {
-          hop, via: fetchVia, deadline: startedAt + FRAMES_BUDGET_MS, ...(o.signal ? { signal: o.signal } : {}),
+          hop, via: fetchVia, deadline: startedAt + FRAMES_BUDGET_MS, ...(sources !== undefined ? { sources } : {}), ...(o.signal ? { signal: o.signal } : {}),
           fetch: (url, signal) => fetchNode !== undefined
             ? pcFetchRaw(core, fetchNode, url, { hop, signal })
             : fetchRaw(core, url, { hop, signal }),
@@ -164,7 +171,7 @@ export async function readDirect(run: ReadRun, tools: ReadTools) {
       const refresh = c.got.body.refresh;
       if (!refresh) { direct = { ...c.got, visited }; break; }
       refreshed = true;
-      steps.push({ step: "refresh", via: fetchVia, ok: true, detail: `the page has a <meta refresh> to ${refresh} and little text; followed` });
+      steps.push({ step: "refresh", via: fetchVia, ok: true, detail: c.got.body.refreshWhy !== undefined ? `${c.got.body.refreshWhy}: ${refresh}; read there` : `the page has a <meta refresh> to ${refresh} and little text; followed` });
       hop(refresh);
       next = refresh;
     }

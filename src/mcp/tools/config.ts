@@ -35,10 +35,10 @@ const TRADE_KEYS = new Set(["trades", "trade", "approvals"]);
  * browser engine build runs (the pinned one, or the newest, whose hash is only recorded when first installed). browser.upload_dirs limits the folders
  * files may be uploaded from (an AI must not widen the user's limit). browser.cert_pass: strict keeps a certificate warning
  * whose HSTS check failed from being passed (an AI must not loosen it). browser.run.permissions: sandbox runs browser_run's
- * child under Node's permission model (files and processes; an AI must not lift it). browser.secrets.check_origin decides whether a site sign-in value is filled only on a listed origin (an AI must not change where a password may go). Refused by name, and
+ * child under Node's permission model (files and processes; an AI must not lift it). browser.secrets.check_origin decides whether a site sign-in value is filled only on a listed origin (an AI must not change where a password may go). browser.sign_in decides on which sites a saved login may be used, and whether the user is asked (an AI must not give itself that). Refused by name, and
  * when a parent key (web, web.browser) would change them.
  */
-const USER_ONLY = [["web", "browser", "path"], ["web", "browser", "downloads_dir"], ["web", "browser", "use"], ["web", "browser", "exclude"], ["web", "block_rest_minutes"], ["browser", "file_urls"], ["browser", "network_files"], ["browser", "block_admin"], ["admin", "block_requests"], ["browser", "engines", "agent_browser"], ["browser", "upload_dirs"], ["browser", "cert_pass"], ["browser", "run", "permissions"], ["browser", "secrets", "check_origin"]] as const;
+export const USER_ONLY = [["web", "browser", "path"], ["web", "browser", "downloads_dir"], ["web", "browser", "use"], ["web", "browser", "exclude"], ["web", "block_rest_minutes"], ["browser", "file_urls"], ["browser", "network_files"], ["browser", "block_admin"], ["browser", "user_page"], ["admin", "block_requests"], ["browser", "engines", "agent_browser"], ["browser", "upload_dirs"], ["browser", "cert_pass"], ["browser", "run", "permissions"], ["browser", "secrets", "check_origin"], ["browser", "sign_in", "default"], ["browser", "sign_in", "allow"], ["browser", "sign_in", "ask"], ["browser", "sign_in", "never"]] as const;
 /**
  * The value of a user-only key as written in the file text, read leniently (a file that fails validation elsewhere still
  * has its user-only values compared, so an edit through a parent key cannot wipe them).
@@ -69,7 +69,7 @@ export function configTool(core: Core): ToolSpec {
       + "filters.rules: what the user does not want in the pages you read, or pressed in the browser, in their own words (help(\"filter\")); filters.locked true hides them, and only the user opens that lock. "
       + "server.*, audit.*, hub.* and trade approval settings are read-only here (get still reads them): server.* and audit.* are changed only in config.yaml on the hub, "
       + "hub.* only in config.yaml on the attached PC (hub.url with the attach and detach commands), "
-      + "trade approval settings only on the admin page's Trade settings, web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml, browser.file_urls, browser.network_files, browser.block_admin, browser.engines.agent_browser, browser.upload_dirs, browser.cert_pass, browser.run.permissions and browser.secrets.check_origin too. A key the owner locked on the admin page cannot be changed here; get lists them in locked.",
+      + "trade approval settings only on the admin page's Trade settings, web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml, admin.block_requests, browser.file_urls, browser.network_files, browser.block_admin, browser.engines.agent_browser, browser.upload_dirs, browser.cert_pass, browser.run.permissions, browser.secrets.check_origin and browser.sign_in too. A key the owner locked on the admin page cannot be changed here; get lists them in locked.",
     input: {
       action: { type: "string", enum: ["get", "set"], required: true },
       key: { type: "string", description: "Dotted key such as policy.writes or tools.exposure. Required for set." },

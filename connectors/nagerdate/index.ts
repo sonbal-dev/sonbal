@@ -4,6 +4,7 @@
 import type { ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
+import { lunarTool } from "./lunar.js";
 
 const INPUT: Record<string, InputField> = {
   country: { type: "string", pattern: "^[A-Za-z]{2}$", required: true, description: "ISO alpha-2 code, e.g. KR, JP, VN, US" },
@@ -55,6 +56,7 @@ export function koreanFeasts(rows: readonly Row[], year: number): string {
 
 export const nagerdate: ConnectorModule = {
   tools: {
+    lunar: lunarTool,
     holidays: {
       description: "Public holidays of a country in a year (date, local name, English name, whether nationwide, regions for regional ones). Korea: every day of 설날 and 추석 and each substitute day (대체공휴일) is its own row. Use it for any question about a holiday's date, also when you think you know it.",
       input: INPUT,

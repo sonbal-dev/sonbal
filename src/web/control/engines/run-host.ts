@@ -12,6 +12,7 @@
 //   settles only after done or the kill, so the session's line is released only then (RB4).
 // - A child that is gone (killed, crashed, closed after RUN_IDLE_MS idle, cut off by the gate's restart, reset) is started
 //   anew by the next call, which logs engine.restarted and says the state was lost.
+import { Script } from "node:vm";
 import { CODE_LINES_BEFORE } from "./run-code.js";
 import { fork, type ChildProcess } from "node:child_process";
 import { readFileSync, realpathSync, rmSync, statSync } from "node:fs";
@@ -356,8 +357,25 @@ export function whatToDo(message: string): string | undefined {
     const more = /locator resolved to (\d+) elements/.exec(message)?.[1];
     return `${what} is on the page but hidden${more ? `, and it is only the first of ${more} matches: take the shown one with .locator("visible=true").first()` : ""}. ${more ? "If none is shown, click" : "Click"} the button that opens it first (a search or menu icon; browser snapshot -i lists what is shown), or open the address it leads to (a search is often ?q=...). Trying the same again fails the same way.`;
   }
-  if (/Execution context was destroyed/.test(message)) return "The page moved on while it was being read: wait for the new page first (page.waitForLoadState or a locator of it), then read. What the page was sent before that may have gone through.";
+  // A page function is sent as text: the code's own variables do not go with it.
+  const outer = /evaluate\w*: ReferenceError: (\S+) is not defined/.exec(message)?.[1];
+  if (outer !== undefined) return `${outer} is a variable of the code, or one the page does not have: a function given to evaluate runs in the page and sees only what it is given. Pass it: page.evaluate((${outer}) => ..., ${outer}); several as one object: page.evaluate(({ a, b }) => ..., { a, b }).`;
+  if (/Unexpected token '<'.*is not valid JSON/s.test(message)) return "The answer is an HTML page, not JSON (often a sign-in page, an error page or a wrong address): look at it first, its status and the start of its text (await r.text()), before JSON.parse or .json().";
+  if (/^(?:Error: )?Too many arguments\. If you need to pass more than 1 argument/.test(message)) return "evaluate takes one value for the page: put several into one object, page.evaluate(({ a, b }) => ..., { a, b }).";
+  if (/Execution context was destroyed/.test(message)) return "The page moved on while it was being read: wait for the new page first (page.waitForLoadState or a locator of it), then read. What the page was sent before that may have gone through. If the code puts its own HTML there with setContent, open an empty page first (page.goto(\"about:blank\")): scripts of the site it was on may still move it.";
   return undefined;
+}
+
+/** Where the call's code cannot be read as JavaScript, as `line 3: return page.title(`; undefined when it can. */
+export function syntaxLine(code: string): string | undefined {
+  try { new Script(`(async () => {\n${code}\n})`, { filename: "the-code" }); return undefined; } catch (e) {
+    const n = Number(/^the-code:(\d+)/.exec((e as Error).stack ?? "")?.[1]) - 1, lines = code.split("\n");
+    if (!Number.isFinite(n) || n < 1) return undefined;
+    // Past its end: something opened is never closed.
+    if (n > lines.length) return `after line ${lines.length}: a bracket, quote or brace opened before is not closed`;
+    const text = lines[n - 1]!.trim();
+    return `line ${n}: ${text.length > 200 ? `${text.slice(0, 200)}…` : text}`;
+  }
 }
 
 const CODE_LINE = /<anonymous>:(\d+):\d+/;
@@ -626,10 +644,12 @@ export class RunHost implements EngineProc {
     if (e?.cause !== undefined && (CAUSES as readonly string[]).includes(e.cause)) {
       return new SonbalError(e.cause as Cause, message, e.next_steps ? { next_steps: e.next_steps.map((s) => this.mask(s)) } : {});
     }
-    const at = e?.stack ? codeLine(e.stack, code) : undefined;
+    // A SyntaxError is the code's own only when the code cannot be read; JSON.parse throws one too, while the code runs.
+    const unread = name === "SyntaxError" ? syntaxLine(code) : undefined;
+    const at = unread ?? (e?.stack ? codeLine(e.stack, code) : undefined);
     return new SonbalError("engine_failed", message.startsWith(`${name}: `) ? message : `${name}: ${message}`, {
       retry: name === "TimeoutError", error_name: name, ...(at !== undefined ? { code_at: this.mask(at) } : {}), stderr_tail: this.tail(rec),
-      next_steps: [whatToDo(whole) ?? "The code threw: fix it and call again (the error is the code's own, from Playwright or the page)."],
+      next_steps: [unread !== undefined ? `The code is not valid JavaScript (${this.mask(unread)}), so none of it ran: correct that and call again.` : whatToDo(whole) ?? "The code threw: fix it and call again (the error is the code's own, from Playwright or the page)."],
     });
   }
 

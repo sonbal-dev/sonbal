@@ -1,0 +1,23 @@
+sonbal: 1
+id: kobus
+kind: http
+title: "고속버스 통합예매 KOBUS 시간표 (unofficial)"
+category: travel-info
+docs: https://www.kobus.co.kr/oprninf/alcninqr/oprnAlcnPage.do
+notes: "Express buses in Korea (고속버스): kobus_timetable gives every bus of a day between two cities or terminals with fare and free seats. The addresses are the site's own, behind its timetable page, not a published API: say so. Tickets are bought on https://www.kobus.co.kr or its app, not here. Intercity buses (시외버스) run from other companies' sites and are not in it. Requests are sent from a tab of kobus.co.kr in the user's browser, no sign-in. The raw paths, both POST and read-only: /oprninf/alcninqr/oprnAlcnInqr.ajax (all routes with terminal codes), /oprninf/alcninqr/readAlcnSrch.ajax (form fields deprCd, arvlCd, deprDtm YYYYMMDD, busClsCd 0 for every class; rotVldChc \"F\" in the answer means the visit has not opened /oprninf/alcninqr/oprnAlcnPage.do: get that, then ask again)."
+hosts:
+  default: https://www.kobus.co.kr
+# The site knows a route only in a visit that has opened its timetable page, so the requests go from a tab on it.
+session:
+  site: https://www.kobus.co.kr
+  login_check: /oprninf/alcninqr/oprnAlcnPage.do
+  default: true
+headers_allowed: [content-type]
+effects:
+  - { match: { method: POST, path: "/oprninf/alcninqr/oprnAlcnInqr.ajax" }, effect: read }
+  - { match: { method: POST, path: "/oprninf/alcninqr/readAlcnSrch.ajax" }, effect: read }
+cache: { ttl: 60 }
+limits:
+  enforce: "1/s, 20/min"
+  documented: "No published limit (unofficial endpoint). Sonbal spaces requests like a person browsing: one a second, 20 a minute; a request waits for its turn."
+health: { method: POST, path: /oprninf/alcninqr/oprnAlcnInqr.ajax }

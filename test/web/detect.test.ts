@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { htmlToMarkdown } from "../../src/web/convert/html.js";
-import { isBotCheck, isLoginPage, LOGIN_FORM_MAX_FIELDS, NOT_FOUND_TITLE_MAX_CHARS, isLoginUrl, isNotFoundPage, isSignInRedirect, metaRefresh, needsRender, visibleText } from "../../src/web/detect.js";
+import { isBotCheck, isLoginPage, LOGIN_FORM_MAX_FIELDS, NOT_FOUND_TITLE_MAX_CHARS, isLoginUrl, isNotFoundPage, isSignInRedirect, metaRefresh, needsRender, parsePage, visibleText } from "../../src/web/detect.js";
 import { MEMBERS_ONLY_MAX_CHARS, MEMBERS_ONLY_BODY_MAX_CHARS, membersOnlyNotice, renderNeed } from "../../src/web/render-need.js";
 import { HIDDEN_ATTR } from "../../src/web/page-snapshot.js";
 
@@ -32,6 +32,15 @@ describe("visibleText", () => {
 
   it("drops scripts, styles, noscript and collapses whitespace", () => {
     expect(visibleText("<html><head><style>a{}</style></head><body><p>one \n two</p><script>bad()</script><noscript>no</noscript><template>tpl</template></body></html>")).toBe("one two");
+  });
+});
+
+describe("a page that closes itself early", () => {
+  it("is read to its end, as a browser does; what a script says and a page's real end change nothing", () => {
+    const text = (html: string): string => (parsePage(html).body.textContent ?? "").replace(/\s+/g, " ").trim();
+    expect(text("<html><body><p>Rates</p><div><html><body><p>Form</p></body></html></div><table><tr><td>214.6</td></tr></table></body></html>")).toBe("RatesForm214.6");
+    expect(text("<html><body><p>Whole</p></body></html>\n<!-- made in 3 ms -->")).toBe("Whole");
+    expect(text("<html><body><p>Late</p></body></html><script src=\"a.js\"></script>")).toBe("Late");
   });
 });
 

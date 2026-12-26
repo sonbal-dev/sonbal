@@ -24,7 +24,7 @@ import { editConfigText, parseConfig, type Config } from "../core/config.js";
 import { writeDurable } from "../core/durable.js";
 import type { Core } from "../core/index.js";
 import {
-  BROWSER_CAPABILITIES, BROWSER_CONTROL, NODE_CLI_PATH, NODE_FILTER_PATH, NODE_MCP_CATALOG_PATH, NODE_PREFIX, NODE_PUSH_PATH, OWN_BROWSER_CAPABILITY, PUSH_BODY_MAX_BYTES, PUSH_DOMAINS_MAX, WEB_FETCH_CAPABILITY, type NodePush,
+  BROWSER_CAPABILITIES, BROWSER_CONTROL, NODE_CLI_PATH, NODE_FILTER_PATH, NODE_MCP_CATALOG_PATH, NODE_PREFIX, NODE_PUSH_PATH, OWN_BROWSER_CAPABILITY, PUSH_BODY_MAX_BYTES, WEB_CONVERT, PUSH_DOMAINS_MAX, USER_STEP, WEB_FETCH_CAPABILITY, type NodePush,
 } from "../node-link.js";
 import { attachedMode, hubUrl } from "../server/mode.js";
 import { seal, sealContext } from "../server/transport-key.js";
@@ -38,6 +38,7 @@ import type { LoginHosts } from "../web/login-hosts.js";
 import type { Renderer } from "../web/render-types.js";
 import { SITE_KEPT_NOTE, SITE_NS } from "../core/site.js";
 import { LOCAL_PATHS, MIRROR_MARKER, mirrorFile } from "./mirror.js";
+import { ownSettings } from "./own-settings.js";
 import { errorText, isRecord } from "../core/util.js";
 
 /** A screen's texts: up to four models, ten seconds each. */
@@ -50,7 +51,7 @@ const HUB_KEYS = ["device_token", "node_id", "hub_key"] as const;
 export const PC_CAPABILITIES = ["notify", "save_file", "open_url", "read_file"];
 
 /**
- * What this PC can do now, advertised to the hub: the jobs above, `web.fetch` always, `browser.read` and `browser.open`
+ * What this PC can do now, advertised to the hub: the jobs above, `web.fetch` and `web.convert` always, `browser.read` and `browser.open`
  * when a browser extension is paired or a browser is found, and `browser.own` when an extension is paired (that
  * browser holds the user's sign-ins). A PC does not advertise what it cannot do. The test-only fake renderer
  * (RENDERER_ENV=fake) counts as a browser.
@@ -59,7 +60,7 @@ export function pcCapabilities(
   core: Pick<Core, "config"> & { control?: Core["control"]; clock?: Core["clock"]; extension: { paired(): boolean }; renderers?: Pick<Renderer, "id">[]; registry?: Pick<Core["registry"], "list"> },
   find: (o: { configPath?: string }) => FoundBrowser | undefined = findBrowser,
 ): string[] {
-  const out = [...PC_CAPABILITIES, WEB_FETCH_CAPABILITY];
+  const out = [...PC_CAPABILITIES, WEB_FETCH_CAPABILITY, WEB_CONVERT];
   const extension = core.extension.paired();
   const configPath = core.config.get().web.browser.path;
   const fake = core.renderers?.some((r) => r.id === FAKE_RENDERER_ID) === true;
@@ -68,7 +69,7 @@ export function pcCapabilities(
   if (core.registry !== undefined && hasRemoteMcp({ registry: core.registry as Core["registry"] })) out.push(MCP_CALL);
   // browser.control needs a gate (never a hub, never the fake renderer) and a real browser behind it, and the PC's
   // `hub.browser_control` not turned off (M9: the user refuses the hub's sessions this PC's browser).
-  if (core.config.get().hub.browser_control && core.clock !== undefined && browserAvailable({ control: core.control, config: core.config, clock: core.clock, extension: core.extension }, find)) out.push(BROWSER_CONTROL);
+  if (core.config.get().hub.browser_control && core.clock !== undefined && browserAvailable({ control: core.control, config: core.config, clock: core.clock, extension: core.extension }, find)) out.push(BROWSER_CONTROL, USER_STEP);
   return out;
 }
 
@@ -246,6 +247,10 @@ async function post(link: { base: string; fetch: typeof fetch; token?: string },
   const text = await res.text().catch(() => "");
   let data: unknown;
   try { data = JSON.parse(text); } catch { /* below */ }
+  // A proxy or tunnel in front of the hub answers for it while it is off or starting: the address is right.
+  if (!isRecord(data) && res.status >= 502 && res.status <= 504) {
+    throw new AttachError(`The hub behind ${link.base} does not answer (HTTP ${res.status} from what stands in front of it): it is starting or not running.`, ["Wait a minute and try again; if it stays so, start the hub."], true);
+  }
   if (!isRecord(data)) throw new AttachError(`${link.base} answered ${path} with HTTP ${res.status} and not as a ${BRAND.product} hub; check the address.`);
   return { status: res.status, data };
 }
@@ -404,8 +409,8 @@ function leaves(v: unknown, prefix: string[], out: Map<string, unknown>): void {
   out.set(prefix.join("."), v);
 }
 
-/** The settings (dotted keys) whose values differ between this PC's config and the hub's config text; machine-local sections are left out. */
-export function configDiff(pc: Config, hubText: string): string[] {
+/** The settings (dotted keys) whose values differ between this PC's config and the hub's config text; machine-local sections and `own` (chosen on this PC's Allowed page) are left out. */
+export function configDiff(pc: Config, hubText: string, own: readonly string[] = []): string[] {
   const r = parseConfig(hubText.replace(/^\uFEFF/, ""));
   if ("errors" in r) return [`the hub's config.yaml does not load (${r.errors[0]?.message ?? "unknown error"}); this PC keeps its own until it does`];
   const a = new Map<string, unknown>(), b = new Map<string, unknown>();
@@ -416,7 +421,7 @@ export function configDiff(pc: Config, hubText: string): string[] {
     const s = JSON.stringify(v);
     return s.length > 80 ? `${s.slice(0, 77)}...` : s;
   };
-  return [...new Set([...a.keys(), ...b.keys()])].filter((k) => !isLocalKey(k)).sort()
+  return [...new Set([...a.keys(), ...b.keys()])].filter((k) => !isLocalKey(k) && !own.includes(k)).sort()
     .filter((k) => JSON.stringify(a.get(k)) !== JSON.stringify(b.get(k)))
     .map((k) => `${k}: this PC ${show(a.get(k))}, hub ${show(b.get(k))}`);
 }
@@ -619,7 +624,7 @@ export async function attach(o: AttachOptions, deps: AttachDeps): Promise<Attach
     // 6. Settings that differ (the hub's win).
     try {
       const cfg = await hubCli(link, "server-config-text", {}) as { text?: unknown };
-      report.config_diff = typeof cfg.text === "string" ? configDiff(core.config.fileConfig(), cfg.text) : [];
+      report.config_diff = typeof cfg.text === "string" ? configDiff(core.config.fileConfig(), cfg.text, ownSettings(core.paths)) : [];
     } catch (e) {
       if (e instanceof AttachError && e.unreachable) throw e;
       report.config_diff = [`the settings could not be compared (${errorText(e)})`];

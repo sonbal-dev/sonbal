@@ -1,6 +1,7 @@
 // The admin page's approval queue and trade approval settings (design 6.6, 6.7, 6.12). Only the admin browser session
 // (cookie + Host + Origin) decides or changes settings; no MCP tool, connector or ctx.fetch can. Fake fetch and fake
 // keys only, except one connector aimed at this test's own admin server on 127.0.0.1.
+import { writeFileSync } from "node:fs";
 import { request, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorModule } from "../../src/connectors/api.js";
@@ -11,6 +12,7 @@ import { registerCoreTools } from "../../src/mcp/tools/index.js";
 import { DEFAULT_TRADE_SETTINGS } from "../../src/core/trade-settings.js";
 import type { FetchLike } from "../../src/core/types.js";
 import { Toolset } from "../../src/mcp/toolset.js";
+import { checkSignIn } from "../../src/web/control/sign-in-rule.js";
 import { VERSION } from "../../src/version.js";
 import { fakeClock } from "../helpers/clock.js";
 import { fakeFetch } from "../helpers/fake-fetch.js";
@@ -114,6 +116,36 @@ afterEach(async () => {
   await core.close();
 });
 
+describe("a sign-in question (browser.sign_in: ask)", () => {
+  const ask = (host_: string): string => {
+    try { checkSignIn(core, host_, { client: "claude", route: "remote" }); } catch { /* it asks */ }
+    return core.approvals.pending()[0]!.id;
+  };
+
+  it("has its own words, and always puts the site on the allow list: it is not asked about again", async () => {
+    writeFileSync(core.paths.config, "browser:\n  sign_in:\n    default: ask\n    ask: [www.shop.example, other.example]\n");
+    core.config.reload();
+    const id = ask("login.shop.example");
+    const cookie = await login();
+    const page = await raw("GET", "/approvals?lang=ko", { host, cookie, "accept-language": "ko" });
+    expect(page.body).toContain("shop.example에 저장된 로그인으로 로그인할까요?");
+    expect(page.body).toContain('data-always="1"');
+    expect(page.body).not.toContain("승인하면 보이는 그대로");
+    const r = await postJson(`/api/approvals/${id}`, cookie, { decision: "approve", always: true });
+    expect(JSON.parse(r.body)).toMatchObject({ status: "executed" });
+    expect(core.config.get().browser.sign_in).toEqual({ default: "ask", allow: ["shop.example"], ask: ["other.example"], never: [] });
+    expect(() => checkSignIn(core, "www.shop.example", { client: "claude", route: "remote" })).not.toThrow();
+  });
+
+  it("a trade cannot be answered with always", async () => {
+    const id = await pendingOrder();
+    const r = await postJson(`/api/approvals/${id}`, await login(), { decision: "approve", always: true });
+    expect(r.status).toBe(409);
+    expect(core.approvals.get(id)!.status).toBe("pending");
+    expect(net.broker).toEqual([]);
+  });
+});
+
 describe("admin approval queue", () => {
   it("lists pending approvals and history without keys", async () => {
     const waiting = await pendingOrder();
@@ -150,7 +182,7 @@ describe("admin approval queue", () => {
 
     // Korean on request
     const ko = await raw("GET", "/approvals", { host, cookie, "accept-language": "ko-KR,ko" });
-    expect(ko.body).toContain("거래 승인");
+    expect(ko.body).toContain("<h1>승인</h1>");
     expect(ko.body).toContain("승인");
     expect(ko.body).toContain("거절");
   });

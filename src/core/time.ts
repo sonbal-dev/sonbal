@@ -4,11 +4,24 @@ export function systemTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
 
-function parts(ms: number, timeZone: string, extra: Intl.DateTimeFormatOptions = {}): Record<string, string> {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", second: "2-digit", ...extra,
-  });
+/** One formatter per zone and kind, kept: making one takes thirty times as long as using it, and answers stamp each of their rows. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatter(timeZone: string, offset: boolean): Intl.DateTimeFormat {
+  const key = `${timeZone}|${offset}`;
+  let f = formatters.get(key);
+  if (f === undefined) {
+    f = new Intl.DateTimeFormat("en-US", {
+      timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", ...(offset ? { timeZoneName: "longOffset" } : {}),
+    });
+    if (formatters.size >= 100) formatters.clear();   // a zone comes from the user or a provider: a few in practice
+    formatters.set(key, f);
+  }
+  return f;
+}
+
+function parts(ms: number, timeZone: string, offset = false): Record<string, string> {
+  const fmt = formatter(timeZone, offset);
   const out: Record<string, string> = {};
   for (const p of fmt.formatToParts(new Date(ms))) out[p.type] = p.value;
   return out;
@@ -21,7 +34,7 @@ export function localDate(ms: number, timeZone: string): string {
 
 export function stamp(ms: number, timeZone: string): { utc: string; local: string } {
   const utc = new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const p = parts(ms, timeZone, { timeZoneName: "longOffset" });
+  const p = parts(ms, timeZone, true);
   const raw = p.timeZoneName ?? "GMT";
   const offset = raw === "GMT" ? "+00:00" : raw.replace("GMT", "").replace("−", "-");
   return { utc, local: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}${offset}` };

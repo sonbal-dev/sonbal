@@ -44,8 +44,9 @@ function rowsAt(data: unknown, path: string[]): unknown[] | undefined {
   let cur = data;
   for (let i = 0; i < path.length; i++) {
     const k = path[i]!;
-    if (!isRecord(cur) || !Object.hasOwn(cur, k)) return undefined;
-    cur = cur[k];
+    // A number in the path is a place in a list (SttsApiTblData.1.row).
+    if (!(isRecord(cur) || Array.isArray(cur)) || !Object.hasOwn(cur, k)) return undefined;
+    cur = (cur as Record<string, unknown>)[k];
     if (cur === "" || cur === null) return i >= path.length - 2 ? [] : undefined;
   }
   if (Array.isArray(cur)) return cur;
@@ -64,7 +65,7 @@ const lastValue = (pairs: QueryPairs, name: string): string | undefined => pairs
 function withValues(pairs: QueryPairs, set: Record<string, string>): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const [k, v] of pairs) {
-    if (Object.hasOwn(set, k)) continue;
+    if (Object.hasOwn(set, k)) { out[k] = set[k]!; continue; }   // in its place: the first page is then the request already answered
     const prev = out[k];
     out[k] = prev === undefined ? v : Array.isArray(prev) ? [...prev, v] : [prev, v];
   }
@@ -85,7 +86,7 @@ interface Stop { stopped: Stopped; complete: boolean; next?: string; failed?: Pa
  * with an older cached copy of the next one.
  */
 export async function fetchAll(
-  req: CallerRequest, pg: PaginateDecl, max: number, call: (r: CallerRequest, fresh: boolean) => Promise<Envelope>, aborted: () => boolean,
+  req: CallerRequest, pg: PaginateDecl, max: number, call: (r: CallerRequest, fresh: boolean) => Promise<Envelope>, aborted: () => boolean, atLeast?: number,
 ): Promise<Envelope> {
   const split = splitPath(req.path, req.params);
   if (!pagedPath(pg, split.path)) {
@@ -99,13 +100,14 @@ export async function fetchAll(
     return { ...env, pages: info, pages_note: "this path does not page; the answer is whole as sent" };
   }
   const given = (name: string): string | undefined => lastValue(split.params, name);
-  const sizeGiven = pg.size_param !== undefined ? given(pg.size_param) : undefined;
-  const size = sizeGiven !== undefined ? num(sizeGiven) ?? undefined : pg.size;
+  const asked = pg.size_param !== undefined ? given(pg.size_param) : undefined, few = asked !== undefined && atLeast !== undefined && Number(asked) < atLeast;
+  const sizeGiven = few ? undefined : asked;
+  const size = few ? atLeast : sizeGiven !== undefined ? num(sizeGiven) ?? undefined : pg.size;
   const sizeKnown = size !== undefined && Number.isInteger(size) && size > 0;
   // Declared defaults (e.g. a stable sort) and the declared size are sent only when the caller chose none.
   const fixed: Record<string, string> = {};
   for (const [k, v] of Object.entries(pg.defaults ?? {})) if (given(k) === undefined) fixed[k] = v;
-  if (pg.size_param !== undefined && sizeGiven === undefined && pg.size !== undefined) fixed[pg.size_param] = String(pg.size);
+  if (pg.size_param !== undefined && sizeGiven === undefined && size !== undefined) fixed[pg.size_param] = String(size);
   const sizeShown = pg.size_param !== undefined && sizeKnown ? `${pg.size_param}=${size}` : undefined;
 
   const first = given(pg.param);

@@ -1,9 +1,12 @@
 // batch: several reads in one call, run in parallel. Each item goes through the normal pipeline (limits, cache,
 // audit, redaction), so a failing item fails alone. The list of results is what the view options page over.
+import { bareName } from "../names.js";
 import type { Envelope } from "../../core/types.js";
 import { stepCall, withMain, type ToolSpec, type Toolset } from "../toolset.js";
 import { fail } from "./common.js";
-import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, numbersIn, rowsOf, tabled, whereProblem } from "../../core/envelope.js";
+import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, numbersIn, rowsOf, tabled } from "../../core/envelope.js";
+import { withFormat } from "../../core/save.js";
+import { whereProblem } from "../../core/where.js";
 import { isRecord } from "../../core/util.js";
 
 const VIEW_KEYS = ["offset", "fields", "where", "fmt", "max_chars", "save"];
@@ -18,6 +21,8 @@ const DOCUMENT_TOOLS = new Set(["read_url"]);
 const PART_KEYS = ["offset", "max_chars"];
 
 export const BATCH_MAX = 20;
+/** A list a little over the limit is no reason to answer nothing: it runs in groups of BATCH_MAX. */
+const BATCH_MOST = 2 * BATCH_MAX;
 const READS_ONLY = "batch runs reads only; use send or the tool itself";
 
 /**
@@ -28,10 +33,11 @@ const DROP = new Set(["ok", "data", "endpoint", "params", "retrieved_at", "elaps
 const NO_IMAGES = "image blocks are returned only when read_url or read_image is called on its own, not inside batch";
 
 /** An item written as use("<tool>", {args}) is that tool's own item: judged and narrowed under its own name. */
-function named(c: unknown): unknown {
+function named(given: unknown): unknown {
+  const c = isRecord(given) && typeof given.tool === "string" ? { ...given, tool: bareName(given.tool) } : given;
   if (!isRecord(c) || c.tool !== "use" || !isRecord(c.args) || typeof c.args.tool !== "string" || (c.args.args !== undefined && !isRecord(c.args.args))) return c;
   const { tool, args, ...beside } = c.args;
-  return { ...c, tool, args: { ...beside, ...(args as Record<string, unknown> | undefined) } };
+  return { ...c, tool: bareName(tool as string), args: { ...beside, ...(args as Record<string, unknown> | undefined) } };
 }
 
 export function batchTool(toolset: Toolset): ToolSpec {
@@ -57,7 +63,7 @@ export function batchTool(toolset: Toolset): ToolSpec {
     auditArgs: [],             // calls carry the inner tools' arguments; the inner calls are audited on their own
     async handler(a, t) {
       const calls = (a.calls as unknown[]).map(named);
-      if (calls.length < 1 || calls.length > BATCH_MAX) {
+      if (calls.length < 1 || calls.length > BATCH_MOST) {
         return fail(`batch takes 1 to ${BATCH_MAX} calls, got ${calls.length}.`, "bad_request", {
           next_steps: [`Split the calls into groups of at most ${BATCH_MAX}.`],
         });
@@ -68,7 +74,7 @@ export function batchTool(toolset: Toolset): ToolSpec {
       // As on its own, a provider's rows come as a table when shorter; a file and options that name row keys get the rows.
       const v = t.view;
       const tables = t.via === undefined && v?.fmt !== "json" && !v?.save && !v?.fields?.length && Object.keys(v?.where ?? {}).length === 0;
-      const whole = await Promise.all(calls.map(async (c, i) => {
+      const one = async (c: unknown, i: number): Promise<Record<string, unknown>> => {
         const tool = isRecord(c) && typeof c.tool === "string" ? c.tool : undefined;
         if (tool === undefined) return stepItem(i, "", fail(`Call ${i} needs a "tool" name.`, "bad_request"));
         const all = isRecord(c) ? c.args : undefined;
@@ -95,15 +101,22 @@ export function batchTool(toolset: Toolset): ToolSpec {
         // The caller's session is passed on, so a remote session stays remote; mode get keeps the item a read. An item
         // that answers now (needs_decision) answers the batch, naming the item; the other items go on. Items run in
         // parallel, so their progress steps interleave and running_step shows the last-started item's extras.
-        const inner = args ? Object.fromEntries(Object.entries(args).filter(([k]) => !ITEM_KEYS.includes(k))) : {};
-        const run = await toolset.run(tool, inner, { ...t, mode: "get", via: "batch", ...stepCall(t, `item ${i + 1}/${calls.length}: ${tool}`) });
-        const env = document ? run : narrow(run, args?.fields as string[] | undefined, args?.where as Record<string, unknown> | undefined);
-        if (typeof args?.save === "string" && args.save.trim() !== "") return stepItem(i, tool, await toolset.saveItem(env, args.save, t));
+        // The rows of a page's table are narrowed where they are read.
+        const pageTable = document && typeof args?.table === "string";
+        const inner = args ? Object.fromEntries(Object.entries(args).filter(([k]) => !ITEM_KEYS.includes(k) || (pageTable && k !== "save"))) : {};
+        const ask = (a: Record<string, unknown>): Promise<Envelope> => toolset.run(tool, a, { ...t, mode: "get", via: "batch", ...stepCall(t, `item ${i + 1}/${calls.length}: ${tool}`) });
+        let run = await ask(inner);
+        const rest = pageTable ? undefined : toolset.forWhere(tool, run, args?.where, inner);
+        if (rest !== undefined) { const whole = await ask(rest); if (whole.ok) run = whole; }
+        const env = pageTable ? run : narrow(run, args?.fields as string[] | undefined, args?.where as Record<string, unknown> | undefined);
+        if (typeof args?.save === "string" && args.save.trim() !== "") return stepItem(i, tool, await toolset.saveItem(env, withFormat(args.save, document && !pageTable), t));
         const numbers = document || v?.save ? undefined : numbersIn(env);
         if (!document) return { ...stepItem(i, tool, tables ? tabled(env) : env), ...(numbers !== undefined ? { numbers } : {}), ...(loose.length > 0 ? { batch_note: `${loose.join(", ")} not used here: it goes next to calls, for the whole batch` } : {}) };
         const own = (k: string): number | undefined => (typeof args?.[k] === "number" ? args[k] as number : undefined);
-        return stepItem(i, tool, toolset.documentPart(env, { offset: own("offset") ?? 0, max_chars: own("max_chars") ?? share }));
-      }));
+        return stepItem(i, tool, toolset.documentPart(env, { offset: own("offset") ?? 0, ...(own("max_chars") !== undefined ? { max_chars: own("max_chars")! } : { max_chars: share, whole: true }) }));
+      };
+      const whole: Array<Record<string, unknown>> = [];
+      for (let at = 0; at < calls.length; at += BATCH_MAX) whole.push(...await Promise.all(calls.slice(at, at + BATCH_MAX).map((c, i) => one(c, at + i))));
       const items = v?.save || v?.offset || v?.fields?.length || Object.keys(v?.where ?? {}).length > 0 ? whole
         : fitItems(whole, Math.min(v?.max_chars || DEFAULT_MAX_CHARS, HARD_MAX_CHARS), (x, max) => toolset.itemPart(x, max));
       const ok = items.some((x) => x.ok);

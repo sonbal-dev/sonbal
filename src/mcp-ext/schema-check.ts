@@ -29,6 +29,31 @@ export function checkArgs(schema: object, args: Record<string, unknown>): { ok: 
   return { ok: false, errors: [...new Set((v.errors ?? []).map(describeError))] };
 }
 
+/** Text where the schema wants only a yes or no or a number ("true", "5"), as that; anything else stays as given. */
+export function inSchemaTypes(schema: object, args: Record<string, unknown>): Record<string, unknown> {
+  const props = (schema as { properties?: Record<string, { type?: unknown } | undefined> }).properties ?? {};
+  return Object.fromEntries(Object.entries(args).map(([k, v]) => {
+    const type = Object.hasOwn(props, k) ? props[k]?.type : undefined, s = typeof v === "string" ? v.trim() : "";
+    if (type === "boolean" && (s === "true" || s === "false")) return [k, s === "true"];
+    if ((type === "number" && /^-?\d+(\.\d+)?$/.test(s)) || (type === "integer" && /^-?\d+$/.test(s))) return [k, Number(s)];
+    return [k, v];
+  }));
+}
+
+/** What a tool takes, for a refused call: each input with its choices or type, the required ones marked, and what was given that is none. */
+export function takes(schema: object, given: Record<string, unknown>): string {
+  const s = schema as { properties?: Record<string, { type?: unknown; enum?: unknown[] } | undefined>; required?: unknown };
+  const props = Object.entries(s.properties ?? {}), needed = new Set(Array.isArray(s.required) ? s.required : []);
+  if (props.length === 0) return "";
+  const one = ([k, p]: (typeof props)[number]): string => {
+    const kind = Array.isArray(p?.enum) ? `one of ${p.enum.slice(0, 12).map((e) => JSON.stringify(e)).join(", ")}${p.enum.length > 12 ? ` and ${p.enum.length - 12} more` : ""}` : typeof p?.type === "string" ? p.type : "";
+    return `${k}${needed.has(k) || kind ? ` (${[needed.has(k) ? "required" : "", kind].filter(Boolean).join(", ")})` : ""}`;
+  };
+  const list = [...props.filter(([k]) => needed.has(k)), ...props.filter(([k]) => !needed.has(k))].slice(0, 20).map(one).join(", ");
+  const none = Object.keys(given).filter((k) => !props.some(([p]) => p === k));
+  return `${none.length > 0 ? `${none.slice(0, 5).join(", ")} ${none.length === 1 ? "is" : "are"} not among its inputs; ` : ""}it takes ${list}${props.length > 20 ? ` and ${props.length - 20} more` : ""}`;
+}
+
 /** The properties the schema declares (top level). */
 export function schemaProperties(schema: object): string[] {
   const p = (schema as { properties?: unknown }).properties;

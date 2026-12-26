@@ -28,7 +28,7 @@ export interface ParsedDeny {
 export interface ParsedScope { tools: Set<string>; paths: Map<string, string[]>; per_minute?: number; deny?: ParsedDeny; /** The deny list's lines, for the instructions. */ denied?: string[] }
 
 /** Tools that run other tools: allowed to a scoped token without a rule, their inner calls are checked one by one. */
-export const SCOPE_WRAPPERS: ReadonlySet<string> = new Set(["batch", "use", "sequence"]);
+export const SCOPE_WRAPPERS: ReadonlySet<string> = new Set(["batch", "align", "use", "sequence"]);
 
 /** Calls a minute a token may be given at most. */
 export const PER_MINUTE_MAX = 6000;
@@ -272,4 +272,28 @@ export class CallCounter {
     this.seen.set(key, kept);
     return { ok: true };
   }
+}
+
+/**
+ * What a form asks for: undefined when it names no limit, null for everything (an empty list and no calls a minute),
+ * else the rules read against this hub. An empty `deny` holds only the calls a minute. Used for personal tokens and for
+ * apps that signed in, on the Connections page and on the approval page.
+ */
+export function limitsFromBody(b: Record<string, unknown>, known: ScopeKnown): { ok: true; limits: TokenLimits | null | undefined } | { ok: false; message: string } {
+  const no = (message: string): { ok: false; message: string } => ({ ok: false, message });
+  if (b.allow === undefined && b.deny === undefined && b.per_minute === undefined) return { ok: true, limits: undefined };
+  if (b.allow !== undefined && b.deny !== undefined) return no("Give allow or deny, not both.");
+  if (b.deny !== undefined && typeof b.deny !== "string") return no("deny is the rules as text, one a line.");
+  const allow = b.allow === undefined ? undefined : Array.isArray(b.allow) && b.allow.every((x) => typeof x === "string") ? b.allow.join("\n") : b.allow;
+  if (allow !== undefined && typeof allow !== "string") return no("allow is the rules as text, one a line.");
+  const per = b.per_minute === null || b.per_minute === "" ? undefined : b.per_minute;
+  if (per !== undefined && typeof per !== "number") return no("per_minute is a number of calls, or empty for no limit.");
+  if (b.deny !== undefined) {
+    if (b.deny.trim() === "" && per === undefined) return { ok: true, limits: null };
+    return readDeny(b.deny, per, known);
+  }
+  if (allow === undefined || allow.trim() === "") {
+    return per !== undefined ? no("Calls a minute go with a scope: give the allowed tools too.") : { ok: true, limits: null };
+  }
+  return readScope(allow, per, known);
 }

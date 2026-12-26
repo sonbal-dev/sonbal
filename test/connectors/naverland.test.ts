@@ -58,7 +58,7 @@ describe("naverland", () => {
     expect(JSON.parse(c.seen[0]!.body!)).toEqual({ size: 10, complexNumber: 236, tradeTypes: ["A1"], pyeongTypes: [], dongNumbers: [], userChannelType: "PC", articleSortType: "RANKING_DESC", lastInfo: [] });
     await tool(c, "listings", { complex: 236, cursor: (env.data as { cursor: string }).cursor });
     expect(JSON.parse(c.seen[1]!.body!)).toMatchObject({ lastInfo: [1, 720.9, "2668992390"], seed: "s-1" });
-    expect(await tool(c, "listings", { complex: 236, size: 51 })).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(await tool(c, "listings", { complex: 236, size: 31 })).toMatchObject({ ok: false, cause: "bad_request" });
     expect(await tool(c, "listings", { complex: 236, cursor: "x" })).toMatchObject({ ok: false, cause: "bad_request" });
     expect(c.seen).toHaveLength(2);
   });
@@ -86,6 +86,28 @@ describe("naverland", () => {
     await tool(c, "trades", { complex: 236, pyeong: 1, type: "A01", from: "2026-01-01", to: "2026-06-30" });
     const t = url(c.seen[2]!).searchParams;
     expect(Object.fromEntries(t)).toEqual({ complexNumber: "236", pyeongTypeNumber: "1", startDate: "2026-01-01", endDate: "2026-06-30", tradeType: "A1", realEstateType: "A01" });
+  });
+
+  it("a size people say (84) is every type of that size, and a number the complex does not have lists what it has", async () => {
+    const LIST = [{ number: 7, name: "84A", exclusiveArea: 59.96, householdCount: 746 }, { number: 8, name: "107I", exclusiveArea: 84.94, householdCount: 26 }, { number: 12, name: "108K", exclusiveArea: 84.98, householdCount: 5 }, { number: 11, name: "107A", exclusiveArea: 84.98, householdCount: 731 }];
+    const trades: Record<string, unknown[]> = { 12: [{ tradeDate: "2026-12-18", deposit: 1 }], 11: [{ tradeDate: "2026-12-18", deposit: 1 }, { tradeDate: "2026-12-01", deposit: 2 }], 8: [{ tradeDate: "2026-12-10", deposit: 3 }] };
+    const c = await core((r) => {
+      const u = url(r), p = u.pathname;
+      if (p.endsWith("/pyeongList")) return ok(LIST);
+      if (p.endsWith("/realPrice/list")) return ok(trades[u.searchParams.get("pyeongTypeNumber")!] ?? []);
+      if (p.endsWith("/marketPrice/recent")) return ok(u.searchParams.get("pyeongTypeNumber") === "11" ? [{ cp: "kab" }] : []);
+      const types = (JSON.parse(r.body!) as { pyeongTypes: number[] }).pyeongTypes;
+      return ok(types.includes(11) ? { totalCount: 2, hasNextPage: false, list: [{ n: 1 }] } : { totalCount: 0, hasNextPage: false, list: [] });
+    });
+    const t = await tool(c, "trades", { complex: 1, pyeong: 84, trade: "B1", type: "A01" });
+    expect(t.data).toEqual([{ tradeDate: "2026-12-18", deposit: 1, exclusiveArea: 84.98 }, { tradeDate: "2026-12-10", deposit: 3, exclusiveArea: 84.94 }, { tradeDate: "2026-12-01", deposit: 2, exclusiveArea: 84.98 }]);
+    expect(t.note).toMatch(/전용 84㎡, all of it: 84\.98㎡ \(107A, 108K\); 84\.94㎡ \(107I\)\./);
+    const now = await tool(c, "price_now", { complex: 1, pyeong: 84, type: "A01" });
+    expect(now).toMatchObject({ ok: true, data: [{ cp: "kab" }], note: expect.stringMatching(/its type 107A.*Not included: 107I \(pyeong 8\), 108K \(pyeong 12\), 31 of 762 households/) });
+    expect(await tool(c, "listings", { complex: 1, pyeong: [84] })).toMatchObject({ ok: true, data: { total: 2 }, note: expect.stringContaining("next page") });
+    // One of its types without a trade has none: nothing is put in its place.
+    expect(await tool(c, "trades", { complex: 1, pyeong: 7, type: "A01" })).toMatchObject({ ok: true, data: [] });
+    expect(await tool(c, "trades", { complex: 1, pyeong: 34, type: "A01" })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringMatching(/전용 59㎡ \(pyeong 7\); 전용 84㎡ \(pyeong 11, 8, 12\).*33~34평: 84/) });
   });
 
   it("the site's own failure is the error; not signed in is needs_user", async () => {

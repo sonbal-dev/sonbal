@@ -42,7 +42,7 @@ describe("crypto_ohlcv", () => {
   });
   it("wrong dates and spans that are too long are refused before anything is asked", async () => {
     const c = await exchange();
-    for (const a of [{ start: "2020/01/01" }, { start: "2024-01-01", end: "2020-01-01" }, { interval: "1m", start: "2018-01-01" }, { base: "BTC/USDT" }]) expect((await run(c, a)).cause, JSON.stringify(a)).toBe("bad_request");
+    for (const a of [{ start: "2020/01/01" }, { start: "2024-01-01", end: "2020-01-01" }, { interval: "1m", start: "2018-01-01" }, { base: "BTC/ETH" }]) expect((await run(c, a)).cause, JSON.stringify(a)).toBe("bad_request");
     expect(c.requests).toHaveLength(0);
   });
 });

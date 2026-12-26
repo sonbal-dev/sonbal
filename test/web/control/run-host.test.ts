@@ -355,7 +355,7 @@ describe("the browser_run host with a stand-in playwright through the gate", () 
     rig.backend.answer("Runtime.evaluate", () => ({ result: { value: "hidden" } }));
     const r = await rig.call({ code: "while (true) await page.click('#covered')", timeout_s: 1 });
     expect(r).toMatchObject({ ok: false, cause: "engine_failed", visibility_state: "hidden", hints: [HIDDEN_NOTE] });
-    expect(r.next_steps).toEqual(expect.arrayContaining([`browser_tabs show ${tab} brings the tab to the front.`]));
+    expect(r.next_steps).toEqual(expect.arrayContaining([`Send the call again; only if the tab is hidden again: browser_tabs show ${tab} (it comes in front of what the user is doing).`]));
     // F9: no pop-up sentence in the timeout's text.
     expect(String(r.error)).not.toMatch(/pop-?up/i);
   }, 20_000);

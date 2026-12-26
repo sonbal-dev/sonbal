@@ -677,9 +677,29 @@ export class ControlSessions {
         return;
       }
     }
+    await this.closeLeft(id).catch((e: unknown) => this.core.log.warn(`browser session ${id}: closing the tabs it left failed: ${errorText(e)}`));
     this.stored.delete(id);
     await this.core.kv.delete(KV_NS, recordKey(id));
     await this.core.kv.delete(KV_NS, grantsKey(id));
+  }
+
+  /**
+   * Closes the tabs an unclaimed session had opened, as its own end would have: they stayed in the user's browser, a window
+   * for each session a restart had cut off. Only a tab that is still the one recorded (its target id too: a browser that
+   * restarted gives old ids to other tabs) and that no session holds; the user's own (`taken`) are left alone.
+   */
+  private async closeLeft(id: string): Promise<void> {
+    const text = this.core.kv.get(KV_NS, recordKey(id));
+    const own = (text === undefined ? undefined : parseRecord(text))?.tabs.filter((t) => t.how !== "taken") ?? [];
+    if (own.length === 0) return;
+    const b = this.pickBackend();
+    if (b === undefined) return;
+    try {
+      const now = await b.tabs({ all: true });
+      for (const o of own) {
+        if (now.some((t) => t.tabId === o.tabId && t.targetId === o.targetId) && this.ownerOf(o.tabId, b) === undefined) await b.closeTab(o.tabId).catch(() => undefined);
+      }
+    } finally { this.letGo(b); }
   }
 
   /**

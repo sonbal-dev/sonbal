@@ -4,6 +4,7 @@
 // (listed keys only), and gives the hub's answer: the PC's label, the PC's audit id beside the hub's own, every text masked
 // once more with the hub's redactor. A PC that does not answer is `node_unavailable`, never a made-up result, and the
 // binding stays (J10): the next call after the PC returns reaches the same PC session and its tabs.
+import { stepUrl } from "./user-steps.js";
 import { BRAND } from "../brand.js";
 import type { Core } from "../core/index.js";
 import { onThisComputer } from "../core/screen.js";
@@ -12,7 +13,7 @@ import { clientKey } from "../mcp/calls/tracker.js";
 import { withAuditDetail, type ToolCtx } from "../mcp/toolset.js";
 import { auditArgsOf, browserAvailable, callLimitMs, liveUseOf, SESSION_NAME_PATTERN, sessionKeyOf } from "../mcp/tools/browser/common.js";
 import { phases, type Phase } from "../core/phases.js";
-import { BROWSER_CONTROL, BROWSER_STARTING, CONTROL_WAIT_MS, controlDeadlineMs, parseWireEnvelope, type BrowserControlJob, type ControlTool, type WireAnswer } from "../node-link.js";
+import { BROWSER_CONTROL, BROWSER_STARTING, USER_STEP, CONTROL_WAIT_MS, controlDeadlineMs, parseWireEnvelope, type BrowserControlJob, type ControlTool, type WireAnswer } from "../node-link.js";
 import type { SessionKey } from "../web/control/session.js";
 import type { BackendRef } from "./browser-route.js";
 import { errorText, isRecord } from "../core/util.js";
@@ -180,7 +181,21 @@ export async function hubBrowserCall(core: Core, t: ToolCtx, tool: ControlTool, 
     })) : undefined;
   try { ref = browsers.bind(key, info); } catch (e) { return done(off ?? errorEnvelope(e)); }
   if (ref.kind === "hub") return done(await local(a, t));
-  return done(await forwardBrowserCall(core, t, tool, a, ref, { key }));
+  const env = await forwardBrowserCall(core, t, tool, a, ref, { key });
+  return done(tool === "browser_login" ? withStepPage(core, env, ref, key) : env);
+}
+
+/** A sign-in handed over to the user on a PC: the answer gets the address where they finish it from any browser. */
+export function withStepPage(core: Core, env: Envelope, ref: NodeRef, key: SessionKey): Envelope {
+  const d = env.data as { state?: unknown; tab?: unknown; site?: unknown; asks?: unknown } | undefined;
+  if (!env.ok || d?.state !== "needs_user" || typeof d.tab !== "number" || core.userSteps === undefined || !core.config.get().browser.user_page) return env;
+  // A passkey works only on the PC itself; a PC of an older version does not know the job.
+  if (d.asks === "passkey" || core.nodeJobs?.pick(USER_STEP, ref.nodeId)?.id !== ref.nodeId) return env;
+  const step = core.userSteps.open({ nodeId: ref.nodeId, pc: ref.name, key, tab: d.tab, site: String(d.site ?? ""), asks: String(d.asks ?? "unknown") });
+  const url = stepUrl(core.userSteps, step);
+  return { ...env, data: { ...d, user_page: url }, next_steps: [
+    `Tell the user what the page asks for, show them the attached picture if you can, and give them this link: ${url} . There they type it themselves, from a phone too; it opens for 10 minutes, for the owner signed in on the hub. Do not open the link yourself and do not type a CAPTCHA for them.`,
+    ...(Array.isArray(env.next_steps) ? env.next_steps as string[] : [])] };
 }
 
 /** `status` and `end` of a session that has no backend yet: nothing is picked, nothing is sent. */

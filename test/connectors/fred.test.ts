@@ -63,6 +63,16 @@ describe("built-in connector fred", () => {
     expect(env.data).toEqual([{ ORG_ID: "101", TBL_ID: "DT_1", TBL_NM: "x", END_PRD_DE: "2025" }]);
   });
 
+  it("rone_data reads one period, or every period of a span in one call", async () => {
+    const core = await testCore({ builtinDir: REPO_CONNECTORS, secrets: { "rone.default.api_key": "fakeRoneKey123456" }, respond: () => ({ status: 200, json: { SttsApiTblData: [{ head: [{ list_total_count: 0 }] }, { row: [] }] } }) });
+    const go = async (args: Record<string, unknown>) => {
+      await core.registry.get("rone")!.module.tools!.data!.handler({ table: "A_1", cycle: "MM", ...args }, core.pipeline.context("rone", undefined, GET));
+      const q = core.requests.at(-1)!.url.searchParams;
+      return [q.get("WRTTIME_IDTFR_ID"), q.get("START_WRTTIME"), q.get("END_WRTTIME")];
+    };
+    expect(await go({ period: "202610" })).toEqual(["202610", null, null]);
+    expect(await go({ start: "202601", end: "202612" })).toEqual([null, "202601", "202612"]);
+  });
   it("rone_tables gives rows with the columns that name a table, and the total", async () => {
     const core = await testCore({ builtinDir: REPO_CONNECTORS, secrets: { "rone.default.api_key": "fakeRoneKey123456" }, respond: () => ({ status: 200, json: { SttsApiTbl: [{ head: [{ list_total_count: 770 }, { RESULT: { CODE: "INFO-000" } }] }, { row: [{ STATBL_ID: "A_1", STATBL_NM: "x", STATBL_CMMT: "long" }] }] } }) });
     const env = await core.registry.get("rone")!.module.tools!.tables!.handler({}, core.pipeline.context("rone", undefined, GET));

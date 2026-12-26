@@ -52,11 +52,12 @@ export async function issuePersonalToken(
 }
 
 export type EditResult =
-  | { ok: true; id: string; client: string; expires: number }
+  | { ok: true; id: string; client: string; expires?: number }
   | { ok: false; cause: "bad_request" | "unknown_token" | "not_saved"; message: string };
 
 /**
- * Renames a personal token and/or gives it a new expiry, `days` from now; the token value is unchanged. A bad request
+ * Changes what a connection may use, of a personal token or of an app that signed in (`limits`: null is everything), and
+ * renames a personal token and/or gives it a new expiry, `days` from now; the token value is unchanged. A bad request
  * or an unknown id writes no record; a change, or one that could not be saved, writes oauth_token_edit.
  */
 export async function editPersonalToken(
@@ -71,15 +72,20 @@ export async function editPersonalToken(
   if (d !== undefined && (!Number.isInteger(d) || d < PERSONAL_DAYS.min || d > PERSONAL_DAYS.max)) {
     return { ok: false, cause: "bad_request", message: `days must be a whole number from ${PERSONAL_DAYS.min} to ${PERSONAL_DAYS.max}; nothing was changed.` };
   }
-  if (!store.grants().some((g) => g.id === id && g.personal)) {
-    return { ok: false, cause: "unknown_token", message: `No personal token has the id ${JSON.stringify(id.slice(0, 100))}; nothing was changed.` };
+  const old = store.grants().find((g) => g.id === id);
+  if (old !== undefined && !old.personal && (change.name !== undefined || d !== undefined)) {
+    return { ok: false, cause: "bad_request", message: "An app that signed in keeps its own name and renews itself: only what it may use can be changed. Nothing was changed." };
+  }
+  if (old === undefined) {
+    return { ok: false, cause: "unknown_token", message: `No connection has the id ${JSON.stringify(id.slice(0, 100))}; nothing was changed.` };
   }
   const what = [change.name !== undefined ? `name ${change.name.trim()}` : "", d !== undefined ? `valid ${d} days from now` : "",
     scopeNote(change.limits).replace(/^, /, "")].filter(Boolean).join(", ");
+  const kind = old.personal ? "personal token" : `connection of ${clientLabel(old)},`;
   let g: ReturnType<OAuthStore["editPersonal"]> | undefined;
   let failure: string | undefined;
-  try { g = store.editPersonal(id, change); } catch (e) { failure = errorText(e); }
-  const note = g ? `changed personal token ${id}: ${what}, ${o.where}` : `changing personal token ${id} ${o.where} failed: ${failure}`;
+  try { g = old.personal ? store.editPersonal(id, change) : store.setLimits(id, change.limits ?? null); } catch (e) { failure = errorText(e); }
+  const note = g ? `changed ${kind} ${id}: ${what}, ${o.where}` : `changing ${kind} ${id} ${o.where} failed: ${failure}`;
   try {
     await o.audit.write({ session: o.session, tool: "oauth_token_edit", effect: "admin", result: g ? { ok: true } : { ok: false, error: failure! }, note });
   } catch (e) {
@@ -90,5 +96,5 @@ export async function editPersonalToken(
     return { ok: false, cause: "not_saved", message: `The change could not be saved (${failure}).` };
   }
   o.log.info(note);
-  return { ok: true, id, client: clientLabel(g), expires: g.expires! };
+  return { ok: true, id, client: clientLabel(g), ...(g.expires === undefined ? {} : { expires: g.expires }) };
 }

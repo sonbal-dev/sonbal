@@ -6,7 +6,7 @@
 // kbland_listings: a complex's 매물 list, sent from the user's signed-in kbland.kr tab (the connector's session block;
 // design 2026-12-18-browser-session-requests), with the body the site itself sends (confirmed in a signed-in Chrome on
 // 2026-12-18: without 중복타입 the server answers 30500, without the token it resets the connection).
-import { bySpokenSize } from "../../src/connectors/korean-sizes.js";
+import { areasNote, askedSize, bySpokenSize, exactAreas, sizeNote, type SizeType } from "../../src/connectors/korean-sizes.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
@@ -27,7 +27,7 @@ const INPUT: Record<string, InputField> = {
 const LISTINGS_INPUT: Record<string, InputField> = {
   complex: { type: "integer", required: true, description: "단지기본일련번호 (from kbland_search)" },
   kind: { type: "string", default: "1", enum: ["1", "2", "3"], description: "매물거래구분: 1 매매, 2 전세, 3 월세" },
-  area: { type: "integer", description: "면적일련번호 (from kbland_types); omitted: every 주택형" },
+  area: { type: "integer", description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 (from kbland_types); omitted: every 주택형" },
   page: { type: "integer", default: 1, description: "페이지번호, from 1" },
   size: { type: "integer", default: 20, description: "페이지목록수, 1 to 50" },
 };
@@ -228,6 +228,10 @@ async function listings(args: Record<string, unknown>, ctx: ConnectorContext): P
   const a = v.value as { complex: number; kind: string; area?: number; page: number; size: number };
   if (a.size < 1 || a.size > LISTINGS_MAX) return { ok: false, cause: "bad_request", error: `size is 1 to ${LISTINGS_MAX} (got ${a.size}); nothing was sent.` };
   if (a.page < 1) return { ok: false, cause: "bad_request", error: `page starts at 1 (got ${a.page}); nothing was sent.` };
+  const types = a.area === undefined ? undefined : await sizeOf(ctx, a.complex, a.area);
+  if (types !== undefined && !Array.isArray(types)) return types;
+  const said = types === undefined ? {} : { note: sizeNote(a.area!, "area", types.slice(0, 1), types) };
+  if (types !== undefined) a.area = Number(types[0]!.id);
   const env = await ctx.get("kbland", "/land-property/propList/main", {
     method: "POST", site: true,
     body: {
@@ -240,10 +244,65 @@ async function listings(args: Record<string, unknown>, ctx: ConnectorContext): P
   if (data === undefined || !Array.isArray(data.propertyList)) {
     return { ...env, ok: false, cause: "upstream_error", error: "KB부동산 answered without dataBody.data.propertyList (the site may have changed its answer)." };
   }
-  return { ...env, data: { page: data["페이지번호"] ?? a.page, pages: data["페이지개수"] ?? null, rows: data.propertyList } };
+  return { ...env, ...said, data: { page: data["페이지번호"] ?? a.page, pages: data["페이지개수"] ?? null, rows: data.propertyList } };
 }
 
+const typesOf = (rows: Array<Record<string, unknown>>): SizeType[] => rows.map((r) => ({ id: r.면적일련번호, name: `${Math.floor(Number(r.공급면적))}${String(r.주택형타입내용 ?? "")}`, exclusive: Number(r.전용면적), households: Number(r.세대수) || 0 }));
+
+/**
+ * The types an `area` stands for, the most households first; undefined when it is one of the complex's (or they cannot be
+ * read). KB numbers the types of all complexes together and answers for whatever number it gets: 84 brought the trades of
+ * another complex under this one's name.
+ */
+async function sizeOf(ctx: ConnectorContext, complex: unknown, area: unknown): Promise<SizeType[] | Envelope | undefined> {
+  if (complex === undefined || !Number.isFinite(Number(area ?? NaN))) return undefined;   // the tool itself says what is missing
+  const env = await ctx.get("kbland", "/land-complex/complex/mpriByType", { params: { 단지기본일련번호: String(complex) } });
+  const body = isRecord(env.data) && isRecord(env.data.dataBody) ? env.data.dataBody.data : undefined;
+  if (!env.ok || !Array.isArray(body) || body.length === 0) return undefined;
+  const asked = askedSize(typesOf(body.filter(isRecord)), Number(area), "area");
+  return asked.kind === "type" ? undefined : asked.kind === "size" ? asked.types : { ok: false, cause: "bad_request", error: asked.error };
+}
+type Around = NonNullable<ConnectorModule["around"]>[string];
+/** One type's answer: of a size, the type with the most households. */
+const oneType: Around = async (run, args, ctx) => {
+  const types = await sizeOf(ctx, args.complex, args.area);
+  if (types === undefined) return run(args);
+  if (!Array.isArray(types)) return types;
+  const env = await run({ ...args, area: Number(types[0]!.id) });
+  return env.ok ? { ...env, note: [env.note, sizeNote(Number(args.area), "area", types.slice(0, 1), types)].filter(Boolean).join("; ") } : env;
+};
+/** The newest trades of a size, by their date: of each exact area once. */
+const everyArea = (dateOf: (r: Record<string, unknown>) => string): Around => async (run, args, ctx) => {
+  const types = await sizeOf(ctx, args.complex, args.area);
+  if (types === undefined) return run(args);
+  if (!Array.isArray(types)) return types;
+  if (Number(args.page ?? 1) > 1) return { ok: false, cause: "bad_request", error: `page goes with one type: give area as one of ${exactAreas(types).asked.map((t) => String(t.ask.id)).join(", ")}, or a larger size for more rows of all of them.` };
+  const areas = exactAreas(types), rows: Array<Record<string, unknown>> = [];
+  let last: Envelope | undefined;
+  for (const t of areas.asked) {
+    const env = await run({ ...args, area: Number(t.ask.id) });
+    if (!env.ok || !Array.isArray(env.data)) return env;
+    last = env;
+    rows.push(...env.data.filter(isRecord).map((r) => ({ 전용면적: t.area, ...r })));
+  }
+  rows.sort((x, y) => dateOf(y).localeCompare(dateOf(x)));
+  const most = Number(args.size) || 50, more = rows.length > most ? `; the newest ${most} of the ${rows.length} read: a larger size gives more` : "";
+  return { ...last!, data: rows.slice(0, most), note: `${areasNote(Number(args.area), "area", areas)}${more}` };
+};
+
+/** The provinces as KB spells them: it answers "부산광역시" with "No Data". Gwangju and Jeonnam are one since 2026-07-01. */
+const PROVINCES = ["서울특별시", "부산시", "대구시", "인천시", "대전시", "울산시", "세종특별자치시", "경기도", "강원특별자치도", "충청북도", "충청남도", "전북특별자치도", "전남광주통합특별시", "경상북도", "경상남도", "제주특별자치도"];
+const OTHER_NAMES: Readonly<Record<string, string>> = { 광주: "전남광주통합특별시", 전남: "전남광주통합특별시", 전라남: "전남광주통합특별시", 전라북: "전북특별자치도", 충북: "충청북도", 충남: "충청남도", 경북: "경상북도", 경남: "경상남도" };
+const bareName = (s: string): string => s.trim().replace(/(?:특별자치|광역|특별|통합특별)?(?:시|도)$/, "");
+export const provinceOfKb = (s: string): string => PROVINCES.find((p) => p === s.trim() || bareName(p) === bareName(s)) ?? OTHER_NAMES[bareName(s)] ?? s;
+
 export const kbland: ConnectorModule = {
+  around: {
+    regions: (run, args) => run(typeof args.sido === "string" ? { ...args, sido: provinceOfKb(args.sido) } : args),
+    price: oneType, price_history: oneType, asking_chart: oneType,
+    trades: everyArea((r) => `${String(r.계약년월 ?? "")}${String(r.계약일 ?? "").padStart(2, "0")}`),
+    asking: everyArea((r) => String(r.계약년월일 ?? "")),
+  },
   tools: {
     types: {
       description: "The complex's 주택형: sizes (each size people say, such as 전용 84㎡, with its 면적일련번호 as area) and types with the current KB시세 of each (면적일련번호, 공급/전용면적, 매매/전세 일반·상한·하한가 in 만원, 매물 건수).",
@@ -255,7 +314,7 @@ export const kbland: ConnectorModule = {
         const body = isRecord(env.data) && isRecord(env.data.dataBody) ? env.data.dataBody.data : undefined;
         if (!env.ok || !Array.isArray(body)) return env;
         const rows = body.filter(isRecord);
-        const spoken = bySpokenSize(rows.map((r) => ({ id: r.면적일련번호, name: `${Math.floor(Number(r.공급면적))}${String(r.주택형타입내용 ?? "")}`, exclusive: Number(r.전용면적), households: Number(r.세대수) || 0 })), "area");
+        const spoken = bySpokenSize(typesOf(rows), "area");
         return { ...env, data: { ...(spoken ? { sizes: spoken.sizes } : {}), types: rows }, ...(spoken ? { note: spoken.note } : {}) };
       },
     },

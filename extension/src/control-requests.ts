@@ -89,7 +89,7 @@ async function runControl(ops: ControlOps, req: DaemonRequest): Promise<unknown>
       if (typeof req.url !== "string") throw bad("tabs.create needs a url");
       const windowId = optional(req.windowId, isInt, "windowId");
       const at = { url: req.url, ...(windowId !== undefined ? { windowId } : {}), ...(req.newWindow !== undefined ? { newWindow: { focused: false as const } } : {}) };
-      return req.attach === false ? ops.tabsCreate({ ...at, attach: false }) : ops.tabsCreate(at);
+      return ops.tabsCreateFor(req.id, { ...at, ...(req.attach === false ? { attach: false as const } : {}) });
     }
     case "tabs.update": {
       const url = optional(req.url, isString, "url"), active = optional(req.active, isBool, "active"), muted = optional(req.muted, isBool, "muted");
@@ -100,10 +100,11 @@ async function runControl(ops: ControlOps, req: DaemonRequest): Promise<unknown>
     case "tab.snapshot": return ops.tabSnapshot(tabIdOf(req), req.allowFile === true);
     case "windows.get": return (await ops.windowsGet(windowIdOf(req))) ?? null;
     case "windows.update": {
-      const o: Partial<Bounds> & { focused?: boolean; state?: "normal" } = {};
+      const o: Partial<Bounds> & { focused?: boolean; attention?: boolean; state?: "normal" } = {};
       for (const k of ["left", "top", "width", "height"] as const) { const v = optional(req[k], isInt, k); if (v !== undefined) o[k] = v; }
       const focused = optional(req.focused, isBool, "focused");
       if (focused !== undefined) o.focused = focused;
+      if (optional(req.attention, isBool, "attention") === true) o.attention = true;
       if (req.state !== undefined) { if (req.state !== "normal") throw bad("a window's state can only be set to normal"); o.state = "normal"; }
       return ops.windowsUpdate(windowIdOf(req), o);
     }

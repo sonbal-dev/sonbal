@@ -259,7 +259,12 @@ function fakeContentSetting(rules: Map<string, FakeContentRule[]>, name: string)
       rules.set(name, list);
     }),
     get: vi.fn(async (d: { primaryUrl: string }) => {
-      const rule = (rules.get(name) ?? []).find((r) => r.primaryPattern === `${new URL(d.primaryUrl).origin}/*`);
+      const u = new URL(d.primaryUrl);
+      const covers = (p: string): boolean => {
+        const m = /^(\*|https?):\/\/(\*\.)?([^/]+)\/\*$/.exec(p);
+        return p === "<all_urls>" || (m !== null && (m[1] === "*" || `${m[1]}:` === u.protocol) && (m[3] === u.host || (m[2] !== undefined && u.host.endsWith(`.${m[3]}`))));
+      };
+      const rule = (rules.get(name) ?? []).find((r) => covers(r.primaryPattern));
       return { setting: rule?.setting ?? "ask" };
     }),
     clear: vi.fn(async (_d: { scope?: string }) => { rules.delete(name); }),
@@ -306,10 +311,10 @@ function makeWorld(web: Map<string, FakePage>) {
     });
   };
   const ev = {
-    tabsCreated: new FakeEvent(), tabsAttached: new FakeEvent(), createdTarget: new FakeEvent(), tabsRemoved: new FakeEvent(), windowsRemoved: new FakeEvent(),
+    tabsCreated: new FakeEvent(), tabsAttached: new FakeEvent(), createdTarget: new FakeEvent(), tabsRemoved: new FakeEvent(), windowsRemoved: new FakeEvent(), windowsFocus: new FakeEvent(),
     tabsActivated: new FakeEvent(),
     beforeNavigate: new FakeEvent(), committed: new FakeEvent(), domContentLoaded: new FakeEvent(), completed: new FakeEvent(), errorOccurred: new FakeEvent(),
-    downloadCreated: new FakeEvent(), downloadDetermining: new FakeEvent(), downloadChanged: new FakeEvent(), authRequired: new FakeEvent(),
+    downloadCreated: new FakeEvent(), downloadDetermining: new FakeEvent(), downloadChanged: new FakeEvent(), authRequired: new FakeEvent(), requestBegan: new FakeEvent(), requestDone: new FakeEvent(), requestFailed: new FakeEvent(),
   };
   /** Set by installFakeBrowser: a tab's download is about to begin (the debugger of an attached tab reports Page.downloadWillBegin). */
   const hooks: { downloadWillBegin?: (tabId: number, url: string, name: string) => void } = {};
@@ -326,7 +331,7 @@ function makeWorld(web: Map<string, FakePage>) {
     });
   };
   const winInfo = (w: FakeWindow) => ({ ...w, tabs: [...tabs.values()].filter((t) => t.windowId === w.id).map((t) => ({ ...t })) });
-  const focus = (id: number): void => { for (const w of windows.values()) w.focused = w.id === id; };
+  const focus = (id: number): void => { for (const w of windows.values()) w.focused = w.id === id; ev.windowsFocus.emit(-1); ev.windowsFocus.emit(id); };
 
   /** Makes `t` its window's active tab, as Chrome does (tabs.onActivated), when it is not already. */
   function activate(t: FakeTab): void {
@@ -525,7 +530,7 @@ function makeWorld(web: Map<string, FakePage>) {
         if (!windows.has(id)) throw new Error(`No window with id: ${id}.`);
         removeWindow(id);
       }),
-      onRemoved: ev.windowsRemoved,
+      onRemoved: ev.windowsRemoved, onFocusChanged: ev.windowsFocus,
     },
     tabs: {
       create: vi.fn(async (o: { windowId?: number; url?: string; active?: boolean }) => {
@@ -695,7 +700,7 @@ function makeWorld(web: Map<string, FakePage>) {
         for (const [id, r] of next) sessionRules.set(id, r);
       }),
     },
-    webRequest: { onAuthRequired: ev.authRequired },
+    webRequest: { onAuthRequired: ev.authRequired, onBeforeRequest: ev.requestBegan, onCompleted: ev.requestDone, onErrorOccurred: ev.requestFailed },
     contentSettings: Object.fromEntries((["popups", "location", "notifications", "microphone", "camera", "clipboard"] as const).map((name) => [name, fakeContentSetting(contentRules, name)])) as Record<"popups" | "location" | "notifications" | "microphone" | "camera" | "clipboard", ReturnType<typeof fakeContentSetting>>,
     downloads: {
       cancel: vi.fn(async (id: number) => { const d = downloads.get(id); if (d) d.state = "interrupted"; }),

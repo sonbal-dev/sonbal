@@ -9,7 +9,7 @@ import { BRAND } from "../../src/brand.js";
 import { isBotCheckText, isStaticDenyText } from "../../src/web/bot-check.js";
 import { FRAME_MIN, frameProbe, waitForFrames, type FrameState } from "../../src/web/frame-wait.js";
 import { scrollThrough } from "../../src/web/page-scroll.js";
-import { AFTER_LOAD_MS, SCROLL_STEP_MS, SCROLL_STEPS, THIN_WAIT_MS, grewSince, textSettled, waitForText } from "../../src/web/thin-page.js";
+import { AFTER_LOAD_MS, SCROLL_STEP_MS, SCROLL_STEPS, THIN_WAIT_MS, Asking, grewSince, textSettled, waitForText } from "../../src/web/thin-page.js";
 import {
   CHUNK_MAX_BYTES, DANGER, INLINE_ANSWER_MAX_BYTES, isDialogToken, isExcludedHost, PASS_ADVICE, PASS_WHY, type Answer, type FileHeader, type HtmlChunks, type ReadReq,
 } from "../../src/web/extension/wire.js";
@@ -405,6 +405,7 @@ export class Reader {
   private readonly takenDownloads: number[] = [];
 
   private readonly control: ControlTabs | undefined;
+  private readonly openers: Openers;
 
   /** Registers the browser event listeners: make it at the service worker's top level. */
   constructor(private readonly link: ReaderLink, o: ReaderOptions = {}) {
@@ -413,7 +414,8 @@ export class Reader {
     this.passes = o.passes ?? new PassFlow(link);
     // A read tab's pop-ups come through the extension's one Openers, which reports each tab once (ControlOps takes the
     // control tabs' pop-ups from it).
-    (o.openers ?? new Openers()).onOpened((tabId, openerTabId, url) => this.onOpened(tabId, openerTabId, url));
+    this.openers = o.openers ?? new Openers();
+    this.openers.onOpened((tabId, openerTabId, url) => this.onOpened(tabId, openerTabId, url));
     chrome.webNavigation.onBeforeNavigate.addListener((d) => this.onBeforeNavigate(d));
     chrome.webNavigation.onCommitted.addListener((d) => this.onCommitted(d));
     chrome.webNavigation.onDOMContentLoaded.addListener((d) => this.onProgress(d, "dcl"));
@@ -588,13 +590,29 @@ export class Reader {
   }
 
   private async inTab(job: Job): Promise<unknown> {
-    const req = job.req;
     const tabId = await this.openTab(job);
     job.tabId = tabId;
     this.byTab.set(tabId, job);
     if (job.failure) throw job.failure;
     // The tab's block rules are in place before its first request.
     await job.race(this.syncRules());
+    const asking = this.asking(job, tabId);
+    try { return await this.inOpenTab(job, tabId, () => asking.any); } finally { asking.stop(); }
+  }
+
+  /** The page's requests for data without an answer yet. Heard for this tab only, and while it is read: the user's own tabs never wake the extension for it. */
+  private asking(job: Job, tabId: number): { readonly any: boolean; stop(): void } {
+    const open = new Asking(() => hostOf(job.current ?? job.req.url)), of = { urls: ["<all_urls>"], types: ["xmlhttprequest" as const], tabId };
+    const begin = (d: { requestId: string; url: string; frameId: number }): undefined => { if (d.frameId === 0) open.begin(d.requestId, d.url); };
+    const end = (d: { requestId: string }): void => { open.end(d.requestId); };
+    chrome.webRequest.onBeforeRequest.addListener(begin, of);
+    chrome.webRequest.onCompleted.addListener(end, of);
+    chrome.webRequest.onErrorOccurred.addListener(end, of);
+    return { get any() { return open.any; }, stop() { chrome.webRequest.onBeforeRequest.removeListener(begin); chrome.webRequest.onCompleted.removeListener(end); chrome.webRequest.onErrorOccurred.removeListener(end); } };
+  }
+
+  private async inOpenTab(job: Job, tabId: number, asking: () => boolean): Promise<unknown> {
+    const req = job.req;
     await job.race(chrome.tabs.update(tabId, { url: req.url }));
 
     const until: Until = req.wait?.until ?? "load";
@@ -658,14 +676,14 @@ export class Reader {
         if (job.download) return this.takeDownload(job);
         const first = scrolled > 0 ? (await this.snapshotMain(job)) ?? now : now;
         job.stages.begin("wait_text");
-        const { waited, snap: last } = await waitForText(first, () => this.snapshotMain(job), async (ms) => { await job.until(noDownload, ms); }, { stop: noDownload, ...(pass > 0 ? { waitMs: THIN_WAIT_MS } : {}) });
+        const { waited, snap: last } = await waitForText(first, () => this.snapshotMain(job), async (ms) => { await job.until(noDownload, ms); }, { stop: noDownload, asking, ...(pass > 0 ? { waitMs: THIN_WAIT_MS } : {}) });
         job.stages.chars(last.text.length);
         if (job.download) return this.takeDownload(job);
         if (waited || scrolled > 0) read = true;
         now = last;
         if (!grewSince(first, last)) break;
       }
-      const ask = (): Promise<Array<FrameState | undefined>> => job.race(this.bounded(chrome.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true, func: frameProbe, args: [FRAME_MIN] }), FRAME_CONTENT_MS))
+      const ask = (): Promise<Array<FrameState | undefined>> => job.race(this.bounded(chrome.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true, func: frameProbe, args: [{ ...FRAME_MIN, asked: req.url }] }), FRAME_CONTENT_MS))
         .then((r) => (typeof r === "symbol" ? [] : r.map((x) => x.result as FrameState | undefined)));
       if (await waitForFrames(ask, async (ms) => { await job.until(noDownload, ms); }, noDownload)) read = true;
       if (job.download) return this.takeDownload(job);
@@ -811,7 +829,7 @@ export class Reader {
 
   /** The main frame's snapshot, or undefined (mid-navigation). */
   private async snapshotMain(job: Job): Promise<Snapshot | undefined> {
-    const results = await job.race(chrome.scripting.executeScript({ target: { tabId: job.tabId!, frameIds: [0] }, injectImmediately: true, func: snapshot, args: [HIDDEN_ATTR] }).catch(() => undefined));
+    const results = await job.race(chrome.scripting.executeScript({ target: { tabId: job.tabId!, frameIds: [0] }, injectImmediately: true, func: snapshot, args: [null] }).catch(() => undefined));
     const s = results?.[0]?.result as Snapshot | undefined;
     return s && typeof s.url === "string" ? s : undefined;
   }
@@ -1078,7 +1096,7 @@ export class Reader {
   /** A tab another tab opened (openers.ts): a read's pop-up when its opener is a read's tab or pop-up. */
   private onOpened(tabId: number, openerTabId: number, url: string | undefined): void {
     const job = this.ownerOfOpener(openerTabId);
-    if (job) this.takePopup(job, tabId, url);
+    if (job) { void this.openers.focus.giveBack(tabId, openerTabId); this.takePopup(job, tabId, url); }
   }
 
   /** A popup's own navigations: the admin page and excluded hosts stop the read as they do in its work tab. */

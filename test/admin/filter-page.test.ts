@@ -63,7 +63,7 @@ describe("the Filter tab", () => {
     expect((await l.raw("POST", "/api/filter", { rules: [] }, await l.keys())).status).toBe(403);
     l.core.filter.remote = async () => ({ verdict: "pass" });
     expect((await l.raw("POST", "/api/filter", { rules: [] })).status).toBe(409);
-    expect((await l.raw("GET", "/filter")).body).toContain("허브의 관리 화면에서 바꾸세요");
+    expect((await l.raw("GET", "/filter")).body).toContain("홈서버의 관리 화면에서 바꾸세요");
   });
   it("the switches act at once and keep the rules; a rule that is gone and an unknown body change nothing", async () => {
     const l = await local(`filters:\n  rules:\n    - { name: 정치, text: "선거 이야기" }\n    - { name: 광고, text: "홍보" }\n`);
@@ -93,6 +93,12 @@ describe("the Filter tab", () => {
     expect([free.resets_at.slice(10), Date.parse(free.resets_at) > l.core.clock.now(), Date.parse(free.resets_at) - l.core.clock.now() <= 86_400_000]).toEqual(["T00:00:00.000Z", true, true]);
     call.mockResolvedValue({ ok: false, error: "no key" } as never);
     expect(JSON.parse((await l.raw("GET", "/api/filter/free")).body)).toEqual({});
+  });
+  it("without a key: a hint while there are no rules, a warning once a rule waits for it", async () => {
+    const l = await local();
+    expect((await l.raw("GET", "/filter")).body).toMatch(/<p class="mut">AI 모델이 글을 읽고[^<]*<a href="\/secrets\/openrouter">키 넣기/);
+    await l.raw("POST", "/api/filter", { rules: [{ name: "정치", text: "선거 이야기", do: "remove" }] });
+    expect((await l.raw("GET", "/filter")).body).toMatch(/<p class="warn">규칙이 아직 동작하지 않습니다[^<]*<a href="\/secrets\/openrouter">키 넣기/);
   });
   it("shows this month's use per model", async () => {
     const l = await local();

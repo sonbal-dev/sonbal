@@ -12,11 +12,13 @@ import { mcpSummary } from "../../mcp-ext/summary.js";
 
 const ALL = "all";
 const HEALTH_TIMEOUT_MS = 30_000;
+/** Of a failed check of many: the reason, short. */
+const ERROR_CHARS = 240;
 
 export function statusTool(core: Core, daemon: DaemonInfo, toolset: Toolset): ToolSpec {
   return {
     name: "status",
-    description: "Without arguments: daemon, vault, configuration problems, recent notices, state files restored after damage "
+    description: "Without arguments: daemon, vault, configuration problems, the last 7 days' notices, state files restored after damage "
       + "and how many connectors are usable. "
       + "With a connector: runs its health request and shows its limit usage and registered profiles. "
       + "With connector \"all\": runs the health request of every usable connector at once (30 s limit each).",
@@ -42,7 +44,7 @@ export function statusTool(core: Core, daemon: DaemonInfo, toolset: Toolset): To
             config_errors: core.config.errors(),
             locks: core.locks.get(),
             connector_errors: core.registry.errors(),
-            notices: core.notices.list(NOTICES),
+            notices: core.notices.recent(NOTICES),
             state_repairs: core.repairs.list(),
             connectors: { usable: list.filter((c) => core.registry.usable(c.def.id)).length, total: list.length },
             ...(mcpSummary(core).length ? { mcp_servers: mcpSummary(core) } : {}),
@@ -126,7 +128,7 @@ async function checkAll(core: Core, t: ToolCtx): Promise<Envelope> {
       const ctrl = new AbortController();
       const timeout = new Promise<Envelope>((resolve) => {
         timer = setTimeout(() => {
-          resolve({ ok: false, cause: "unreachable", error: `timed out after ${HEALTH_TIMEOUT_MS / 1000} s` });
+          resolve({ ok: false, cause: "unreachable", error: `timed out after ${HEALTH_TIMEOUT_MS / 1000} s${(def.timeout_s ?? 0) * 1000 > HEALTH_TIMEOUT_MS ? `; this one is often slow, not down: an ordinary call waits up to ${def.timeout_s} s` : ""}` });
           ctrl.abort();         // the request in flight is cancelled, not left running
         }, HEALTH_TIMEOUT_MS);
       });
@@ -142,7 +144,7 @@ async function checkAll(core: Core, t: ToolCtx): Promise<Envelope> {
         ok: env.ok,
         ...(typeof env.cause === "string" ? { cause: env.cause } : {}),
         ...(typeof env.http_status === "number" ? { http_status: env.http_status } : {}),
-        ...(env.error === `timed out after ${HEALTH_TIMEOUT_MS / 1000} s` ? { error: env.error } : {}),
+        ...(!env.ok && typeof env.error === "string" ? { error: env.error.replace(/\s+/g, " ").slice(0, ERROR_CHARS) } : {}),
         elapsed_ms: typeof env.elapsed_ms === "number" ? env.elapsed_ms : Math.max(0, core.clock.now() - started),
       };
     })());

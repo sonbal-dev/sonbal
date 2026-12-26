@@ -182,7 +182,7 @@ describe("features", () => {
 
   it("F14 Korean URL", async () => {
     const e = parse(await local.call("read_url", { url: `${base}/wiki/대한민국` }));
-    expect(e).toMatchObject({ ok: true, title: "대한민국", final_url: `${base}/wiki/${encodeURIComponent("대한민국")}` });
+    expect(e).toMatchObject({ ok: true, title: "대한민국", final_url: `${base}/wiki/대한민국` });
     expect(e.data).toContain("대한민국은 동아시아의 한반도 남부에 있는 나라이다.");
   });
 
@@ -271,7 +271,7 @@ describe("paging", () => {
     const small = await local.call("read_url", { url: `${base}/long.txt`, max_chars: 10 });
     expect(parse(small).ok).toBe(true);
     expect(text(small).length).toBeGreaterThan(1000);   // raised to the 2000-character minimum
-    expect(text(small).length).toBeLessThanOrEqual(2000);
+    expect(parse(small).data.length).toBeLessThanOrEqual(2000);
     const big = await local.call("read_url", { url: `${base}/long.txt`, max_chars: 10_000_000 });
     expect(text(big).length).toBeLessThanOrEqual(140_000);
     const past = parse(await local.call("read_url", { url: `${base}/long.txt`, offset: 99_999_999 }));

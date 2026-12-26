@@ -11,7 +11,7 @@ import type { CallHandle } from "../core/calls.js";
 import type { Core } from "../core/index.js";
 import { SonbalError, type Envelope } from "../core/types.js";
 import {
-  BROWSER_CONTROL_TOOLS, CONTROL_WAIT_MS, parseWireEnvelope, SITE_FETCH, type BrowserControlJob, type ControlTool, type SiteFetchJob, type SiteRequestJob, type WireAnswer,
+  BROWSER_CONTROL_TOOLS, CONTROL_WAIT_MS, parseWireEnvelope, SITE_FETCH, USER_STEP, type BrowserControlJob, type ControlTool, type SiteFetchJob, type SiteRequestJob, type WireAnswer,
 } from "../node-link.js";
 import type { SiteRequest } from "../core/site-request.js";
 import { SESSION_NAME_PATTERN } from "../mcp/tools/browser/common.js";
@@ -22,6 +22,7 @@ import type { AdminLinks } from "../mcp/tools/common.js";
 import { settleCall, type Toolset } from "../mcp/toolset.js";
 import type { JobHandler } from "./handlers.js";
 import { isRecord } from "../core/util.js";
+import { parseStepAction, userStep } from "../web/control/user-step.js";
 
 /** The prefix of the PC-side session's client key, so a PC-local session named like the hub's never shares its tabs. */
 export const HUB_KEY_PREFIX = "hub:";
@@ -103,7 +104,7 @@ function parseSiteFetch(raw: unknown): SiteFetchJob {
 }
 
 /** The `browser.control`, `browser.site_fetch` and `site.request` handlers of a PC (registered when it is attached). */
-export function createBrowserJobHandlers(core: Core, toolset: Pick<Toolset, "run">, deps: BrowserJobDeps = {}): { "browser.control": JobHandler; "browser.site_fetch": JobHandler; "site.request": JobHandler } {
+export function createBrowserJobHandlers(core: Core, toolset: Pick<Toolset, "run">, deps: BrowserJobDeps = {}): { "browser.control": JobHandler; "browser.site_fetch": JobHandler; "browser.user_step": JobHandler; "site.request": JobHandler } {
   // The entry page is this PC's admin page: the dedicated window refuses it (its pages are readable by browser control),
   // so it opens in the paired browser, else in the system's default browser, as `secret_request` does on a PC.
   const open: SiteEntryOpener = deps.open ?? (async (u) => {
@@ -166,6 +167,13 @@ export function createBrowserJobHandlers(core: Core, toolset: Pick<Toolset, "run
         ...(job.logged_in !== undefined ? { logged_in: job.logged_in } : {}), ...(job.login !== undefined ? { login: job.login } : {}),
       };
       return await core.siteSender.send(req);
+    },
+
+    // The user's own hand, from the hub's /step page: no toolset, so nothing of it is audited here or answered to an AI.
+    async [USER_STEP](raw) {
+      controlAllowed();
+      if (!isRecord(raw) || !isRecord(raw.session) || typeof raw.session.client !== "string" || typeof raw.session.name !== "string" || typeof raw.tab !== "number") throw bad(`${USER_STEP}: session and tab are needed`);
+      return await userStep(core, { client: `${HUB_KEY_PREFIX}${raw.session.client}`, name: raw.session.name }, raw.tab, parseStepAction(raw.action));
     },
 
     async "site.request"(raw) {

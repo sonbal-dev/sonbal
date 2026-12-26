@@ -2,13 +2,13 @@
 import { withAmounts } from "../core/amounts.js";
 import { KEY_EXPIRES } from "../core/key-expiry.js";
 import { parseJsonExact } from "../core/json-exact.js";
-import type { ConnectorDef, ToolDecl } from "./schema.js";
+import type { ConnectorDef, ToolDecl, InputField } from "./schema.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult } from "./api.js";
 import { plainText } from "../core/plain-text.js";
 import { providerNames, validateInput } from "./input.js";
 import { splitPath, toParams } from "./paths.js";
-import { evalCond, getPath, renderTemplate, renderTyped, renderValues } from "./template.js";
-import { SonbalError } from "../core/types.js";
+import { evalCond, textOf, getPath, renderTemplate, renderTyped, renderValues } from "./template.js";
+import { PART_OF, SonbalError, type PartOf } from "../core/types.js";
 import type { CallerRequest, Envelope, PreparedRequest, QueryPairs } from "../core/types.js";
 import type { UpstreamResponse } from "./api.js";
 import { resolveHost } from "../core/effects.js";
@@ -20,16 +20,20 @@ type Module = Required<Pick<ConnectorModule, "prepare" | "softError">> & Pick<Co
 const ownString = (o: Record<string, unknown>, k: string): boolean => Object.hasOwn(o, k);
 
 /** Renders strings inside a JSON-like value; a field whose template has a missing variable is dropped. */
-function renderJson(value: unknown, vars: Record<string, unknown>): unknown {
+function renderJson(value: unknown, vars: Record<string, unknown>, top = true): unknown {
   if (typeof value === "string") return renderTyped(value, vars);
-  if (Array.isArray(value)) return value.map((v) => renderJson(v, vars)).filter((v) => v !== undefined);
+  if (Array.isArray(value)) return value.map((v) => renderJson(v, vars, false)).filter((v) => v !== undefined);
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
+    let left = false, filled = false;
     for (const [k, v] of Object.entries(value)) {
-      const r = renderJson(v, vars);
-      if (r !== undefined) out[k] = r;
+      const r = renderJson(v, vars, false);
+      if (r === undefined) { left = true; continue; }
+      out[k] = r;
+      if (typeof v === "object" || (typeof v === "string" && v.includes("{{"))) filled = true;
     }
-    return out;
+    // A part of the body none of whose arguments was given goes with them: {format: {type: ..., schema: <not given>}}.
+    return left && !filled && !top ? undefined : out;
   }
   return value;
 }
@@ -155,8 +159,9 @@ function makePrepare(def: ConnectorDef, compile: Compile): Module["prepare"] {
 /** The first error rule an answer meets, with its message: a failure, or (no_data) the provider's word for "nothing matched". */
 function ruleOf(def: ConnectorDef, noData: boolean): (data: unknown) => string | undefined {
   return (data) => {
+    const text = textOf(data);
     for (const rule of def.errors ?? []) {
-      if (!evalCond(rule.when, data)) continue;
+      if (!evalCond(rule.when, data, text)) continue;
       if ((rule.no_data === true) !== noData) return undefined;
       const vars = data !== null && typeof data === "object" ? (data as Record<string, unknown>) : {};
       return renderTemplate(rule.message, vars) ?? rule.message.replace(/\{\{[^{}]*\}\}/g, (p) => renderTemplate(p, vars) ?? "?");
@@ -197,9 +202,30 @@ function dayBefore(end: unknown, days: number, now: number): string {
   return new Date(from - days * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
 }
 
+const HOW_MANY = /^(?:count|limit|rows|size|num|page_size|per_page|max_results)$/;
+const GO_ON = /^(?:to|end|until|before|end_time|endTime|end_date|cursor|page|offset|after)$/;
+/**
+ * Asked for 500 rows and given 200: a provider cuts such a number to its own most and does not say so. A round number
+ * below the one asked for is that; a list that simply ended is seldom one.
+ */
+export function fewerThanAsked(input: Record<string, InputField> | undefined, args: Record<string, unknown>, given: number): string | undefined {
+  const name = Object.keys(input ?? {}).find((k) => HOW_MANY.test(k) && args[k] !== undefined);
+  const asked = name === undefined ? NaN : Number(args[name]);
+  if (!(asked > given) || given < 50 || given % 50 !== 0) return undefined;
+  const on = Object.keys(input ?? {}).filter((k) => GO_ON.test(k));
+  return `${asked} rows were asked for and ${given} came, which is most likely all this provider gives in one call, so there may be more${on.length > 0 ? `: the argument ${on.map((k) => `"${k}"`).join(" or ")} goes on from there` : ""}`;
+}
+
+/** How to get the rows this call did not bring. */
+function theRest(def: ConnectorDef, input: Record<string, InputField> | undefined): string {
+  if (def.paginate !== undefined) return "call it again with the same arguments and all: true";
+  const on = Object.keys(input ?? {}).filter((k) => GO_ON.test(k));
+  return on.length > 0 ? `call it again with the argument ${on.map((k) => `"${k}"`).join(" or ")} for the next ones` : "ask for a narrower part with its arguments";
+}
+
 function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
   const effect = t.effect ?? "read";
-  const names = providerNames(t.input, t.request.params, t.request.form, t.request.json);
+  const names = { ...providerNames(t.input, t.request.params, t.request.form, t.request.json), ...t.names };
   return {
     description: t.description, ...(t.input ? { input: t.input } : {}), ...(Object.keys(names).length > 0 ? { names } : {}), effect,
     async handler(args: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
@@ -233,7 +259,13 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
           ? await ctx.get(def.id, path, opts)
           : await ctx.send(def.id, path, method, opts);
       if (env.ok && ruleOf(def, true)(env.data) !== undefined) return { ...env, data: [] };   // its note says why (the pipeline's)
-      if (!env.ok || !t.result) return env;
+      const fewer = (list: unknown): string | undefined => (Array.isArray(list) ? fewerThanAsked(t.input, args, list.length) : undefined);
+      const partly = (e: Envelope, here: number, total?: number): Envelope => Object.assign(e, { [PART_OF]: { here, ...(total !== undefined ? { total } : {}), rest: theRest(def, t.input) } satisfies PartOf });
+      if (!env.ok) return env;
+      if (!t.result) {
+        const less = fewer(env.data);
+        return less === undefined ? env : partly({ ...env, note: [env.note, less].filter(Boolean).join("; ") }, (env.data as unknown[]).length);
+      }
       const out: Envelope = { ...env };
       let data = env.data;
       const said = t.result.note_from !== undefined ? getPath(env.data, t.result.note_from) : undefined;
@@ -251,8 +283,15 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
         }
         // Rows alone would hide that there are more of them.
         const total = t.result.total !== undefined ? Number(getPath(env.data, t.result.total) ?? NaN) : NaN;
-        if (total > rows.length) out.note = [out.note, `${rows.length} of the ${total} rows the provider has for this request`].filter(Boolean).join("; ");
+        const less = total > rows.length ? `${rows.length} of the ${total} rows the provider has for this request` : fewer(rows);
+        if (less !== undefined) {
+          out.note = [out.note, less].filter(Boolean).join("; ");
+          partly(out, rows.length, total > rows.length ? total : undefined);
+        }
         data = rows;
+      } else {
+        const less = fewer(data);
+        if (less !== undefined) { out.note = [out.note, less].filter(Boolean).join("; "); partly(out, (data as unknown[]).length); }
       }
       // What an empty answer means and what to do about it, when the connector says.
       if (t.result.empty_note !== undefined && typeof data === "object" && data !== null && Object.keys(data).length === 0) {

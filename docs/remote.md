@@ -232,10 +232,11 @@ new owner password.
 ## 5. Tunnel rules
 
 - Do not put an access gate (Cloudflare Access or similar) in front of `/mcp`, `/.well-known/*`, `/oauth/*` or
-  `/node/*`. Anthropic's cloud has to reach the first three without signing in; Sonbal does its own OAuth sign-in
-  there. `/node/*` is where attached PCs (step 9) connect with their own device token. A gate in
+  `/node/*`. If your AIs use the [rooms](rooms.md), leave out `/room-watch/*` and `/room-file/*` too: programs beside an
+  AI open them, with a secret in the address and no sign-in. Anthropic's
+  cloud has to reach the first three without signing in; Sonbal does its own OAuth sign-in there. `/node/*` is where attached PCs (step 9) connect with their own device token. A gate in
   front of the admin pages only (every other path: `/`, `/login`, `/setup`, `/allow`, `/filter`, `/browser`, `/approvals`,
-  `/settings/*`, `/locks`, `/backup`, `/secrets/*`, `/remote`, `/logout`, `/api/*`) is fine; it adds a second sign-in before the owner's.
+  `/settings/*`, `/rooms`, `/locks`, `/backup`, `/secrets/*`, `/remote`, `/logout`, `/api/*`) is fine; it adds a second sign-in before the owner's.
 - Forward the original `Host` header (the public hostname). Do not rewrite it to `localhost` or the container
   name: Sonbal tells tunnel requests from LAN ones by it.
 - Turn off response buffering. The MCP connection streams events and long calls need them to arrive as they are
@@ -285,9 +286,29 @@ browser opens on the hub for the same sign-in and approval. Claude Code receives
 codex mcp add sonbal --url https://sonbal.example.com/mcp
 ```
 
+**ChatGPT (web, desktop, mobile).** Needs one more step, because the hub sends a sign-in back only to addresses it
+knows and ChatGPT has its own for every connection. The steps are OpenAI's as of December 2026 and have not been tried
+with a hub yet; your account or workspace must allow custom MCP servers.
+
+1. In ChatGPT open Plugins, press the plus button, **Add custom MCP server**, and enter the address above.
+2. Copy the redirect address ChatGPT shows for this server: `https://chatgpt.com/connector/oauth/<id>`.
+3. Add it to the hub's `config.yaml`. It applies as soon as the file is saved:
+
+   ```yaml
+   server:
+     oauth:
+       extra_redirects:
+         - https://chatgpt.com/connector/oauth/<id>
+   ```
+
+4. Connect in ChatGPT, sign in with your owner password and approve.
+
+If ChatGPT says that the redirect URI is not allowed, the message names the address the hub was given: put exactly that
+one in the list. Codex in the ChatGPT desktop app is connected by the Codex command above.
+
 The consent page says what you are allowing: the app can use every tool, including keys, writes and trade
 requests. A trade request is asked in that app's chat when the app supports in-chat questions, otherwise on the
-admin page's Trade approvals; whoever answers that question approves the trade. So approve only a connection you
+admin page's Approvals; whoever answers that question approves the trade. So approve only a connection you
 started yourself just now. Anyone who adds your hub's address as a connector in their own account (their own
 claude.ai, for example) can send you a link to this page, and it looks just like your own request; if you approve
 it, that person's chat answers the trade questions from then on.
@@ -323,7 +344,7 @@ client-metadata fetch is separate and always refuses private addresses.
 - Consider the trade setting `chat_approval: local_only` (admin page, **Trade settings**). By default
   (`any_session`) a connected app that supports in-chat questions is asked in its own chat to approve a trade, so
   whoever is chatting in that app answers it. With `local_only`, a remote app is never asked: its trades wait on
-  the admin page's Trade approvals, and only a local client (one connected through the local connection program, not
+  the admin page's Approvals, and only a local client (one connected through the local connection program, not
   through the public `/mcp` address) can still be asked in its chat. The Claude apps on a PC attached to the hub
   (section 9) count as local here: they are still asked in their chat under `local_only`, because that PC is yours.
   Its device token therefore carries your chat approval: whoever holds it can approve trades in a chat. Keep it to
@@ -372,6 +393,13 @@ edit its days before it expires, or issue a new one. Issuing and editing are in 
 with `sonbal server tokens`; issuing, editing and ending them stay on the hub. Requests from an app's servers still pass through your
 tunnel's bot rules (section 5).
 
+**What a connected app may use.** An app that signs in (claude.ai, ChatGPT, Claude Code on another computer) may use
+everything, unless you choose less: on the page where you approve it, or later with **Edit** beside it on the
+**Connections** page. The choices and rules are those of personal tokens below, calls a minute included, and a change
+holds from the app's next call. It is for the connection, not for a single chat: every claude.ai conversation, on the
+web and on the phone, shares one. When the app signs in again, the approval page starts with what you chose before.
+Blocking `trades` for claude.ai, for example, leaves it everything but orders and transfers.
+
 **Scoped personal tokens.** A token you put in another service's settings (a web app's server, a scheduled job)
 should be able to do only what that service needs. Under **What it may use**, choose **Only what I list** when you
 issue or edit it: one rule a line, and optionally **Calls a minute**. **Everything** is an unrestricted token.
@@ -395,14 +423,15 @@ find
   live streams, other records or any address through your network: `browser*`, `secret_request`, `config`,
   `oauth_*`, `realtime_*`, `web_rule_*`, `audit_query`, `approval_result`, `feedback`, `read_url`, `read_image`.
   Issuing such a rule fails and names the line.
-- `batch`, `use` and `sequence` need no rule; each call they run gets the same check. The token's tool list
+- `batch`, `align`, `use` and `sequence` need no rule; each call they run gets the same check. The token's tool list
   (`tools/list`) holds only what it may call, `find` and `describe` show only the connectors in its scope, and its
   server instructions name the scope.
 - **Calls a minute** (1-6000) counts every tool call, a batch's items one by one, over the last 60 seconds. Over it,
   a call answers `rate_limited` with `retry_in_s`. The count starts again when the hub restarts.
 - An edit applies to the token's next call. On the hub's CLI:
   `server tokens --new <name> --allow 'yahoo_chart; get binance /fapi/v1/klines' --per-minute 60`
-  (`--allow-file <file>` takes one rule a line; `--edit <grant> --no-scope` removes the scope).
+  (`--allow-file <file>` takes one rule a line; `--edit <grant> --no-scope` removes the scope; `--edit` takes the
+  grant of an app that signed in too).
 
 **Blocking a few things instead.** For an app that should do nearly everything, choose **Everything except what I
 list**. The token then works like a connected app, writes and the browser included, except for the lines you give:
@@ -564,8 +593,9 @@ the PC's `config.yaml`.
 
 In order, `attach`:
 
-1. checks the versions. While Sonbal is on 0.x, the PC and the hub need the same minor version (after 1.0, the
-   same major); otherwise it stops with "update the hub" or "update this PC", before the code is used;
+1. checks the versions. A hub takes PCs of its own version and older ones back to 0.1 (after 1.0, of the same major); a PC
+   with a newer minor version than the hub does not attach, so update the hub first. Otherwise it stops with "update the
+   hub" or "update this PC", before the code is used;
 2. pairs: the hub gives the PC a node id, a device token (the hub keeps only its hash) and its transport public
    key, which the PC pins;
 3. sends the keys. Each value is sealed on the PC to the hub's pinned key (the same hybrid scheme as key entry, step 3;
@@ -622,7 +652,12 @@ The hub sends attached PCs a copy of its settings when they connect, and again a
 
 - `config.yaml`. The PC's own file is rewritten to the hub's text, except for the sections that describe the PC
   itself, which stay as the PC has them: `server`, `hub`, `admin`, `daemon`, `timezone`, `files.dirs`,
-  `web.browser.path`, `web.browser.downloads_dir` and `browser.upload_dirs` (`files.save` and the rest of `web.browser` follow the hub). A PC `config.yaml` with errors is not overwritten; a notice says so.
+  `web.browser.path`, `web.browser.downloads_dir`, and what only you choose about that PC's browser: `web.browser.use`,
+  `web.browser.exclude`, `browser.upload_dirs`, `browser.sign_in`, `browser.secrets`, `browser.block_admin`,
+  `browser.file_urls`, `browser.network_files`, `browser.cert_pass`, `browser.run` and `browser.engines`. The other settings about that PC's
+  browser and files (such as `browser.popups` or `files.save`) follow the hub until you choose them on the PC's own
+  Allowed page: from then on your choice there stays. That page shows only what holds on the PC; the network, keys and
+  writes are on the hub's. A PC `config.yaml` with errors is not overwritten; a notice says so.
 - The hub's user connectors, written to the PC's connectors folder as `<id>.yaml` with the first line
   `# mirrored from hub`. A PC connector with the same id is replaced; a mirrored one the hub no longer has is
   removed. Other PC connector files are left alone.
@@ -672,8 +707,8 @@ not the tunnel's whole error page. 502, 504 and 524 (the proxy lost the hub or g
 401 or 403 mean the hub no longer accepts this PC (it was disconnected there): the PC switches at once, and the cause
 says to run `sonbal attach <hub address>` again.
 
-Each time the job stream connects (again), the PC greets the hub and checks it: a hub that now runs another minor
-version ("update the hub" or "update this PC") or shows a transport key other than the one pinned at pairing ("the
+Each time the job stream connects (again), the PC greets the hub and checks it: a hub whose version no
+longer fits ("update the hub" or "update this PC") or shows a transport key other than the one pinned at pairing ("the
 hub's key changed; run `sonbal attach <hub address>` again") is not used, and the PC stays standalone with that
 cause until it is fixed. Meanwhile:
 

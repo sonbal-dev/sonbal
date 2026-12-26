@@ -1,6 +1,7 @@
 // What a failed direct read leads to (W6 spec 2.4): a bot refusal, which a browser may get past and which marks the site
 // "browser first"; a failure a browser may still read past (a network error, an HTML error page), which marks nothing
 // (ruling W10); or the final answer (404 and 410, a site asking to wait, an API's own error, a refusal by policy).
+import { decodeEntities } from "../core/plain-text.js";
 import type { SonbalError } from "../core/types.js";
 import { BLOCK_BREAK, isBotCheckText, networkBlockMatch } from "./bot-check.js";
 import { decodeText } from "./charset.js";
@@ -66,9 +67,7 @@ function decodedHead(raw: RawResponse, limit = ERROR_HEAD_BYTES): string | undef
 }
 
 const textOfHtml = (html: string): string =>
-  html.replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, "\"").replace(/&#39;/g, "'").replace(/&amp;/gi, "&")
-    .replace(/\s+/g, " ").trim();
+  decodeEntities(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
 
 /** Characters of an HTML error page's text that an API's error answer carries instead of the page. */
 export const PAGE_TEXT_CHARS = 300;
@@ -142,14 +141,17 @@ export function botRefusal(raw: RawResponse): boolean {
 
 /**
  * Where a direct fetch that threw goes. A refused connection goes to the browser only for an address off the PC (a
- * local server that is off fails at once, ruling P5); the whole-response timeout stays final (ruling P6).
+ * local server that is off fails at once, ruling P5); the whole-response timeout stays final (ruling P6), but
+ * not one without any answer: such a server may let programs wait and answer a browser (kind.krx.co.kr, for a while).
  */
 export function routeOfError(e: SonbalError, url: string): DirectRoute {
   if (e.extra.redirect_loop) return "browser";   // a browser keeps the cookies the hops set
   const kind = e.extra.net?.kind;
   if (kind === undefined) return "final";
   if (BROWSER_NET_KINDS.has(kind)) return "browser";
-  if (kind === "refused" && !isPcSideUrl(url)) return "browser";
+  // The two could not agree on the encryption: OpenSSL refuses old servers (many of Korean offices) that Chrome speaks to.
+  if (/^ERR_SSL_/.test(e.extra.net?.code ?? "")) return "browser";
+  if ((kind === "refused" || e.extra.net?.code === "NO_ANSWER") && !isPcSideUrl(url)) return "browser";
   return "final";
 }
 

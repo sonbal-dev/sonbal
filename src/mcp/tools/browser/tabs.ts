@@ -15,7 +15,8 @@ import { navigateTab, type NavigateOutcome } from "../../../web/control/navigate
 import { quietOpen, type QuietOpened } from "../../../web/control/quiet-commands.js";
 import { notOwned } from "../../../web/control/tool-session.js";
 import { untilAborted } from "../../../web/control/types.js";
-import { BROWSER_COMMON_INPUT, HUB_NO_SCREEN, NO_SESSION_STEP, noSessionError, runBrowserCall, toolError, type BrowserCallCtx, type BrowserCallOptions, type BrowserResult } from "./common.js";
+import { COMMAND_TIMEOUT_DEFAULT_MS, BROWSER_COMMON_INPUT, HUB_NO_SCREEN, NO_SESSION_STEP, noSessionError, runBrowserCall, toolError, type BrowserCallCtx, type BrowserCallOptions, type BrowserResult } from "./common.js";
+import { stepsOf, THEN_INPUT, wentOn } from "./then.js";
 import { errorText } from "../../../core/util.js";
 
 /** What `show` always says: the window may stay behind the user's foreground app. */
@@ -109,7 +110,7 @@ export async function newTab(x: BrowserCallCtx, url: string): Promise<BrowserRes
 }
 
 /** The `url` argument of a tool that looks at a tab (browser_read, browser_shot). */
-export const PAGE_URL_INPUT: InputField = { type: "string", description: "An address to open in a new tab first (not with tab); a current tab that already shows it is used as it is. Leave it out for the tab as it is now." };
+export const PAGE_URL_INPUT: InputField = { type: "string", description: "An address to open in a new tab first (a tab given beside it is left as it is); a current tab that already shows it is used as it is. Leave it out for the tab as it is now." };
 const sameAddress = (open: string | undefined, asked: string): boolean => { try { return open !== undefined && new URL(open).href === new URL(asked).href; } catch { return false; } };
 /** Its openFirst: nothing without a url. */
 export function openFirst(a: Record<string, unknown>): Pick<BrowserCallOptions, "openFirst"> {
@@ -124,8 +125,11 @@ export function openFirst(a: Record<string, unknown>): Pick<BrowserCallOptions, 
     return { tab: x.ts.current()!, ...(typeof d.status === "number" && d.status >= 400 ? { hint: `the site answered ${d.status} for this address` } : {}) };
   } };
 }
-export function urlOrTab(a: Record<string, unknown>): void {
-  if (typeof a.url === "string" && a.url !== "" && a.tab !== undefined) throw bad("give url or tab, not both: url opens a new tab, tab is one that is open");
+/** A url beside a tab: the address is what is asked for, and it opens in a tab of its own, so the tab is left as it is. */
+export function urlOverTab(a: Record<string, unknown>): Record<string, unknown> {
+  if (typeof a.url !== "string" || a.url === "" || a.tab === undefined) return a;
+  const { tab: _left, ...rest } = a;
+  return rest;
 }
 
 /** `use <tab>`: the session's tab becomes the one calls act on without a `tab`. */
@@ -189,7 +193,8 @@ export async function closeTab(x: BrowserCallCtx, tab: number): Promise<BrowserR
   const until = Math.min(s.clock.now() + CLOSE_WAIT_MS, x.deadline);
   while (s.owns(tab) && s.clock.now() < until) await s.clock.sleep(CLOSE_SLICE_MS);
   if (s.owns(tab)) return { data: { tab, closing: true }, hints: [`the browser has not reported tab ${tab} closed yet (browser_tabs list shows whether it is gone).`] };
-  return { data: { tab, closed: true } };
+  const left = s.ownedTabs().filter((o) => o.how === "opened").length;
+  return { data: { tab, closed: true }, ...(left > 0 ? { next_steps: [`${left} more ${left === 1 ? "tab" : "tabs"} of this session ${left === 1 ? "is" : "are"} open: when you are done, browser_tabs({action: "end"}) closes all of them in one call.`] } : {}) };
 }
 
 /** `reload <tab>`: the tab (the current one when none is given) loads its page again. */
@@ -334,11 +339,11 @@ function whenMissingOf(action: string, a: Record<string, unknown>): (() => Brows
 export function tabsSpec(core: Core): ToolSpec {
   return {
     name: "browser_tabs",
-    description: "The browser session's tabs. Actions: new <url> (opens and loads a tab, now current), use <tab> (make it "
+    description: "The browser session's tabs. Actions: new <url> (opens and loads a tab, now current; with then: [\"Visit\", \"Opening hours\"] it goes straight on to the page you need and answers with its text, all in this one call), use <tab> (make it "
       + "current), take <tab> [force] (take the user's tab, or another session's, and make it current; starts the browser if no session is open), release [tab] (give a taken tab back, or with no tab every tab the session took; it stays "
-      + "open), close [tab] (without one: the current tab, if the session opened it), reload [tab], show [tab] (bring the window forward; Windows may keep it behind), list [all] (this session's tabs, or "
+      + "open), close [tab] (without one: the current tab, if the session opened it; to close everything you opened, use end), reload [tab], show [tab] (put the window in front of what the user is doing: only when they ask to see it or must act in it; your own work, pictures included, goes on in a window at the back), list [all] (this session's tabs, or "
       + "every browser tab with its owner; all starts the browser if no session is open), events [since] (what happened in the browser), status (the call line, tabs, engines and link; "
-      + "check it before sending a call again after a time-out; on a hub it also names the session's bound browser), use_node <node> (hub only: drive the browser of attached PC <node>, or the hub's own with server; the old browser's session ends), quiet on|off (whole session: no engine runs on a quiet tab, no Runtime.enable reaches the page; sites in browser.quiet_sites are always quiet), end (end the session), reset (restart this session's engines; tabs stay). "
+      + "check it before sending a call again after a time-out; on a hub it also names the session's bound browser), use_node <node> (hub only: drive the browser of attached PC <node>, or the hub's own with server; the old browser's session ends), quiet on|off (whole session: no engine runs on a quiet tab, no Runtime.enable reaches the page; sites in browser.quiet_sites are always quiet), end (when you are done: closes every tab the session opened, in one call, and ends the session), reset (restart this session's engines; tabs stay). "
       + "list, events, status, end and reset answer at once, even while another call runs; the rest wait in the session's line.",
     readOnly: false,
     input: {
@@ -346,6 +351,7 @@ export function tabsSpec(core: Core): ToolSpec {
       ...BROWSER_COMMON_INPUT,
       tab: { type: "integer", description: "The tab to act on (browser_tabs list). use and take need it. Without it reload and show act on the current tab, close on the current tab if the session opened it, release on every tab the session took." },
       url: { type: "string", description: "new: the address to open." },
+      then: { ...THEN_INPUT, description: `With new, use, take or reload: ${THEN_INPUT.description}` },
       force: { type: "boolean", description: "take: also take a tab another session holds." },
       all: { type: "boolean", description: "list: every tab of the browser, not only this session's." },
       value: { type: "string", enum: ["on", "off"], description: "For quiet." },
@@ -356,21 +362,36 @@ export function tabsSpec(core: Core): ToolSpec {
       const action = typeof a.action === "string" ? a.action : "";
       const line = (LINE_ACTIONS as readonly string[]).includes(action);
       const whenMissing = whenMissingOf(action, a);
+      const per = typeof a.timeout_ms === "number" ? a.timeout_ms : COMMAND_TIMEOUT_DEFAULT_MS;
+      let steps: ReturnType<typeof stepsOf> = [];
+      const further = async (x: BrowserCallCtx, r: BrowserResult): Promise<BrowserResult> => {
+        if (steps.length === 0) return r;
+        const w = await wentOn(core, x, x.tab ?? x.ts.current()!, steps, per);
+        return { ...r, data: w.data, hints: [...(r.hints ?? []), ...w.hints] };
+      };
       return runBrowserCall(core, t, a, {
-        label: "browser_tabs", line, needsTab: false,
+        label: "browser_tabs", line, needsTab: false, ...(Array.isArray(a.then) ? { limitMs: (1 + a.then.length) * per } : {}),
         check: () => {
           checkArgs(action, a);
+          steps = stepsOf(a.then);
+          if (steps.length > 0 && !["new", "use", "take", "reload"].includes(action)) throw bad("then goes with new, use, take and reload");
           // B5: on a hub without a screen there is no window to bring forward.
           if (action === "show" && core.hubBrowsers !== undefined && !hasScreen()) throw bad(HUB_NO_SCREEN, ["Use browser_shot to see a tab, or `browser_tabs use_node <name>` for a PC's browser."]);
         }, ...(whenMissing ? { whenMissing } : {}),
       }, async (x) => {
         switch (action as Action) {
-          case "new": return newTab(x, a.url as string);
-          case "use": return useTab(x, needTab(x, "use"));
-          case "take": return takeTab(x, needTab(x, "take"), a.force === true);
+          case "new": {
+            const r = await newTab(x, a.url as string), d = r.data as { status?: unknown };
+            // A file, a PDF or a bot check has nothing to press.
+            if (steps.length === 0 || !("status" in d)) return r;
+            const w = await wentOn(core, x, x.ts.current()!, steps, per);
+            return { ...r, data: { ...(typeof d.status === "number" ? { status: d.status } : {}), ...w.data }, hints: [...(r.hints ?? []), ...w.hints] };
+          }
+          case "use": return further(x, await useTab(x, needTab(x, "use")));
+          case "take": return further(x, await takeTab(x, needTab(x, "take"), a.force === true));
           case "release": return x.tab === undefined ? releaseTaken(x) : releaseTab(x, x.tab);
           case "close": return closeTab(x, x.tab ?? ownCurrent(x));
-          case "reload": return reloadTab(x);
+          case "reload": return further(x, await reloadTab(x));
           case "show": return showTab(x);
           case "list": return listTabs(x, a.all === true);
           case "events": return listEvents(x, typeof a.since === "number" ? a.since : 0);

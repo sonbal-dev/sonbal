@@ -67,6 +67,11 @@ describe("a token with a deny list", () => {
     expect((await run("batch", { calls: [{ tool: "get", args: get }, { tool: "get", args: { connector: "echo2", path: "/a" } }] })).data).toMatchObject([NO, { ok: true }]);
     expect(JSON.stringify(await run("sequence", { calls: [{ tool: "echo_ping", args: {} }] }))).toContain("token_scope");
     expect(await run("describe", { connector: "echo" })).toMatchObject(NO);
+    // Nor by the long name a client shows a tool under.
+    expect(await run("mcp__sonbal__echo_ping")).toMatchObject(NO);
+    expect(await run("use", { tool: "mcp__sonbal__echo_ping", args: {} })).toMatchObject(NO);
+    expect((await run("batch", { calls: [{ tool: "mcp__sonbal__get", args: get }, { tool: "use", args: { tool: "mcp__sonbal__echo_ping" } }] })).data).toMatchObject([NO, NO]);
+    expect(JSON.stringify(await run("sequence", { calls: [{ tool: "mcp__sonbal__echo_ping", args: {} }] }))).toContain("token_scope");
     expect(sent).toEqual(["/a"]);
   });
 

@@ -62,13 +62,7 @@ export class McpCatalog extends EventEmitter {
     core.mcp.on("tools_changed", (id: string) => this.serverChanged(id));
     // A list that failed (a key not registered yet, a server that would not start) is fetched again when keys change
     // or the confirm policy does.
-    const retry = (): void => {
-      for (const e of Object.values(this.entries)) if (e.error !== undefined && !this.inflight.has(e.id)) void this.refresh(e.id).catch(() => undefined);
-      // A fetch running now may have started before the change: look again once it ends.
-      for (const [id, job] of this.inflight) {
-        void job.then((e) => { if (e.error !== undefined) void this.refresh(id).catch(() => undefined); }, () => undefined);
-      }
-    };
+    const retry = (): void => this.retryAll();
     core.vault.on("changed", retry);
     core.config.on("change", retry);
     this.on("changed", () => core.registry.exposureChanged());
@@ -79,11 +73,24 @@ export class McpCatalog extends EventEmitter {
 
   private readonly timer: ReturnType<typeof setInterval>;
 
+  /**
+   * Fetches every failed list again now: something it may have failed for has changed (a key, the confirm policy), or
+   * the program has only now come up (its own address, which a sign-in needs, was not known at the first try).
+   */
+  retryAll(): void {
+    this.sync();   // one just signed in to has no list yet
+    for (const e of Object.values(this.entries)) if (e.error !== undefined && !this.inflight.has(e.id) && !this.core.registry.needsSignIn(e.id)) void this.refresh(e.id).catch(() => undefined);
+    // A fetch running now may have started before the change: look again once it ends.
+    for (const [id, job] of this.inflight) {
+      void job.then((e) => { if (e.error !== undefined) void this.refresh(id).catch(() => undefined); }, () => undefined);
+    }
+  }
+
   /** Fetches again every failed list (not one waiting for confirmation) whose last try is RETRY_FAILED_MS old. */
   retryFailed(): void {
     const now = this.core.clock.now();
     for (const e of Object.values(this.entries)) {
-      if (e.error === undefined || e.error === WAITING_CONFIRM || this.inflight.has(e.id) || now - e.fetched_at < retryWaitMs(e.failures ?? 1)) continue;
+      if (e.error === undefined || e.error === WAITING_CONFIRM || this.inflight.has(e.id) || this.core.registry.needsSignIn(e.id) || now - e.fetched_at < retryWaitMs(e.failures ?? 1)) continue;
       void this.refresh(e.id).catch(() => undefined);
     }
   }
@@ -193,7 +200,7 @@ export class McpCatalog extends EventEmitter {
     return entry;
   }
 
-  /** New and changed definitions get their lists; removed ones lose theirs. */
+  /** New and changed definitions get their lists; removed ones lose theirs. A server nobody signed in to is not contacted: it would only refuse. */
   private sync(): void {
     const ids = new Set<string>();
     for (const c of this.core.registry.list()) {
@@ -201,7 +208,7 @@ export class McpCatalog extends EventEmitter {
       ids.add(c.def.id);
       const e = this.entries[c.def.id];
       if (!e || e.fingerprint !== fingerprintOf(c.def)) {
-        if (!this.inflight.has(c.def.id)) void this.refresh(c.def.id).catch(() => undefined);
+        if (!this.inflight.has(c.def.id) && !this.core.registry.needsSignIn(c.def.id)) void this.refresh(c.def.id).catch(() => undefined);
       }
     }
     let removed = false;

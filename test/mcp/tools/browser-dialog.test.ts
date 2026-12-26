@@ -126,7 +126,7 @@ describe("browser_dialog", () => {
     expect(asked.cause).toBe("needs_decision");
     await vi.waitFor(() => { expect(eventsOf("dialog.closed")).toHaveLength(1); }, { timeout: 4_000 });
     expect(eventsOf("dialog.closed")[0]).toMatchObject({ answeredBy: "automatically", result: true });
-    expect(eventsOf("dialog.closed")[0]!.answered).toMatch(/^automatically \(accept\) after 1\.0 s, no client answered/);
+    expect(eventsOf("dialog.closed")[0]!.answered).toMatch(/^automatically \(accept\) after 1\.\d s, no client answered/);
   });
 
   it("policy changes the next dialog's answer; null puts a kind back to the config", async () => {

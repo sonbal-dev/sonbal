@@ -1,0 +1,15 @@
+sonbal: 1
+id: kamis
+kind: http
+title: "KAMIS 농수축산물 소매가격 (unofficial)"
+category: korea-public
+docs: https://www.kamis.or.kr/customer/price/agricultureRetail/catalogue.do?action=daily
+notes: "What food costs in Korean shops and markets (장바구니 물가): kamis_prices gives the average retail price of vegetables, fruit, rice, fish, meat and eggs on the last survey day, with the day before, a week, two weeks and a year ago. Survey by aT 한국농수산식품유통공사 (KAMIS), meat by 축산물품질평가원. The tool reads the site's own pages, not its key-based open API: say so. The raw pages, all HTML: /customer/price/agricultureRetail/catalogue.do?action=daily&regday=2026-12-24 (every vegetable, fruit and grain), /customer/price/fisheriesRetail/catalogue.do?action=daily&regday=2026-12-24&itemcategorycode=600 (fish), /customer/price/livestockRetail/period.do (one cut of meat over ten days)."
+hosts:
+  default: https://www.kamis.or.kr
+headers_allowed: []
+cache: { ttl: 1800 }
+limits:
+  enforce: "2/s, 30/min"
+  documented: "No published limit (the site's pages, not its API). Sonbal spaces requests like a person browsing."
+health: { path: /customer/price/fisheriesRetail/catalogue.do, params: { action: daily, itemcategorycode: "600" } }

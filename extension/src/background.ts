@@ -29,8 +29,8 @@ export interface Work {
  */
 export const link: DaemonLink = new DaemonLink({
   onRequest: (req) => {
-    // A cancel may name a read or a control tab's pass.start.
-    if (req.op === "cancel") control.cancelPass(req.target);
+    // A cancel may name a read, a control tab's pass.start or a tabs.create.
+    if (req.op === "cancel") control.cancel(req.target);
     if (req.op.startsWith("dbg.")) void answerDebuggerRequest(debuggerOps, link, req);
     else if (CONTROL_REQUESTS.has(req.op)) void answerControlRequest(control, link, req);
     else reader.handle(req);

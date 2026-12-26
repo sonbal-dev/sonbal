@@ -278,6 +278,18 @@ describe("runBrowserCall: a session kept from before a daemon restart", () => {
     expect(r.data).toEqual({ tab });
   });
 
+  it("a session name that is not open is answered with those of the same app that are", async () => {
+    await withTab();
+    const open = tools.list()[0]!.session.key;
+    register("bt_kept", { line: true, needsTab: true, whenMissing: () => { throw noSessionError("bt_kept"); } });
+    impls.bt_kept = async () => ({ data: {} });
+    const r = await call("bt_kept", { session: "other-name" });
+    expect(r.ok).toBe(false);
+    expect(String(r.error)).toContain('no browser session "other-name"');
+    expect(String(r.next_steps)).toContain(`session: "${open.name}"`);
+    expect(tools.list()).toHaveLength(1);
+  });
+
   it("with nothing kept the call still answers that there is no session, and starts nothing", async () => {
     register("bt_kept", { line: true, needsTab: true, whenMissing: () => { throw noSessionError("bt_kept"); } });
     impls.bt_kept = async () => ({ data: {} });

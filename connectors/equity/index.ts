@@ -33,6 +33,7 @@ const FREQUENCY: Record<string, string> = { "1d": "daily", "1wk": "weekly", "1mo
 const META_TTL_S = 3600;                           // the listing-date lookup
 const KR_SUFFIX_TTL_S = 86_400;                    // which board (.KS or .KQ) a Korean code is listed on
 const KIS_PAGE = 100;                              // kis_daily returns at most 100 bars per call
+const KIS_INDEX_PAGE = 50;                         // and of a KRX index 50 (seen 2026-12-25)
 const KIS_MAX_PAGES = 20;
 const NEW_YORK = "America/New_York";
 const KST = "Asia/Seoul";
@@ -55,6 +56,7 @@ const INPUT: Record<string, InputField> = {
   interval: { type: "string", default: "1d", description: "1d, 1wk, 1mo (all sources); 1h (yahoo, twelvedata, massive); other yahoo intervals (1m, 5m, 15m, 30m, 90m, 5d, 3mo) are passed through." },
   start: { type: ["string", "number"], description: "First day, YYYY-MM-DD (also YYYYMMDD, YYYY-MM, YYYY). Default: one year before end." },
   end: { type: ["string", "number"], description: "Last day, inclusive, same forms. Default: today." },
+  period: { type: "string", description: "Instead of start, back from end or today: 5d, 2wk, 3mo, 1y, ytd" },
   adjusted: { type: "boolean", default: true, description: "true: split- and dividend-adjusted where the source has it (Twelve Data: per plan; Massive: splits)." },
   exchange: { type: "string", default: "NAS", description: "kis with a non-Korean symbol only: NAS, NYS, AMS, HKS, TSE, SHS, SZS, HSX or HNX." },
 };
@@ -62,6 +64,21 @@ const INPUT: Record<string, InputField> = {
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const bad = (error: string, connector?: Source): Envelope => ({ ok: false, cause: "bad_request", error, ...(connector ? { connector } : {}) });
 const shift = (d: string, days: number): string => new Date(Date.parse(`${d}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+/** The first day of a span told as 5d, 2wk, 3mo, 1y or ytd that ends on `end`; undefined for anything else. */
+function startOf(period: string, end: string): string | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) return undefined;
+  if (/^ytd$/i.test(period.trim())) return `${end.slice(0, 4)}-01-01`;
+  const m = /^(\d{1,4}) ?(d|wk|w|mo|m|y)$/i.exec(period.trim());
+  if (!m) return undefined;
+  const n = Number(m[1]), unit = m[2]!.toLowerCase();
+  if (unit === "d") return shift(end, -n);
+  if (unit === "w" || unit === "wk") return shift(end, -7 * n);
+  // The same day of an earlier month, or that month's last day (31 March less a month: 28 February).
+  const months = Number(end.slice(0, 4)) * 12 + Number(end.slice(5, 7)) - 1 - n * (unit === "y" ? 12 : 1), y = Math.floor(months / 12), mo = months % 12;
+  if (y < 1900) return undefined;
+  const day = Math.min(Number(end.slice(8)), new Date(Date.UTC(y, mo + 1, 0)).getUTCDate());
+  return `${y}-${String(mo + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
 const epochS = (d: string): string => String(Date.parse(`${d}T00:00:00Z`) / 1000);
 const todayUtc = (ctx: ConnectorContext): string => new Date(ctx.now()).toISOString().slice(0, 10);
 const frequencyOf = (interval: string): string => FREQUENCY[interval] ?? interval;
@@ -393,7 +410,7 @@ const kisDay = (v: unknown): string | undefined => (typeof v === "string" && /^\
 const cutShort = (stopped: "call_cap" | "failed", fetched: number, items: number, end: string) =>
   ({ complete: false, stopped, fetched, items, next: { end } });
 
-/** kis_daily answers at most 100 bars ending at `end`, newest first: earlier pages are read until start is covered. */
+/** kis_daily answers at most 100 bars (an index 50) ending at `end`, newest first: earlier pages are read until start is covered. */
 async function kis(req: Req, ctx: ConnectorContext): Promise<Envelope> {
   const period = KIS_PERIOD[req.interval];
   if (period === undefined) return unsupported("kis", req.interval, Object.keys(KIS_PERIOD));
@@ -408,12 +425,13 @@ async function kis(req: Req, ctx: ConnectorContext): Promise<Envelope> {
     : domestic
     ? { date: "stck_bsop_date", open: "stck_oprc", high: "stck_hgpr", low: "stck_lwpr", close: "stck_clpr", volume: "acml_vol" }
     : { date: "xymd", open: "open", high: "high", low: "low", close: "clos", volume: "tvol" };
+  const page = index ? KIS_INDEX_PAGE : KIS_PAGE, most = KIS_MAX_PAGES * (KIS_PAGE / page);
   const bars = new Map<string, Bar>();
   let first: Envelope | undefined;
   let cursor = end;
   let calls = 0;
   let complete = false;
-  while (calls < KIS_MAX_PAGES) {
+  while (calls < most) {
     const env = await ctx.use("kis_daily", {
       symbol: index ? index.kis : domestic ? kr![1]! : req.symbol, market: index ? "domestic_index" : domestic ? "domestic_stock" : "overseas_stock", period, adjusted: req.adjusted,
       end: cursor, ...(domestic ? { start } : { exchange }),
@@ -430,7 +448,8 @@ async function kis(req: Req, ctx: ConnectorContext): Promise<Envelope> {
         ],
       };
     }
-    first ??= env;
+    // kis_daily says of its own part that older bars are missing; here they are read.
+    if (first === undefined) { const { note: _part, ...rest } = env; first = rest as Envelope; }
     calls++;
     const rows = asArray(asObject(env.data).output2).map(asObject);
     let oldest: string | undefined;
@@ -443,7 +462,7 @@ async function kis(req: Req, ctx: ConnectorContext): Promise<Envelope> {
       bars.set(date, { date, open: num(r[keys.open]), high: num(r[keys.high]), low: num(r[keys.low]), close: num(r[keys.close]), volume: num(r[keys.volume]) });
       added++;
     }
-    if (oldest === undefined || oldest <= start || rows.length < KIS_PAGE || (added === 0 && calls > 1)) { complete = true; break; }
+    if (oldest === undefined || oldest <= start || rows.length < page || (added === 0 && calls > 1)) { complete = true; break; }
     cursor = shift(oldest, -1);
   }
   const data = [...bars.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -462,7 +481,7 @@ async function kis(req: Req, ctx: ConnectorContext): Promise<Envelope> {
     out.pages = cutShort("call_cap", calls, data.length, cursor);
     out.coverage = {
       ...asObject(out.coverage), requested_start: start, ...(firstBar ? { first_bar: firstBar } : {}),
-      note: `no data before first_bar: stopped at the cap of ${KIS_MAX_PAGES} kis_daily calls (${KIS_PAGE} bars each); older bars were not read`,
+      note: `no data before first_bar: stopped at the cap of ${most} kis_daily calls (${page} bars each); older bars were not read`,
     };
     out.next_steps = [`Call again with end ${cursor} (and the same start) for the older bars.`];
   }
@@ -517,12 +536,19 @@ export const equity: ConnectorModule = {
   },
   tools: {
     ohlcv: {
-      description: "Price bars of one stock, ETF, index, currency or coin as data: [{date, open, high, low, close, volume}] (numbers; dates YYYY-MM-DD for daily and longer bars, else ISO with the exchange's offset), oldest first, with adjusted, frequency, timezone, as_of.latest_bar and coverage (why bars are missing before the listing date or the source's history depth). connector names the source; tried lists the sources passed over. Yahoo answers carry unofficial: true.",
+      description: "Price bars of one stock, ETF, index, currency or coin as data: [{date, open, high, low, close, volume}] (numbers; dates YYYY-MM-DD for daily and longer bars, else ISO with the exchange's offset), oldest first, with adjusted, frequency, timezone, as_of.latest_bar and coverage (why bars are missing before the listing date or the source's history depth). Return, yearly growth (CAGR) and maximum drawdown (MDD, 최대 낙폭) of the whole period are computed: page.numbers.close.over_time; do not read the bars for them. connector names the source; tried lists the sources passed over. Yahoo answers carry unofficial: true.",
       input: INPUT,
       async handler(args, ctx) {
         const v = validateInput(INPUT, args);
         if (!v.ok) return bad(v.errors.join("; "));
-        const req = parseRequest(v.value);
+        const { period, ...asked } = v.value;
+        if (typeof period === "string") {
+          if (asked.start !== undefined) return bad("give start or period, not both");
+          const from = startOf(period, asked.end !== undefined ? String(asked.end).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3") : localDate(ctx.now(), "UTC"));
+          if (from === undefined) return bad(`period "${period}" is not a number with d, wk, mo or y (5d, 2wk, 3mo, 1y) or ytd, before an end written YYYY-MM-DD; start takes any date`);
+          asked.start = from;
+        }
+        const req = parseRequest(asked);
         if ("ok" in req) return req;
         const korean = KOREAN.test(req.symbol) || krIndex(req.symbol) !== undefined;
         const fallback = korean ? KR_ORDER : DEFAULT_ORDER;

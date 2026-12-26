@@ -1,0 +1,181 @@
+// Going on by the words on the screen (design 2026-12-26-press-next): a press or an app opened with `then: ["Display",
+// "Screen timeout"]` presses those things one after another in the same call. Each name is looked for on the screen as it
+// is at that moment, so no place, layout or app is known here: a phone held either way, a folded one and one with two
+// panes are the same to it. A name that is not there, or stands twice, is never guessed: nothing more is pressed, and the
+// answer has the screen and what to do.
+import type { ConnectorDef } from "../connectors/schema.js";
+import { wildcard } from "../core/effects.js";
+import type { Rect } from "../web/image-fit.js";
+import { parseScreen, type Row, type Screen } from "../filter/phone.js";
+
+/** The option's name in a tool's arguments. */
+export const THEN = "then";
+export const THEN_MAX = 8;
+export const THEN_SCHEMA = {
+  type: "array", items: { type: "string" }, maxItems: THEN_MAX,
+  description: "What to press next, in order, by the words shown on each thing, all in this same call: [\"Display\", \"Screen timeout\"] (in the phone's own language). "
+    + "Each is waited for and scrolled to. Give every step you expect, also when you only guess a name: a name that is not there presses nothing, and the answer then has the screen and the names on it. "
+    + "Not for a press that sends, pays or deletes: ask the user first.",
+} as const;
+export const THEN_NOTE = "With then: [\"...\", \"...\"] it goes straight on to the place you need, pressing one thing after another by its words, in this one call.";
+
+/** A name nearly the same as the one asked for is shown to the caller, not pressed (0 to 1, shared pairs of letters). */
+const NEAR = 0.6;
+/** A name found nowhere ends the search after this: a list scrolled to its end took 9 s on a real phone. */
+export const SEARCH_MS = 6_000;
+const SCROLLS_MAX = 12;
+/** The screen has come to rest: the same words at the same places for this long after a change (measured: 200 ms gave unfinished screens). */
+export const STILL_MS = 500;
+const UNCHANGED_MS = 800, THIN_MS = 900, STILL_MAX_MS = 2_500, LOOK_EVERY_MS = 100;
+
+/** The server's own tools that going on uses, when `tool` takes `then`; undefined when it does not, or the server lacks them. */
+export function pressNextTools(def: ConnectorDef, tools: readonly { name: string }[], tool: string): { look: string; press: string; tap?: string; scroll?: string } | undefined {
+  const d = def.press_next;
+  if (d === undefined || def.screen_after === undefined || !d.on.some((p) => wildcard(p).test(tool))) return undefined;
+  const find = (p: string | undefined): string | undefined => (p === undefined ? undefined : tools.find((t) => wildcard(p).test(t.name) && !(def.exclude ?? []).some((x) => wildcard(x).test(t.name)))?.name);
+  const look = find(def.screen_after.look), press = find(d.press), tap = find(d.tap), scroll = find(d.scroll);
+  return look === undefined || press === undefined ? undefined : { look, press, ...(tap !== undefined ? { tap } : {}), ...(scroll !== undefined ? { scroll } : {}) };
+}
+
+export interface Thing { row: Row; press: Row; pkg: string }
+
+const norm = (s: string): string => s.normalize("NFC").replace(/[\s\u200b]+/g, " ").trim().toLowerCase();
+const inside = (a: Rect, b: Rect): boolean => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+const area = (r: Rect): number => (r.right - r.left) * (r.bottom - r.top);
+const key = (r: Rect): string => `${r.left},${r.top},${r.right},${r.bottom}`;
+const has = (r: Row, flag: string): boolean => new RegExp(`\\b${flag}\\b`).test(r.flags);
+const words = (r: Row): string => r.text || r.desc;
+export const label = (r: Row): string => words(r).replace(/\s+/g, " ").slice(0, 60);
+
+const BARS = /^com\.android\.systemui$|inputmethod/;
+/** The rows of the app in front: not the system's bars, a keyboard or the home screen behind it. */
+export function rowsOf(s: Screen): { row: Row; pkg: string }[] {
+  return s.windows.filter((w) => !BARS.test(w.pkg)).flatMap((w) => w.rows.map((row) => ({ row, pkg: w.pkg })));
+}
+
+/** The things named `name`: the same words first, then words that begin with it, then words that hold it. */
+export function named(s: Screen, name: string): Thing[] {
+  const q = norm(name);
+  if (q === "") return [];
+  const all = rowsOf(s).filter((x) => has(x.row, "on") && x.row.bounds !== undefined), buttons = all.filter((x) => has(x.row, "clk"));
+  // What is pressed is the smallest clickable thing around the words: the row of a list, the words of a button.
+  const around = (x: { row: Row; pkg: string }): Row | undefined => buttons.filter((b) => b.pkg === x.pkg && inside(x.row.bounds!, b.row.bounds!)).sort((a, b) => area(a.row.bounds!) - area(b.row.bounds!))[0]?.row;
+  for (const fits of [(t: string) => t === q, (t: string) => t.startsWith(q), (t: string) => t.includes(q)]) {
+    const hits = all.filter((x) => fits(norm(x.row.text)) || fits(norm(x.row.desc))).map((x) => ({ ...x, press: around(x) }));
+    if (hits.length === 0) continue;
+    // A heading that says the same as the row under it is not a second place.
+    const pressable = hits.filter((h) => h.press !== undefined), use = pressable.length > 0 ? pressable : hits;
+    return [...new Map(use.map((h) => { const press = h.press ?? h.row; return [key(press.bounds!), { row: h.row, press, pkg: h.pkg }]; })).values()];
+  }
+  return [];
+}
+
+/** Every part of the screen that scrolls by itself (a wide screen has two), without the frames around them. */
+export function regions(s: Screen): Row[] {
+  const r = rowsOf(s).map((x) => x.row).filter((x) => has(x, "scr") && has(x, "on") && x.bounds !== undefined && x.bounds.bottom - x.bounds.top > s.height / 10);
+  return r.filter((x) => !r.some((y) => y !== x && inside(y.bounds!, x.bounds!) && key(y.bounds!) !== key(x.bounds!) && area(y.bounds!) > 0.5 * area(x.bounds!)));
+}
+
+const signature = (s: Screen, within?: Rect): string => rowsOf(s).filter((x) => within === undefined || (x.row.bounds !== undefined && inside(x.row.bounds, within))).map((x) => words(x.row) + (x.row.bounds ? key(x.row.bounds) : "")).join("|");
+
+const pairs = (t: string): Map<string, number> => {
+  const x = [...t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")], g = new Map<string, number>();
+  for (let i = 0; i < x.length - 1; i++) { const p = x[i]! + x[i + 1]!; g.set(p, (g.get(p) ?? 0) + 1); }
+  return g;
+};
+export function likeness(a: string, b: string): number {
+  const x = pairs(a), y = pairs(b);
+  let shared = 0, all = 0;
+  for (const [k, v] of x) { shared += Math.min(v, y.get(k) ?? 0); all += v; }
+  for (const v of y.values()) all += v;
+  return all === 0 ? 0 : (2 * shared) / all;
+}
+function nearest(s: Screen, name: string): Row | undefined {
+  return rowsOf(s).filter((x) => has(x.row, "on") && words(x.row) !== "").map((x) => ({ row: x.row, like: likeness(label(x.row), name) })).filter((x) => x.like >= NEAR).sort((a, b) => b.like - a.like)[0]?.row;
+}
+
+/** What going on needs of the phone. `press` and `scroll` answer why they did not happen, or nothing. */
+export interface Hands {
+  /** The screen as the phone gives it: only compared with itself, never shown. */
+  look(): Promise<string>;
+  /** That screen as the caller may see it (the user's filter): names are looked for in this one. */
+  shown(text: string): Promise<string>;
+  press(node: Row): Promise<string | undefined>;
+  scroll(node: Row, direction: "down" | "up"): Promise<string | undefined>;
+  now(): number;
+  sleep(ms: number): Promise<void>;
+  /** Told before each step ("pressing Display (1 of 2)"). */
+  step?(what: string): void;
+  stopped?(): boolean;
+}
+export interface Went { done: string[]; screen: string; stopped_at?: string; why?: string }
+
+/** The screen once it is at rest after a press; on the way to `next`, as soon as that stands still where it is. */
+async function settled(h: Hands, before: Screen | undefined, next: string | undefined, scrolled = false): Promise<string> {
+  const from = h.now(), old = before ? signature(before) : "", count = before ? rowsOf(before).length : 0;
+  let text = "", last: string | undefined, since = from, at = "";
+  while (h.now() - from < STILL_MAX_MS && h.stopped?.() !== true) {
+    const t = h.now();
+    text = await h.look();
+    const s = parseScreen(text), sig = signature(s), n = rowsOf(s).length;
+    if (sig !== last) { last = sig; since = t; }
+    const need = sig === old || n === 0 ? (scrolled ? STILL_MS : UNCHANGED_MS) : n < count / 2 ? THIN_MS : STILL_MS;
+    if (next !== undefined && sig !== old) {
+      const hit = named(s, next);
+      if (hit.length === 1) { const k = key(hit[0]!.press.bounds!); if (k === at) return text; at = k; } else at = "";
+    }
+    if (h.now() - since >= need) return text;
+    await h.sleep(Math.max(10, LOOK_EVERY_MS - (h.now() - t)));
+  }
+  return text;
+}
+
+/** Presses `names` one after another, from the screen as it is now or (`opened`) as it becomes after the press before. */
+export async function goOn(h: Hands, names: readonly string[], opened?: string): Promise<Went> {
+  const done: string[] = [];
+  let was: Screen | undefined;
+  let raw = await settled(h, opened === undefined ? undefined : parseScreen(opened), names[0]);
+  let text = await h.shown(raw), now = parseScreen(text);
+  const stop = (name: string, why: string): Went => ({ done, screen: text, stopped_at: name, why });
+  const front = (): string => now.windows.find((w) => w.rows.some((r) => has(r, "clk")) && !BARS.test(w.pkg))?.pkg ?? "";
+  for (const [i, name] of names.entries()) {
+    h.step?.(`pressing ${name} (${i + 1} of ${names.length})`);
+    const seen = new Set<string>();
+    const app = front();
+    const look = (t: string): Thing[] => { text = t; now = parseScreen(t); for (const x of rowsOf(now)) if (has(x.row, "on") && label(x.row) !== "") seen.add(label(x.row)); return named(now, name); };
+    let hits = look(text), near = hits.length === 0 ? nearest(now, name) : undefined;
+    const until = h.now() + SEARCH_MS;
+    // What the last press opened is searched first: its part of the screen changed.
+    const changed = regions(now).filter((r) => was !== undefined && signature(now, r.bounds) !== signature(was, r.bounds)).map((r) => key(r.bounds!));
+    const order = (r: Row): number => (changed.includes(key(r.bounds!)) ? 0 : 1);
+    for (const direction of ["down", "up"] as const) {
+      const ended = new Set<string>();
+      for (let n = 0; hits.length === 0 && near === undefined && n < SCROLLS_MAX && h.now() < until && h.stopped?.() !== true; n++) {
+        const part = regions(now).filter((r) => !ended.has(key(r.bounds!))).sort((a, b) => order(a) - order(b))[0];
+        if (part === undefined) break;
+        const before = now, failed = await h.scroll(part, direction);
+        if (failed === undefined) { raw = await settled(h, parseScreen(raw), name, true); hits = look(await h.shown(raw)); }
+        if (front() !== app && app !== "" && front() !== "") return stop(name, "Another app came to the front while this was looked for, so nothing more was pressed.");
+        if (failed !== undefined || signature(now, part.bounds) === signature(before, part.bounds)) ended.add(key(part.bounds!));
+        if (hits.length === 0) near = nearest(now, name);
+      }
+    }
+    if (h.stopped?.() === true) return stop(name, "The call was stopped.");
+    if (hits.length === 0 && near !== undefined) {
+      const rest = names.slice(i + 1);
+      return stop(name, `Nothing here is named "${name}", so it was not pressed. The nearest name on the screen is "${label(near)}" (${near.id}): if that is meant, press it by its node_id${rest.length > 0 ? ` with ${THEN}: ${JSON.stringify(rest)}` : ""}.`);
+    }
+    if (hits.length === 0) return stop(name, `Nothing here is named "${name}", so nothing more was pressed. Names seen here, scrolled through: ${[...seen].join(" | ").slice(0, 3_000)}`);
+    if (hits.length > 1) return stop(name, `"${name}" stands ${hits.length} times on this screen, so none was pressed. Press the right one by its node_id: ${hits.slice(0, 10).map((x) => `${x.press.id} (${label(x.row)}, at ${x.press.bounds!.left},${x.press.bounds!.top})`).join("; ")}`);
+    const hit = hits[0]!, before = now;
+    const failed = await h.press(hit.press);
+    if (failed !== undefined) return stop(name, `"${label(hit.row)}" could not be pressed: ${failed}`);
+    done.push(label(hit.row));
+    const earlier = parseScreen(raw);
+    raw = await settled(h, earlier, names[i + 1]);
+    text = await h.shown(raw); was = before; now = parseScreen(text);
+    // The next name may stand on this same screen for another reason: a press that did nothing ends the way.
+    if (names[i + 1] !== undefined && signature(parseScreen(raw)) === signature(earlier)) return stop(names[i + 1]!, `Pressing "${label(hit.row)}" changed nothing on the screen, so going on was ended.`);
+  }
+  return { done, screen: text };
+}

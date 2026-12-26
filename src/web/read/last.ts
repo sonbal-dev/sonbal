@@ -2,7 +2,7 @@
 import { hostNotFound } from "../../core/http.js";
 import { SonbalError } from "../../core/types.js";
 import { BOTH_FAILED } from "../direct-failure.js";
-import { NAME_NOT_RESOLVED, NOT_FOUND_ADVICE, NOT_FOUND_KEEP, NOT_FOUND_NOTE, NO_RENDERER, hostOf, type ReadResult } from "./base.js";
+import { NAME_NOT_RESOLVED, NEVER_REACHED, NOT_FOUND_ADVICE, NOT_FOUND_KEEP, NOT_FOUND_NOTE, NO_RENDERER, hostOf, type ReadResult } from "./base.js";
 import type { DirectRead } from "./direct.js";
 import type { ReadRun, ReadTools } from "./open.js";
 import { SECONDARY_KINDS, fallbackCacheable, publicExtra, renderAdvice, type Attempts, withAdvice } from "./render.js";
@@ -48,8 +48,8 @@ export function withoutBrowser(run: ReadRun, tools: ReadTools, fetched: DirectRe
   const next = [...new Set([...advice, ...more])];
   if (directError) {
     // A name that did not resolve here is "not found" only when the browser could not resolve it either (W5): a DNS
-    // filter may hold back this process alone. Then a browser's advice to call again does not apply.
-    const nowhere = directError.extra.net?.kind === "dns"
+    // filter may hold back this process alone. A connection that timed out counts as well: a name server that is slow to say no. Then a browser's advice to call again does not apply.
+    const nowhere = NEVER_REACHED.has(directError.extra.net?.kind)
       && failures.some((f) => NAME_NOT_RESOLVED.test(f.detail) || NAME_NOT_RESOLVED.test(f.error.message));
     const steer = nowhere ? ["No site has this address: check its spelling with the user or where you took it from; do not guess another one."] : next;
     throw new SonbalError(directError.cause, nowhere ? hostNotFound(hostOf(directFailedAt)) : BOTH_FAILED(directError.message, causes), {

@@ -23,7 +23,8 @@ import { ENGINE_REGISTRY_ENV } from "../../src/web/control/engines/fetch.js";
 import { tmpDir } from "../helpers/tmp-dir.js";
 import { paths } from "../../src/core/paths.js";
 import { loadExtension, startControlChrome, type ControlChrome } from "./control-chrome.js";
-import { startLoginSite, type LoginSite } from "../fixtures/login-site.js";
+import { startLoginSite, TOTP_SEED, type LoginSite } from "../fixtures/login-site.js";
+import { parseTotp, totpCode } from "../../src/core/totp.js";
 import { cleanup, client as shim, freePort, freshHome, runCli, sleep, waitFor, type Client as ShimClient } from "./helpers.js";
 
 const chrome = findBrowser();
@@ -183,6 +184,31 @@ describe.skipIf(SKIP !== "" || NO_DESKTOP !== "")(`a hub session drives an attac
     const rows = json<unknown[]>(await hubCli(["audit", "--limit", "500", "--json"]));
     expect(JSON.stringify(rows)).not.toContain(PASSWORD);
     expect(JSON.stringify(json<unknown[]>(await pcCli(["audit", "--limit", "500", "--json"])))).not.toContain(PASSWORD);
+  }, 180_000);
+
+  it("a sign-in that waits for a code is finished by hand on the hub's page, and what is typed is kept nowhere", async () => {
+    const r = await t("browser_login", { url: `${site.A}/totp-login`, site: "demo", method: "vault", session: "h9" });
+    expect(r, JSON.stringify(r).slice(0, 800)).toMatchObject({ ok: true, data: { state: "needs_user", asks: "code" } });
+    const link = new URL(String(r.data.user_page));
+    expect(link.origin).toBe(hubBase);
+    const owner = String((await fetch(`${hubBase}/login`, { method: "POST", headers: { "content-type": "application/json", origin: hubBase }, body: JSON.stringify({ password: OWNER_PASSWORD }) })).headers.get("set-cookie")).split(";")[0]!;
+    expect((await fetch(link, { redirect: "manual" })).status).toBe(302);
+    expect((await fetch(link, { headers: { cookie: owner } })).status).toBe(200);
+    const act = async (action: Record<string, unknown>): Promise<Env> => (await fetch(`${hubBase}/api${link.pathname}`, { method: "POST", headers: { cookie: owner, "content-type": "application/json", origin: hubBase }, body: JSON.stringify({ action }) })).json() as Promise<Env>;
+    const seen = await act({ kind: "look" });
+    expect(seen, JSON.stringify(seen).slice(0, 300)).toMatchObject({ ok: true, signed_in: false, host: new URL(site.A).host });
+    const at = (await t("browser_run", { code: "return await page.evaluate(() => { const b = document.getElementById('code').getBoundingClientRect(); document.activeElement?.blur(); return { x: (b.x + b.width / 2) / innerWidth, y: (b.y + b.height / 2) / innerHeight }; });", session: "h9" })).data as { x: number; y: number };
+    expect(await act({ kind: "tap", ...at })).toMatchObject({ ok: true });
+    const code = totpCode(parseTotp(TOTP_SEED), Date.now()).code;
+    expect(await act({ kind: "text", text: code })).toMatchObject({ ok: true });
+    const done = await act({ kind: "submit" });
+    expect(done, JSON.stringify({ ...done, base64: "" })).toMatchObject({ ok: true, signed_in: true });
+    expect(site.received.filter((x) => x.path === "/code").at(-1)!.fields.code).toBe(code);
+    expect((await t("browser_login", { wait: true, timeout_s: 20, session: "h9" })).data).toMatchObject({ state: "signed_in" });
+    // The user's own input is in no answer to the app, and in no log or audit record of either side.
+    const kept = [...answers, ...[hub, pc].flatMap((h) => [...filesUnder(join(h, "logs")), ...filesUnder(join(h, "audit"))].map((f) => readFileSync(f, "utf8")))].join("\n");
+    expect(kept).toContain("admin_step");
+    expect(kept).not.toContain(code);
   }, 180_000);
 
   it("site.request opens the PC's loopback entry page in the PC's browser (batch A concern)", async () => {

@@ -1,0 +1,20 @@
+sonbal: 1
+id: opinet
+kind: http
+title: Korean petrol stations and pump prices (오피넷, opinet.co.kr)
+category: travel-info
+docs: https://www.opinet.co.kr/searRgSelect.do
+notes: "No key. The cheapest petrol stations of a Korean district, city or province now (주유소, 휘발유, 경유): opinet_stations. It asks the address of the site's own search page (POST /searRgSelect.do), which is not a published API and may change. Averages of the country and each province: read_url(\"https://www.opinet.co.kr/user/main/mainView.do\")."
+
+hosts:
+  default: https://www.opinet.co.kr
+
+headers_allowed: [content-type]
+effects:
+  - { match: { method: POST, path: "/searRgSelect.do" }, effect: read }
+  - { match: { method: POST, path: "/common/sigunguGisSelect.do" }, effect: read }
+cache: { ttl: 3600 }
+limits:
+  enforce: "2/s, 60/min"
+  documented: "No published limit (the site's own page address, seen 2026-12-25). A district is one request, all of Seoul 25."
+health: { path: /user/main/mainView.do }

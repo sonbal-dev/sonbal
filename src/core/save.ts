@@ -104,7 +104,8 @@ function columnsOf(rows: unknown[]): string[] {
   return [...seen];
 }
 
-const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+/** A number as pages and providers write it: -1.5, -32,611, +6.7 %, 1e-5. Nothing a spreadsheet would run. */
+const NUMBER = /^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s?%?$/;
 
 function csvCell(v: unknown): string {
   if (v === undefined || v === null) return "";
@@ -214,6 +215,16 @@ function writeNew(target: string, content: string | Uint8Array): string {
   }
 }
 
+/**
+ * A name given without a format ("ndx_5y_daily") with one that holds the answer: .md for a page's text, .json for data.
+ * The answer's `saved` says the whole name.
+ */
+export function withFormat(name: string, text: boolean): string {
+  const base = name.trimEnd();
+  if (base === "" || /[\\/.]$/.test(base) || extname(base) !== "") return name;
+  return base + (text ? ".md" : ".json");
+}
+
 /** The format part of a save: a name and an extension csv, json, ndjson, md or txt. Used for a file that is written elsewhere (a PC). */
 export function checkSaveFormat(name: string): { ext: string } {
   if (name.trim() === "" || /[\0]/.test(name)) throw new SonbalError("bad_request", "save needs a file name, e.g. rates.csv.");
@@ -253,13 +264,20 @@ export function checkSaveData(ext: string, data: unknown): void {
   if (ext === ".md" && typeof data !== "string") throw new SonbalError("bad_request", NOT_TEXT, { next_steps: ["Save it as .json instead."] });
 }
 
+/** An address that answers with JSON is shown as one fenced block; a file of data gets the value, not the block's text. */
+function dataOfPage(data: unknown): unknown {
+  const m = typeof data === "string" ? /^\s*(`{3,})json\n([\s\S]*)\n\1\s*$/.exec(data) : null;
+  if (!m) return data;
+  try { return JSON.parse(m[2]!) as unknown; } catch { return data; }   // more than one block, or cut
+}
+
 /**
  * A whole answer to a file: a text answer to .md as it is (keys masked); to .txt a text as it is and any other value as
  * its JSON text (browser_run's value); anything else through saveData.
  */
 export function saveAnswer(o: SaveOptions): SaveResult | TextSaveResult {
   const { target, ext } = checkSave(o);
-  if (!TEXT_FORMATS.includes(ext)) return saveData(o);
+  if (!TEXT_FORMATS.includes(ext)) return saveData({ ...o, data: dataOfPage(o.data) });
   checkSaveData(ext, o.data);
   const raw = typeof o.data === "string" ? o.data : JSON.stringify(o.data ?? null, null, 2) + "\n";
   const text = o.redactor.redact(raw);

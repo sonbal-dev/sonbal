@@ -4,12 +4,15 @@ import { ICON_48_PNG } from "../admin/icons.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, McpError, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { BRAND } from "../brand.js";
 import type { Core } from "../core/index.js";
 import type { SessionInfo } from "../core/types.js";
 import { RESENT_META } from "../node-link.js";
 import { VERSION } from "../version.js";
+import { EventsError } from "../rooms/wake.js";
+import { RoomError, type Member } from "../rooms/store.js";
+import { z } from "zod";
 import { currentHandle } from "./calls/tracker.js";
 import { instructionsFor } from "./instructions.js";
 import type { Session } from "./session.js";
@@ -100,9 +103,12 @@ function deniedNote(session: Session): string {
 
 /** `keysOnHub`: this PC answers a session of its hub's on its own (the hub is out of reach); the keys are on the hub. */
 export function createMcpServer(core: Core, toolset: Toolset, session: Session, opts: { keysOnHub?: boolean } = {}): Server {
+  // MCP Events (https://modelcontextprotocol.io/extensions/events): an app that signed in may ask to be told of its posts in the rooms.
+  const others = core.rooms.othersLine(session.info);
+  const offersEvents = core.rooms.enabled() && session.info.route === "remote";
   const server = new Server(
     { name: BRAND.serverName, title: BRAND.product, version: VERSION, icons: [{ src: `data:image/png;base64,${ICON_48_PNG}`, mimeType: "image/png", sizes: ["48x48"] }] },
-    { capabilities: { tools: { listChanged: true } }, instructions: scopedInstructions(session) ?? `${instructionsFor(core, opts)}${deniedNote(session)}` },
+    { capabilities: { tools: { listChanged: true }, ...(offersEvents ? { events: {} } : {}) }, instructions: scopedInstructions(session) ?? `${instructionsFor(core, { ...opts, ...(others !== undefined ? { extra: others } : {}) })}${deniedNote(session)}` },
   );
   session.server = server;
 
@@ -149,6 +155,25 @@ export function createMcpServer(core: Core, toolset: Toolset, session: Session, 
     shown = fingerprint(tools);
     return { tools };
   });
+
+  if (offersEvents) {
+    const events = (method: string, f: (m: Member, params: unknown) => unknown): void => server.setRequestHandler(z.object({ method: z.literal(method), params: z.unknown().optional() }), async (req): Promise<Record<string, unknown>> => {
+      const m = core.rooms.memberOf(session.info, true);
+      try {
+        if (m?.on !== true || !core.rooms.enabled()) throw new EventsError(-32600, `the user has not let this app into the rooms: they switch it on in ${BRAND.product}'s settings, Rooms`);
+        return await f(m, (req as { params?: unknown }).params) as Record<string, unknown>;
+      } catch (e) {
+        if (e instanceof EventsError) throw new McpError(e.code, e.message, e.data);
+        if (e instanceof RoomError) throw new McpError(-32602, e.message);
+        throw e;
+      }
+    });
+    const { waking } = core.rooms;
+    // The list is the same for everybody, let in or not: what may be asked for is no secret.
+    server.setRequestHandler(z.object({ method: z.literal("events/list"), params: z.unknown().optional() }), async () => waking!.listEvents() as Record<string, unknown>);
+    events("events/subscribe", (m, p) => waking!.subscribe(m, p));
+    events("events/unsubscribe", (m, p) => waking!.unsubscribe(m, p));
+  }
 
   server.setRequestHandler(CallToolRequestSchema, async (req, extra): Promise<CallToolResult> => {
     learn();
@@ -197,6 +222,7 @@ export function createMcpServer(core: Core, toolset: Toolset, session: Session, 
   server.onclose = () => {
     toolset.off("changed", onChanged);
     toolset.calls.sessionEnded(session.info.id);
+    core.mcpTurns.end(session.info.id);
     prevClose?.();
   };
   return server;

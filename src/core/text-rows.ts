@@ -1,5 +1,7 @@
 // The rows in a text answer, for a .csv or .ndjson file: the largest table of a page read as Markdown, or a provider's CSV.
 
+import { CHANGES_KEY, changesOf, GROUP_KEY, groupOf, isCondition, ORDER_KEY, orderOf } from "./where.js";
+
 export interface TextRows { rows: Record<string, string>[]; from: string }
 
 const FENCE = /^\s*(?:```|~~~)/;
@@ -19,7 +21,7 @@ function plain(cell: string): string {
     .replace(/\*\*|__|`/g, "")
     .replace(/\\([\\`*_{}[\]()#+\-.!|<>~])/g, "$1")
     .replace(/\s+/g, " ").trim()
-    .replace(/(?<=\S)\s?(?:\[\d{1,3}\])+$/, "");   // an encyclopedia's footnote signs behind the words
+    .replace(/`/.test(cell) ? /$^/ : /(?<=\S)\s?(?:\[[1-9]\d{0,2}\])+$/, "");   // an encyclopedia's footnote signs behind the words, not the index of a path
 }
 
 /** A heading of two lines ("Height" over "m" and "ft") as one: the second line repeats most of the first. */
@@ -29,6 +31,8 @@ function oneHeader(t: Table): Table {
   return { ...t, header: t.header.map((h, i) => (!next[i] || next[i] === h ? h : `${h} ${next[i]}`.trim())), lines: t.lines.slice(1) };
 }
 
+/** What a list's last line says when it only leads to the next page. */
+const MORE = /^(?:(?:show|load|view|see) )?(?:more|next)\b.{0,3}$|^(?:더\s?보기|다음)$/i;
 /** A list numbered "1.", "2.", ... laid out as a table has no heading: its first line is an entry, and a line without a number goes on with the entry above. */
 function numbered(t: Table): Table {
   const all = [t.header, ...t.lines], nth = (l: string[]): string | undefined => /^(\d{1,4})[.)]$/.exec(l[0] ?? "")?.[1];
@@ -37,7 +41,7 @@ function numbered(t: Table): Table {
   for (const l of all) {
     const n = nth(l), rest = l.slice(1).filter(Boolean);
     if (n !== undefined) entries.push([n, ...l.slice(1)]);
-    else if (rest.length > 1 || l !== all.at(-1)) entries.at(-1)!.push(...rest);   // a last line of one word is the page's "More"
+    else if (rest.length > 1 || l !== all.at(-1) || !MORE.test(rest[0] ?? "")) entries.at(-1)!.push(...rest);
   }
   return { ...t, header: ["no", ...Array.from({ length: Math.max(...entries.map((e) => e.length)) - 1 }, () => "")], lines: entries };
 }
@@ -89,7 +93,11 @@ function csv(text: string): string[][] {
   return rows.filter((r) => r.some((v) => v !== ""));
 }
 
-const name = (t: Table): string => `"${t.header.filter(Boolean).slice(0, 4).join(", ").slice(0, 80)}" (${t.lines.length} rows)`;
+/** What tells two tables of the same columns apart: how many rows, from which to which. */
+function name(t: Table): string {
+  const ends = [t.lines[0]?.[0], t.lines.at(-1)?.[0]].map((v) => (v ?? "").slice(0, 30));
+  return `"${t.header.filter(Boolean).slice(0, 4).join(", ").slice(0, 80)}" (${t.lines.length} rows${t.lines.length > 1 && ends[0] !== "" && ends[1] !== "" ? `: ${ends[0]} to ${ends[1]}` : ""})`;
+}
 
 /**
  * The tables of a page that were asked for, as they stand in it, each under its heading: `want` is a table's number in
@@ -114,6 +122,42 @@ export function tablesAsked(text: string, want: string): { found: number; text: 
   const hits = number !== undefined && all[number - 1] !== undefined ? [all[number - 1]!] : byName.length > 0 ? byName : pick(true);
   if (hits.length > 0) return { found: hits.length, of: all.length, text: hits.map((t) => `${t.under ? `## ${t.under}\n\n` : ""}${t.raw}`).join("\n\n") };
   return { found: 0, of: all.length, text: all.map((t, i) => `${i + 1}. ${t.under ? `${t.under}: ` : ""}${name(t)}`).join("\n") };
+}
+
+const bare = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}%]/gu, "");
+/** The column a caller means: its exact name, or the one column whose name holds the words given (연도 for "연도 (년)"). */
+function columnOf(names: string[], asked: string): string | undefined {
+  if (names.includes(asked)) return asked;
+  const want = bare(asked);
+  if (want === "") return undefined;
+  const same = names.filter((n) => bare(n) === want), within = same.length > 0 ? same : names.filter((n) => bare(n).includes(want));
+  return within.length === 1 ? within[0] : undefined;
+}
+
+/**
+ * The tables in a text with only the rows and columns asked for; `keep` applies a where to the rows (their cells as a
+ * reader sees them, links by their words). `unknown`: a column no table has, and the names there are.
+ */
+export function narrowTables(text: string, where: Record<string, unknown> | undefined, fields: readonly string[] | undefined,
+  keep: (rows: Record<string, string>[], where: Record<string, unknown>) => Record<string, string>[]): { text: string; kept: number; of: number } | { unknown: string; columns: string[] } | undefined {
+  const all = tables(text), order = orderOf(where), group = groupOf(where), changes = changesOf(where);
+  if (all.length === 0) return undefined;
+  const out: string[] = [];
+  let kept = 0, of = 0, missing: { unknown: string; columns: string[] } | undefined;
+  for (const t of all) {
+    const rows = records(t.header, t.lines), names = Object.keys(rows[0] ?? {});
+    const conditions = Object.entries(where ?? {}).filter(([k]) => isCondition(k));
+    const asked = [...conditions.map(([k]) => k), ...(changes ? [changes.field, ...(changes.by !== undefined ? [changes.by] : [])] : []), ...(group ? [...group.by, ...group.of].map((x) => x.field) : [...(order ? [order.field] : []), ...(fields ?? [])])];
+    const unknown = asked.find((k) => columnOf(names, k) === undefined);
+    if (unknown !== undefined) { missing ??= { unknown, columns: names }; continue; }
+    const col = (k: string): string => columnOf(names, k)!;
+    const cond = { ...Object.fromEntries(conditions.map(([k, v]) => [col(k), v])), ...(changes ? { [CHANGES_KEY]: `${col(changes.field)}${changes.by !== undefined ? ` by ${col(changes.by)}` : ""}` } : {}), ...(group ? { [GROUP_KEY]: `${group.by.map((b) => (b.span ? `${b.span}(${col(b.field)})` : col(b.field))).join(", ")} ${group.of.map((x) => `${x.how} ${col(x.field)}`).join(", ")}`.trim() } : {}), ...(order ? { [ORDER_KEY]: `${group ? order.field : col(order.field)} ${order.desc ? "desc" : "asc"}${order.top !== undefined ? ` ${order.top}` : ""}` } : {}) };
+    const left = keep(rows, cond), columns = group ? Object.keys(left[0] ?? {}) : fields && fields.length > 0 ? fields.map(col) : names;
+    const line = (l: string[]): string => `| ${l.map((v) => v.replace(/\|/g, "\\|")).join(" | ")} |`;
+    out.push([...(t.under ? [`## ${t.under}`, ""] : []), line(columns), `| ${columns.map(() => "---").join(" | ")} |`, ...left.map((r) => line(columns.map((c) => String(r[c] ?? ""))))].join("\n"));
+    kept += left.length; of += rows.length;
+  }
+  return out.length > 0 ? { text: out.join("\n\n"), kept, of } : missing;
 }
 
 /** The rows of a text, and where in it they come from; undefined when it holds no table. */

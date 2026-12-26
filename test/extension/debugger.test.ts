@@ -99,13 +99,13 @@ describe("DebuggerOps.attach", () => {
     expect(b.debugger.calls("send")).toEqual(["5 Page.enable"]);
   });
 
-  it("blocked has no dialog when the hook saw none (confirmed at ARM_CONFIRM_MS, G3)", async () => {
+  it("a silent page whose hook saw no dialog is unanswered, not a dialog (G3)", async () => {
     vi.useFakeTimers();
     hook.mockReturnValue(undefined);
     b.debugger.sendHandler = (_t, method) => (method === "Page.enable" ? new Promise(() => {}) : {});
     const p = ops.attach(5);
-    await vi.advanceTimersByTimeAsync(ARM_CONFIRM_MS);
-    expect(await p).toEqual({ targetId: "TARGET-5", blocked: {} });
+    await vi.advanceTimersByTimeAsync(ARM_GIVE_UP_MS);
+    expect(await p).toEqual({ targetId: "TARGET-5", blocked: { unanswered: true } });
   });
 
   it("another debugger already attached: one detach and attach; a second failure is unattachable (our own earlier attachment would not release)", async () => {
@@ -454,7 +454,7 @@ describe("the pre-attach rule confirms a dialog before blocking (gate fix G3)", 
     expect(b.debugger.calls("detach")).toEqual([]);
   });
 
-  it("a real pre-attach dialog the hook did not see: blocked at ARM_CONFIRM_MS, once the browser answers its target list", async () => {
+  it("a silent page with no dialog seen: waited for until the give-up bound though the browser answers, then unanswered and let go", async () => {
     vi.useFakeTimers();
     hook.mockReturnValue(undefined);
     silentEnable();
@@ -465,7 +465,9 @@ describe("the pre-attach rule confirms a dialog before blocking (gate fix G3)", 
     const lists = b.debugger.getTargets.mock.calls.length;
     await vi.advanceTimersByTimeAsync(1);
     expect(b.debugger.getTargets.mock.calls.length).toBe(lists + 1);
-    expect(done).toEqual({ targetId: "TARGET-5", blocked: {} });
+    expect(done).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(ARM_GIVE_UP_MS - ARM_CONFIRM_MS);
+    expect(done).toEqual({ targetId: "TARGET-5", blocked: { unanswered: true } });
     expect(ops.attached()).toEqual([]);
   });
 

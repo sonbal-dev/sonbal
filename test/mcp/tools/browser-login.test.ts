@@ -116,6 +116,23 @@ describe("browser_login", () => {
     expect(deps.signIn.mock.calls[0]![2]).toMatchObject({ site: "demo", url: `${ORIGIN}/login`, method: "vault", submit: false, savePassword: "dismiss", account: ACCOUNT });
   });
 
+  it("without url and site: the page the tab shows, as it is", async () => {
+    const { ts } = await openTab();
+    expect((await call({})).env).toMatchObject({ ok: false, cause: "bad_request" });
+    ts.use((await ts.session.openTab(`${ORIGIN}/shop`)).tabId);
+    expect((await call({})).env).toMatchObject({ ok: true, data: { state: "signed_in" } });
+    expect(deps.signIn.mock.calls[0]![2]).toMatchObject({ url: `${ORIGIN}/shop`, here: true, method: "auto" });
+  });
+
+  it("a form in a pop-up: the answer and a later wait are for that tab", async () => {
+    const { ts, tab } = await openTab();
+    const popup = (await ts.session.openTab(`${ORIGIN}/popup`)).tabId;
+    ts.use(tab);
+    deps.signIn.mockResolvedValueOnce(outcome({ state: "needs_user", asks: "code", tab: popup }));
+    expect((await call({ url: `${ORIGIN}/shop` })).env).toMatchObject({ data: { tab: popup, state: "needs_user" } });
+    expect(ts.loginContext.has(popup)).toBe(true);
+  });
+
   it("wait judges every 2 s until signed in", async () => {
     deps.signIn.mockResolvedValueOnce(outcome({ state: "needs_user", asks: "code", image: { mime: "image/png", base64: "SHOT" } }));
     await call({ url: `${ORIGIN}/login`, site: "demo" });

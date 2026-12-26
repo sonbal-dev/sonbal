@@ -22,7 +22,7 @@ import type { WebRule } from "./rules.js";
 
 export { ACCEPT_EXTENSION_ADVICE, CONVERTER_FAILED_ADVICE, EMPTY_RENDER, IMAGES_NO_TEXT, INSTALL_EXTENSION_ADVICE, KEEP_FILE_ADVICE, NOT_FOUND_ADVICE, NOT_FOUND_KEEP, NOT_FOUND_NOTE, NO_CONNECT_RENDER_MS, NO_TEXT, PC_SIDE_REFUSAL, READ_BUDGET_MS, RENDER_TIMEOUT_MS, type ReadArgs, type ReadResult, SITE_REFUSED, SITE_REFUSED_ADVICE, type Step, emptyCauses, extensionReserve, hopCheck, ownSignInAdvice, parseAddress, passCheckAdvice, refuseAdminPage, shortTextNote, signInAdvice, sizeText, statusFailure, warningPassFor } from "./read/base.js";
 export { HTTP_AUTH, HTTP_NOTE, certNote, dialogNote, popupsNote } from "./read/render.js";
-export { YOUTUBE_NOTE, noticeOnly } from "./read/convert.js";
+export { YOUTUBE_NOTE, YOUTUBE_PLAIN, noticeOnly } from "./read/convert.js";
 export { MIN_RENDER_MS } from "./render-types.js";
 
 /** The notes a rendered page's own signals give (a sign-in page, a bot check, a not-found page): said, not failed. */

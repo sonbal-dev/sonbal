@@ -122,7 +122,7 @@ export const signInAdvice = (url: string): string =>
 
 /** The same advice when the user's own browser (the extension) loaded the page: the user acts in that browser. */
 export const ownSignInAdvice = (url: string): string =>
-  `sign in with \`browser_open(${JSON.stringify(url)})\` in your own browser, then read again`;
+  `call browser_login({url: ${JSON.stringify(url)}}): it signs in with the login saved in the user's browser (do not ask the user to sign in first), then read again; if it has none, the user signs in with \`browser_open(${JSON.stringify(url)})\``;
 
 export const ownPassCheckAdvice = (url: string): string =>
   `pass the check with \`browser_open(${JSON.stringify(url)})\` in your own browser, then read again`;
@@ -142,6 +142,11 @@ export const CACHE_STEP: Step = { step: "cache", via: "cache", ok: true, detail:
 
 /** A browser's own word for a name that resolves nowhere: only then is "Host not found" the cause of a DNS failure (W5). */
 export const NAME_NOT_RESOLVED = /ERR_NAME_NOT_RESOLVED/;
+/**
+ * A direct read that never reached the site: its name was not found, or nothing answered in time. With a browser that
+ * could not resolve the name either, the address does not exist (a slow name server shows as a time-out here).
+ */
+export const NEVER_REACHED: ReadonlySet<string | undefined> = new Set(["dns", "connect_timeout"]);
 
 /** The advice for a file that cannot be read as text here (an unknown binary, a damaged or locked PDF, a size cap). */
 export const KEEP_FILE_ADVICE = 'Call again with save_original: "name" to keep the file as is (its text cannot be read here).';

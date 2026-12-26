@@ -4,6 +4,7 @@ import type { HubMcp } from "../server/mcp-remote.js";
 import { Plugins } from "../plugins/plugins.js";
 import { McpCatalog } from "../mcp-ext/catalog.js";
 import { mcpModule } from "../mcp-ext/module.js";
+import { Turns } from "../mcp-ext/turns.js";
 import { McpServers } from "../mcp-ext/servers.js";
 import { CallQueue } from "./calls.js";
 import { EventEmitter } from "node:events";
@@ -25,6 +26,11 @@ import { LimiterStore } from "./limiter.js";
 import { pruneWorkspace } from "./workspace-prune.js";
 import { Logger } from "./log.js";
 import { selectMasterKey, type MasterKeyProvider } from "./masterkey.js";
+import { HowMemory } from "./how-memory.js";
+import { Rooms } from "../rooms/index.js";
+import { Waker } from "../rooms/wake.js";
+import { sniff } from "../web/sniff.js";
+import { convert } from "../web/convert/index.js";
 import { LockStore } from "./locks.js";
 import { Notices, osNotifier, type Notifier } from "./notices.js";
 import { ensureDirs, type Paths } from "./paths.js";
@@ -32,6 +38,7 @@ import { Pipeline } from "./pipeline.js";
 import { Redactor } from "./redact.js";
 import { resolvesPrivate, type LookupFn } from "./netaddr.js";
 import { SecretBroker } from "./secrets.js";
+import type { UserSteps } from "../server/user-steps.js";
 import type { HubBrowsers } from "../server/browser-route.js";
 import type { JobHub } from "../server/jobs.js";
 import { mirrorApplied } from "../attach/mirror.js";
@@ -105,6 +112,10 @@ export interface Core {
   updates?: UpdateCheck;
   approvalWaitMs: number;   // one budget per trade call: the in-chat question and the admin-page wait together
   approvalProgressMs: number;   // how often a waiting trade call reports progress (when its request asked for it)
+  /** Where earlier visits to a site (browser) or an app (phone) ended. */
+  memory: { browser: HowMemory; phone: HowMemory };
+  /** Where the user's AIs talk and work together (design 2026-12-26-rooms). */
+  rooms: Rooms;
   /** Site rules for the web reader: built-in ones plus the user's `<home>/web/*.yaml`. */
   webRules: WebRules;
   /** The web reader's results (5 minutes, 64 MB byte budget, never the original bytes); cleared when the site rules change. */
@@ -118,6 +129,8 @@ export interface Core {
   nodeJobs?: JobHub;
   /** Hub mode: the external MCP servers of attached PCs (design 7 section 7). */
   hubMcp?: HubMcp;
+  /** Hub mode: the sign-ins that wait for the user, each with a page of its own (/step/<id>). */
+  userSteps?: UserSteps;
   /** Hub mode: which browser each hub session drives (an attached PC or the hub's own); see server/browser-route.ts. */
   hubBrowsers?: HubBrowsers;
   /** Emits "trade" and "locks" after those settings changed (the hub mirrors them to attached PCs). */
@@ -141,6 +154,8 @@ export interface Core {
   mcpOAuth: McpOAuth;
   /** Their cached tool lists, and the owner's confirmations under policy.extensions: confirm. */
   mcpCatalog: McpCatalog;
+  /** Whose turn it is on a server with one screen (a phone). */
+  mcpTurns: Turns;
   /** Signed-in sites: the registrable domains of the cookies a browser_open window created (design 6.3). */
   loginHosts: LoginHosts;
   /** The browser extensions: pairings, and the connections the daemon's `/extension` path accepted (local mode only). */
@@ -276,10 +291,15 @@ export async function createCore(o: CoreOptions): Promise<Core> {
   const webCache = new TtlCache<WebCacheEntry>(CACHE_ENTRIES, clock, { maxBytes: WEB_CACHE_MAX_BYTES, sizeOf: webCacheEntrySize });
   webRules.on("changed", () => webCache.clear());   // a new or removed rule changes how the same address reads
 
+  const remembers = (name: "browser" | "phone"): HowMemory =>
+    new HowMemory(join(paths.home, "memory"), name, { on: () => config.get().memory.enabled, now: () => clock.now(), warn: (m) => log.warn(m) });
+
   const settingsEvents = new EventEmitter();
   const core = {
     paths, clock, redactor, config, vault, notices, repairs, audit, broker, kv, effects, registry,
     webRules,
+    memory: { browser: remembers("browser"), phone: remembers("phone") },
+    rooms: new Rooms(paths.home, { clock, warn: (m) => log.warn(m), config: () => config.get().rooms, changed: () => registry.exposureChanged() }),
     limiters: new LimiterStore(paths.limits, clock, repairs.report),
     cache: new TtlCache<Envelope>(CACHE_ENTRIES, clock),
     webCache,
@@ -313,6 +333,7 @@ export async function createCore(o: CoreOptions): Promise<Core> {
     started: clock.now(),
     async close(): Promise<void> {
       clearInterval(pruneTimer);
+      core.rooms.stop();
       await audit.close().catch((e: unknown) => log.error(`flushing the audit log failed: ${errorText(e)}`));
       core.limiters.flush();
       core.filter?.flush();
@@ -325,8 +346,14 @@ export async function createCore(o: CoreOptions): Promise<Core> {
       await core.mcp.close().catch((e: unknown) => log.error(`stopping the external MCP servers failed: ${errorText(e)}`));
       await Promise.all(core.renderers.map((r) => r.close?.().catch((e: unknown) => log.error(`closing the ${r.id} renderer failed: ${errorText(e)}`))));
     },
-  } as Omit<Core, "pipeline" | "renderers" | "extension" | "launchUserBrowser" | "plugins" | "mcp" | "mcpCatalog" | "oauth" | "mcpOAuth"> as Core;
+  } as Omit<Core, "pipeline" | "renderers" | "extension" | "launchUserBrowser" | "plugins" | "mcp" | "mcpCatalog" | "mcpTurns" | "oauth" | "mcpOAuth"> as Core;
   core.filter = new ContextFilter(core);
+  core.rooms.waking = new Waker(core.rooms, { vault, clock, warn: (m) => log.warn(m) });
+  core.rooms.readDocument = async (f, bytes) => {
+    const { format, mime } = sniff({ bytes, contentType: f.mime, filename: f.name, url: "" });
+    if (!["pdf", "docx", "xlsx", "hwpx"].includes(format)) return undefined;
+    return (await convert(format, bytes, { baseUrl: "https://file.invalid/", mode: "full", contentType: mime })).markdown;
+  };
   core.oauth = new OAuthManager({
     vault, http: core.http, clock, def: (id) => registry!.get(id)?.def, log: (m) => log.info(m),
     audit: (e) => {
@@ -346,9 +373,10 @@ export async function createCore(o: CoreOptions): Promise<Core> {
     : [new ExtensionRenderer(core, { launchIfNeeded: core.launchUserBrowser }), new LocalRenderer(core)];
   core.plugins = new Plugins(core, o.pluginHost ? { host: o.pluginHost } : {});
   core.mcp = new McpServers(core);
+  core.mcpTurns = new Turns(clock);
   core.mcpOAuth = new McpOAuth({
     vault, redactor, clock, def: (id) => registry!.get(id)?.def, callback: () => core.oauth.callback?.(),
-    signedIn: (id) => core.mcp.restart(id), log: (m) => log.info(m),
+    signedIn: async (id) => { await core.mcp.restart(id); void core.mcpCatalog.refresh(id).catch(() => undefined); }, log: (m) => log.info(m),
     audit: (e) => {
       void audit.write({
         session: { client: "oauth", id: "oauth", route: "admin" }, tool: `oauth_${e.action}`, connector: e.connector, effect: "admin",

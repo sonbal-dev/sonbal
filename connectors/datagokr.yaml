@@ -8,6 +8,9 @@ notes: "GET /<org id>/<service>/<operation>?..., e.g. /1160100/GetStockSecuritie
 
 hosts:
   default: https://apis.data.go.kr
+  odcloud: https://api.odcloud.kr
+routes:
+  - { prefix: /api/gov24, host: odcloud }
 
 credentials:
   service_key:
@@ -35,6 +38,13 @@ limits:
     - { name: general, match: { path: "/1160100/GetGeneralProductInfoService_V2/*" }, enforce: "9500/d" }
     - { name: apt_trade, match: { path: "/1613000/RTMSDataSvcAptTrade/*" }, enforce: "9500/d" }
     - { name: apt_rent, match: { path: "/1613000/RTMSDataSvcAptRent/*" }, enforce: "9500/d" }
+    - { name: benefits, match: { path: "/api/gov24/*" }, enforce: "9500/d" }
+    - { name: villa_trade, match: { path: "/1613000/RTMSDataSvcRHTrade/*" }, enforce: "9500/d" }
+    - { name: villa_rent, match: { path: "/1613000/RTMSDataSvcRHRent/*" }, enforce: "9500/d" }
+    - { name: house_trade, match: { path: "/1613000/RTMSDataSvcSHTrade/*" }, enforce: "9500/d" }
+    - { name: house_rent, match: { path: "/1613000/RTMSDataSvcSHRent/*" }, enforce: "9500/d" }
+    - { name: officetel_trade, match: { path: "/1613000/RTMSDataSvcOffiTrade/*" }, enforce: "9500/d" }
+    - { name: officetel_rent, match: { path: "/1613000/RTMSDataSvcOffiRent/*" }, enforce: "9500/d" }
     - { name: travel_alarm, match: { path: "/1262000/TravelAlarmService2/*" }, enforce: "9500/d" }
     - { name: visa, match: { path: "/1262000/EntranceVisaService2/*" }, enforce: "9500/d" }
     - { name: holidays, match: { path: "/B090041/openapi/service/SpcdeInfoService/*" }, enforce: "9500/d" }
@@ -42,6 +52,10 @@ limits:
     - { name: other, match: {}, enforce: "9500/d" }
   documented: "Development account: 10,000 calls/day per approved service (operation account 100,000); recovers gradually the next day. Sonbal keeps 9,500 a day per service (limits.groups) and spaces calls at 10/s. data.go.kr 개발계정 (checked 2026-12-21)"
 errors:
+  # 30 on one service while others answer: the key is right and was never approved for this one.
+  - when: { eq: { OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode: "30" } }
+    message: "data.go.kr 30: this key is not approved for this service (each service of data.go.kr is applied for once). Tell the user: sign in at https://www.data.go.kr, search the service's name, press 활용신청 (free, usually approved at once), then try again some minutes later. If every service answers this, the key itself is wrong. Until then use another source"
+  - { when: { contains: "<returnReasonCode>30<" }, message: "data.go.kr 30: this key is not approved for this service (each service of data.go.kr is applied for once). Tell the user: sign in at https://www.data.go.kr, search the service's name, press 활용신청 (free, usually approved at once), then try again some minutes later. If every service answers this, the key itself is wrong. Until then use another source" }
   - { when: { contains: "<returnReasonCode>" }, message: "data.go.kr error (XML OpenAPI_ServiceResponse; returnReasonCode and returnAuthMsg are in data)" }
   - { when: { exists: OpenAPI_ServiceResponse.cmmMsgHeader }, message: "data.go.kr {{OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode}}: {{OpenAPI_ServiceResponse.cmmMsgHeader.returnAuthMsg}} ({{OpenAPI_ServiceResponse.cmmMsgHeader.errMsg}})" }
   - { when: { eq: { response.header.resultCode: "03" } }, no_data: true, message: "data.go.kr {{response.header.resultCode}}: {{response.header.resultMsg}}" }
@@ -49,7 +63,7 @@ errors:
 # Gateway services page with pageNo and numOfRows; the JSON answer has response.body.{numOfRows, pageNo, totalCount, items.item}.
 # data.go.kr/data/15094808/openapi.do request table and Swagger model getStockPriceInfo_V2_response (checked 2026-11-18).
 # paths: the FSC (금융위원회, org 1160100) services, which share this layout; other services answer in one page.
-paginate: { type: page, param: pageNo, size_param: numOfRows, size: 100, start: 1, items: response.body.items.item, total: response.body.totalCount, paths: ["/1160100/*"] }
+paginate: { type: page, param: pageNo, size_param: numOfRows, size: 5000, start: 1, items: response.body.items.item, total: response.body.totalCount, paths: ["/1160100/*"] }
 health:
   path: /1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2
   params: { resultType: json, numOfRows: "1", likeSrtnCd: "005930" }
@@ -66,9 +80,10 @@ tools:
       end: { type: string, pattern: '^\d{8}$', description: "endBasDt, YYYYMMDD (exclusive)" }
       rows: { type: integer, default: 100, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
+      market: { type: string, enum: [KOSPI, KOSDAQ, KONEX], words: { 코스피: KOSPI, 유가증권: KOSPI, 코스닥: KOSDAQ, 코넥스: KONEX }, description: "One market only. The total of a period per stock: where {\"group_by\": \"itmsNm sum trPrc\", \"order_by\": \"trPrc desc 5\"}" }
     request:
       path: "/1160100/GetStockSecuritiesInfoService_V2/get{{kind}}PriceInfo_V2"
-      params: { resultType: json, likeSrtnCd: "{{code}}", itmsNm: "{{name}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+      params: { resultType: json, likeSrtnCd: "{{code}}", itmsNm: "{{name}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", mrktCls: "{{market}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
     result: { won: [mrktTotAmt, trPrc] }
   - name: index_price
     description: "Daily KRX index values from 금융위원회_지수시세정보 (Stock: KOSPI/KOSDAQ/KRX series, idxNm, idxCsf family, clpr, vs, fltRt, mkp, hipr, lopr, trqu, trPrc, lstgMrktTotAmt; Bond: bond indices with total-return, zero-reinvest, market-price indices, duration, convexity, ytm; DerivationProduct: derivative indices). Replaces the KRX OPEN API (krx connector), which KRX ends on 2027-01-29. Data appears one business day later (after 13:00). Rows: response.body.items.item (an object when one row), totalCount in response.body; all: true pages through."
@@ -164,20 +179,21 @@ tools:
       path: "/1160100/GetGeneralProductInfoService_V2/get{{kind}}PriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", isinCd: "{{isin}}", itmsNm: "{{name}}", likeItmsNm: "{{like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: apt_trades
-    description: "One district and one month a call; for more months or districts send ONE batch: batch({calls: [{tool: \"datagokr_apt_trades\", args: {region: \"11680\", month: \"202601\", fields: [\"aptNm\", \"dealAmount\", \"dealAmount_read\", \"excluUseAr\", \"dealDay\"]}}, ...]}): each part tells the number, the mean, the lowest and the highest of its sales, which is enough for the dearest sale or the busiest district. Official apartment sale prices from 국토교통부 아파트 매매 실거래가 (RTMS), one district and month: aptNm, umdNm (동), jibun, excluUseAr m², floor, dealAmount (만원, with commas) and dealAmount_read (the same in words, 17억 8,500만원: quote this one), dealYear/dealMonth/dealDay, buildYear, dealingGbn, cdealType (cancelled when set). Rows in response.body.items.item; totalCount in response.body. The highest and lowest price of a long list are in page.numbers.dealAmount (max, max_at), so a dearest sale needs no reading of all rows. region is the 5-digit 시군구 code (법정동코드 first five digits), e.g. 11680 강남구, 11650 서초구, 11710 송파구; kbland_regions or the 법정동코드 list gives others."
+    description: "The dearest or cheapest sales: add where: {\"order_by\": \"dealAmount desc 5\"} (or asc) instead of reading the list. How many were sold (거래량), of a district, a city or a province by month: datagokr_apt_volume. Here one district and one month a call; for the sales of more months or districts send ONE batch: batch({calls: [{tool: \"datagokr_apt_trades\", args: {region: \"11680\", month: \"202601\", fields: [\"aptNm\", \"dealAmount\", \"dealAmount_read\", \"excluUseAr\", \"dealDay\"]}}, ...]}): each part tells the number, the mean, the lowest and the highest of its sales, which is enough for the dearest sale or the busiest district. Official apartment sale prices from 국토교통부 아파트 매매 실거래가 (RTMS), one district and month: aptNm, umdNm (동), jibun, excluUseAr m², floor, dealAmount (만원, with commas) and dealAmount_read (the same in words, 17억 8,500만원: quote this one), dealYear/dealMonth/dealDay, buildYear, dealingGbn, and contracts cancelled afterwards are left out. Rows in response.body.items.item; totalCount in response.body. The highest and lowest price of a long list are in page.numbers.dealAmount (max, max_at), so a dearest sale needs no reading of all rows. region is the 5-digit 시군구 code (법정동코드 first five digits), e.g. 11680 강남구, 11650 서초구, 11710 송파구; kbland_regions or the 법정동코드 list gives others."
     input:
-      region: { type: string, pattern: '^\d{5}$', required: true, description: "LAWD_CD: 5-digit 시군구 code, e.g. 11680" }
+      region: { type: string, pattern: '^(\d{5}|\d{10}|.*[가-힣].*)$', required: true, description: "One district: its name (서울 마포구, 성남시 분당구) or its 5-digit 시군구 code of today (LAWD_CD, e.g. 11680)" }
       month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611. Several months: batch, one call a month; each item's page.numbers has the count, mean, lowest and highest of all its rows" }
       rows: { type: integer, default: 1000, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
+      cancelled: { type: boolean, default: false, description: "true: also the contracts that were cancelled afterwards (cdealType O, cdealDay when)" }
     request:
       path: "/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade"
       params: { _type: json, LAWD_CD: "{{region}}", DEAL_YMD: "{{month}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
     result: { man_won: [dealAmount] }
   - name: apt_rents
-    description: "Official apartment jeonse and monthly rent contracts from 국토교통부 아파트 전월세 실거래가 (RTMS), one district and month: aptNm, umdNm, excluUseAr m², floor, deposit (만원) and deposit_read (the same in words, 5억 5,000만원: quote this one), monthlyRent (만원; 0 = jeonse), contractTerm, contractType (신규/갱신), preDeposit, preMonthlyRent, deal date. Rows in response.body.items.item. region is the 5-digit 시군구 code, as in apt_trades."
+    description: "Official apartment jeonse and monthly rent contracts from 국토교통부 아파트 전월세 실거래가 (RTMS), one district and month: aptNm, umdNm, excluUseAr m², floor, deposit (만원) and deposit_read (the same in words, 5억 5,000만원: quote this one), monthlyRent (만원; 0 = jeonse), contractTerm, contractType (신규/갱신), preDeposit, preMonthlyRent, deal date. Rows in response.body.items.item. region is a district, as in apt_trades. How many contracts, by month and district: datagokr_apt_volume with kind rent."
     input:
-      region: { type: string, pattern: '^\d{5}$', required: true, description: "LAWD_CD: 5-digit 시군구 code, e.g. 11680" }
+      region: { type: string, pattern: '^(\d{5}|\d{10}|.*[가-힣].*)$', required: true, description: "One district: its name (서울 마포구, 성남시 분당구) or its 5-digit 시군구 code of today (LAWD_CD, e.g. 11680)" }
       month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611. Several months: batch, one call a month; each item's page.numbers has the count, mean, lowest and highest of all its rows" }
       rows: { type: integer, default: 1000, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }

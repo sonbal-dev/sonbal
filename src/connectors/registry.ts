@@ -12,7 +12,7 @@ import type { Notices } from "../core/notices.js";
 import type { SecretBroker } from "../core/secrets.js";
 import type { Vault } from "../core/vault.js";
 import { SITE_NS } from "../core/site.js";
-import type { CatalogEntry, CatalogInfo, ConnectorModule } from "./api.js";
+import type { CatalogEntry, CatalogInfo, ConnectorModule, ConnectorContext } from "./api.js";
 import { declarativeModule } from "./declarative.js";
 import { profileHost } from "./profiles.js";
 import { ID_PATTERN, parseConnector, type ConnectorDef, type FormatError } from "./schema.js";
@@ -277,8 +277,11 @@ export class Registry extends EventEmitter {
    */
   ownerHosts(id: string): string[] {
     const c = this.builtins.get(id) ?? this.users.get(id);
-    // An external MCP server's keys belong to its own address: its url, or mcp:<id> for a local (stdio) server.
-    if (c?.def.kind === "mcp") return [c.def.transport === "http" && c.def.url !== undefined ? c.def.url : `mcp:${id}`];
+    // An external MCP server's keys belong to its own addresses: its url and second_url, or mcp:<id> for a local (stdio) server.
+    if (c?.def.kind === "mcp") {
+      if (c.def.transport !== "http" || c.def.url === undefined) return [`mcp:${id}`];
+      return c.def.second_url === undefined ? [c.def.url] : [c.def.url, c.def.second_url];
+    }
     return Object.values(c?.def.hosts ?? {});
   }
 
@@ -469,8 +472,13 @@ export class Registry extends EventEmitter {
     const softError = code.softError && decl.softError
       ? (data: unknown, res: Parameters<NonNullable<ConnectorModule["softError"]>>[1], info?: { profile: string }) => code.softError!(data, res, info) ?? decl.softError(data, res)
       : code.softError ?? decl.softError;
+    const rewrite = code.rewrite?.bind(code), declared = decl.prepare;
+    const around = Object.fromEntries(Object.entries(code.around ?? {}).flatMap(([name, wrap]) => {
+      const t = decl.tools?.[name];
+      return t === undefined ? [] : [[name, { ...t, handler: (args: Record<string, unknown>, ctx: ConnectorContext) => wrap((a) => t.handler(a, ctx), args, ctx) }]];
+    }));
     return {
-      ...code, prepare: code.prepare ?? decl.prepare, softError, tools: explained({ ...decl.tools, ...code.tools }),
+      ...code, prepare: code.prepare ?? (rewrite && declared ? async (req, ctx) => declared(await rewrite(req, ctx), ctx) : declared), softError, tools: explained({ ...decl.tools, ...around, ...code.tools }),
       ...(code.noData === undefined && decl.noData !== undefined ? { noData: decl.noData } : {}),
       // oauth2: renewing an expired sign-in token, unless the code handles retries itself.
       ...(code.retryHint === undefined && decl.retryHint !== undefined ? { retryHint: decl.retryHint } : {}),

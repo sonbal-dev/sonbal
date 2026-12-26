@@ -3,7 +3,7 @@
 // readable only after a real click). The browser is a FakeBackend; the values are test values.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallQueue } from "../../../src/core/calls.js";
-import { AUTOFILL_PROBE, INPUT_VERBS, isInputStep } from "../../../src/web/control/autofill.js";
+import { AUTOFILL_PROBE, INPUT_VERBS, ONE_PASSWORD_PROBE, isInputStep } from "../../../src/web/control/autofill.js";
 import { makeControl } from "../../../src/web/control/diagnose.js";
 import { CdpGate } from "../../../src/web/control/gate.js";
 import type { SessionKey } from "../../../src/web/control/session.js";
@@ -23,6 +23,7 @@ let backend: FakeBackend;
 let sessions: ControlSessions;
 let gate: CdpGate;
 let tools: ToolSessions;
+let onePassword = true;
 let answers: { root: string[]; c1: string[] };
 
 beforeEach(async () => {
@@ -35,6 +36,7 @@ beforeEach(async () => {
   tools = new ToolSessions(makeControl(core, gate, sessions), { queue: new CallQueue(), unreceived: () => [], core });
   answers = { root: [], c1: [] };
   backend.answer("Runtime.evaluate", (_t, sid, p) => {
+    if ((p as { expression: string }).expression === ONE_PASSWORD_PROBE) return { result: { value: onePassword } };
     if ((p as { expression: string }).expression !== AUTOFILL_PROBE) return { result: { value: null } };
     return { result: { value: sid === "c1" ? answers.c1 : answers.root } };
   });
@@ -83,6 +85,22 @@ describe("autofill watch", () => {
     answers.root = [""];
     expect(await ts.autofill.probe(tab)).toBe(0);
     expect(ts.autofill.seen(tab)).toBe(true);
+  });
+
+  it("a sign-in form Chrome filled is said once for a tab and a site, and not on a page with several password fields", async () => {
+    const ts = await tools.open(KEY);
+    const tab = (await ts.session.openTab("https://demo.example/login")).tabId;
+    expect(await ts.autofill.signInWaits(tab, "demo.example")).toBe(false);
+    answers.root = [""];
+    await ts.autofill.probe(tab);
+    onePassword = false;
+    expect(await ts.autofill.signInWaits(tab, "demo.example")).toBe(false);
+    onePassword = true;
+    expect([await ts.autofill.signInWaits(tab, "demo.example"), await ts.autofill.signInWaits(tab, "demo.example")]).toEqual([true, false]);
+    // The page moved on: nothing is filled there.
+    answers.root = [];
+    await ts.autofill.probe(tab);
+    expect(ts.autofill.seen(tab)).toBe(false);
   });
 
   it("a probe failure is logged and never thrown", async () => {

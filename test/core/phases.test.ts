@@ -45,4 +45,15 @@ describe("phase timings", () => {
     expect(Object.keys(rec2.result!.phases!).sort()).toEqual(["provider", "wait_limit"]);
     await core.close();
   });
+
+  it("the parts of a render are kept beside the phases and do not add to them", () => {
+    const rec = new PhaseRecorder();
+    rec.add("render", 900); rec.addStage("load", 500); rec.addStage("scroll", 300); rec.addStage("scroll", 100.4); rec.addStage("collect", NaN);
+    expect(rec.stages()).toEqual({ load: 500, scroll: 400 });
+    expect(rec.snapshot()).toEqual({ render: 900 });
+    expect(new PhaseRecorder().stages()).toBeUndefined();
+    expect(rec.tried()).toBeUndefined();
+    rec.addTried("local: the page asks to sign in");
+    expect(rec.tried()).toEqual(["local: the page asks to sign in"]);
+  });
 });

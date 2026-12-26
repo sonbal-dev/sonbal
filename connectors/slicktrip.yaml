@@ -4,7 +4,7 @@ kind: mcp
 title: SlickTrip (flights, hotels, price alerts)
 category: travel
 docs: https://slicktrip.com
-without_key: "read_url(\"https://www.google.com/travel/flights?q=Flights from ICN to NRT on 2027-01-10 one way&hl=ko&curr=KRW\") lists the flights of a day with times and prices: put the airports and the date there."
+without_key: "read_url(\"https://www.google.com/travel/flights?q=Flights from ICN to NRT on <YYYY-MM-DD> one way&hl=ko&curr=KRW\") lists the flights of a day with times and prices: put the airports and the date there."
 transport: http
 url: https://mcp.slicktrip.com/mcp
 # Nothing works before the user signs in (oauth_connect), so it is not counted as usable until then.

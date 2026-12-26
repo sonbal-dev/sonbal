@@ -13,7 +13,7 @@ export function isYoutubeVideo(url: string): boolean {
 }
 
 /** The JSON object that starts at `at`, cut at its closing brace (what follows is script). */
-function objectAt(text: string, at: number): unknown {
+export function objectAt(text: string, at: number): unknown {
   let depth = 0, inString = false;
   for (let i = at; i < text.length; i++) {
     const c = text[i];
@@ -29,9 +29,9 @@ function objectAt(text: string, at: number): unknown {
   return undefined;
 }
 
-type Rec = Record<string, unknown>;
-const rec = (v: unknown): Rec => (typeof v === "object" && v !== null && !Array.isArray(v) ? v as Rec : {});
-const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
+export type Rec = Record<string, unknown>;
+export const rec = (v: unknown): Rec => (typeof v === "object" && v !== null && !Array.isArray(v) ? v as Rec : {});
+export const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
 const count = (v: unknown): string | undefined => (/^\d+$/.test(String(v ?? "")) ? Number(v).toLocaleString("en-US") : undefined);
 
 function length(seconds: unknown): string | undefined {

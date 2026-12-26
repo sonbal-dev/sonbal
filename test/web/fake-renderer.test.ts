@@ -49,8 +49,8 @@ describe(`the test-only renderer (${RENDERER_ENV}=fake)`, () => {
       expect(plain.renderers.map((r) => r.id)).toEqual(["extension", "local"]);
       expect(readFileSync(`${plain.paths.logs}/daemon.log`, "utf8")).toContain(`${RENDERER_ENV} is ignored`);
       const none = () => undefined;
-      expect(pcCapabilities(fake, none)).toEqual([...PC_CAPABILITIES, "web.fetch", "browser.read", "browser.open"]);
-      expect(pcCapabilities(plain, none)).toEqual([...PC_CAPABILITIES, "web.fetch"]);
+      expect(pcCapabilities(fake, none)).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert", "browser.read", "browser.open"]);
+      expect(pcCapabilities(plain, none)).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert"]);
     } finally {
       await fake.close();
       await plain.close();

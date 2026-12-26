@@ -127,6 +127,18 @@ describe("MCP OAuth sign-in", () => {
     expect(JSON.stringify(core.oauth.status("trip", "default"))).not.toMatch(/abcdefghij/);
   }, 30_000);
 
+  it("a server that needs a sign-in is not contacted before it, and has its tools right after it", async () => {
+    const { core, f } = await setup("oauth: { required: true }\n");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(f.seen).toEqual([]);
+    expect(core.mcpCatalog.get("trip")).toBeUndefined();
+    core.mcpCatalog.retryFailed();
+    const { state, code } = allow(f, (await core.oauth.start("trip", "default", CALLBACK))!);
+    await core.oauth.finish(state, code);
+    for (let i = 0; i < 100 && (core.mcpCatalog.get("trip")?.tools.length ?? 0) === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(core.mcpCatalog.get("trip")?.tools.map((t) => t.name)).toEqual(["whoami"]);
+  }, 30_000);
+
   it("renews an expired token with the refresh token, and asks for a new sign-in when the renewal is refused", async () => {
     const { core, f } = await setup();
     const { state, code } = allow(f, (await core.oauth.start("trip", "default", CALLBACK))!);

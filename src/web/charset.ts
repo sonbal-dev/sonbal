@@ -1,4 +1,5 @@
-// Text decoding: charset from Content-Type, then (HTML only) a meta tag in the first 8 KB, else utf-8.
+// Text decoding: charset from Content-Type, then (HTML only) a meta tag in the first 8 KB, else utf-8; what is called
+// utf-8 and is Korean of the old encoding is read as that.
 const ALIASES: Record<string, string> = {
   "ks_c_5601-1987": "euc-kr", ks_c_5601: "euc-kr", cp949: "euc-kr", "x-windows-949": "euc-kr",
   "ms949": "euc-kr", uhc: "euc-kr", "utf8": "utf-8",
@@ -34,6 +35,21 @@ function metaCharset(bytes: Uint8Array): string | undefined {
   return undefined;
 }
 
+/** Of the two-byte characters of Korean in EUC-KR, this share at least lies in its own range; the rest are CP949's rare syllables, which stray bytes of other encodings ("it\x92s") turn into. */
+const KOREAN_SHARE = 0.75;
+
+/** The text of bytes that are EUC-KR (CP949) and nothing else; undefined for any others. */
+function oldKorean(bytes: Uint8Array): string | undefined {
+  let pairs = 0, own = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i]! < 0x80) continue;
+    pairs++;
+    if (bytes[i]! >= 0xa1 && (bytes[++i] ?? 0) >= 0xa1) own++;
+  }
+  if (pairs === 0 || own < KOREAN_SHARE * pairs) return undefined;
+  try { return new TextDecoder("euc-kr", { fatal: true }).decode(bytes); } catch { return undefined; }
+}
+
 export function decodeText(bytes: Uint8Array, contentType: string, isHtml: boolean): string {
   let bom: string | undefined;
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) bom = "utf-8";
@@ -41,9 +57,8 @@ export function decodeText(bytes: Uint8Array, contentType: string, isHtml: boole
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) bom = "utf-16be";
   const declared = bom ?? headerCharset(contentType) ?? (isHtml ? metaCharset(bytes) : undefined);
   // TextDecoder strips a BOM by default (ignoreBOM false).
-  if (declared) return new TextDecoder(declared).decode(bytes);
+  if (declared !== undefined && declared !== "utf-8") return new TextDecoder(declared).decode(bytes);
   const text = new TextDecoder("utf-8").decode(bytes);
-  if (!text.includes("�")) return text;
-  // Undeclared legacy Korean pages: use EUC-KR only when it decodes cleanly.
-  try { return new TextDecoder("euc-kr", { fatal: true }).decode(bytes); } catch { return text; }
+  // Said to be utf-8, or nothing said: data.go.kr calls every file utf-8, and most of its CSV files are not.
+  return bom === undefined && text.includes("\uFFFD") ? oldKorean(bytes) ?? text : text;
 }

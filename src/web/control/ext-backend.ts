@@ -222,7 +222,7 @@ export class ExtensionBackend implements Backend {
   }
   async reloadTab(tabId: number): Promise<void> { await this.ask("tabs.reload", { tabId }); }
   async window(windowId: number): Promise<WindowInfo | undefined> { return (await this.ask<WindowInfo | null>("windows.get", { windowId })) ?? undefined; }
-  updateWindow(windowId: number, o: Partial<Pick<WindowInfo, "left" | "top" | "width" | "height">> & { focused?: boolean; state?: "normal" }): Promise<WindowInfo> {
+  updateWindow(windowId: number, o: Partial<Pick<WindowInfo, "left" | "top" | "width" | "height">> & { focused?: boolean; attention?: boolean; state?: "normal" }): Promise<WindowInfo> {
     return this.ask("windows.update", { windowId, ...o });
   }
   async allowPopups(patterns: string[]): Promise<void> { await this.ask("popups.allow", { patterns }); }

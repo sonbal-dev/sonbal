@@ -11,6 +11,18 @@ export function isDartFiling(url: string): boolean {
 const words = (s: string): string => s.replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const linkText = (s: string): string => s.replace(/[[\]]/g, "\\$&");
 
+/**
+ * The address of the text of a filing that is one document without a list of parts (those filed through the exchange:
+ * earnings, dividends, contracts). Its page loads it with a script; a browser took 10 to 35 s to show what this address
+ * answers in 0.1 s.
+ */
+export function dartDocument(html: string): string | undefined {
+  const m = /\bviewDoc\(\s*"(\d+)"\s*,\s*"(\d+)"\s*,\s*"(\d*)"\s*,\s*"(\d*)"\s*,\s*"(\d*)"\s*,\s*"([\w.]*)"/.exec(html);
+  if (m === null) return undefined;
+  const q = ["rcpNo", "dcmNo", "eleId", "offset", "length", "dtd"].map((k, i) => `${k}=${m[i + 1]!}`).join("&");
+  return `https://dart.fss.or.kr/report/viewer.do?${q}`;
+}
+
 /** The filing's parts and its other documents as Markdown; undefined when the page holds no list of parts. */
 export function dartFiling(html: string, url: string): { markdown: string; title: string; parts: number } | undefined {
   const parts: { depth: number; text: string; at: Record<string, string> }[] = [];

@@ -65,7 +65,7 @@ describe("kbland_asking_chart", () => {
     const env = await tool(c, "asking_chart", { complex: 186, area: 182, from: "20250101", to: "20261218" });
     expect(env, String(env.error)).toMatchObject({ ok: true });
     expect(c.seen).toHaveLength(0);
-    const r = c.requests[0]!;
+    const r = c.requests.at(-1)!;   // after the complex's own types
     expect(r.url.pathname).toBe("/land-price/price/complex/preSaleChart");
     expect(Object.fromEntries(r.url.searchParams)).toEqual({
       단지기본일련번호: "186", 거래구분: "0", 조회구분: "2", 면적그룹여부: "0", 면적일련번호: "182", 조회시작일: "20250101", 조회종료일: "20261218",

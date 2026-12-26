@@ -202,9 +202,10 @@ export class ToolSession {
    * window the browser says the tab is in now (m7); only a minimized window is restored, so a maximized or full-screen one
    * keeps its state (I2). The dedicated window gets a real Page.bringToFront from the backend itself, not the client form
    * the relay turns into tab activation. Windows keeps the foreground app, so the window may stay behind: the caller says
-   * so. `signal` (the running call's) ends the wait for the browser. A J7 moment: the event log gets `window.shown`.
+   * so. `behind`: the tab is the open one of its window and the taskbar button flashes, but the window the user works in
+   * stays in front (a step only they can do is waiting, and they may be typing elsewhere). `signal` (the running call's) ends the wait for the browser. A J7 moment: the event log gets `window.shown`.
    */
-  async show(tab: number, o: { signal?: AbortSignal } = {}): Promise<void> {
+  async show(tab: number, o: { signal?: AbortSignal; behind?: true } = {}): Promise<void> {
     const s = this.session;
     if (!s.owns(tab)) throw notOwned(tab, s.label, s.holderOf(tab));
     const b = s.backend;
@@ -213,6 +214,7 @@ export class ToolSession {
       const info = await untilAborted(b.updateTab(tab, { active: true }), o.signal);
       const window = info.windowId ?? s.owned().find((t) => t.tabId === tab)?.windowId;
       if (window !== undefined) {
+        if (o.behind === true) { await untilAborted(b.updateWindow(window, { attention: true }), o.signal); s.touch(); return; }
         const w = await untilAborted(b.window(window), o.signal);
         await untilAborted(b.updateWindow(window, { focused: true, ...(w?.state === "minimized" ? { state: "normal" as const } : {}) }), o.signal);
       }

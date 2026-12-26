@@ -29,12 +29,14 @@ limits:
 errors:
   - { when: { eq: { RESULT.CODE: "INFO-200" } }, no_data: true, message: "R-ONE {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
   - { when: { exists: RESULT.CODE }, message: "R-ONE {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
+paginate: { type: page, param: pIndex, size_param: pSize, size: 1000, start: 1, items: SttsApiTblData.1.row, total: SttsApiTblData.0.head.0.list_total_count, paths: [/r-one/openapi/SttsApiTblData.do] }
 health: { path: /r-one/openapi/SttsApiTbl.do, params: { pIndex: "1", pSize: "1" } }
 
 tools:
   - name: tables
-    description: "R-ONE statistics tables (rows: STATBL_ID, STATBL_NM, DTACYCLE_CD cycles, DATA_START_YY, DATA_END_YY, RPSTUI_NM base period). About 770: pass where {STATBL_NM: ~매매가격지수} (a part of the name) to get only the matching ones. DATA_END_YY is not kept up by the source: a table that says 2024 goes on to this month. Usual ones: T244183132827305 (주간 아파트 매매가격지수, cycle WK), A_2024_00045 (월간 아파트 매매가격지수, cycle MM)."
+    description: "R-ONE statistics tables (rows: STATBL_ID, STATBL_NM, DTACYCLE_CD cycles, DATA_START_YY, DATA_END_YY, RPSTUI_NM base period). About 770: name gives only those with its words in their names. DATA_END_YY is not kept up by the source: a table that says 2024 goes on to this month. Usual ones: T244183132827305 (주간 아파트 매매가격지수, cycle WK), A_2024_00045 (월간 아파트 매매가격지수, cycle MM), A_2024_00554 (월간 아파트 매매 거래량 by region, cycle MM; class 500002 is Seoul)."
     input:
+      name: { type: string, description: "Words of the table's name, e.g. 아파트 매매가격지수, 전세가격지수, 거래현황" }
       page: { type: integer, default: 1, description: "pIndex" }
       rows: { type: integer, default: 1000, description: "pSize, at most 1000" }
     request:
@@ -45,7 +47,7 @@ tools:
       total: SttsApiTbl.0.head.0.list_total_count
       fields: [STATBL_ID, STATBL_NM, DTACYCLE_CD, DATA_START_YY, DATA_END_YY, RPSTUI_NM]
   - name: items
-    description: "Items and classifications of one R-ONE table (SttsApiTblItm[1].row: ITM_ID, ITM_NM, CLS_ID region or class, CLS_NM, UI_NM unit)."
+    description: "Items and classifications of one R-ONE table (rows: ITM_TAG 분류 is a region or class, whose ITM_ID is class in rone_data; ITM_ID, ITM_NM, ITM_FULLNM, UI_NM unit)."
     input:
       table: { type: string, required: true, description: "STATBL_ID, e.g. A_2024_00901" }
       page: { type: integer, default: 1 }
@@ -53,16 +55,26 @@ tools:
     request:
       path: /r-one/openapi/SttsApiTblItm.do
       params: { STATBL_ID: "{{table}}", pIndex: "{{page}}", pSize: "{{rows}}" }
+    result:
+      rows: SttsApiTblItm.1.row
+      total: SttsApiTblItm.0.head.0.list_total_count
+      fields: [ITM_TAG, ITM_ID, ITM_NM, ITM_FULLNM, UI_NM]
   - name: data
-    description: "Values of one R-ONE table for one period (SttsApiTblData[1].row: CLS_NM, CLS_FULLNM region path, ITM_NM, DTA_VAL value, UI_NM unit, WRTTIME_DESC). head list_total_count is the total."
+    description: "Values of one R-ONE table for one period, or for every period from start to end in one call (rows: CLS_NM, CLS_FULLNM region path, ITM_NM, DTA_VAL value, UI_NM unit, WRTTIME_DESC). head list_total_count is the total."
     input:
       table: { type: string, required: true, description: "STATBL_ID" }
       cycle: { type: string, required: true, enum: [YY, HY, QY, MM, WK], description: "DTACYCLE_CD: YY year, HY half, QY quarter, MM month, WK week" }
-      period: { type: string, required: true, description: "WRTTIME_IDTFR_ID, e.g. 2026, 202610 (month), 202650 (week 50)" }
+      period: { type: string, description: "One period (WRTTIME_IDTFR_ID): 2026 with cycle YY, 202610 (month), 202650 (week 50)" }
+      start: { type: string, description: "Several periods in one call: the first, in the form of the cycle (202601); then leave period out" }
+      end: { type: string, description: "The last period, with start (202612)" }
       class: { type: string, description: "CLS_ID: one region or class (from rone_items)" }
       item: { type: string, description: "ITM_ID: one item (from rone_items)" }
       page: { type: integer, default: 1 }
       rows: { type: integer, default: 1000 }
     request:
       path: /r-one/openapi/SttsApiTblData.do
-      params: { STATBL_ID: "{{table}}", DTACYCLE_CD: "{{cycle}}", WRTTIME_IDTFR_ID: "{{period}}", CLS_ID: "{{class}}", ITM_ID: "{{item}}", pIndex: "{{page}}", pSize: "{{rows}}" }
+      params: { STATBL_ID: "{{table}}", DTACYCLE_CD: "{{cycle}}", WRTTIME_IDTFR_ID: "{{period}}", START_WRTTIME: "{{start}}", END_WRTTIME: "{{end}}", CLS_ID: "{{class}}", ITM_ID: "{{item}}", pIndex: "{{page}}", pSize: "{{rows}}" }
+    result:
+      rows: SttsApiTblData.1.row
+      total: SttsApiTblData.0.head.0.list_total_count
+      fields: [WRTTIME_IDTFR_ID, WRTTIME_DESC, GRP_NM, GRP_FULLNM, CLS_ID, CLS_NM, CLS_FULLNM, ITM_ID, ITM_NM, DTA_VAL, UI_NM]

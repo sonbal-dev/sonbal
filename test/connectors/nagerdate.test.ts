@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { koreanDays, koreanFeasts } from "../../connectors/nagerdate/index.js";
+import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
+import { GET, REPO_CONNECTORS, testCore } from "../helpers/test-core.js";
 
 const row = (date: string, localName: string) => ({ date, localName, name: localName, global: true });
 const days = (rows: ReturnType<typeof row>[], year: number, name: string) => koreanDays(rows, year).filter((r) => String(r.localName).startsWith(name)).map((r) => `${String(r.date)} ${String(r.localName)}`);
@@ -21,4 +23,19 @@ describe("Korean holidays: what the source leaves out is put back", () => {
     const rows = koreanDays([row("2027-02-06", "설날"), row("2027-02-09", "설날"), row("2027-02-08", "설날")], 2027);
     expect(koreanFeasts(rows, 2027)).toBe("설날 itself is 2027-02-07 (일); days off 2027-02-06 (토) to 2027-02-09 (화)");
   });
+});
+
+it("nagerdate_lunar turns days both ways without a request: Seollal in Korea, leap months, moving days, a birthday each year", async () => {
+  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES });
+  const ask = async (args: Record<string, unknown>) => core.registry.get("nagerdate")!.module.tools!.lunar!.handler(args, core.pipeline.context("nagerdate", undefined, GET));
+  expect((await ask({ solar: "2027-02-07" })).data).toMatchObject([{ lunar: "2027-01-01", weekday: "일", leap_month: false }]);
+  expect((await ask({ lunar: "2027-08-15" })).data).toMatchObject([{ solar: "2027-09-15" }]);
+  expect((await ask({ lunar: "2025-06-01", leap: true })).data).toMatchObject([{ solar: "2025-07-25", leap_month: true }]);
+  expect((await ask({ lunar: "2025-06-01" })).data).toMatchObject([{ solar: "2025-06-25" }]);
+  expect(((await ask({ solar: "2027-01", moving_days: true })).data as { solar: string; lunar: string }[]).map((r) => `${r.solar} ${r.lunar.slice(5)}`)).toEqual(["2027-01-06 11-29", "2027-01-07 11-30", "2027-01-16 12-09", "2027-01-17 12-10", "2027-01-26 12-19", "2027-01-27 12-20"]);
+  expect((await ask({ lunar: "08-15" })).data).toHaveLength(5);
+  expect((await ask({ solar: "2027-01" })).data).toHaveLength(31);
+  expect(String((await ask({ lunar: "2027-03-01", leap: true })).hints)).toContain("no leap month");
+  for (const bad of [{}, { solar: "2027-13" }, { solar: "2027-02-30" }, { lunar: "2027-13-01" }, { solar: "1800-01-01" }]) expect((await ask(bad)).ok, JSON.stringify(bad)).toBe(false);
+  expect(core.requests).toHaveLength(0);
 });

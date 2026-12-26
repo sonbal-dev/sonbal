@@ -1,5 +1,6 @@
 // The admin pages: HTML built as strings, plus a small inline script that posts the key form with fetch.
 // Every interpolated value goes through esc(). Stored values are never passed in here, only "registered" flags.
+import { plainName, SERVICE_WORDS } from "./service-words.js";
 import { createHash } from "node:crypto";
 import { FAVICON_SVG } from "./icons.js";
 import { BRAND } from "../brand.js";
@@ -15,7 +16,7 @@ const T = {
   en: {
     keyExpires: "keys expire {date} ({n} days left)", keyExpired: "keys expired {date}",
     keys: "Keys", notices: "Notices", none: "Nothing yet.", available: "No key needed", needsKey: "Key not complete", registered: "Key registered",
-    optionalNoKey: "No key (optional)", filterAll: "All", findKey: "Find by name", findNone: "Nothing matches.", filterRegistered: "Key registered", filterOptional: "Works without a key",
+    optionalNoKey: "No key (optional)", filterAll: "All", findKey: "Find by name or use, such as exchange rate", findNone: "Nothing matches.", filterRegistered: "Key registered", filterOptional: "Works without a key",
     filterMissing: "More to choose", filterHalf: "Key not complete", filterLabel: "Show", pageEntrySaved: "Saved: on", pageEntryOffSaved: "Saved: off", pageEntryAuto: "Saved as soon as you change it.",
     profilesTitle: "Profiles (accounts)", profilesHint: "Another account: type a new profile name and save only what differs (an account number, say). Fields left empty use the default profile's values when both use the same server.",
     profilesOpen: "Open", profilesAdd: "Add a profile", profilesNone: "Only the default profile so far.",
@@ -40,10 +41,11 @@ const T = {
     never: "Stored values are never shown again.",
     show: "Show", hide: "Hide", chars: "{n} characters entered", trimmed: "Spaces and line breaks at either end are removed when saving.",
     invalidProfile: "Invalid profile name: use letters, digits, \"_\" and \"-\".", noSuchFields: "None of the requested fields exist (requested / available)", connector: "Connector",
-    approvals: "Trade approvals", tradeSettings: "Trade settings",
-    waiting: "Waiting for a decision", noneWaiting: "No trade is waiting for a decision.", history: "Recent approvals",
+    approvals: "Approvals", tradeSettings: "Trade settings",
+    waiting: "Waiting for a decision", noneWaiting: "Nothing is waiting for a decision. An order, a cancellation or a transfer that needs your yes waits here, and so does a sign-in you chose to be asked about.", howAsked: "Choose when you are asked", history: "Recent approvals",
     approveNote: "Approving sends the request once, exactly as shown. Rejecting sends nothing.",
-    approve: "Approve", reject: "Reject", sending: "Working...", expiresIn: "expires in", created: "Created", summary: "Trade",
+    signInAsk: "Sign in to {site} with your saved login?", signInOnce: "Allow once", signInAllowed: "Allowed", signInAlways: "Always allow this site", signInHint: "The assistant never sees the password. Then ask it to go on.",
+    approve: "Approve", reject: "Reject", sending: "Working...", expiresIn: "expires in", created: "Created", summary: "Request",
     status: "Status", decidedBy: "Decided", result: "Result", amount: "Amount", estimated: "estimated",
     s_pending: "Waiting", s_approved: "Approved, sending", s_rejected: "Rejected", s_expired: "Expired", s_executed: "Sent", s_failed: "Failed",
     by_chat: "in the chat", by_admin: "in the admin page", by_auto: "automatically",
@@ -56,10 +58,10 @@ const T = {
     orderLimits: "Order limits", transferLimits: "Transfer and withdrawal limits",
     limitsHint: "Per currency, never converted. A request in a currency without a limit, or whose amount is not known, is not approved automatically.",
     transferHint: "Transfers and withdrawals are approved automatically only in currencies listed here.",
-    currency: "Currency", maxPerRequest: "Largest amount per request", addRow: "Add a currency", remove: "Remove",
+    currency: "Currency", maxPerRequest: "Most per request", addRow: "Add a currency", remove: "Remove",
     chatApproval: "Where trade questions are asked in a chat",
-    chat_any: "In any chat that can ask (this computer's or a remote app's)", chat_local: "Only in chats on this computer; remote apps wait for this page",
-    chatApprovalHint: "With the second choice a remote app never gets the trade question in its own chat: the trade waits on the approvals page until you decide.",
+    chat_any: "In every chat", chat_local: "Only on this computer",
+    chatApprovalHint: "\"In every chat\" asks in the chat the trade came from, a remote app's too, or on the approvals page when that app cannot ask. With \"Only on this computer\" a remote app's trade is not asked in its chat: it waits on the approvals page until you decide.",
     dailyMax: "Automatic approvals per day", expiry: "A waiting approval expires after (seconds, 60 to 3600)",
     savedSettings: "Saved. New trades use these settings.", duplicate: "lists a currency twice",
     unreadable: "The stored trade settings are unreadable, so trades fail until they are saved again. The form shows the defaults.",
@@ -127,10 +129,11 @@ const T = {
     readOnly: "Change these in config.yaml on the hub; an assistant's config tool cannot change server.* settings.",
     signOut: "Sign out", signOutFailed: "Sign-out failed, try again",
     locks: "Locks", locksTitle: "Locks",
+    grantUse: "Key {id}: used by the connector {c}, sent to {o}", grantRaw: "Key {id}: its value read by the code of the connector {c}",
     grantsTitle: "Key uses waiting", grantsHint: "A key waits here before it goes to another connector or a new address for the first time. Once allowed, the call can be made again.",
     grantAllow: "Allow", grantDeny: "Dismiss",
     backup: "Backup", backupTitle: "Key backup",
-    backupIntro: "A backup file holds every key, encrypted with a passphrase you choose. It does not need the master key, so it can rebuild this vault after a lost disk or master key. Keep the file and the passphrase apart.",
+    backupIntro: "A backup file holds every key, encrypted with a passphrase you choose. After a disk failure or on another computer, the file and its passphrase are all you need to have your keys back. Keep the file and the passphrase apart.",
     backupMake: "Make a backup", backupPass: "Passphrase (at least 12 characters)", backupPass2: "The same passphrase again", backupGo: "Download the backup",
     backupRestore: "Restore a backup", backupFile: "Backup file", backupReplace: "Replace keys that are already stored", backupRestoreGo: "Restore",
     backupDiffer: "The two passphrases differ.", backupShort: "The passphrase must be at least 12 characters.", backupMade: "Downloaded a backup of {n} keys.",
@@ -139,8 +142,8 @@ const T = {
     locksIntro: "What you lock stays at its stricter setting. Neither the AI nor a chat can undo it; only this page can.",
     lockSetting: "Setting", lockFile: "Value in config.yaml", lockStrict: "Strict value", lockToggle: "Locked",
     lockNotEnforced: "not enforced yet",
-    lockWritesNote: "Locking policy.writes does not stop a connector that itself declares a sending request to be a read.",
-    lockBlockAdminOff: "Browser control tools can open this page; turn on browser.block_admin to stop them.",
+    lockWritesNote: "Locking \"No sending, creating or deleting\" does not stop a connector that itself declares a sending request to be a read.",
+    lockBlockAdminOff: "The AI can open this page in the browser and undo a lock. To stop that, choose Block for \"Drive Sonbal's settings pages\" under", lockAllow: "Allowed",
     lockSaved: "Saved.", lockKeysOnly: `This page was opened from a link an assistant was given, so it cannot change locks. Run \`${BRAND.cli} open\` to change them.`,
     ext: "Browser extension", extTitle: "Browser extension", bc: "Browser control",
     extIntro: `The ${BRAND.product} extension lets reads use your own Chrome or Edge, with your sign-ins. Each browser profile it is loaded in is one pairing.`,
@@ -157,7 +160,7 @@ const T = {
   ko: {
     keyExpires: "키 만료 {date} ({n}일 남음)", keyExpired: "키 만료됨 {date}",
     keys: "키", notices: "알림", none: "아직 없습니다.", available: "키 필요 없음", needsKey: "키를 덜 넣음", registered: "키 등록됨",
-    optionalNoKey: "키 없이 사용 (선택 키)", filterAll: "전체", findKey: "이름으로 찾기", findNone: "맞는 것이 없습니다.", filterRegistered: "키 등록됨", filterOptional: "키 없이 사용", filterMissing: "더 쓸 수 있는 것", filterHalf: "키를 덜 넣음",
+    optionalNoKey: "키 없이 사용 (선택 키)", filterAll: "전체", findKey: "이름이나 쓰임으로 찾기 (예: 환율, 공시)", findNone: "맞는 것이 없습니다.", filterRegistered: "키 등록됨", filterOptional: "키 없이 사용", filterMissing: "더 쓸 수 있는 것", filterHalf: "키를 덜 넣음",
     filterLabel: "보기", pageEntrySaved: "저장됨: 켜짐", pageEntryOffSaved: "저장됨: 꺼짐", pageEntryAuto: "바꾸면 바로 저장됩니다.",
     profilesTitle: "프로필(계정·계좌)", profilesHint: "다른 계좌·계정은 새 프로필 이름을 적고 다른 값(예: 계좌번호)만 저장하면 됩니다. 비워 둔 칸은 같은 서버를 쓰는 한 default 프로필의 값을 씁니다.",
     profilesOpen: "열기", profilesAdd: "프로필 추가", profilesNone: "아직 default 프로필만 있습니다.",
@@ -182,10 +185,11 @@ const T = {
     unauthorized: "로그인되지 않았습니다", open: `${BRAND.product}이 준 링크를 열거나 다음을 실행하세요:`, notFound: "찾을 수 없습니다", unknown: "알 수 없는 커넥터",
     never: "저장된 값은 다시 보여 주지 않습니다.",
     invalidProfile: "프로필 이름이 올바르지 않습니다. 영문, 숫자, \"_\", \"-\"만 쓸 수 있습니다.", noSuchFields: "요청한 필드가 하나도 없습니다 (요청 / 사용 가능)", connector: "커넥터",
-    approvals: "거래 승인", tradeSettings: "거래 설정",
-    waiting: "결정을 기다리는 거래", noneWaiting: "결정을 기다리는 거래가 없습니다.", history: "최근 승인 기록",
+    approvals: "승인", tradeSettings: "거래 설정",
+    waiting: "결정을 기다리는 일", noneWaiting: "결정을 기다리는 일이 없습니다. AI가 보내려는 주문·취소·이체 가운데 승인이 필요한 것과, 매번 묻기로 한 로그인이 여기에 나옵니다.", howAsked: "언제 물을지 정하기", history: "최근 승인 기록",
     approveNote: "승인하면 보이는 그대로 한 번 보냅니다. 거절하면 아무것도 보내지 않습니다.",
-    approve: "승인", reject: "거절", sending: "처리하는 중...", expiresIn: "만료까지", created: "요청 시각", summary: "거래",
+    signInAsk: "{site}에 저장된 로그인으로 로그인할까요?", signInOnce: "이번만 허용", signInAllowed: "허용함", signInAlways: "이 사이트는 항상 허용", signInHint: "비밀번호는 AI에게 보이지 않습니다. 고른 뒤 AI에게 계속하라고 말해 주세요.",
+    approve: "승인", reject: "거절", sending: "처리하는 중...", expiresIn: "만료까지", created: "요청 시각", summary: "내용",
     status: "상태", decidedBy: "결정", result: "결과", amount: "금액", estimated: "추정",
     s_pending: "대기", s_approved: "승인됨, 보내는 중", s_rejected: "거절됨", s_expired: "만료됨", s_executed: "보냄", s_failed: "실패",
     by_chat: "대화에서", by_admin: "관리 화면에서", by_auto: "자동으로",
@@ -198,10 +202,10 @@ const T = {
     orderLimits: "주문 한도", transferLimits: "이체·출금 한도",
     limitsHint: "통화별이며 환산하지 않습니다. 한도가 없는 통화나 금액을 알 수 없는 요청은 자동 승인하지 않습니다.",
     transferHint: "이체와 출금은 여기 적은 통화만 자동 승인합니다.",
-    currency: "통화", maxPerRequest: "요청 한 건의 최대 금액", addRow: "통화 추가", remove: "삭제",
+    currency: "통화", maxPerRequest: "한 건 최대 금액", addRow: "통화 추가", remove: "삭제",
     chatApproval: "거래 질문을 채팅에서 묻는 범위",
-    chat_any: "물을 수 있는 모든 채팅(이 컴퓨터와 원격 앱)", chat_local: "이 컴퓨터의 채팅에서만(원격 앱은 이 화면에서 기다림)",
-    chatApprovalHint: "두 번째를 고르면 원격 앱은 자기 채팅에서 거래 질문을 받지 못하고, 거래는 내가 결정할 때까지 승인 화면에서 기다립니다.",
+    chat_any: "모든 채팅에서", chat_local: "이 컴퓨터의 채팅에서만",
+    chatApprovalHint: "'모든 채팅에서'는 거래를 요청한 채팅에서 묻고(원격 앱 포함), 물을 수 없는 앱이면 승인 화면에서 기다립니다. '이 컴퓨터의 채팅에서만'을 고르면 원격 앱의 거래는 채팅에서 묻지 않고, 내가 결정할 때까지 승인 화면에서 기다립니다.",
     dailyMax: "하루 자동 승인 횟수", expiry: "대기 중인 승인의 만료 시간(초, 60~3600)",
     savedSettings: "저장했습니다. 새 거래부터 이 설정을 씁니다.", duplicate: "같은 통화가 두 번 있습니다",
     unreadable: "저장된 거래 설정을 읽을 수 없어 다시 저장할 때까지 거래가 실패합니다. 아래는 기본값입니다.",
@@ -269,20 +273,21 @@ const T = {
     readOnly: "이 값들은 홈서버의 config.yaml에서 바꿉니다. 어시스턴트의 config 도구로는 server.* 설정을 바꿀 수 없습니다.",
     signOut: "로그아웃", signOutFailed: "로그아웃하지 못했습니다. 다시 누르세요",
     locks: "잠금", locksTitle: "잠금",
+    grantUse: "{id} 키: {c} 커넥터가 사용, 보내는 주소 {o}", grantRaw: "{id} 키: {c} 커넥터의 코드가 키 값을 직접 읽음",
     grantsTitle: "허가를 기다리는 키 사용", grantsHint: "키를 처음으로 다른 커넥터나 새 주소에 쓰려는 요청입니다. 허가하면 그 호출을 다시 할 수 있습니다.",
     grantAllow: "허가", grantDeny: "지우기",
     backup: "백업", backupTitle: "키 백업",
-    backupIntro: "백업 파일에는 모든 키가 직접 정한 암호로 암호화되어 들어갑니다. 마스터 키가 없어도 열 수 있어서, 디스크나 마스터 키를 잃었을 때 이 금고를 다시 만들 수 있습니다. 파일과 암호는 따로 보관하세요.",
+    backupIntro: "백업 파일에는 모든 키가 직접 정한 암호로 암호화되어 들어갑니다. 디스크가 고장 나거나 다른 컴퓨터로 옮길 때 이 파일과 암호만 있으면 키를 되살릴 수 있습니다. 파일과 암호는 따로 보관하세요.",
     backupMake: "백업 만들기", backupPass: "암호(12자 이상)", backupPass2: "같은 암호 한 번 더", backupGo: "백업 내려받기",
     backupRestore: "백업 되살리기", backupFile: "백업 파일", backupReplace: "이미 저장된 키도 백업 값으로 바꾸기", backupRestoreGo: "되살리기",
     backupDiffer: "두 암호가 다릅니다.", backupShort: "암호는 12자 이상이어야 합니다.", backupMade: "키 {n}개를 담은 백업을 내려받았습니다.",
     backupDone: "되살렸습니다: 추가 {a}, 바꿈 {r}, 그대로 {k}.", backupNoFile: "백업 파일을 먼저 고르세요.",
-    backupOnHub: "이 PC는 키를 허브에 둡니다. 백업과 되살리기는 허브 관리 화면에서 하세요.",
+    backupOnHub: "이 PC는 키를 홈서버에 둡니다. 백업과 되살리기는 홈서버 관리 화면에서 하세요.",
     locksIntro: "잠그면 더 엄격한 설정으로 고정됩니다. AI나 대화로는 풀 수 없고 이 화면에서만 풀 수 있습니다.",
     lockSetting: "설정", lockFile: "config.yaml의 값", lockStrict: "엄격한 값", lockToggle: "잠금",
     lockNotEnforced: "아직 적용되지 않음",
-    lockWritesNote: "policy.writes를 잠가도, 커넥터가 스스로 조회라고 적어 둔 요청은 막지 못합니다.",
-    lockBlockAdminOff: "브라우저 제어 도구가 이 페이지를 열 수 있습니다. 막으려면 browser.block_admin을 켜세요.",
+    lockWritesNote: "'보내기·만들기·지우기 막기'를 잠가도, 커넥터가 스스로 조회라고 적어 둔 요청은 막지 못합니다.",
+    lockBlockAdminOff: "AI가 브라우저로 이 화면을 열어 잠금을 풀 수도 있습니다. 막으려면 \"Sonbal 설정 페이지 조작\"을 \"막기\"로 바꾸세요:", lockAllow: "허용 화면 열기",
     lockSaved: "저장했습니다.", lockKeysOnly: `이 페이지는 어시스턴트에게 준 링크로 열려 잠금을 바꿀 수 없습니다. \`${BRAND.cli} open\`을 실행해 여세요.`,
     ext: "브라우저 확장", extTitle: "브라우저 확장", bc: "브라우저 제어",
     extIntro: `${BRAND.product} 확장을 설치하면 내 Chrome이나 Edge로, 내 로그인 상태 그대로 페이지를 읽습니다. 확장을 설치한 브라우저 프로필 하나가 페어링 하나입니다.`,
@@ -301,6 +306,9 @@ const T = {
 export const text = (lang: Lang) => T[lang];
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+/** "1 tabs" is "1 tab": the English counts are written for many. */
+export const single = (s: string): string => s.replace(/\b1 (tab|tool|day|rule|call|key)s\b/g, "1 $1");
+
 export const esc = (v: unknown): string => String(v).replace(/[&<>"']/g, (c) => ESC[c]!);
 
 const STYLE = `
@@ -335,11 +343,11 @@ td{overflow-wrap:anywhere}td strong{font-weight:650}
 #keys tr.k td{background:var(--card);border-bottom:1px solid var(--line);padding:.6rem .5rem}#keys tr.k td:first-child{border-left:1px solid var(--line);padding-left:.9rem}#keys tr.k td:last-child{border-right:1px solid var(--line);padding-right:.9rem}
 #keys tr.k.top td{border-top:1px solid var(--line)}#keys tr.k.top td:first-child{border-top-left-radius:12px}#keys tr.k.top td:last-child{border-top-right-radius:12px}#keys tr.k.end td:first-child{border-bottom-left-radius:12px}#keys tr.k.end td:last-child{border-bottom-right-radius:12px}
 #keys tr.k:hover td{background:color-mix(in srgb,var(--card),var(--fg) 3%)}#keys td:nth-child(2),#keys td:nth-child(3){white-space:nowrap;width:1%}#keys td:nth-child(3){text-align:right;min-width:5.5rem}
-.who{display:flex;align-items:center;gap:.8rem;min-width:0}.who>div{min-width:0}.who strong{display:block;line-height:1.35}.who .id{display:block;color:var(--mut);font-size:.82rem;line-height:1.35}
+.who{display:flex;align-items:center;gap:.8rem;min-width:0}.who>div{min-width:0}.who strong{display:block;line-height:1.35}@media(max-width:640px){.who .wide{display:none}}.who .id{display:block;color:var(--mut);font-size:.82rem;line-height:1.35}
 .av{flex:none;display:grid;place-items:center;width:2.1rem;height:2.1rem;border-radius:.6rem;font-weight:700;font-size:.95rem;--h:220;background:hsl(var(--h) 60% 50%/.16);color:hsl(var(--h) 55% 38%)}.av.h1{--h:265}.av.h2{--h:160}.av.h3{--h:28}.av.h4{--h:340}.av.h5{--h:195}
 @media(prefers-color-scheme:dark){.av{color:hsl(var(--h) 75% 76%)}}
 .dot{display:inline-flex;align-items:center;gap:.45rem;color:var(--mut);font-size:.88rem}.dot::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:var(--mut);opacity:.55}.dot.ok{color:var(--mut)}.dot.ok::before{background:var(--ok);opacity:1}.dot.off::before{background:none;border:1.5px solid var(--mut)}#keys tr.cat .hint{font-weight:400;font-size:.84rem;margin-top:.2rem}
-fieldset.lim{margin:1.1rem 0 0;padding:.4rem 1rem 1rem}.lim .seg{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0 0}.lim .hint{margin:.1rem 0 .55rem;font-size:.9rem;word-break:keep-all}.lim textarea{display:block;resize:vertical;min-height:7.2rem}
+fieldset.lim{margin:1.1rem 0 0;padding:.4rem 1rem 1rem}form>fieldset.lim:first-child{margin-top:0}form:has(>fieldset.lim)>.row{margin-top:1rem}.lim .seg{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0 0}.lim .hint{margin:.1rem 0 .55rem;font-size:.9rem;word-break:keep-all}.lim textarea{display:block;resize:vertical;min-height:7.2rem}
 .lim .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .6rem}.lim button.chip{margin:0;padding:.3rem .75rem;border-radius:999px;font-size:.88rem;font-weight:500}.lim button.chip::before{content:"+ ";color:var(--mut)}
 .badge{display:inline-block;padding:.12rem .55rem;border-radius:999px;font-size:.82rem;font-weight:600;white-space:nowrap;background:var(--chip);color:var(--mut)}
 .badge.ok{background:var(--ok-bg);color:var(--ok)}.badge.bad{background:var(--bad-bg);color:var(--bad)}.badge.half{background:var(--warn-bg);color:var(--warn)}
@@ -361,11 +369,11 @@ button:hover{filter:brightness(1.08)}button:disabled{opacity:.6;cursor:default}
 .eye{margin:0;padding:.4rem .8rem;color:var(--acc);background:transparent;border:1px solid var(--line);white-space:nowrap}
 .card:target{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .card p{margin:.25rem 0}.sum{font-weight:600;overflow-wrap:anywhere}.row{display:flex;gap:.6rem;flex-wrap:wrap}.row button{margin-top:.6rem}
-button.sec{color:var(--fg);background:transparent;border:1px solid var(--line)}button.sec:hover{background:var(--chip);filter:none}button.no{color:var(--bad);background:transparent;border:1px solid color-mix(in srgb,var(--bad),transparent 55%)}button.no:hover{background:var(--bad-bg);filter:none}
+::file-selector-button{margin-right:.7rem;padding:.35rem .8rem;font:inherit;font-weight:600;color:var(--fg);background:var(--chip);border:1px solid var(--line);border-radius:7px;cursor:pointer}button.sec{color:var(--fg);background:transparent;border:1px solid var(--line)}button.sec:hover{background:var(--chip);filter:none}button.no{color:var(--bad);background:transparent;border:1px solid color-mix(in srgb,var(--bad),transparent 55%)}button.no:hover{background:var(--bad-bg);filter:none}
 .warn{border-left:4px solid var(--bad);background:var(--bad-bg);padding:.6rem .9rem;border-radius:8px}
 fieldset{border:1px solid var(--line);border-radius:10px;margin:.6rem 0;padding:.5rem 1rem .9rem}legend{font-weight:650;padding:0 .3rem}
 label.opt{display:flex;gap:.6rem;align-items:flex-start;font-weight:400;font-size:.95rem}label.opt input{width:auto;margin-top:.3rem;flex:none}fieldset:has(>label.opt){border:0;padding:0}fieldset>label.opt{margin:.5rem 0 0;padding:.8rem 1rem;border:1px solid var(--line);border-radius:11px;cursor:pointer}fieldset>label.opt:hover{background:var(--chip)}fieldset>label.opt:has(:checked){border-color:var(--acc);background:var(--acc-bg)}
-table.lim{border:0;background:none}table.lim td,table.lim th{border:0;padding:.2rem .5rem .2rem 0}table.lim th{color:var(--mut);font-size:.88rem;font-weight:600}table.lim td:first-child{width:9rem}table.lim td:last-child{width:1%}table.lim button{margin-top:0;padding:.4rem .8rem}
+table.lim{border:0;background:none}table.lim td,table.lim th{border:0;padding:.2rem .5rem .2rem 0}table.lim td{vertical-align:top}table.lim th{vertical-align:bottom}table.lim td .hint{margin:.15rem 0 .3rem}table.lim th{color:var(--mut);font-size:.88rem;font-weight:600}table.lim td:first-child{width:9rem}table.lim td:last-child{width:1%}table.lim button{margin-top:0;padding:.4rem .8rem}
 h3{font-size:1.02rem;margin:2rem 0 .6rem;font-weight:700}.hint{color:var(--mut);font-size:.88rem;font-weight:400}
 .card.list{padding:0 1.25rem}.list>.line{display:flex;align-items:center;justify-content:space-between;gap:.6rem 1.25rem;margin:0;padding:.95rem 0;border:0;border-radius:0;background:none}.list>.line+.line{border-top:1px solid var(--line)}
 .list>.line>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.list .line b{display:block;font-weight:650}.list .line .hint{display:block}.list .line button{margin:0;padding:.4rem .9rem;font-size:.92rem;flex:none}.list .line .acts{flex:none}
@@ -375,7 +383,7 @@ form.plain{padding:0;border:0;background:none}form.plain fieldset{padding:0;bord
 table.log td:first-child{width:1%;white-space:nowrap}table.log .mono{font-size:.82rem}table.log td>div{white-space:nowrap}
 .det{margin:.3rem 0;padding-left:1.2rem;font-size:.92rem}.det li{overflow-wrap:anywhere}
 .dup{display:inline-block;margin:.2rem 0;padding:.1rem .5rem;border:1px solid var(--bad);border-radius:4px;color:var(--bad);font-weight:600}
-pre{overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--chip);padding:.6rem .8rem;border-radius:8px}
+pre{overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--chip);padding:.6rem .8rem;border-radius:8px}pre code{padding:0;background:none}
 table.apps td{padding:.9rem 1rem}table.apps td:last-child{width:1%;white-space:nowrap;vertical-align:top}table.apps button{margin:0;padding:.35rem .8rem;font-size:.9rem}table.apps .av+div{flex:1}table.apps .who{align-items:flex-start}table.apps .ef button{padding:.5rem 1.1rem}.st{min-height:1.5em}table.apps .st:empty{display:none}
 .wide{overflow-x:auto}.wide table{min-width:38rem}.acts{display:flex;gap:.4rem;justify-content:flex-end}p.st:empty{margin:0;min-height:0}table.apps .meta{display:flex;flex-wrap:wrap;gap:.05rem .9rem;color:var(--mut);font-size:.88rem;margin-top:.15rem}table.apps details{font-size:.9rem;margin-top:.35rem}table.apps summary{cursor:pointer;color:var(--mut)}
 .bar2{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin:2.4rem 0 .7rem}.bar2 h2,.bar2 button{margin:0}.bar2 button{padding:.4rem .9rem;font-size:.9rem}
@@ -405,9 +413,9 @@ input.sw:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #cf .tiles{display:grid;gap:.8rem 1rem;grid-template-columns:repeat(4,minmax(0,1fr))}#cf .tiles .cap{grid-column:1/-1}#cf .tiles div b{font-size:1.3rem;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
 #cf details.line{display:block}#cf .line summary{cursor:pointer;font-weight:550}#cf .scroll{overflow-x:auto;margin-top:.8rem}
 #rules{display:grid;grid-template-columns:minmax(0,1fr);background:var(--card);border:1px solid var(--line);border-radius:14px}#rules:empty{display:none}
-#cf #rules .card{display:grid;gap:.3rem;padding:.8rem 1.25rem;background:none;border:0;border-radius:0}#rules .card+.card{border-top:1px solid var(--line)!important}#rules .card:has([name=on]:not(:checked))>:not(.name){opacity:.5}
+#cf #rules .card{display:grid;gap:.3rem;padding:.8rem 1.25rem;background:none;border:0;border-radius:0}#rules .card+.card{border-top:1px solid var(--line)!important}#rules .card:has([name=on]:not(:checked))>:not(.name){opacity:.75}
 #rules .sum{padding-left:3.3rem;color:var(--mut);font-size:.88rem;font-weight:400;overflow-wrap:anywhere}#rules .more{display:grid;gap:1rem;margin:.6rem 0 .3rem;padding-top:1.1rem;border-top:1px solid var(--line)}#rules .more[hidden]{display:none}#rules .end{display:flex;justify-content:flex-end}#rules [name=edit]{padding:.35rem .8rem;flex:none}
-#rules .name{display:flex;align-items:center;gap:.8rem}#rules .name input[name=name]{flex:1;min-width:0;font-weight:650;font-size:1rem}#rules .card:not(.open) .name input[name=name]:not(:hover,:focus){background:none;border-color:transparent}#rules .card:not(.open) .name input[name=name]{padding:.3rem .5rem;margin-left:-.5rem}
+.nw{white-space:nowrap}#rules .name{display:flex;align-items:center;gap:.8rem}#rules .name input[name=name]{flex:1;min-width:0;font-weight:650;font-size:1rem}#rules .card:not(.open) .name input[name=name]:not(:hover,:focus){background:none;border-color:transparent}#rules .card:not(.open) .name input[name=name]{padding:.3rem .5rem;margin-left:-.5rem}
 #rules textarea{resize:vertical;min-height:4.6rem;display:block}
 #cf .line.two{display:grid;align-items:start}#cf .far{gap:.6rem 1rem;flex-wrap:wrap;border-radius:0}#cf .far>div:not([class]){flex:1 1 60%}#cf label.far{cursor:pointer;flex-wrap:nowrap}
 #cf .ic{flex:none;display:grid;place-items:center;width:2.2rem;height:2.2rem;border-radius:10px;background:var(--chip);color:var(--mut)}#cf .far:has(.sw:checked) .ic{background:var(--acc-bg);color:var(--acc)}
@@ -425,10 +433,10 @@ input.sw:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #cf .recent{padding:0}#cf .recent details{padding:.7rem 1.1rem}#cf .recent details+details{border-top:1px solid var(--line)}#cf .recent summary{cursor:pointer;overflow-wrap:anywhere}
 #cf .bar{position:sticky;bottom:1rem;z-index:1;display:flex;align-items:center;gap:.6rem;padding:.7rem .7rem .7rem 1.1rem;background:var(--card);border:1px solid var(--acc);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#cf .bar[hidden]{display:none}
 #cf .bar .st{flex:1;min-width:0;min-height:0;overflow-wrap:anywhere}
-@media(max-width:560px){#cf .card:not(.recent,.list){padding:1rem}#cf .card.list{padding:0 1rem}#cf #rules .card{padding:.8rem 1rem}#rules .sum{padding-left:0}#cf .ic{display:none}#cf .free{grid-template-columns:minmax(0,1fr)}#cf .free progress{grid-row:auto}#cf .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#cf .line.stack{flex-direction:column;align-items:stretch}#cf .line.stack select{width:100%}.card.list{padding:0 1rem}.list>.line.stack{flex-direction:column;align-items:stretch}.list>.line.stack>select{width:100%;max-width:none}}
+@media(max-width:560px){#cf .head .acts{width:100%}#cf .head .acts select{flex:1 1 100%}#cf .head .acts button{flex:1;justify-content:center}#cf .card:not(.recent,.list){padding:1rem}#cf .card.list{padding:0 1rem}#cf #rules .card{padding:.8rem 1rem}#rules .sum{padding-left:0}#cf .ic{display:none}#cf .free{grid-template-columns:minmax(0,1fr)}#cf .free progress{grid-row:auto}#cf .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#cf .line.stack{flex-direction:column;align-items:stretch}#cf .line.stack select{width:100%}.card.list{padding:0 1rem}.list>.line.stack{flex-direction:column;align-items:stretch}.list>.line.stack>select{width:100%;max-width:none}}
 @media(max-width:560px){td,th{padding:.55rem .6rem}#keys,#keys tbody:not([hidden]),#keys tr.cat,#keys tr.cat th{display:block}#keys tr.k:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.25rem .6rem;padding:.75rem .9rem;background:var(--card);border:1px solid var(--line);border-top:0}#keys tr.k.top{border-top:1px solid var(--line);border-radius:12px 12px 0 0}#keys tr.k.end{border-radius:0 0 12px 12px}#keys tr.k.top.end{border-radius:12px}
 #keys tr.k td,#keys tr.k td:first-child,#keys tr.k td:last-child{width:auto;min-width:0;padding:0;border:0!important;background:none}#keys tr.k td:nth-child(2){grid-row:2;grid-column:1;padding-left:2.9rem;white-space:normal}#keys tr.k td:nth-child(3){grid-row:1/3;grid-column:2}.dot{font-size:.82rem}.tools input.find{max-width:none;flex-basis:100%}
-.tools .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -1rem;padding:0 1rem}.tools .seg label{flex:none;position:relative}table.lim td:first-child{width:6.5rem}.wide:has(table.log){overflow:visible}.wide table.log{min-width:0}.wide table.log tr{display:grid;gap:.1rem;padding:.8rem 1rem;border-bottom:1px solid var(--line)}.wide table.log tr:last-child{border:0}.wide table.log tr:has(th){display:none}.wide table.log td{padding:0;border:0;width:auto!important}.wide table.log td:empty{display:none}table.apps tr{display:grid}table.apps td:last-child{width:auto;border-top:0;padding-top:0}table.apps td:first-child{border-bottom:0;padding-bottom:.6rem}}
+.tools .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -1rem;padding:0 1rem}.tools .seg label{flex:none;position:relative}table.lim td:first-child{width:6.5rem}.wide:has(table.log){overflow:visible}.wide table.log{min-width:0}.wide table.log tr{display:grid;gap:.1rem;padding:.8rem 1rem;border-bottom:1px solid var(--line)}.wide table.log tr:last-child{border:0}.wide table.log td[data-l]::before{content:attr(data-l) ": "}.wide table.log td[data-l]>div{display:inline}.wide table.log td[data-l]>div::before{content:" · "}.wide table.log tr:has(th){display:none}.wide table.log td{padding:0;border:0;width:auto!important}.wide table.log td:empty{display:none}table.apps tr{display:grid}table.apps td:last-child{width:auto;border-top:0;padding-top:0}table.apps td:first-child{border-bottom:0;padding-bottom:.6rem}}
 `;
 
 /** A time on the page: sent as the server has it, shown by the page in the reader's own time zone (TIME_SCRIPT). day: the date alone. */
@@ -447,6 +455,7 @@ const ICONS: Record<string, string> = Object.fromEntries(Object.entries({
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16 7l3 3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   check: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m8 12 3 3 5-6"/>',
+  talk: '<path d="M4 5h11v8H9l-3 3v-3H4z"/><path d="M18 9h2v8h-2v3l-3-3h-4"/>',
   filter: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>',
   window: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01"/>',
   stamp: '<path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
@@ -489,13 +498,13 @@ export function messagePage(lang: Lang, title: string, nonce: string, detail?: s
  * Local mode has no Sign out: its sessions come from links the daemon opens on this computer, not from a password, and
  * there is no POST /logout there.
  */
-export function nav(lang: Lang, current: "/" | "/approvals" | "/settings/trades" | "/locks" | "/backup" | "/remote" | "/browser" | "/filter" | "/allow", pending?: number, hub = false): string {
+export function nav(lang: Lang, current: "/" | "/approvals" | "/settings/trades" | "/locks" | "/backup" | "/remote" | "/browser" | "/filter" | "/allow" | "/rooms", pending?: number, hub = false): string {
   const t = T[lang], ko = lang === "ko";
   type Item = [href: string, label: string, icon: string, count?: number];
   // /browser: the extension page, or on a hub without a screen the browser control page.
   const groups: Array<[string, Item[]]> = [
     [ko ? "기본" : "Basics", [["/", t.keys, "key"], ...(hub ? [["/remote", t.remote, "globe"]] as Item[] : [])]],
-    [ko ? "AI가 하는 일" : "What the AI does", [["/allow", ko ? "허용" : "Allowed", "check"], ["/filter", ko ? "필터" : "Filter", "filter"], ["/browser", hub && !hasScreen() ? t.bc : t.ext, "window"]]],
+    [ko ? "AI가 하는 일" : "What the AI does", [["/allow", ko ? "허용" : "Allowed", "check"], ["/filter", ko ? "필터" : "Filter", "filter"], ["/rooms", ko ? "대화방" : "Rooms", "talk"], ["/browser", hub && !hasScreen() ? t.bc : t.ext, "window"]]],
     [ko ? "거래" : "Trades", [["/approvals", t.approvals, "stamp", pending], ["/settings/trades", t.tradeSettings, "sliders"]]],
     [ko ? "보호" : "Protection", [["/locks", t.locks, "lock"], ["/backup", t.backup, "box"]]],
   ];
@@ -524,14 +533,15 @@ const SIGN_OUT_SCRIPT = `
   });
 }
 `;
-const withSignOut = (script: string, hub: boolean): string => (hub ? script + SIGN_OUT_SCRIPT : script);
+export const withSignOut = (script: string, hub: boolean): string => (hub ? script + SIGN_OUT_SCRIPT : script);
 
 /** `mcp`: an external MCP server's state (its process, tool count, last error, whether it waits for confirmation). */
 export interface ConnectorRow {
   id: string; title: string; category?: string; usable: boolean; hasKeys: boolean; needsKeys: boolean;
   /** Registered key expiry dates that are near or past (design 8 section 7). */
   expiry?: Array<{ profile: string; date: string; days_left: number; state: "ok" | "soon" | "expired" }>;
-  mcp?: { state: string; tools: number; error?: string; waits: boolean };
+  /** `signIn`: does nothing before the user signs in to it, and they have not; `away`: its own server does not answer now. */
+  mcp?: { state: string; tools: number; error?: string; waits: boolean; signIn?: boolean; away?: boolean };
 }
 
 /** `warning`: a line shown at the top (server mode without server.public_url); `hub`: server mode. */
@@ -572,7 +582,7 @@ const FILTER_SCRIPT = `
     const v = document.querySelector('input[name="kf"]:checked').value, words = q.value.toLowerCase().split(/\\s+/).filter(Boolean);
     let n = 0;
     for (const tr of document.querySelectorAll("#keys tr.k")) {
-      const text = tr.cells[0].textContent.toLowerCase();
+      const text = (tr.cells[0].textContent + " " + tr.cells[0].title).toLowerCase();
       tr.hidden = (v !== "all" && tr.dataset.state !== v) || !words.every((w) => text.includes(w));
       if (!tr.hidden) n++;
     }
@@ -601,23 +611,25 @@ const CATEGORY_NAMES: Readonly<Record<string, Record<Lang, string>>> = {
 const MCP_STATES: Readonly<Record<string, Record<Lang, string>>> = { running: { ko: "켜짐", en: "running" }, stopped: { ko: "꺼짐", en: "off until used" }, starting: { ko: "켜는 중", en: "starting" }, backoff: { ko: "잠시 뒤 다시 켬", en: "starts again soon" }, failed: { ko: "실패", en: "failed" } };
 const avatar = (name: string): string => `<span class="av h${[...name].reduce((n, c) => n + c.codePointAt(0)!, 0) % 6}" aria-hidden="true">${esc(([...name.trim()][0] ?? "?").toUpperCase())}</span>`;
 
-export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], nonce: string, pending = 0, warning?: string, hub = false, sites: SiteRow[] = [], plugins: PluginRow[] = [], grants: Array<{ key: string; text: string }> = []): string {
+export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], nonce: string, pending = 0, warning?: string, hub = false, sites: SiteRow[] = [], plugins: PluginRow[] = [], grants: Array<{ key: string; id: string; connector: string; origin: string }> = []): string {
   const t = T[lang];
   // Keys about to expire or expired come first, so they are seen.
   const urgent = (r: ConnectorRow): number => (r.expiry ?? []).some((e) => e.state === "expired") ? 0 : (r.expiry ?? []).some((e) => e.state === "soon") ? 1 : 2;
-  const kindOf = (r: ConnectorRow): string => !r.needsKeys ? "none" : r.usable && r.hasKeys ? "registered" : r.usable ? "optional" : r.hasKeys ? "half" : "missing";
+  const kindOf = (r: ConnectorRow): string => r.mcp?.signIn ? "missing" : !r.needsKeys ? "none" : r.usable && r.hasKeys ? "registered" : r.usable ? "optional" : r.hasKeys ? "half" : "missing";
   const counts: Record<string, number> = { all: rows.length };
   for (const r of rows) counts[kindOf(r)] = (counts[kindOf(r)] ?? 0) + 1;
   // What needs the user comes first (a key half entered or running out, a server that waits), then what is in use, by
   // subject. A service without keys is only there to be chosen: it stands last, and nothing asks for its key.
-  const groupOf = (r: ConnectorRow): string => (kindOf(r) === "missing" ? "+" : kindOf(r) === "half" || urgent(r) < 2 || r.mcp?.waits === true || r.mcp?.error ? "!" : r.category ?? "~");
+  const groupOf = (r: ConnectorRow): string => (kindOf(r) === "missing" ? "+" : kindOf(r) === "half" || urgent(r) < 2 || r.mcp?.waits === true || (r.mcp?.error && !r.mcp.away) ? "!" : r.category ?? "~");
   const order = ["!", ...Object.keys(CATEGORY_NAMES), "~", "+"];
   const place = (g: string): number => (order.includes(g) ? order.indexOf(g) : order.indexOf("~"));
+  // The user's own services keep the name they gave: "(live)" and "(test)" are what tells two apart.
+  const shown = (r: ConnectorRow): string => (SERVICE_WORDS[r.id] === undefined ? r.title : plainName(r.title, lang));
   const line = (r: ConnectorRow, at: string): string => {
     const exp = (r.expiry ?? []).filter((e) => e.state !== "ok").map((e) => {
       const who = e.profile === "default" ? "" : `${e.profile}: `;
-      const line = e.state === "expired" ? t.keyExpired.replace("{date}", e.date) : t.keyExpires.replace("{date}", e.date).replace("{n}", String(e.days_left));
-      return `<br><span class="bad">${esc(who + line)}</span>`;
+      const line = e.state === "expired" ? t.keyExpired.replace("{date}", e.date) : single(t.keyExpires.replace("{date}", e.date).replace("{n}", String(e.days_left)));
+      return `<br><span class="bad">${esc(who + line).replace(/\d{4}-\d\d-\d\d/, `<span class="nw">$&</span>`)}</span>`;
     }).join("");
     // A connector whose keys are all optional is usable with none stored: that is not "registered".
     const kind = kindOf(r);
@@ -627,20 +639,23 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
       : kind === "half" ? `<span class="badge half">${esc(t.needsKey)}</span>` : `<span class="dot off">${esc(t.noKey)}</span>`;
     const subject = kind === "missing" ? CATEGORY_NAMES[r.category ?? ""]?.[lang] : undefined;
     const action = r.needsKeys ? `<a class="act${kind === "half" ? " now" : ""}" href="/secrets/${encodeURIComponent(r.id)}">${esc(kind === "registered" ? (lang === "ko" ? "변경" : "Change") : kind === "half" ? t.enter : lang === "ko" ? "키 추가" : "Add key")}</a>` : "";
+    const does = SERVICE_WORDS[r.id]?.[lang];
     const m = r.mcp;
     const mcp = m === undefined ? ""
-      : `<br><span class="hint">${esc(t.mcpServer)} · ${esc(MCP_STATES[m.state]?.[lang] ?? m.state)} · ${lang === "ko" ? `도구 ${m.tools}개` : `${m.tools} tools`}</span>${m.error ? ` <span class="bad">${esc(m.error)}</span>` : ""}`
+      : m.signIn ? `<br><span class="hint">${esc(lang === "ko" ? `AI에게 "${r.title.replace(/ \(.*$/, "")}에 로그인할게"라고 하면 로그인 창이 열립니다.` : `Tell your assistant "sign me in to ${r.title.replace(/ \(.*$/, "")}": the sign-in page opens.`)}</span>`
+      : m.away ? `<br><span class="hint" title="${esc(m.error ?? "")}">${esc(lang === "ko" ? "이 서비스의 서버가 지금 응답하지 않습니다. Sonbal이 알아서 다시 연결합니다." : "This service's server does not answer now. Sonbal connects again by itself.")}</span>`
+      : `<br><span class="hint">${esc(t.mcpServer)} · ${esc(MCP_STATES[m.state]?.[lang] ?? m.state)} · ${lang === "ko" ? `도구 ${m.tools}개` : single(`${m.tools} tools`)}</span>${m.error ? ` <span class="hint">·</span> <span class="bad">${esc(m.error)}</span>` : ""}`
         + (m.waits ? ` <span class="hint">· ${esc(t.mcpWaits)}</span>` : "");
     const confirm = m?.waits ? `<button type="button" class="act now" data-mcp="${esc(r.id)}">${esc(t.mcpConfirm)}</button>` : "";
-    return `<tr data-state="${kind}" class="k${at}"><td><div class="who">${avatar(r.title)}<div><strong>${esc(r.title)}</strong><span class="id"><span class="mono">${esc(r.id)}</span>${subject === undefined ? "" : ` · ${esc(subject)}`}</span>${mcp.replace(/^<br>/, "")}</div></div></td><td>${state}${exp}</td><td>${confirm}${action}</td></tr>`;
+    return `<tr data-state="${kind}" class="k${at}"><td title="${esc(r.title)}"><div class="who">${avatar(shown(r))}<div><strong>${esc(shown(r))}</strong><span class="id">${does === undefined ? `<span class="mono">${esc(r.id)}</span>` : `${esc(does)}<span class="wide"> · <span class="mono">${esc(r.id)}</span></span>`}${subject === undefined ? "" : ` · ${esc(subject)}`}</span>${mcp.replace(/^<br>/, "")}</div></div></td><td>${state}${exp}</td><td>${confirm}${action}</td></tr>`;
   };
   const groups = new Map<string, ConnectorRow[]>();
-  for (const r of [...rows].sort((a, b) => place(groupOf(a)) - place(groupOf(b)) || urgent(a) - urgent(b) || a.title.localeCompare(b.title, lang))) {
+  for (const r of [...rows].sort((a, b) => place(groupOf(a)) - place(groupOf(b)) || urgent(a) - urgent(b) || shown(a).localeCompare(shown(b), lang))) {
     const g = groupOf(r) === "!" || groupOf(r) === "+" || CATEGORY_NAMES[groupOf(r)] !== undefined ? groupOf(r) : "~";
     groups.set(g, [...(groups.get(g) ?? []), r]);
   }
   const named = (g: string): string => (g === "!" ? (lang === "ko" ? "확인이 필요한 것" : "Needs a look") : g === "+" ? (lang === "ko" ? "더 쓸 수 있는 서비스" : "More services you can add") : CATEGORY_NAMES[g]?.[lang] ?? (lang === "ko" ? "그 밖" : "Others"));
-  const trs = [...groups].map(([g, list]) => `<tbody><tr class="cat"><th colspan="3">${esc(named(g))} <span class="n">${list.length}</span>${g === "+" ? `<div class="hint">${esc(lang === "ko" ? "쓰고 싶은 것만 골라 키를 넣으면 됩니다. 안 쓰는 것은 그대로 두세요." : "Add a key only for those you want to use; leave the rest as they are.")}</div>` : ""}</th></tr>`
+  const trs = [...groups].map(([g, list]) => `<tbody><tr class="cat"><th colspan="3">${esc(named(g))} <span class="n">${list.length}</span>${g === "+" ? `<div class="hint">${esc(lang === "ko" ? "쓰고 싶은 것만 골라 키를 넣거나 로그인하면 됩니다. 안 쓰는 것은 그대로 두세요." : "Add a key or sign in only for those you want to use; leave the rest as they are.")}</div>` : ""}</th></tr>`
     + list.map((r, i) => line(r, `${i === 0 ? " top" : ""}${i === list.length - 1 ? " end" : ""}`)).join("") + `</tbody>`).join("");
   const ns = notices.length === 0 ? `<p class="mut">${esc(t.none)}</p>`
     : `<table class="log">${notices.map((n) => `<tr><td class="mut">${timeTag(n.ts)}</td><td>${esc(n.message)}</td></tr>`).join("")}</table>`;
@@ -652,7 +667,7 @@ export function indexPage(lang: Lang, rows: ConnectorRow[], notices: Notice[], n
     + sites.map((x) => item(`<b>${esc(x.name)}</b><span class="hint">${esc(x.fields.join(", "))}</span>`, `<a class="act" href="/secrets/site?profile=${encodeURIComponent(x.name)}">${esc(lang === "ko" ? "변경" : "Change")}</a>`)).join("") + `${siteForm}</div>`;
   const pluginSection = plugins.length === 0 ? "" : `<h2>${esc(t.plugins)}</h2><p class="mut">${esc(t.pluginHint)}</p><div class="card list">${plugins.map((x) => item(`<b>${esc(x.label)}</b><span class="hint"><span class="mono">${esc(x.id)}</span> · ${esc(x.waits ? t.pluginWaits : t.pluginOn)}</span>`,
     `${x.keyId ? `<a class="act" href="/secrets/${encodeURIComponent(x.keyId)}">${esc(t.pluginKeys)}</a>` : ""}${x.waits ? `<button type="button" data-plugin="${esc(x.id)}">${esc(t.pluginConfirm)}</button>` : ""}`)).join("")}</div>`;
-  const grantSection = grants.length === 0 ? "" : `<h2>${esc(t.grantsTitle)}</h2><p class="mut">${esc(t.grantsHint)}</p><div class="card list">${grants.map((g) => item(esc(g.text),
+  const grantSection = grants.length === 0 ? "" : `<h2>${esc(t.grantsTitle)}</h2><p class="mut">${esc(t.grantsHint)}</p><div class="card list">${grants.map((g) => item(esc((g.origin === "raw" ? t.grantRaw : t.grantUse).replace("{id}", () => g.id).replace("{c}", () => g.connector).replace("{o}", () => g.origin)),
     `<button type="button" class="sec" data-grant="${esc(g.key)}" data-allow="0">${esc(t.grantDeny)}</button><button type="button" data-grant="${esc(g.key)}" data-allow="1">${esc(t.grantAllow)}</button>`)).join("")}</div>`;
   const waiting = plugins.some((x) => x.waits) || rows.some((r) => r.mcp?.waits === true) || grants.length > 0;
   const out = waiting ? `<p id="pl-out" role="status" data-failed="${esc(t.pluginFailed)}"></p>` : "";
@@ -864,11 +879,11 @@ for (const card of cards()) for (const b of decisionButtons(card)) b.addEventLis
   st.className = "st mut"; st.textContent = D.sending;
   try {
     const r = await fetch("/api/approvals/" + encodeURIComponent(card.dataset.approval), { method: "POST",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: b.dataset.decision }) });
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: b.dataset.decision, ...(b.dataset.always ? { always: true } : {}) }) });
     const j = await r.json().catch(() => ({}));
     if (r.ok) {
       const res = j.result || {};
-      settle(card, (D["s_" + j.status] || j.status) + (res.cause ? " (" + res.cause + ")" : "") + (res.audit_id ? " · " + D.audit + " " + res.audit_id : ""),
+      settle(card, (j.status === "executed" && card.dataset.signin ? D.signin : D["s_" + j.status] || j.status) + (res.cause ? " (" + res.cause + ")" : "") + (res.audit_id ? " · " + D.audit + " " + res.audit_id : ""),
         j.status === "failed" ? "bad" : "ok");
     } else if (r.status === 404 || r.status === 409) {
       settle(card, D.notdone + ": " + (j.error || ("HTTP " + r.status)), "bad");
@@ -929,27 +944,35 @@ export function approvalsPage(lang: Lang, o: { pending: ApprovalRow[]; history: 
     ? `<div class="row"><button type="button" data-decision="approve">${esc(t.approve)}</button>`
       + `<button type="button" class="no" data-decision="reject">${esc(t.reject)}</button></div>`
     : "";
+  // A saved login's use on a site (browser.sign_in: ask) is no trade: its own words, and "always" for the site.
+  const siteOf = (a: ApprovalRow): string | undefined => (a.tool === "browser_login" ? a.details?.find((d) => d.name === "site")?.value : undefined);
+  const asks = (a: ApprovalRow): string => { const site = siteOf(a); return site === undefined ? a.summary : t.signInAsk.replace("{site}", site); };
+  const signInButtons = full
+    ? `<div class="row"><button type="button" data-decision="approve">${esc(t.signInOnce)}</button><button type="button" class="sec" data-decision="approve" data-always="1">${esc(t.signInAlways)}</button>`
+      + `<button type="button" class="no" data-decision="reject">${esc(t.reject)}</button></div>`
+    : "";
   const cards = o.pending.map((a) => {
-    const amount = amountText(lang, a.amount);
-    return `<section class="card" id="${esc(a.id)}" data-approval="${esc(a.id)}">`
-      + `<p class="sum">${esc(a.summary)}</p>`
+    const amount = amountText(lang, a.amount), signIn = siteOf(a) !== undefined;
+    return `<section class="card" id="${esc(a.id)}" data-approval="${esc(a.id)}"${signIn ? ` data-signin="1"` : ""}>`
+      + `<p class="sum">${esc(asks(a))}</p>${signIn ? `<p class="hint">${esc(t.signInHint)}</p>` : ""}`
       + (a.possible_duplicate ? `<p><span class="dup">${esc(t.dup)}</span> <span class="mut">${esc(t.dupHint)}</span></p>` : "")
       + (amount ? `<p class="amt">${esc(amount)}</p>` : "")
-      + (a.details?.length ? `<p class="hint">${esc(t.alsoSent)}</p><dl class="kv">${a.details.map((x) => `<dt class="mono">${esc(x.name)}</dt><dd>${esc(x.value)}</dd>`).join("")}</dl>` : "")
-      + `<p class="hint">${esc(label(lang, "k_", a.kind))} · ${esc(t.connector)} ${esc(a.connector)} · ${esc(a.session.client || "-")} (${esc(a.session.route)}) · ${esc(t.created)} ${timeTag(a.created)} · <span class="mono">${esc(a.id)}</span></p>`
+      + (!signIn && a.details?.length ? `<p class="hint">${esc(t.alsoSent)}</p><dl class="kv">${a.details.map((x) => `<dt class="mono">${esc(x.name)}</dt><dd>${esc(x.value)}</dd>`).join("")}</dl>` : "")
+      + `<p class="hint">${signIn ? "" : `${esc(label(lang, "k_", a.kind))} · ${esc(t.connector)} ${esc(a.connector)} · `}${esc(a.session.client || "-")} (${esc(a.session.route)}) · ${esc(t.created)} ${timeTag(a.created)} · <span class="mono">${esc(a.id)}</span></p>`
       + `<p>${esc(t.expiresIn)} <strong data-left="${esc(a.left_s ?? 0)}">${esc(Math.floor((a.left_s ?? 0) / 60))}:${esc(String((a.left_s ?? 0) % 60).padStart(2, "0"))}</strong> <span class="hint">(${timeTag(a.expires)})</span></p>`
-      + buttons
+      + (signIn ? signInButtons : buttons)
       + `<p class="st" role="status"></p></section>`;
   }).join("");
   const rows = o.history.map((a) => {
-    const cls = a.status === "executed" ? "ok" : a.status === "failed" ? "bad" : "mut";
+    const cls = a.status === "executed" ? " ok" : a.status === "failed" ? " bad" : a.status === "approved" ? " half" : "";
     const by = a.decided ? `${esc(label(lang, "by_", a.decided.by))}<div>${timeTag(a.decided.at)}</div>` : "";
-    return `<tr><td class="mut">${timeTag(a.created)}</td><td>${esc(a.summary)}<div class="hint">${esc(a.connector)} · <span class="mono">${esc(a.id)}</span></div></td>`
-      + `<td class="${cls}">${esc(label(lang, "s_", a.status))}</td><td class="mut">${by}</td><td class="mut">${esc(resultText(lang, a))}</td></tr>`;
+    const result = resultText(lang, a), said = (name: string, v: string): string => (v === "" ? "" : ` data-l="${esc(name)}"`);
+    return `<tr><td class="mut" data-l="${esc(t.created)}">${timeTag(a.created)}</td><td>${esc(asks(a))}<div class="hint">${esc(a.connector)} · <span class="mono">${esc(a.id)}</span></div></td>`
+      + `<td><span class="badge${cls}">${esc(a.status === "executed" && siteOf(a) !== undefined ? t.signInAllowed : label(lang, "s_", a.status))}</span></td><td class="mut"${said(t.decidedBy, by)}>${by}</td><td class="mut"${said(t.result, result)}>${esc(result)}</td></tr>`;
   }).join("");
   const dict = {
     sending: t.sending, notdone: t.notDone, unreachable: t.unreachable, fresh: t.fresh, gone: t.gone, audit: t.audit,
-    s_pending: t.s_pending, s_approved: t.s_approved, s_rejected: t.s_rejected, s_expired: t.s_expired, s_executed: t.s_executed, s_failed: t.s_failed,
+    s_pending: t.s_pending, s_approved: t.s_approved, s_rejected: t.s_rejected, s_expired: t.s_expired, s_executed: t.s_executed, s_failed: t.s_failed, signin: t.signInAllowed,
   };
   // data-s_executed is dataset["s_executed"]: only "-x" changes case, "_" stays.
   const data = Object.entries(dict).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("");
@@ -957,7 +980,7 @@ export function approvalsPage(lang: Lang, o: { pending: ApprovalRow[]; history: 
     + (full ? "" : `<p class="warn" role="alert">${esc(t.keysOnly)}</p>`)
     + `<button type="button" id="new" class="fresh" hidden></button>`
     + `<h2>${esc(t.waiting)} (${o.pending.length})</h2><div id="q"${data}>`
-    + (o.pending.length ? `<p class="mut">${esc(t.approveNote)}</p>${cards}` : `<p class="mut">${esc(t.noneWaiting)}</p>`) + `</div>`
+    + (o.pending.length ? `${o.pending.some((a) => siteOf(a) === undefined) ? `<p class="mut">${esc(t.approveNote)}</p>` : ""}${cards}` : `<p class="mut">${esc(t.noneWaiting)} <a href="/settings/trades">${esc(t.howAsked)}</a></p>`) + `</div>`
     + `<h2>${esc(t.history)}</h2>`
     + (o.history.length ? `<div class="wide"><table class="log"><tr><th>${esc(t.created)}</th><th>${esc(t.summary)}</th><th>${esc(t.status)}</th><th>${esc(t.decidedBy)}</th><th>${esc(t.result)}</th></tr>${rows}</table></div>`
       : `<p class="mut">${esc(t.none)}</p>`);
@@ -987,6 +1010,20 @@ function addRow(tbody) {
   tbody.append(tr);
   return c;
 }
+// The amount read back under its field, so a zero too many is seen before it is saved.
+function readBack(tr) {
+  const v = tr.querySelector("[data-val]"), n = Number(v.value), td = v.parentElement;
+  let el = td.querySelector(".hint");
+  if (!el) { el = document.createElement("span"); el.className = "hint"; td.append(el); }
+  let s = v.value.trim() === "" || !(n >= 1000) ? "" : n.toLocaleString("en-US", { maximumFractionDigits: 8 }) + " " + tr.querySelector("[data-cur]").value.trim().toUpperCase();
+  if (s && document.documentElement.lang === "ko" && n >= 10000) {
+    const words = [[1e12, "조"], [1e8, "억"], [1e4, "만"]].map(([u, w], i) => { const k = Math.floor((i ? n % (u * 1e4) : n) / u); return k ? k.toLocaleString("en-US") + w : ""; }).filter(Boolean).join(" ");
+    s += " (" + words + (n % 1e4 ? " " + (n % 1e4).toLocaleString("en-US") : "") + ")";
+  }
+  el.textContent = s; el.hidden = s === "";
+}
+for (const tr of form.querySelectorAll("table.lim tbody tr")) readBack(tr);
+form.addEventListener("input", (e) => { const tr = e.target.closest("table.lim tbody tr"); if (tr) readBack(tr); });
 for (const b of form.querySelectorAll("[data-add]")) b.addEventListener("click", () => addRow(form.querySelector('[data-limits="' + b.dataset.add + '"] tbody')).focus());
 for (const b of form.querySelectorAll("[data-remove]")) b.addEventListener("click", () => b.closest("tr").remove());
 function limits(name) {
@@ -1095,19 +1132,27 @@ const LOCK_NAMES: Readonly<Record<string, Record<Lang, readonly [string, string]
   "audit.writes": { ko: ["쓰기 기록을 자세히 남기기", "AI가 보낸 내용을 줄이지 않고 기록합니다."], en: ["Keep full records of writes", "What the AI sent is recorded without shortening."] },
 };
 
+/** The values of those settings in words, as the page says them. */
+const LOCK_VALUES: Readonly<Record<string, readonly [string, string]>> = {
+  allow: ["허용", "allowed"], deny: ["막음", "blocked"], confirm: ["확인한 뒤에만", "only after you confirm"], open: ["묻지 않음", "not asked"],
+  on: ["켜짐", "on"], off: ["꺼짐", "off"], chat: ["대화로도 바꿈", "a chat may too"], any: ["대화로도 바꿈", "a chat may too"], owner: ["필터 화면에서만", "its page only"],
+  anywhere: ["모든 폴더", "any folder"], listed: ["정한 폴더만", "listed folders only"], summary: ["줄여서", "shortened"], full: ["자세히", "in full"],
+};
+
 /** One line per setting: what the lock does, the setting with its value now and locked, strict value, lock toggle. A keys session sees it without working toggles. */
 export function locksPage(lang: Lang, rows: LockRow[], nonce: string, o: { pending?: number; full?: boolean; hub?: boolean; vaultLocked?: string; /** browser.block_admin is off: browser control may open this page. */ blockAdmin?: boolean } = {}): string {
   const t = T[lang];
   const { pending = 0, full = true, hub = false, vaultLocked, blockAdmin = true } = o;
   const off = !full || vaultLocked !== undefined;
+  const say = (v: string): string => LOCK_VALUES[v]?.[lang === "ko" ? 0 : 1] ?? v;
   const items = rows.map((r) => {
     const name = LOCK_NAMES[r.key]?.[lang] ?? [r.key, ""];
     return `<label class="line" data-key="${esc(r.key)}" data-locked="${r.locked}"><div><b>${esc(name[0])}</b>${name[1] ? `<span class="hint">${esc(name[1])}</span>` : ""}`
-      + `<div class="key"><span class="mono">${esc(r.key)}</span>: ${esc(lang === "ko" ? `지금 ${r.file}, 잠그면 ${r.strict}` : `now ${r.file}, locked ${r.strict}`)}${NOT_ENFORCED.has(r.key) ? ` (${esc(t.lockNotEnforced)})` : ""}</div></div>`
+      + `<div class="key" title="${esc(r.key)}: ${esc(r.file)} / ${esc(r.strict)}">${esc(lang === "ko" ? `설정 값: ${say(r.file)} · 잠그면: ${say(r.strict)}` : `Set to: ${say(r.file)} · locked: ${say(r.strict)}`)}${NOT_ENFORCED.has(r.key) ? ` (${esc(t.lockNotEnforced)})` : ""}</div></div>`
       + `<input type="checkbox" data-lock="${esc(r.key)}" class="sw" aria-label="${esc(t.lockToggle)}: ${esc(r.key)}"${r.locked ? " checked" : ""}${off ? " disabled" : ""}></label>`;
   }).join("");
   const body = `<h1>${esc(t.locksTitle)}</h1>${nav(lang, "/locks", pending, hub)}<p class="sub">${esc(t.locksIntro)}</p>`
-    + (blockAdmin ? "" : `<p class="mut">${esc(t.lockBlockAdminOff)}</p>`)
+    + (blockAdmin ? "" : `<p class="mut">${esc(t.lockBlockAdminOff)} <a href="/allow">${esc(t.lockAllow)}</a></p>`)
     + (full ? "" : `<p class="warn" role="alert">${esc(t.lockKeysOnly)}</p>`)
     + (vaultLocked === undefined ? "" : `<p class="warn" role="alert">${esc(vaultLocked)}</p>`)
     + `<div id="lk" data-saving="${esc(t.saving)}" data-saved="${esc(t.lockSaved)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}">`
@@ -1134,6 +1179,32 @@ export interface RemoteView {
   restart_to_apply?: string[];
 }
 
+/** The script of limitFields: `limits(form)` is what the form asks for. Also on the page that approves an app (src/server/oauth/pages.ts). */
+export const LIMIT_SCRIPT = `
+// What a token form asks for: everything (a deny list with nothing in it, so a rate can still hold), or one of the lists.
+function limits(f) {
+  const mode = f.elements.mode.value, rate = f.elements.per_minute.value.trim();
+  const list = mode === "all" ? { deny: "" } : { [mode]: f.elements[mode].value.trim() };
+  return { ...list, per_minute: rate === "" ? null : Number(rate) };
+}
+for (const s of document.querySelectorAll("fieldset.lim")) {
+  const f = s.closest("form");
+  // A list that is chosen must say something: "only what I list" left empty would read as no limit.
+  const show = () => {
+    for (const d of s.querySelectorAll("[data-list]")) {
+      d.hidden = d.dataset.list !== f.elements.mode.value;
+      d.querySelector("textarea").required = !d.hidden;
+    }
+  };
+  s.addEventListener("change", show); show();
+  for (const b of s.querySelectorAll("[data-line]")) b.addEventListener("click", () => {
+    const a = f.elements.deny, line = b.dataset.line, have = a.value.split("\\n").map((x) => x.trim());
+    if (!have.includes(line)) a.value = a.value.trimEnd() + (a.value.trim() === "" ? "" : "\\n") + line;
+    a.focus(); a.setSelectionRange(a.value.length, a.value.length);
+  });
+}
+`;
+
 // Copies the address (the Clipboard API exists on HTTPS and localhost only; elsewhere the address is selected for the
 // user to copy) and posts disconnections as JSON, like every admin write. A disconnected row keeps its place.
 const REMOTE_SCRIPT = `
@@ -1157,29 +1228,8 @@ for (const b of document.querySelectorAll("button[data-grant]")) b.addEventListe
   if (r.ok) { st.className = "st ok"; st.textContent = D.disconnected; b.style.visibility = "hidden"; }
   else { st.className = "st bad"; st.textContent = D.failed + ": " + r.error; b.disabled = false; }
 });
-// What a token form asks for: everything (a deny list with nothing in it, so a rate can still hold), or one of the lists.
-function limits(f) {
-  const mode = f.elements.mode.value, rate = f.elements.per_minute.value.trim();
-  const list = mode === "all" ? { deny: "" } : { [mode]: f.elements[mode].value.trim() };
-  return { ...list, per_minute: rate === "" ? null : Number(rate) };
-}
-for (const s of document.querySelectorAll("fieldset.lim")) {
-  const f = s.closest("form");
-  // A list that is chosen must say something: "only what I list" left empty would read as no limit.
-  const show = () => {
-    for (const d of s.querySelectorAll("[data-list]")) {
-      d.hidden = d.dataset.list !== f.elements.mode.value;
-      d.querySelector("textarea").required = !d.hidden;
-    }
-  };
-  s.addEventListener("change", show); show();
-  for (const b of s.querySelectorAll("[data-line]")) b.addEventListener("click", () => {
-    const a = f.elements.deny, line = b.dataset.line, have = a.value.split("\\n").map((x) => x.trim());
-    if (!have.includes(line)) a.value = a.value.trimEnd() + (a.value.trim() === "" ? "" : "\\n") + line;
-    a.focus(); a.setSelectionRange(a.value.length, a.value.length);
-  });
-  f.dataset.was = JSON.stringify(limits(f));
-}
+${LIMIT_SCRIPT}
+for (const f of document.querySelectorAll("form[data-form], #newtoken")) f.dataset.was = JSON.stringify(limits(f));
 for (const b of document.querySelectorAll("button[data-edit]")) b.addEventListener("click", () => {
   const f = document.querySelector('form[data-form="' + b.dataset.edit + '"]');
   if (f) { f.hidden = !f.hidden; if (!f.hidden) f.querySelector("input").focus(); }
@@ -1192,9 +1242,12 @@ for (const f of document.querySelectorAll("form[data-form]")) f.addEventListener
   ev.preventDefault();
   const st = f.closest("tr").querySelector(".st"), btn = f.querySelector("button[type=submit]");
   const body = { grant: f.dataset.form };
-  const name = f.elements.name.value.trim(), days = f.elements.days.value.trim();
-  if (name !== "" && name !== f.elements.name.dataset.was) body.name = name;
-  if (days !== "") body.days = Number(days);
+  // An app that signed in has no name or days to change here.
+  if (f.elements.days) {
+    const name = f.elements.name.value.trim(), days = f.elements.days.value.trim();
+    if (name !== "" && name !== f.elements.name.dataset.was) body.name = name;
+    if (days !== "") body.days = Number(days);
+  }
   const lim = limits(f);
   if (JSON.stringify(lim) !== f.dataset.was) Object.assign(body, lim);
   if (Object.keys(body).length === 1) { f.hidden = true; return; }
@@ -1239,14 +1292,15 @@ if (all) all.addEventListener("click", async () => {
 });
 `;
 
-/** A personal token's scope in one line: its rule count and calls a minute, or "no scope". */
+/** What a connection may use, in one line: its rule count and calls a minute, or "no scope". */
 function scopeLine(t: (typeof T)[Lang], l: RemoteView["apps"][number]["limits"]): string {
   if (!l) return t.scopeAll;
-  return (l.deny === undefined ? t.scopeSome.replace("{n}", String(l.allow.length)) : l.deny.length > 0 ? t.denySome.replace("{n}", String(l.deny.length)) : t.scopeRateOnly) + (l.per_minute !== undefined ? ` · ${t.scopeRate.replace("{n}", String(l.per_minute))}` : "");
+  return single((l.deny === undefined ? t.scopeSome.replace("{n}", String(l.allow.length)) : l.deny.length > 0 ? t.denySome.replace("{n}", String(l.deny.length)) : t.scopeRateOnly) + (l.per_minute !== undefined ? ` · ${t.scopeRate.replace("{n}", String(l.per_minute))}` : ""));
 }
 
-/** What a personal token may use: everything, only a list, or everything but a list; the last two show their list. */
-function limitFields(t: (typeof T)[Lang], id: string, l?: RemoteView["apps"][number]["limits"]): string {
+/** What a personal token or a connected app may use: everything, only a list, or everything but a list; the last two show their list. */
+export function limitFields(lang: Lang, id: string, l?: RemoteView["apps"][number]["limits"]): string {
+  const t = T[lang];
   const mode = l === undefined || l.deny?.length === 0 ? "all" : l.deny !== undefined ? "deny" : "allow";
   const pick = (v: string, label: string): string => `<label><input type="radio" name="mode" value="${v}"${mode === v ? " checked" : ""}>${esc(label)}</label>`;
   const area = (kind: "allow" | "deny", label: string, hint: string, sample: string, lines: string[] | undefined, extra = ""): string =>
@@ -1258,18 +1312,18 @@ function limitFields(t: (typeof T)[Lang], id: string, l?: RemoteView["apps"][num
   return `<fieldset class="lim" data-was="${mode}"><legend>${esc(t.limitTitle)}</legend><div class="seg">`
     + pick("all", t.limitAll) + pick("allow", t.limitAllow) + pick("deny", t.limitDeny) + `</div>`
     + area("allow", t.personalAllow, t.allowHint, "yahoo_chart\nget binance /fapi/v1/klines", l?.deny === undefined ? l?.allow : undefined)
-    + area("deny", t.personalDeny, t.denyHint, "trades\nconnector binance\nget kis /uapi/domestic-stock/v1/trading/", l?.deny, chips) + `</fieldset>`;
+    + area("deny", t.personalDeny, t.denyHint, "trades\nconnector binance\nget kis /uapi/domestic-stock/v1/trading/", l?.deny, chips) + `</fieldset>`
+    + `<label for="lr_${id}">${esc(t.personalRate)}</label><input id="lr_${id}" name="per_minute" type="number" min="1" max="6000" value="${l?.per_minute ?? ""}">`;
 }
 
-/** A personal token's edit form, hidden until its Edit button: name, days, scope rules and calls a minute. */
-function editForm(t: (typeof T)[Lang], a: RemoteView["apps"][number]): string {
-  const id = esc(a.id);
+/** The edit form of a connection, hidden until its Edit button: what it may use, and a personal token's name and days. */
+function editForm(lang: Lang, a: RemoteView["apps"][number]): string {
+  const id = esc(a.id), t = T[lang];
   const name = a.client.replace(/ \(personal\)$/, "");
   return `<form class="ef" data-form="${id}" hidden>`
-    + `<label for="en_${id}">${esc(t.editName)}</label><input id="en_${id}" name="name" maxlength="60" value="${esc(name)}" data-was="${esc(name)}">`
-    + `<label for="ed_${id}">${esc(t.editDays)}</label><input id="ed_${id}" name="days" type="number" min="1" max="3650">`
-    + limitFields(t, id, a.limits)
-    + `<label for="er_${id}">${esc(t.personalRate)}</label><input id="er_${id}" name="per_minute" type="number" min="1" max="6000" value="${a.limits?.per_minute ?? ""}" data-was="${a.limits?.per_minute ?? ""}">`
+    + (!a.personal ? "" : `<label for="en_${id}">${esc(t.editName)}</label><input id="en_${id}" name="name" maxlength="60" value="${esc(name)}" data-was="${esc(name)}">`
+    + `<label for="ed_${id}">${esc(t.editDays)}</label><input id="ed_${id}" name="days" type="number" min="1" max="3650">`)
+    + limitFields(lang, id, a.limits)
     + `<div class="row"><button type="submit">${esc(t.editSave)}</button> <button type="button" class="sec" data-cancel="${id}">${esc(t.editCancel)}</button></div></form>`;
 }
 
@@ -1298,11 +1352,11 @@ export function remotePage(lang: Lang, v: RemoteView, pcs: NodesView, nonce: str
       + v.apps.map((a) => { const n = appName(a.client); return `<tr><td><div class="who">${avatar(n.name)}<div><strong${n.id ? ` title="${esc(n.id)}"` : ""}>${esc(n.name)}</strong><div class="meta">`
         + (n.id && !n.id.startsWith("http") && v.apps.filter((x) => appName(x.client).name === n.name).length > 1 ? `<span class="mono">${esc(n.id.slice(0, 8))}</span>` : "")
         + `<span>${esc(t.lastUsed)} ${timeTag(a.last_used)}</span><span>${esc(t.connectedAt)} ${timeTag(a.created, true)}</span>`
-        + (a.personal ? `<span>${esc(t.personalToken)}</span><span>${esc(t.expiresAt)} ${a.expires ? timeTag(a.expires, true) : ""}</span><span>${esc(scopeLine(t, a.limits))}</span>` : "") + `</div>`
+        + (a.personal ? `<span>${esc(t.personalToken)}</span><span>${esc(t.expiresAt)} ${a.expires ? timeTag(a.expires, true) : ""}</span>` : "") + `<span>${esc(scopeLine(t, a.limits))}</span></div>`
         + (a.limits && (a.limits.deny ?? a.limits.allow).length > 0 ? `<details><summary>${esc(t.scopeRules)}</summary><pre><code>${esc((a.limits.deny ?? a.limits.allow).join("\n"))}</code></pre></details>` : "")
-        + (a.personal ? editForm(t, a) : "")
+        + editForm(lang, a)
         + `<div class="st" role="status"></div></div></div></td>`
-        + `<td><div class="acts">${a.personal ? `<button type="button" class="sec" data-edit="${esc(a.id)}">${esc(t.edit)}</button> ` : ""}`
+        + `<td><div class="acts"><button type="button" class="sec" data-edit="${esc(a.id)}">${esc(t.edit)}</button> `
         + `<button type="button" class="sec" data-grant="${esc(a.id)}">${esc(t.disconnect)}</button></div></td></tr>`; }).join("")
       + `</table><p class="mut">${esc(t.disconnectHint)}</p><p class="st" id="allst" role="status"></p>`;
   const redirects = `<p class="mut">${esc(t.redirectsBuiltIn)}</p>` + (v.extra_redirects.length === 0 ? "" : `<ul class="det">${v.extra_redirects
@@ -1316,8 +1370,7 @@ export function remotePage(lang: Lang, v: RemoteView, pcs: NodesView, nonce: str
     + `<p class="mut">${esc(t.personalIntro)}</p><p class="mut">${esc(t.howEach)}</p>`
     + `<form id="newtoken"><label for="ntname">${esc(t.personalName)}</label><input id="ntname" maxlength="60" required placeholder="Pickle">`
     + `<label for="ntdays">${esc(t.personalDays)}</label><input id="ntdays" type="number" min="1" max="3650" value="365" required>`
-    + limitFields(t, "new")
-    + `<label for="ntrate">${esc(t.personalRate)}</label><input id="ntrate" name="per_minute" type="number" min="1" max="6000">`
+    + limitFields(lang, "new")
     + `<div class="row"><button type="submit">${esc(t.personalIssue)}</button></div></form><p class="st" id="ntst" role="status"></p>`
     + `<div id="ntout" hidden><label for="nttoken">${esc(t.personalOnce)}</label><div class="sec"><input id="nttoken" readonly spellcheck="false">`
     + `<button type="button" class="eye" id="ntcopy">${esc(t.copy)}</button></div><p id="ntcopied" role="status"></p>`

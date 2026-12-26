@@ -5,6 +5,9 @@ import { request } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { allowPage, allowView, GROUPS, saveAllow } from "../../src/admin/allow.js";
 import { createAdmin } from "../../src/admin/server.js";
+import { mergeConfigText } from "../../src/attach/mirror.js";
+import { ownSettings } from "../../src/attach/own-settings.js";
+import { parseConfig } from "../../src/core/config.js";
 import { startHttp } from "../../src/daemon/http.js";
 import { Toolset } from "../../src/mcp/toolset.js";
 import { findBrowser } from "../../src/web/browser/find.js";
@@ -17,10 +20,10 @@ afterEach(() => { vi.unstubAllEnvs(); });
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const c of closers.splice(0).reverse()) await c(); });
 
-async function local(config = "") {
+async function local(config = "", attachedTo?: string) {
   const core = await testCore({ clock: fakeClock(), config });
   let port = 0;
-  const admin = createAdmin(core, new Toolset(core), { port: () => port, open: async () => true });
+  const admin = createAdmin(core, new Toolset(core), { port: () => port, open: async () => true, ...(attachedTo ? { attached: () => ({ hub: attachedTo, up: true }) } : {}) });
   const { server, port: p } = await startHttp({ host: "127.0.0.1", port: 0, fallbackToFreePort: true }, admin.handler);
   port = p;
   closers.push(async () => { server.closeAllConnections(); await new Promise<void>((r) => server.close(() => r())); await core.close(); });
@@ -81,6 +84,22 @@ describe("the Allowed tab", () => {
     expect(allowView(l.core, true).values).not.toHaveProperty("browser.file_urls");
     expect(() => saveAllow(l.core, true, { set: { "browser.file_urls": "deny" } })).toThrow(/not a setting of this page/);
     expect(allowPage("ko", allowView(l.core, true), "n")).toContain("sonbal open allow");
+  });
+
+  it("an attached PC's page has what holds on that PC, says where the rest is, and its choices outlive the hub's copy", async () => {
+    const hub = "https://hub.example";
+    const l = await local("", hub);
+    const { body } = await l.raw("GET", "/allow");
+    expect(body).toContain('data-key="browser.popups"');
+    expect(body).not.toContain('data-key="policy.writes"');
+    expect(body).toContain(`href="${hub}/allow"`);
+    const refused = await l.raw("POST", "/api/allow", { set: { "policy.writes": "deny" } });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toContain(`${hub}/allow`);
+    expect((await l.raw("POST", "/api/allow", { set: { "browser.popups": "work_sites", "files.save": "listed" } })).status).toBe(200);
+    const copy = "browser: { popups: all, interstitial: report }\nfiles: { save: anywhere }\npolicy: { writes: deny }\n";
+    const next = parseConfig(mergeConfigText(copy, readFileSync(l.core.paths.config, "utf8"), ownSettings(l.core.paths)));
+    expect(next).toMatchObject({ config: { browser: { popups: "work_sites", interstitial: "report" }, files: { save: "listed" }, policy: { writes: "deny" } } });
   });
 
   it.runIf(findBrowser() !== undefined)("in a browser: a click saves, a refused one goes back", async () => {

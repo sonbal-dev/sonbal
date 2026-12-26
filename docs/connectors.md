@@ -13,7 +13,7 @@ Travel MCP servers (trivago, kiwi, slicktrip, letsfg, tineo, otto) are the provi
 | cftc | CFTC Commitments of Traders (Socrata) | macro | no | cftc_cot (default report disaggregated, computed nets), cftc_cot_search |
 | dbnomics | DBnomics | macro | no (an imported key is kept but never sent) | dbnomics_series |
 | ecb | ECB Data Portal (SDMX) | macro | no | ecb_series |
-| ecos | Bank of Korea ECOS | macro | yes | ecos_series, ecos_items |
+| ecos | Bank of Korea ECOS | macro | yes | ecos_series, ecos_change, ecos_items |
 | fred | FRED (St. Louis Fed) | macro | yes | fred_series |
 | imf | IMF Data (SDMX 2.1) | macro | no | imf_data |
 | nasdaq | Nasdaq Data Link | macro | yes | nasdaq_datatable |
@@ -26,13 +26,13 @@ Travel MCP servers (trivago, kiwi, slicktrip, letsfg, tineo, otto) are the provi
 | tiingo | Tiingo | equity | yes | tiingo_daily, tiingo_meta |
 | twelvedata | Twelve Data | equity | yes | twelvedata_time_series, twelvedata_quote |
 | yahoo | Yahoo Finance (unofficial endpoints) | equity | no | yahoo_chart, yahoo_ranking (largest US companies, biggest rises and falls), yahoo_financials (quarterly or annual results) |
-| kis | Korea Investment & Securities Open API | equity_kr | yes | kis_quote, kis_ranking, kis_daily, kis_balance, kis_order_status, kis_order, kis_cancel |
-| dbsec | DB Securities Open API | equity_kr | yes | dbsec_quote, dbsec_balance, dbsec_order_status, dbsec_order, dbsec_cancel (orders are trades on every profile: real and paper share one address) |
-| kiwoom | Kiwoom Securities REST API | equity_kr | yes | kiwoom_quote, kiwoom_balance, kiwoom_order_status, kiwoom_order, kiwoom_cancel (effect by api-id; paper on the mock host) |
-| nhplug | NH Investment & Securities PLUG (Namuh, N2) | equity_kr | yes | nhplug_quote, nhplug_balance, nhplug_accounts, nhplug_order (act_no from the profile; paper on the mock host) |
+| kis | Korea Investment & Securities Open API (한국투자증권) | equity_kr | yes | kis_quote, kis_ranking, kis_screen, kis_dividend_yield, kis_dividends, kis_short_sale, kis_daily, kis_balance, kis_order_status, kis_order, kis_cancel |
+| dbsec | DB Securities Open API (DB증권) | equity_kr | yes | dbsec_quote, dbsec_balance, dbsec_order_status, dbsec_order, dbsec_cancel (orders are trades on every profile: real and paper share one address) |
+| kiwoom | Kiwoom Securities REST API (키움증권) | equity_kr | yes | kiwoom_quote, kiwoom_investor_ranking, kiwoom_balance, kiwoom_order_status, kiwoom_order, kiwoom_cancel (effect by api-id; paper on the mock host) |
+| nhplug | NH Investment & Securities PLUG (NH투자증권, Namuh, N2) | equity_kr | yes | nhplug_quote, nhplug_balance, nhplug_accounts, nhplug_order (act_no from the profile; paper on the mock host) |
 | krx | KRX Data Marketplace OPEN API | equity_kr | yes | krx_stock_daily, krx_index_daily |
-| datagokr | Public Data Portal (data.go.kr) | korea-public | yes | datagokr_stock_price, datagokr_index_price, datagokr_listed_items, datagokr_product_price (ETF, ETN, ELW), datagokr_bond_price, datagokr_derivative_price, datagokr_commodity_price (gold, oil, emissions), datagokr_apt_trades, datagokr_apt_rents, datagokr_travel_alert, datagokr_entry_visa, datagokr_holidays, datagokr_tour_search |
-| opendart | OpenDART (FSS electronic disclosure) | equity_kr | yes | opendart_filings, opendart_company, opendart_key_accounts |
+| datagokr | Public Data Portal (data.go.kr) | korea-public | yes | datagokr_stock_price, datagokr_stock_movers (most risen or fallen over a period), datagokr_apt_volume (apartments sold or let, by month and district), datagokr_benefits (government benefits by age, work and household), datagokr_home_deals (villas, officetels and houses: what they were let or sold for, by dong), datagokr_index_price, datagokr_listed_items, datagokr_product_price (ETF, ETN, ELW), datagokr_bond_price, datagokr_derivative_price, datagokr_commodity_price (gold, oil, emissions), datagokr_apt_trades, datagokr_apt_rents, datagokr_travel_alert, datagokr_entry_visa, datagokr_holidays, datagokr_tour_search |
+| opendart | OpenDART (FSS electronic disclosure) | equity_kr | yes | opendart_filings, opendart_company, opendart_key_accounts, opendart_quarters, opendart_holder_changes |
 | binance | Binance | crypto | optional (public market data without) | binance_ticker, binance_ranking, binance_depth, binance_funding_history, binance_premium_index, binance_open_interest, binance_index_constituents, binance_account_commission, binance_leverage_bracket, binance_pm_account, binance_order_status, binance_order, binance_cancel |
 | bithumb | Bithumb (public API; private API 2.0 with keys) | crypto | optional | bithumb_ticker, bithumb_candles, bithumb_ranking; with keys bithumb_balance, bithumb_order_status, bithumb_order, bithumb_cancel (orders and cancels are trades; withdrawals refused) |
 | bybit | Bybit (v5 API) | crypto | optional (account tools) | bybit_tickers, bybit_funding_history, bybit_balance, bybit_positions, bybit_open_orders |
@@ -49,19 +49,26 @@ Travel MCP servers (trivago, kiwi, slicktrip, letsfg, tineo, otto) are the provi
 | gyeonggi | Gyeonggi Data Dream (경기데이터드림) | korea-public | yes | gyeonggi_data |
 | indexgo | Indicator Nuri (지표누리, e-나라지표, 국가데이터처) | korea-stats | yes | indexgo_table, indexgo_meaning |
 | kakao | Kakao (Daum 검색·카카오맵 로컬·카카오 로그인 API) | korea-portal | yes (sign-in for account tools) | kakao_search, kakao_address, kakao_places, kakao_profile, kakao_calendars, kakao_calendar_events, kakao_calendar_add, kakao_memo_send |
+| kamis | KAMIS 농수축산물 소매가격 (unofficial) | korea-public | no | kamis_prices |
 | kbland | KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial) | korea-realestate | no (kbland_listings and the signed-in pages are sent from the user's kbland.kr tab; when it is signed out, Sonbal presses KB's Naver sign-in once and goes on) | kbland_series, kbland_files, kbland_search, kbland_complex, kbland_types, kbland_price, kbland_price_history, kbland_trades, kbland_volume, kbland_asking, kbland_listings (매물, sent from the signed-in kbland.kr tab), kbland_asking_chart (호가 차트), kbland_dongs, kbland_public_price, kbland_redevelopment, kbland_schools, kbland_agents, kbland_regions, kbland_dong_complexes, kbland_map, kbland_region_price |
 | naverland | 네이버페이 부동산 (단지·매물·실거래가·시세; unofficial, signed-in Chrome) | korea-realestate | no (every tool, and get/send by default, is sent from the user's fin.land.naver.com tab; a signed-in path answering `"isLogin":false` makes Sonbal fill the Naver sign-in form once; public data needs no sign-in) | naverland_search, naverland_complex, naverland_listing_stats, naverland_listings, naverland_article, naverland_trades, naverland_prices, naverland_price_now, naverland_area_listings, naverland_redevelopment, naverland_realtors; describe(naverland, search) lists 315 site addresses |
 | naverpresale | 네이버페이 부동산 분양 (pre.land.naver.com; unofficial) | korea-realestate | no (recent is sent from the user's pre.land.naver.com tab) | naverpresale_search, naverpresale_detail, naverpresale_schedule, naverpresale_types, naverpresale_nearby, naverpresale_schedule_list, naverpresale_map, naverpresale_recent; describe(naverpresale, search) lists 30 site addresses |
-| kosis | KOSIS (국가통계포털, 국가데이터처) | korea-stats | yes | kosis_search, kosis_data |
-| law | 국가법령정보 공동활용 (법제처 Open API) | korea-public | yes | law_search, law_articles, law_get |
-| naver | Naver Open API (네이버 데이터랩 검색어트렌드·로그인 API) | korea-portal | yes (sign-in for account tools) | naver_search_trend, naver_profile, naver_cafe_join, naver_cafe_post, naver_calendar_add |
-| rone | R-ONE (한국부동산원 부동산통계정보) | korea-realestate | yes | rone_tables, rone_items, rone_data |
+| kobus | 고속버스 통합예매 KOBUS 시간표 (unofficial) | travel-info | no | kobus_timetable |
+| kosis | KOSIS (국가통계포털, 국가데이터처) | korea-stats | yes | kosis_search, kosis_codes, kosis_data |
+| law | 국가법령정보 공동활용 (법제처 Open API) | korea-public | yes | law_search, law_articles, law_get, law_tables |
+| naver | Naver Open API (네이버, 데이터랩 검색어트렌드·로그인 API) | korea-portal | yes (sign-in for account tools) | naver_search_trend, naver_profile, naver_cafe_join, naver_cafe_post, naver_calendar_add |
+| rone | R-ONE (한국부동산원 부동산통계정보) | korea-realestate | optional (without one, a limited sample) | rone_tables, rone_items, rone_data |
 | seibro | SEIBro 오픈플랫폼 (한국예탁결제원 증권정보) | equity_kr | yes | seibro_call |
 | seoul | Seoul Open Data Plaza (서울 열린데이터광장) | korea-public | yes | seoul_data, seoul_subway_arrival, seoul_subway_position |
-| skopenapi | SK open API (TMAP, TMAP 대중교통) | korea-portal | yes | skopenapi_places, skopenapi_coord_convert, skopenapi_transit_routes |
+| skopenapi | SK open API (TMAP, TMAP 대중교통) | korea-portal | yes | skopenapi_places, skopenapi_coord_convert, skopenapi_transit_routes, skopenapi_travel_time |
+| anthropic | Claude API (Claude models with your own key) | ai | yes | anthropic_models, anthropic_chat (a write: it spends credits and is sent once), anthropic_count_tokens |
 | openrouter | OpenRouter (AI models of many providers; decision models) | ai | yes | openrouter_models, openrouter_decide, openrouter_chat (a write: it spends credits and is sent once), openrouter_usage |
 | openmeteo | Open-Meteo (weather forecast, history, place search; worldwide) | travel-info | no | openmeteo_place, openmeteo_forecast (16 days), openmeteo_climate (past years), openmeteo_air (fine dust); each takes a place by its name |
-| nagerdate | Nager.Date (public holidays, long weekends; 100+ countries) | travel-info | no | nagerdate_holidays, nagerdate_long_weekends |
+| opinet | Korean petrol stations and pump prices (오피넷) | travel-info | no | opinet_stations |
+| egen | Pharmacies and clinics open now in Korea (응급의료포털 E-GEN; unofficial address) | korea-public | no | egen_open_now |
+| krairport | Flights at 14 Korean airports with cancellations and delays (한국공항공사; not Incheon) | travel-info | no | krairport_flights |
+| seoulair | Seoul air quality by day (서울특별시 대기환경정보) | travel-info | no | seoulair_days |
+| nagerdate | Nager.Date (public holidays, long weekends; 100+ countries) | travel-info | no | nagerdate_holidays, nagerdate_long_weekends, nagerdate_lunar |
 | restcountries | REST Countries v5 (currency, languages, time zones, calling code) | travel-info | yes (free account key) | restcountries_country |
 | wikivoyage | Wikivoyage, English edition (travel guides) | travel-info | no | wikivoyage_search, wikivoyage_guide |
 | trivago | trivago MCP server (hotel metasearch, price trends) | travel | no | MCP tools: accommodation radius search, search, destination price trends |
@@ -69,10 +76,29 @@ Travel MCP servers (trivago, kiwi, slicktrip, letsfg, tineo, otto) are the provi
 | slicktrip | SlickTrip MCP server (flights, hotels, price alerts) | travel | sign-in (`oauth_connect`) | MCP tools: search_flights, search_hotels, price_calendar, track_flight, ... |
 | letsfg | LetsFG MCP server (flights and hotels, booking) | travel | sign-in (`oauth_connect`) | MCP tools: flight and hotel search, booking (spends money: only on the user's request) |
 | tineo | Tineo MCP server (itineraries, Airbnb, hotel and flight prices) | travel | sign-in (`oauth_connect`) | MCP tools: trips, segments, search_hotels, search_flight_prices, Airbnb search, ... |
-| android | The user's Android phone through the [ARC MCP app](https://github.com/danielealbano/android-remote-control-mcp) on it (Android 13 or later; [set-up in Korean](ko/ANDROID.md)) | phone | yes (the phone's address and token) | MCP tools: android_get_screen_state, android_click_node, android_tap, android_type_append_text, android_open_app, SMS, calls, notifications, contacts, calendar, camera, files, shell, ...; sending an SMS, placing a call and replying to a notification wait for approval |
+| android | The user's Android phone through the [ARC MCP app](https://github.com/danielealbano/android-remote-control-mcp) on it (Android 13 or later; [set-up](android.md)) | phone | yes (the phone's address and token) | MCP tools: android_get_screen_state, android_click_node, android_tap, android_type_append_text, android_open_app, SMS, calls, notifications, contacts, calendar, camera, files, shell, ...; sending an SMS, placing a call and replying to a notification wait for approval |
 | otto | Otto Travel MCP server (business travel) | travel | sign-in (`oauth_connect`) | MCP tools: flight and hotel search, booking (spends money: only on the user's request) |
 
 Categories: crypto, equity, equity_kr, macro, korea-realestate, korea-stats, korea-public, korea-portal (maps and Kakao/Naver accounts), ai (AI models by API), phone (the user's Android phone), travel (flights and hotels) and travel-info (weather, holidays, guides, country facts). The server instructions name each category with a line on what it covers, not every connector, since Claude Code cuts instructions at 4,096 characters; `find` loads upfront in Claude Code (`_meta` "anthropic/alwaysLoad") and its description names every connector id by category; the instructions tell the agent to call `find("")` once, which lists every connector with its tools and key status, and `find({query: "", category})` lists one category. A connector with a category of its own is described there by its title. Connectors of the same category are each other's `alternatives` when a call fails. Exchange connectors (binance, kis, upbit, bithumb, bybit, okx, deribit, hyperliquid) are money connectors: a request that changes state there counts as a trade.
+
+## Getting part of an answer
+
+An assistant can ask for less than everything, so a long table does not have to pass through the chat. These work with
+`get`, with every read tool and inside a `batch` item (there `fields`, `where` and `save`):
+
+- `fields: ["date", "close"]` keeps those keys of each row.
+- `where: {"market": "KOSPI", "per": "<10"}` keeps the rows that fit. Values can be `">=100"`, `">=2026-01-01 <2026-07-01"`,
+  a list, or `"~part of a text"`.
+- `where: {"order_by": "marcap desc 10"}` sorts, and keeps the first ten.
+- `where: {"group_by": "itmsNm sum trPrc"}` gives one row per name with its total (also `mean`, `median`, `min`, `max`; `month(date)` groups by month).
+- `where: {"changes": "DATA_VALUE"}` keeps only the rows where the value moved, such as the days a policy rate was changed; `"rate by country"` looks at each name by itself.
+- `save: "rates.csv"` writes the whole answer to the workspace and answers with a summary.
+
+A list of 30 rows or more also says the count, sum, mean, median, lowest and highest of its number columns in
+`page.numbers`. Daily prices add the change over the period, the yearly growth and the maximum drawdown with its dates.
+
+`align` puts 2 or more series from different providers on the same dates, in one table, with their correlation and, for
+two of the same unit, their difference.
 
 ## APIs with no connector yet (the API map)
 
@@ -116,6 +142,8 @@ Many providers issue keys that stop working after a set time (often a year). Eve
 - The admin page lists connectors whose keys expire soon or have expired first, in red.
 - Entering new keys without a date clears the old date (it belonged to the old keys). Entering a date alone keeps the keys.
 - A `kind: mcp` connector with `transport: http` may declare `second_url`: the same server at another address (same headers). It is used while `url` takes no connection; `url` is looked for again once a minute and used from the call after it is back. A key in it may be optional: without the key there is no second address.
+- A `kind: mcp` connector for a server with one screen (a phone) declares `turns: { idle_s?, look: [...], start: [...], press: [...] }`: tool names (`*` matches any characters) that show the screen, that open something on it, and that act on what is there. One session at a time changes the screen; its turn ends with its connection, or `idle_s` (20) after its last call. With `screen_after: { look, args?, wait?, wait_args? }` the answer of each `start` and `press` tool also has the screen after it, read with the tool `look` once `wait` says it is still.
+- With `press_next: { on: [...], press, tap?, scroll? }` beside `screen_after`, the tools of `on` also take `then: ["Display", "Screen timeout"]`: names to press next, by the words shown, in the same call. `press` is the server's tool that presses a `node_id`, `tap` one that presses at `x` and `y`, `scroll` one that scrolls a `node_id` `down` or `up`. A name that is not there, or stands twice, presses nothing more: the answer says how far it came (`pressed`) and has the screen.
 - A `kind: mcp` connector may declare `when_down: <text>`: what to do when its server does not answer, first in the failure's next steps.
 - A connector may declare `without_key: <text>`: what works while the user has no key, written as a call to make. `find` and the answer about the missing key say it.
 - A connector may declare `key_expiry: { renew: <URL>, note: ... }`; the message then names where to renew.
@@ -206,7 +234,7 @@ A bundle (`kind: bundle`) combines connectors that serve the same kind of data. 
 |---|---|---|---|
 | macro | macro_series | fred, ecos, bls, dbnomics, chosen by the shape of `series_id`; no fallback to another source, except that a BLS-shaped id is read from fred when bls has no keys and fred has (`provider_note` says so) | `data: [{date, value}]`, `series`, `as_of.latest_observation`. BEA stays a `get` |
 | equity | equity_ohlcv | A 6-digit Korean code (005930, 005930.KS): kis, then yahoo (`.KS` or `.KQ`). Anything else: yahoo, tiingo, twelvedata, massive | `data: [{date, open, high, low, close, volume}]`, `adjusted`, `frequency`, `timezone`, `as_of.latest_bar`, `coverage` (listing date, history depth) |
-| crypto | crypto_funding_compare | binance, bybit, okx, hyperliquid, asked in parallel (not first-wins) | One row per venue (`funding_rate` per interval, `interval_hours`, `next_funding_time`, `mark_price`), `computed.rate_8h_equiv` and `computed.annualized_pct`; a failing venue is a row with `ok: false` and `cause` |
+| crypto | crypto_funding_compare | binance, bybit, okx, gateio, hyperliquid, asked in parallel (not first-wins) | One row per venue (`funding_rate` per interval, `interval_hours`, `next_funding_time`, `mark_price`), `computed.rate_8h_equiv` and `computed.annualized_pct`; a failing venue is a row with `ok: false` and `cause` |
 | crypto | crypto_ohlcv | binance (USDT pairs) or upbit (won), chosen by `exchange` | `data: [{time, open, high, low, close, volume, quote_volume}]` over any span, oldest first |
 
 `describe(<bundle id>)` lists the members and the tool. Yahoo is an unofficial endpoint: answers that came from it carry `unofficial: true`.

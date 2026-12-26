@@ -106,10 +106,10 @@ describe("a scoped token's calls", () => {
     expect(JSON.stringify(seq)).toContain("token_scope");
   });
 
-  it("tools/list shows only the allowed tools and batch, use, sequence; find and describe keep to the scope", async () => {
+  it("tools/list shows only the allowed tools and align, batch, use, sequence; find and describe keep to the scope", async () => {
     const c = await scoped({ allow: RULES });
     const names = (await c.client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["batch", "describe", "echo_ping", "find", "get", "sequence", "use"]);
+    expect(names).toEqual(["align", "batch", "describe", "echo_ping", "find", "get", "sequence", "use"]);
     const all = parse(await c.call("find", { query: "" }));
     expect(all.data.list.map((r: { id: string }) => r.id).sort()).toEqual(["echo", "echo2"]);
     expect(JSON.stringify(all)).not.toContain("echo_post");
@@ -148,5 +148,16 @@ describe("a scoped token's calls", () => {
     expect(row?.result).toMatchObject({ ok: false, cause: "token_scope", error: expect.stringContaining("/v1/trading/balance") });
     expect(row?.connector).toBe("echo2");
     expect(row?.note).toContain("/v1/trading/balance");
+  });
+
+  it("inner arguments sent as text are checked like any others", async () => {
+    const sent: string[] = [];
+    const c = await scoped({ allow: RULES }, sent);
+    const ask = async (path: string) => parse(await c.call("use", { tool: "get", args: JSON.stringify({ connector: "echo2", path }) }));
+    expect((await ask("/v1/quotes/AAPL")).ok).toBe(true);
+    const before = sent.length;
+    expect(await ask("/v1/account")).toMatchObject({ ok: false, cause: "token_scope" });
+    expect(parse(await c.call("use", { tool: "send", args: '{"connector": "echo2", "path": "/v1/quotes/x", "method": "POST"}' }))).toMatchObject({ ok: false, cause: "token_scope" });
+    expect(sent).toHaveLength(before);
   });
 });

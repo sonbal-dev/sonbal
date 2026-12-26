@@ -81,6 +81,15 @@ describe("browser.read", () => {
     await core.close();
   });
 
+  it("a name the user's browser cannot resolve is not tried again in the dedicated window", async () => {
+    const ext = new FakeRenderer("extension", "your browser", () => { throw new SonbalError("unreachable", "the page did not load (net::ERR_NAME_NOT_RESOLVED)"); });
+    const local = new FakeRenderer("local", "this computer's browser", page());
+    const core = await testCore({ renderers: [ext, local] });
+    expect((await failure(createWebJobHandlers(core)["browser.read"](args()))).message).toContain("ERR_NAME_NOT_RESOLVED");
+    expect(local.calls).toHaveLength(0);
+    await core.close();
+  });
+
   it("a final failure that comes as the job's time runs out is still the final failure, not a time-out", async () => {
     const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());   // the job's time is over
     try {

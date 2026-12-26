@@ -1,0 +1,19 @@
+sonbal: 1
+id: seoulair
+kind: http
+title: Seoul air quality by day (서울특별시 대기환경정보, cleanair.seoul.go.kr)
+category: travel-info
+docs: https://cleanair.seoul.go.kr/statistics/dayAverage
+notes: "No key. Measured fine dust (미세먼지, 초미세먼지) and other pollutants of Seoul by day, the city's average and each district: seoulair_days. The address the site's own statistics page asks (POST /statistics/period/day, one month per request); it is not a published API and may change. Not the final figures: those are the ministry's, later, at airkorea.or.kr. The air now and tomorrow: openmeteo_air (a model) or airkorea.or.kr."
+
+hosts:
+  default: https://cleanair.seoul.go.kr
+
+headers_allowed: [content-type]
+effects:
+  - { match: { method: POST, path: "/statistics/period/day" }, effect: read }
+cache: { ttl: 3600 }
+limits:
+  enforce: "2/s, 60/min"
+  documented: "No published limit (the site's own page address, seen 2026-12-25). A year is 12 requests."
+health: { path: /statistics/dayAverage }

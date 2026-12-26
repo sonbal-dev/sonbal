@@ -6,9 +6,10 @@
 //
 // Gate fix G3: a silent Page.enable alone is no proof of a dialog. Under heavy load the renderer answers late too, and
 // blocking then refused the tab and every same-site pop-up of it ("blocked through tab ..."). So a stalled tab is
-// blocked only once a heartbeat the browser answers without the renderer (a dialog holds the renderer only) shows the
-// browser itself is responsive: asked at ARM_STALL_MS when the page hook saw a dialog, else at ARM_CONFIRM_MS, Page.enable
-// being waited for meanwhile. When nothing answers until ARM_GIVE_UP_MS the tab is blocked too, but as "unanswered" (a
+// called blocked by a dialog only when the page hook saw one and a heartbeat the browser answers without the renderer (a
+// dialog holds the renderer only) shows the browser itself is responsive. The heartbeat alone proved too little: a
+// computer under load holds one renderer for seconds while the browser answers (2026-12-26: two tabs called blocked while
+// another program compiled). When the page answers nothing until ARM_GIVE_UP_MS the tab is blocked as "unanswered" (a
 // dialog may be open; nothing confirmed it): spec 6.4's fail-at-once stays, and the gate checks the tab again (the next
 // command, a short timer) and lifts the block as soon as the page answers, so a false block under load ends.
 
@@ -30,7 +31,8 @@ export type ArmSend = (method: string, params?: object) => Promise<unknown>;
 
 /**
  * How a root's Page.enable ended: answered; a dialog opened on the root meanwhile (it is seen, so the tab is armed);
- * blocked (a dialog is open: known, or confirmed by the heartbeat); or unknown (nothing answered until the give-up bound).
+ * blocked (a dialog was seen, and the browser answers while the page does not); or unknown (the page answered nothing
+ * until the give-up bound, and no dialog was seen).
  */
 export type EnableWait = "ok" | "dialog" | "blocked" | "unknown";
 
@@ -77,9 +79,12 @@ export async function awaitEnable(enable: Promise<unknown>, o: EnableWaitOptions
     const third = await Promise.race([answered, dialog, beat, after(giveUpMs - (seen ? stallMs : confirmMs))]);
     if (third === "time") return "unknown";
     if (third !== "beat") return third;
-    // A Page.enable answer that settled with the heartbeat's still wins (a settled one comes first in the race).
-    const late = await Promise.race([answered, dialog, Promise.resolve("time" as const)]);
-    return late === "time" ? "blocked" : late;
+    // A Page.enable answer that settled with the heartbeat's still wins (a settled one comes first in the race). With no
+    // sign of a dialog the page is only slow (a computer under load holds one renderer for seconds while the browser
+    // answers): it is waited for until the give-up bound, and never called a dialog.
+    const late = await Promise.race([answered, dialog, seen || o.dialogSeen?.() === true ? Promise.resolve("time" as const) : after(giveUpMs - confirmMs)]);
+    if (late !== "time") return late;
+    return seen || o.dialogSeen?.() === true ? "blocked" : "unknown";
   } finally {
     for (const t of timers) clearTimeout(t);
     answered.catch(() => {});

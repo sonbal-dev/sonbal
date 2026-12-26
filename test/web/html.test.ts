@@ -1,3 +1,5 @@
+import { parseHTML } from "linkedom";
+import { elementsById } from "../../src/web/convert/html/dom.js";
 import { describe, expect, it, vi } from "vitest";
 import { HIDDEN_ATTR } from "../../src/web/page-snapshot.js";
 import { htmlToMarkdown } from "../../src/web/convert/html.js";
@@ -227,6 +229,15 @@ describe("htmlToMarkdown", () => {
       expect(r.markdown).toContain("\n\n□제3조");
     });
 
+    it("files whose links say only 다운로드 are listed by the name beside them, once, under their heading", () => {
+      const file = (n: number, ext: string): string => `<li><img src="/i/${ext}.png" alt="${ext} 첨부파일"/> [배포 즉시] 제9차 위원회 개최.${ext} <span>( 123KB / 다운로드 186회 )</span> <span><a href="/boardDownload.es?seq=${n}" title="[배포 즉시] 제9차 위원회 개최.${ext}">다운로드<i></i></a> <a href="/attachPreview.es?seq=${n}" title="[배포 즉시] 제9차 위원회 개최.${ext} 새창으로 열림">미리보기/음성듣기</a></span></li>`;
+      const text = "국민연금기금운용위원회는 12월 24일 오후 4시 정부서울청사에서 회의를 개최해 전략적자산배분의 허용범위를 논의하고 의결하였다. ".repeat(8);
+      const r = htmlToMarkdown(`<html><head><title>제9차 위원회 개최 - 보건복지부</title></head><body><nav><a href="/">홈</a></nav><div class="view"><h2>제9차 위원회 개최</h2><div class="cont"><p>${text}</p><p>${text}</p></div><div class="file"><strong class="title">첨부파일</strong><ul class="list">${file(1, "hwpx")}${file(2, "pdf")}<li><a href="/all.do">다운로드</a> 모두</li></ul></div><p>본 저작물은 출처표시 조건에 따라 이용할 수 있습니다.</p></div></body></html>`, { baseUrl: "https://m.test/board.es?act=view", mode: "article" });
+      expect(r.markdown).toMatch(/\[\\\[배포 즉시\\\] 제9차 위원회 개최\.hwpx\]\(https:\/\/m\.test\/boardDownload\.es\?seq=1\)[^]*개최\.pdf\]\(https:\/\/m\.test\/boardDownload\.es\?seq=2\)/);
+      expect(r.markdown.match(/boardDownload/g)).toHaveLength(2);
+      expect(r.markdown).not.toContain("all.do");
+    });
+
     it("a post shown as a table: its text and the tables in it stand on their own", () => {
       const inner = `<table><tr><td>구분</td><td>2025년</td><td>2026년</td></tr>${["수출", "수입", "무역수지"].map((n, i) => `<tr><td>${n}</td><td>42,97${i}</td><td>78,85${i}</td></tr>`).join("")}</table>`;
       const md = htmlToMarkdown(`<html><body><h1>수출입 현황</h1><table><tr><th>작성자</th><td>이준</td><th>등록일</th><td>2026.12.21</td></tr><tr><td colspan="4"><p>${"수출은 789억 달러로 늘었다. ".repeat(10)}</p>${inner}<p>끝.</p></td></tr><tr><th>첨부파일</th><td colspan="3"><a href="/a.hwpx">현황.hwpx</a></td></tr></table></body></html>`, { baseUrl: "https://c.test/view.do?id=1", mode: "article" }).markdown;
@@ -290,6 +301,15 @@ describe("htmlToMarkdown", () => {
       const html = `<html><body><a href="#s1">본문 바로가기</a>${[1, 2, 3, 4, 5].map(block).join("")}</body></html>`;
       const r = htmlToMarkdown(html, { baseUrl: "https://agency.test/home/main.do", mode: "article" });
       for (const k of [1, 3, 5]) expect(r.markdown).toContain(`Service ${k}-7`);
+    });
+
+    it("a skip link that leads to the first box of a page is not taken for all of it", () => {
+      const rows = Array.from({ length: 90 }, (_, i) => `<tr><td>영업이익 ${i}</td><td>${363_954 + i}.5</td><td>${376_102 + i}.8 억원, 전분기 대비</td></tr>`).join("");
+      const html = `<html><body><a href="#top">본문 바로가기</a><div id="wrap"><div id="top"><table><tr><td>어느회사 000660, 대표전화와 주소, PER 19.98, PBR 6.86, 현금배당수익률 0.25%</td></tr></table></div><div><h5>어닝서프라이즈</h5><table>${rows}</table></div><svg><desc>Created with Highcharts 3.0.9</desc><text>0501,0001,500</text></svg></div></body></html>`;
+      const r = htmlToMarkdown(html, { baseUrl: "https://comp.test/company/c1.aspx?cmp_cd=000660", mode: "article" });
+      expect(r.markdown).toContain("어느회사 000660");
+      expect(r.markdown).toContain("영업이익 89");
+      expect(r.markdown).not.toContain("Highcharts");
     });
 
     it("a news site's front page keeps every headline", () => {
@@ -440,6 +460,37 @@ describe("htmlToMarkdown", () => {
     expect(r.markdown).not.toMatch(/1999|총 0건|Loading/);
     expect(r.markdown).toContain("The second tab says more.");
     expect(r.toFill).toBeDefined();   // the page as sent is still read in a browser
+  });
+
+  it("a logo's stand-in letter and a heading's short form are not read as part of the name", async () => {
+    const cell = (t: string) => `<td><a href="/q?t=${t}"><span aria-hidden="true"><img alt="" src="/l/${t}.svg"><span>${t[0]}</span></span><span>${t}</span></a></td>`;
+    const head = (long: string, short: string) => `<th><span class="tb_label">${long}</span><span class="tb_label-short">${short}</span></th>`;
+    const md = (await htmlToMarkdown(`<html><body><table><tr><th>Ticker</th>${head("Perf Week", "Perf W")}</tr><tr>${cell("TER")}<td>-13.66%</td></tr><tr>${cell("CDNS")}<td>-13.20%</td></tr></table>
+      <p><span aria-hidden="true">A</span> plan <b class="note-short">in short</b></p>${para(4)}</body></html>`, { baseUrl: BASE, mode: "full" })).markdown;
+    expect(md).toContain("| Ticker | Perf Week |");
+    expect(md).toMatch(/\[(?:!\[[^\]]*\]\([^)]*\))?TER\]/);
+    expect(md).not.toMatch(/TTER|CCDNS|Perf W\b/);
+    expect(md).toContain("A plan **in short**");
+  });
+
+  it("a minus sign before a figure is not escaped; one that would start a list, and one in code, stay as they were", async () => {
+    const md = htmlToMarkdown(`<html><body><table><tr><th>Name</th><th>Change</th><th>10Y</th></tr><tr><td>TER</td><td>-13.66%</td><td>-</td></tr><tr><td>MU</td><td><span>-$1.20</span></td><td>3%</td></tr></table>
+      <p>-5 degrees</p><p>- not a list</p><pre><code>[\\-0-9]</code></pre>${para(4)}</body></html>`, { baseUrl: BASE, mode: "full" }).markdown;
+    expect(md).toContain("| TER | -13.66% | - |");
+    expect(md).toContain("| MU | -$1.20 | 3% |");
+    expect(md).toMatch(/^-5 degrees$/m);
+    expect(md).toMatch(/^\\- not a list$/m);
+    expect(md).toContain("[\\-0-9]");
+  });
+
+  it("a hidden notice of a refusal that did not happen is left out; one that is shown, and an answer about one, stay", () => {
+    const page = (style: string) => htmlToMarkdown(`<html><head><title>Results</title></head><body><div id="isRejectPage" style="${style}"><button>x</button><h3>서비스 접속이 차단 되었습니다. </h3><p>현재 접속하신 아이피에서는<br>접속이 불가능합니다.</p></div>`
+      + `<div style="display: none"><h3>Access denied</h3></div><main><h1>Results</h1><p>The numbers of draw 12 are 1, 2 and 3.</p><dl><dt>Why can I not get in?</dt><dd style="display:none">Too many requests: wait a minute.</dd></dl></main></body></html>`, { baseUrl: BASE, mode: "article" }).markdown;
+    const hidden = page("display:none");
+    expect(hidden).not.toMatch(/차단|불가능|Access denied/);
+    expect(hidden).toContain("draw 12");
+    expect(hidden).toContain("Too many requests: wait a minute.");
+    expect(page("")).toContain("접속이 차단 되었습니다");
   });
 
   it("the dates of comments that link to themselves are no table of contents: the issue above them stays (GitHub)", () => {
@@ -700,4 +751,11 @@ it("a drop-down list's choices are told apart, a long list by its ends and its l
   expect(md).not.toContain("1995/02");
   expect(md).not.toContain("YearQuarter");
   expect(htmlToMarkdown(html, { baseUrl: BASE, mode: "full" }).markdown).toContain("1995/02");
+});
+
+it("elements by id are the ones getElementById gives: the first of two, none for an unknown or empty one", () => {
+  const { document } = parseHTML('<html><body><h2 id="역사">a</h2><p id="역사">b</p><p id="">c</p><i id="x y">d</i></body></html>');
+  const byId = elementsById(document);
+  for (const id of ["역사", "x y", "none", "constructor"]) expect(byId(id), id).toBe(document.getElementById(id));
+  expect(byId("역사")?.textContent).toBe("a");
 });

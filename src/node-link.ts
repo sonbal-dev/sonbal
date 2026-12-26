@@ -21,7 +21,7 @@ export const RESENT_META = `${BRAND.formatKey}/resent`;
 export const READ_FILE_MAX_BYTES = 1024 * 1024;
 
 /** The kinds of job a hub hands to an attached PC (`browser.*` is for a later browser extension link). */
-export type JobKind = "notify" | "save_file" | "open_url" | "read_file" | `browser.${string}` | "site.request" | "web.fetch" | "mcp.call";
+export type JobKind = "notify" | "save_file" | "open_url" | "read_file" | `browser.${string}` | "site.request" | "web.fetch" | "web.convert" | "mcp.call";
 
 /** Where an attached PC uploads the audit records of a standalone period (design 6.5). */
 export const NODE_AUDIT_PATH = "/node/audit";
@@ -63,6 +63,8 @@ export const BROWSER_CAPABILITIES = ["browser.read", "browser.open"] as const;
 export const OWN_BROWSER_CAPABILITY = "browser.own";
 /** Every PC can fetch a page over its own network. */
 export const WEB_FETCH_CAPABILITY = "web.fetch";
+/** ...and turn a large page the hub holds into Markdown (src/web/pc-convert.ts). */
+export const WEB_CONVERT = "web.convert";
 
 /** The largest POST /node/push body the hub reads. */
 export const PUSH_BODY_MAX_BYTES = 16 * 1024;
@@ -157,6 +159,12 @@ export interface BrowserControlJob {
   /** The call's own limit (its `timeout_ms`); the hub's deadline is controlDeadlineMs(limit_ms). */
   limit_ms: number;
 }
+
+/** The job of the hub's /step page: the user's own look, tap or text in a tab whose sign-in waits for them (web/control/user-step.ts). */
+export const USER_STEP = "browser.user_step";
+/** The hub's page for one such sign-in: `<hub>/step/<id>`. */
+export const STEP_PATH = "/step/";
+export interface UserStepJob { session: { client: string; name: string }; tab: number; action: unknown }
 
 /** The args of a `site.request` job. The answer is `{ opened_on, where }`. */
 export interface SiteRequestJob { site: string; url?: string; fields?: string[] }

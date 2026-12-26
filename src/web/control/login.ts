@@ -2,7 +2,7 @@
 // Chrome's saved password (revealed by one real click and held for the session) or the vault's `site.<name>` entry (typed
 // by the gate, enterSecret), submits it, fills a TOTP code when the site asks for one, and judges the result. What only
 // the user can do (a code without a totp entry, a CAPTCHA, a passkey, an unknown step) is handed over as `needs_user`
-// with a screenshot and the window shown. Clicks are Sonbal's own Input.dispatchMouseEvent at the element's box, so no
+// with a screenshot and its tab opened behind the user's window. Clicks are Sonbal's own Input.dispatchMouseEvent at the element's box, so no
 // engine is needed. Probes are constant expressions; a value read back here is held before anything can echo it.
 import { BRAND } from "../../brand.js";
 import type { Core } from "../../core/index.js";
@@ -21,7 +21,8 @@ import { captureTab, type ShotOptions, type ShotResult } from "./shot.js";
 import { snapshotTab } from "./snapshot.js";
 import type { ToolSession } from "./tool-session.js";
 import { untilAborted } from "./types.js";
-import { answerSaveBubble, currentForeground, pickAccount, restoreForeground, UIA_CHROME_WHY, type ChromeUiResult, type ChromeUiTarget } from "./uia-chrome.js";
+import { checkSignIn } from "./sign-in-rule.js";
+import { answerSaveBubble, currentForeground, pickAccount, pickFirstLogin, restoreForeground, UIA_CHROME_WHY, type ChromeUiResult, type ChromeUiTarget } from "./uia-chrome.js";
 
 /** How long the result is judged after the submit. */
 export const LOGIN_JUDGE_MS = 15_000;
@@ -35,6 +36,8 @@ export const AUTOFILL_WAIT_MS = 3_000;
 export const STEP_WAIT_MS = 10_000;
 /** What Chrome's own UI (account list, save bubble) is given; uia-chrome takes 5 to 30 s. */
 const CHROME_UI_MS = 5_000;
+/** How long Chrome's own list of saved logins is looked for under a field it did not fill. */
+const LIST_WAIT_MS = 6_000;
 /** The save bubble's window is looked for this many times, this far apart, while no window shows the page's title. */
 const SAVE_BUBBLE_TRIES = 4;
 const SAVE_BUBBLE_RETRY_MS = 400;
@@ -43,12 +46,29 @@ const SUBMIT_LAND_MS = 15_000;
 /** The longest page message quoted in a refusal. */
 const REFUSAL_MAX = 200;
 
-export interface LoginRequest { url?: string; site?: string; account?: string; method: "auto" | "chrome" | "vault"; submit: boolean; savePassword?: "leave" | "save" | "dismiss" }
+/** How long a pressed sign-in link is given to show the form (the page it opens, a layer, a pop-up). */
+export const ENTER_WAIT_MS = 10_000;
+/** How long a page without a form is given to show its sign-in link. */
+const ENTRY_WAIT_MS = 4_000;
+const ENTRY_SOON_MS = 1_000;
+/** A front page, a page that offers several ways, the form: this many controls are followed at most. */
+const ENTER_MAX = 3;
+/** A sign-in control whose mouse press changed nothing for this long is clicked by script, once. */
+const CLICK_AFTER_MS = 2_500;
+
+/** `here`: `url` is the page the tab already shows; it is not opened again (a sign-in layer on it would go away). */
+export interface LoginRequest { here?: boolean; url?: string; site?: string; account?: string; method: "auto" | "chrome" | "vault"; submit: boolean; savePassword?: "leave" | "save" | "dismiss" }
 /** `filled` is the `submit: false` result. */
 export type LoginState = "signed_in" | "filled" | "needs_user";
 export type LoginAsk = "code" | "captcha" | "passkey" | "unknown";
 export interface LoginOutcome {
   state: LoginState; method: "chrome" | "vault"; site: string; origin: string;
+  /** The page the site showed after the sign-in. */
+  page?: { url: string; title: string };
+  /** The tab was signed in before anything was done. */
+  already?: true;
+  /** The tab the sign-in went on in, when the site opened its form in a pop-up. */
+  tab?: number;
   asks?: LoginAsk; shown?: boolean; window_moved?: true; hints: string[]; image?: { mime: string; base64: string };
 }
 export interface LoginForm { user?: string; password?: string; otp?: string; submit?: string }
@@ -58,6 +78,7 @@ export const PICKED_NOT_BACK_HINT = "the browser window was brought to the front
 export const SHORT_ACCOUNT_HINT = "the account name is shorter than 6 characters and is not masked in answers";
 /** Q9: the audit names a given account only by this constant (a short one could not be masked). */
 export const ACCOUNT_AUDIT = "(given)";
+export const LISTED_HINT = "Chrome did not fill the form by itself, so the saved login at the top of its list was chosen; the browser window came to the front for it";
 const HIDDEN_HINT = "Chrome did not show the filled values to the page (the tab may not be visible); they are still sent with the form";
 const ASK_HINT: Record<LoginAsk, string> = {
   code: "the site asks for a one-time code: the user enters it in the browser window, then call browser_login {wait: true}",
@@ -77,6 +98,10 @@ export const AUTOFILL_STATE_PROBE = `(function () {
   return n;
 })()`;
 
+/** Whether the field at `selector` is in Chrome's autofilled state (a page that asks for the account first). */
+export const fieldFilledProbe = (selector: string): string =>
+  `(function () { var e = document.querySelector(${JSON.stringify(selector)}); if (!e) return false; try { return e.matches(":autofill"); } catch (x) { try { return e.matches(":-webkit-autofill"); } catch (y) { return false; } } })()`;
+
 /** The value of the field at `selector` (for the username Chrome revealed); the selector is the page's, never a value. */
 export const fieldValueProbe = (selector: string): string =>
   `(function () { var e = document.querySelector(${JSON.stringify(selector)}); return e && typeof e.value === "string" ? e.value : ""; })()`;
@@ -88,6 +113,8 @@ export interface LoginDeps {
   /** The browser window of the tab for UI Automation; undefined when the backend cannot say (Q4). */
   chromeTarget: (ts: ToolSession, tab: number, title: string) => Promise<ChromeUiTarget | undefined>;
   pickAccount: (t: ChromeUiTarget, account: string, o: { timeoutMs: number }) => Promise<ChromeUiResult>;
+  /** Chooses the topmost saved login of the list Chrome shows under a pressed field. */
+  pickFirst: (t: ChromeUiTarget, o: { timeoutMs: number }) => Promise<ChromeUiResult>;
   answerSaveBubble: (t: ChromeUiTarget, choice: "save" | "dismiss", o: { timeoutMs: number }) => Promise<ChromeUiResult>;
   /** The window in front now, read before the browser is brought forward; undefined when it cannot be read. */
   foreground: () => Promise<number | undefined>;
@@ -108,12 +135,13 @@ const DEFAULT_DEPS: LoginDeps = {
     return pid !== undefined && title.trim() !== "" ? { pid, windowTitle: title } : undefined;
   },
   pickAccount: (t, a, o) => pickAccount(t, a, o),
+  pickFirst: (t, o) => pickFirstLogin(t, o),
   answerSaveBubble: (t, c, o) => answerSaveBubble(t, c, o),
   foreground: () => currentForeground(),
   restoreForeground: (h) => restoreForeground(h),
 };
 
-export type LoginCore = Pick<Core, "vault" | "config" | "clock" | "webRules" | "redactor" | "audit">;
+export type LoginCore = Pick<Core, "vault" | "config" | "clock" | "webRules" | "redactor" | "audit" | "approvals">;
 
 // ---- The form ----------------------------------------------------------------------------------------------------
 
@@ -193,6 +221,9 @@ export function findForm(html: string, rule?: { otp?: string }): LoginForm {
   const scopeOf = (e: El | undefined): El | undefined => e?.closest("form") ?? undefined;
   let candidates = inputs.filter((e) => TEXT_LIKE.has(typeOf(e)) && e !== otp);
   let user: El | undefined;
+  // Two password fields of one form set or change a password: nothing to sign in with there.
+  const within = scopeOf(password);
+  if (password && within && inputs.filter((e) => typeOf(e) === "password" && within.contains(e)).length > 1) return otp ? { otp: cssPath(doc, otp) } : {};
   if (password) {
     const form = scopeOf(password);
     candidates = candidates.filter((e) => inputs.indexOf(e) < inputs.indexOf(password) && (!form || form.contains(e)));
@@ -209,6 +240,56 @@ export function findForm(html: string, rule?: { otp?: string }): LoginForm {
   if (otp) out.otp = rule?.otp && doc.querySelector(rule.otp) === otp ? rule.otp : cssPath(doc, otp);
   if (submit) out.submit = cssPath(doc, submit);
   return out;
+}
+
+// ---- The way to the form ------------------------------------------------------------------------------------------
+
+/** The whole text of a control that leads to the sign-in form, in the languages of the user's sites. */
+const ENTER_TEXT = /^(?:회원\s*)?로그인(?:\s*하기)?(?:\s*[/|·・]\s*(?:회원\s*)?가입)?$|^(?:log|sign)[\s-]?in$|^ログイン$|^登录$|^登入$/i;
+/** On a page that offers several ways to sign in: the way with an account name and a password. */
+const BY_PASSWORD_TEXT = /^(?:아이디|이메일|e-?mail|id)(?:\s*[/·,]?\s*(?:비밀번호|패스워드|pw|password))?(?:로|으로)?\s*(?:로그인|계속)|^(?:(?:log|sign)[\s-]?in|continue)\s+(?:with|using)\s+(?:an?\s+|your\s+)?(?:e-?mail|password|user\s?name|id)\b|^use\s+(?:a\s+|your\s+)?password\b/i;
+/** An address that names a sign-in page. */
+const LOGIN_ADDRESS = /(?:^|[./_-])(?:log-?in|sign-?in|wlogin)(?:[./?_-]|$)/i;
+const loginAddress = (url: string): boolean => { try { const u = new URL(url); return LOGIN_ADDRESS.test(`${u.hostname}${u.pathname}`); } catch { return false; } };
+const LEAVE_TEXT = /^로그\s*아웃(?:\s*하기)?$|^(?:log|sign)[\s-]?(?:out|off)$|^ログアウト$|^退出(?:登录)?$|^登出$/i;
+/** A greeting by name where the account menu stands ("김손발님"): some front pages show it in place of a sign-out control. */
+const GREETING = /^(?!회원님|고객님|비회원님|손님|방문자님)[^\s!?.,]{2,20}\s?님$/;
+/** What a control says of itself: its text, else its label, title, value or the text of the picture in it. */
+const says = (e: El): string[] => [
+  e.textContent, e.getAttribute("aria-label"), e.getAttribute("title"), e.getAttribute("value"), e.querySelector("img")?.getAttribute("alt"),
+].map((t) => collapseSpace(t ?? "").trim()).filter((t) => t !== "");
+const CONTROLS = "a, button, [role=button], [role=link], [onclick], input[type=button], input[type=submit]";
+
+/** `byPassword`: the way with an account name and a password, on a page that offers several. */
+export interface Entry { press: string; href?: string; byPassword?: true }
+
+/**
+ * On a page without a sign-in form: the control that leads to it (`press` a CSS path, `href` its address when it is a
+ * plain link), or that the page is signed in (a sign-out control and no sign-in one). Found by what the controls say, so
+ * it holds for any site.
+ */
+export function findEntry(html: string, base: string, o: { /** Only a link with an address: the page has a form, whose own button says the same. */ linked?: true } = {}): Entry | "signed_in" | undefined {
+  const doc = parsePage(html);
+  const all = Array.from(doc.querySelectorAll(CONTROLS)).filter((e) => !e.closest("template"));
+  const leaves = all.some((e) => says(e).some((t) => LEAVE_TEXT.test(t) || GREETING.test(t)));
+  // A menu closed at this moment keeps its link hidden: a shown one goes first, a hidden one serves by its address.
+  const link = (e: El): string | undefined => {
+    const raw = (e.tagName === "A" ? e : e.querySelector("a"))?.getAttribute("href")?.trim();
+    if (!raw || raw.startsWith("#")) return undefined;
+    try { const u = new URL(raw, base); return u.protocol === "http:" || u.protocol === "https:" ? u.href : undefined; } catch { return undefined; }
+  };
+  const byPassword = o.linked === true ? undefined : all.find((e) => usable(e) && says(e).some((t) => BY_PASSWORD_TEXT.test(t)));
+  if (byPassword !== undefined) { const href = link(byPassword); return { press: cssPath(doc, byPassword), ...(href !== undefined ? { href } : {}), byPassword: true }; }
+  // Last, a link that says "log in" among other words ("Log in to go on") and whose address on this site is a sign-in page.
+  const own = registrableDomain(new URL(base).hostname);
+  const named = all.filter((e) => { const h = link(e); return h !== undefined && loginAddress(h) && registrableDomain(new URL(h).hostname) === own && says(e).some((t) => t.length <= 60 && /로그인|log\s?in|sign\s?in/i.test(t)); });
+  const enters = [...all.filter((e) => says(e).some((t) => ENTER_TEXT.test(t))), ...named];
+  const shownOne = enters.find((e) => usable(e) && link(e) !== undefined) ?? (o.linked === true ? undefined : enters.find(usable));
+  if (leaves && shownOne === undefined) return "signed_in";
+  const e = shownOne ?? enters.find((x) => link(x) !== undefined);
+  if (e === undefined) return undefined;
+  const href = link(e);
+  return { press: cssPath(doc, e), ...(href !== undefined ? { href } : {}) };
 }
 
 // ---- The site ----------------------------------------------------------------------------------------------------
@@ -229,6 +310,11 @@ type SiteDeps = { vault: Pick<Vault, "list" | "resolveField">; webRules: Pick<We
  * else the host's registrable label (www.example.co.kr → example).
  */
 export function siteFor(req: LoginRequest, deps: SiteDeps): { site: string; url: string } {
+  // A domain or an address given as the site ("example.com") is where to sign in, not an entry's name.
+  if (req.site !== undefined && /[./:]/.test(req.site)) {
+    const { site, ...rest } = req;
+    return siteFor({ ...rest, url: req.url ?? (/^https?:\/\//i.test(site!) ? site! : `https://${site}`) }, deps);
+  }
   if (req.site !== undefined) {
     if (!SITE_NAME_PATTERN.test(req.site)) throw new SonbalError("bad_request", "site is a site name: letters, digits, _ and -");
     const url = req.url ?? deps.webRules.loginRuleForSite(req.site)?.browser?.login?.url ?? siteOrigins(deps.vault as Vault, req.site)[0];
@@ -270,6 +356,14 @@ function ruleOf(core: Pick<Core, "webRules">, url: string, site: string): LoginR
   let u: URL | undefined;
   try { u = new URL(url); } catch { u = undefined; }
   return (u ? core.webRules.matchBrowser(u)?.rule.browser?.login : undefined) ?? core.webRules.loginRuleForSite(site)?.browser?.login;
+}
+
+/** Presses the page's own sign-in button (the site rule's, else the form's); false when none is found. For the user's /step page. */
+export async function pressSubmit(ts: ToolSession, tab: number, o: { core: Pick<Core, "webRules">; url: string; site: string; signal: AbortSignal; timeoutMs: number }): Promise<boolean> {
+  const rule = ruleOf(o.core, o.url, o.site);
+  if (rule?.submit && (await press(ts, tab, rule.submit, o.timeoutMs))) return true;
+  const { form } = await look(ts, tab, rule, o.signal);
+  return form.submit !== undefined && await press(ts, tab, form.submit, o.timeoutMs);
 }
 
 // ---- The judge ---------------------------------------------------------------------------------------------------
@@ -498,11 +592,16 @@ export async function signIn(ts: ToolSession, tab: number, req: LoginRequest, cx
   const { core } = cx;
   const d: LoginDeps = { ...DEFAULT_DEPS, ...cx.deps };
   const signal = cx.running.signal;
-  const { site, url } = siteFor(req, core);
-  const rule = ruleOf(core, url, site);
+  const given = siteFor(req, core);
+  const site = given.site;
+  /** The page with the form: the address given, or where its sign-in link led. */
+  let url = given.url;
+  let rule = ruleOf(core, url, site);
   const hints: string[] = [];
   const hint = (h: string): void => { if (!hints.includes(h)) hints.push(h); };
   let origin = new URL(url).origin;
+  const asker = cx.session ?? { client: ts.session.key.client.replace(/^[^|]*\|/, ""), route: (cx.route ?? "local") as AuditSession["route"] };
+  const start = tab;
   let method: "chrome" | "vault" = req.method === "chrome" ? "chrome" : "vault";
   let windowMoved = false;
   const left = (): number => {
@@ -518,7 +617,7 @@ export async function signIn(ts: ToolSession, tab: number, req: LoginRequest, cx
   };
   const outcome = (s: LoginState, extra: Partial<LoginOutcome> = {}): LoginOutcome => {
     state(s);
-    return { state: s, method, site, origin, ...extra, ...(windowMoved ? { window_moved: true as const } : {}), hints };
+    return { state: s, method, site, origin, ...(tab !== start ? { tab } : {}), ...extra, ...(windowMoved ? { window_moved: true as const } : {}), hints };
   };
   const handOff = async (asks: LoginAsk, image?: { mime: string; base64: string }): Promise<LoginOutcome> => {
     let img = image;
@@ -526,7 +625,8 @@ export async function signIn(ts: ToolSession, tab: number, req: LoginRequest, cx
       try { const s = await d.shot(ts, tab, {}, { signal }); img = { mime: s.mime, base64: s.base64 }; } catch { hint("the screenshot could not be taken"); }
     }
     let front = false;
-    try { await ts.show(tab, { signal }); front = true; } catch { hint(`the window could not be shown: the user opens it with browser_tabs show ${tab}`); }
+    // The user may be typing in another window: theirs stays in front, and the taskbar button flashes.
+    try { await ts.show(tab, { signal, behind: true }); front = true; } catch { hint(`the tab could not be opened in its window: browser_tabs show ${tab}`); }
     hint(ASK_HINT[asks]);
     return outcome("needs_user", { asks, shown: front, ...(img ? { image: img } : {}) });
   };
@@ -565,36 +665,170 @@ export async function signIn(ts: ToolSession, tab: number, req: LoginRequest, cx
   try {
     // J16 before anything is opened: the vault's site entries stay on this PC (auto checks it where it falls back to the vault).
     if (req.method === "vault") refuseSiteOffDevice(cx.route, `{{secret:${SITE_NS}.${site}.password}}`, siteWhere(cx.core));
+    checkSignIn(core, new URL(url).hostname, asker, true);
     // 1. Open the page.
-    const nav = await d.navigate(ts, tab, url, { deadline: cx.deadline, running: cx.running });
-    if (nav.kind === "needs_user") return handOff("captcha", nav.shot ? { mime: nav.shot.mime, base64: nav.shot.base64 } : undefined);
-    if (nav.kind !== "page") throw new SonbalError("bad_request", `the sign-in address is not a page (${nav.kind === "pdf" ? "a PDF" : "a file"})`);
-    origin = new URL(nav.url).origin;
+    let challenge: LoginOutcome | undefined;
+    const open = async (to: string): Promise<boolean> => {
+      const nav = await d.navigate(ts, tab, to, { deadline: cx.deadline, running: cx.running });
+      if (nav.kind === "needs_user") { challenge = await handOff("captcha", nav.shot ? { mime: nav.shot.mime, base64: nav.shot.base64 } : undefined); return false; }
+      if (nav.kind !== "page") throw new SonbalError("bad_request", `the sign-in address is not a page (${nav.kind === "pdf" ? "a PDF" : "a file"})`);
+      url = nav.url;
+      return true;
+    };
+    if (req.here !== true && !(await open(url))) return challenge!;
+    // The form, which a script may still be drawing; else the page's own way to it (a sign-in link, a layer, a pop-up).
+    const formOf = (p: Page): boolean => p.form.password !== undefined || p.form.otp !== undefined || (p.form.user !== undefined && isLoginPage(p.url, p.html, p.text.length, p.title, { hiddenMarks: true }));
+    const waitForm = async (ms: number): Promise<Page> => {
+      const until = core.clock.now() + Math.min(ms, left()), soon = core.clock.now() + ENTRY_SOON_MS;
+      for (;;) {
+        const p = await page();
+        if (formOf(p) || core.clock.now() >= until) return p;
+        // A front page that shows its way in is not waited on for a form; a sign-in page may still be drawing one.
+        if (core.clock.now() >= soon && !loginAddress(p.url) && typeof findEntry(p.html, p.url) === "object") return p;
+        await sleep(LOGIN_POLL_MS);
+      }
+    };
+    /** A page a script draws may show its sign-in link only seconds after it loaded. */
+    const waitEntry = async (): Promise<ReturnType<typeof findEntry>> => {
+      const until = core.clock.now() + Math.min(ENTRY_WAIT_MS, left());
+      for (;;) {
+        const found = findEntry(first.html, first.url);
+        if (found !== undefined || formOf(first) || core.clock.now() >= until) return found;
+        await sleep(LOGIN_POLL_MS);
+        first = await page();
+      }
+    };
+    let first = await waitForm(req.here === true ? 0 : AUTOFILL_WAIT_MS);
+    /** Follows the page's own way to its sign-in form; false: a check only the user can pass came up (`challenge`). */
+    const enter = async (entry: Entry): Promise<boolean> => {
+      const held = new Set(ts.session.ownedTabs().map((t) => t.tabId));
+      const from = first.url;
+      if (entry.href !== undefined) { if (!(await open(entry.href))) return false; }
+      else await press(ts, tab, entry.press, left());
+      state("sign-in link");
+      const until = core.clock.now() + Math.min(ENTER_WAIT_MS, left());
+      // Something may lie over the control (a banner): when the mouse press did nothing, the control is clicked itself.
+      let clickAt = entry.href === undefined ? core.clock.now() + CLICK_AFTER_MS : Infinity;
+      for (;;) {
+        first = await page().catch(() => first);
+        if (formOf(first)) return true;
+        if (core.clock.now() >= clickAt && first.url === from) {
+          clickAt = Infinity;
+          await ts.session.command(tab, "Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(entry.press)})?.click()`, userGesture: true }, { timeoutMs: left() }).catch(() => undefined);
+        }
+        const popup = ts.session.ownedTabs().find((t) => t.openerTabId === tab && !held.has(t.tabId));
+        if (popup !== undefined) { tab = popup.tabId; continue; }
+        if (core.clock.now() >= until) return true;
+        const next = entry.byPassword === true ? undefined : findEntry(first.html, first.url);
+        if (typeof next === "object" && next.byPassword === true) return true;
+        await sleep(LOGIN_POLL_MS);
+      }
+    };
+    const followed = new Set<string>();
+    while (!formOf(first) && followed.size < ENTER_MAX) {
+      const entry = await waitEntry();
+      if (entry === "signed_in") { hint("this tab was signed in already; nothing was done"); return outcome("signed_in", { already: true }); }
+      if (entry === undefined || followed.has(`${first.url} ${entry.press}`)) break;
+      followed.add(`${first.url} ${entry.press}`);
+      if (!(await enter(entry))) return challenge!;
+    }
+    const settle = (): void => { url = first.url; rule = ruleOf(core, url, site); origin = new URL(url).origin; };
+    settle();
+    // Where the form is may be another host than the address given: the user's rule for that one holds too.
+    if (formOf(first) || first.form.user !== undefined) checkSignIn(core, new URL(url).hostname, asker);
     // F2: the extension's clicks reveal an autofilled value only while the tab has the (emulated) focus. The call queue turns
     // that on for every owned tab for the call and off after it (spec 9.1); a command of its own here would mark the tab as
     // a client's wish and leave it on for the rest of the session (I4).
 
     // 2. Chrome's saved password, when asked or (auto) when Chrome filled one.
     let chrome = false;
-    if (req.method !== "vault") {
-      const until = core.clock.now() + Math.min(AUTOFILL_WAIT_MS, left());
+    /** The page asks for the account first: Chrome filled that field, and fills the password on the next page. */
+    let accountFirst = false;
+    const filledBy = async (ms: number, user: string | undefined): Promise<"password" | "user" | undefined> => {
+      const until = core.clock.now() + Math.min(ms, left());
       for (;;) {
         const n = await evaluate(ts, tab, AUTOFILL_STATE_PROBE, left()).catch(() => 0);
-        if (typeof n === "number" && n > 0) { chrome = true; break; }
-        if (core.clock.now() >= until) break;
+        if (typeof n === "number" && n > 0) return "password";
+        if (user !== undefined && (await evaluate(ts, tab, fieldFilledProbe(user), left()).catch(() => false)) === true) return "user";
+        if (core.clock.now() >= until) return undefined;
         await sleep(LOGIN_POLL_MS);
+      }
+    };
+    let notListed: string | undefined;
+    /** Chrome shows its list under a pressed field when it does not fill by itself (a login saved for a sister address, say). */
+    const pickListed = async (p: Page): Promise<"password" | "user" | undefined> => {
+      const field = p.form.user ?? p.form.password;
+      if (field === undefined || left() < CHROME_UI_MS) return undefined;
+      const target = await d.chromeTarget(ts, tab, p.title);
+      if (target === undefined) return undefined;
+      const previous = await d.foreground();
+      let ok = false;
+      try {
+        try { await ts.show(tab, { signal }); } catch { /* the helper still finds the window by its title */ }
+        await press(ts, tab, field, left());
+        const r = await d.pickFirst(target, { timeoutMs: Math.min(LIST_WAIT_MS, Math.max(CHROME_UI_MS, left() - 1_000)) });
+        ok = r.ok;
+        notListed = r.why;
+      } finally { if (previous !== undefined) await d.restoreForeground(previous).catch(() => false); }
+      windowMoved = true;
+      if (!ok) return undefined;
+      hint(LISTED_HINT);
+      return filledBy(AUTOFILL_WAIT_MS, p.form.password === undefined ? p.form.user : undefined);
+    };
+    if (req.method !== "vault") {
+      const only = first.form.password === undefined ? first.form.user : undefined;
+      let by = await filledBy(AUTOFILL_WAIT_MS, only);
+      if (by === undefined && (req.method === "chrome" || !has("password"))) {
+        // A front page may have a small form of its own that Chrome leaves empty: the login is saved for the site's sign-in page.
+        const entry = formOf(first) ? findEntry(first.html, first.url, { linked: true }) : undefined;
+        if (typeof entry === "object" && entry.href !== undefined && entry.href !== first.url) {
+          if (!(await enter(entry))) return challenge!;
+          settle();
+          by = await filledBy(AUTOFILL_WAIT_MS, first.form.password === undefined ? first.form.user : undefined);
+        }
+        // Chrome opens its list only in the window in front, so it is not tried unasked: the user may be working in another one.
+        if (req.method === "chrome") by ??= await pickListed(first);
+      }
+      chrome = by !== undefined;
+      accountFirst = by === "user";
+      if (!chrome && !formOf(first) && first.form.user === undefined) {
+        throw new SonbalError("bad_request", `no sign-in form was found on ${url}`, { next_steps: ["Look at the page (browser_read or browser_shot): a sign-in with another service's account (Kakao, Naver, Google) has its own button there; press it, then call browser_login without url.", "Or give the sign-in page's own address as url."] });
       }
       if (!chrome) {
         const step = `secret_request("site:${site}", {url: "${origin}"})`;
-        if (req.method === "chrome") throw new SonbalError("not_configured", "Chrome filled no saved password on this page", { next_steps: ["save the password in Chrome first, or sign in with method: \"vault\"", step] });
+        if (req.method === "chrome") throw new SonbalError("not_configured", `Chrome has no saved password for ${new URL(url).hostname}${notListed !== undefined ? ` (it filled nothing; its list: ${notListed})` : ""}`, { next_steps: ["Ask the user to sign in there once in Chrome and let Chrome save the password; after that this works by itself.", step] });
         refuseSiteOffDevice(cx.route, `{{secret:${SITE_NS}.${site}.password}}`, siteWhere(cx.core));
-        if (!has("password")) throw new SonbalError("not_configured", `no saved password for ${site}: Chrome filled none and the vault has no ${SITE_NS}.${site} entry`, { next_steps: [step] });
+        if (!has("password")) throw new SonbalError("not_configured", `no saved password for ${site}: Chrome filled none and the vault has no ${SITE_NS}.${site} entry`, { next_steps: [
+          "Ask the user to sign in there once in their browser and let it save the password; after that this works by itself.",
+          "If they say it is saved there already: browser_login with method \"chrome\" also looks in the browser's own list (its window comes to the front for a moment).", step] });
       }
     }
     method = chrome ? "chrome" : "vault";
     state("opened");
 
     let form = (await page()).form;
+    if (chrome && accountFirst && form.user !== undefined && form.password === undefined) {
+      await press(ts, tab, form.user, left());
+      const v = await evaluate(ts, tab, fieldValueProbe(form.user), left()).catch(() => "");
+      holdAccount(typeof v === "string" ? v : "");
+      if (!req.submit) { hint("this is a two-step sign-in: the password page comes after the first step is submitted"); return outcome("filled"); }
+      await submit(form);
+      state("step");
+      const until = core.clock.now() + Math.min(STEP_WAIT_MS, left());
+      let p: Page | undefined;
+      for (;;) {
+        await sleep(LOGIN_POLL_MS);
+        p = await page().catch(() => undefined);
+        if (p?.form.password !== undefined || (p !== undefined && judge(p, { url, rule, base }).kind !== "pending") || core.clock.now() >= until) break;
+      }
+      const asked = p === undefined ? undefined : judge(p, { url, rule, base });
+      if (p?.form.password === undefined) return handOff(asked?.kind === "ask" ? asked.asks : "unknown");
+      form = p.form;
+      if ((await filledBy(AUTOFILL_WAIT_MS, undefined)) === undefined && (req.method !== "chrome" || (await pickListed(p)) === undefined)) {
+        hint("Chrome filled the account but not the password on the next page");
+        return handOff("unknown");
+      }
+    }
     if (chrome) {
       if (!form.password) throw new SonbalError("bad_request", "Chrome filled a password, but no password field was found in the page");
       if (!(await press(ts, tab, form.password, left()))) throw new SonbalError("bad_request", "the password field went away before it was pressed");
@@ -645,7 +879,7 @@ export async function signIn(ts: ToolSession, tab: number, req: LoginRequest, cx
       if (added === 0 && user === "") hint(HIDDEN_HINT);
       if (ts.session.certificatePassed(tab)) hint(CERT_SECRET_NOTE);
     } else {
-      if (!form.user && !form.password) throw new SonbalError("bad_request", `no sign-in form was found on ${nav.url}`, { next_steps: ["give the sign-in page's own address as url"] });
+      if (!form.user && !form.password) throw new SonbalError("bad_request", `no sign-in form was found on ${url}`, { next_steps: ["give the sign-in page's own address as url"] });
       if (form.user) {
         if (has("username")) {
           await type("username", form.user);
@@ -711,7 +945,10 @@ export async function signIn(ts: ToolSession, tab: number, req: LoginRequest, cx
       await sleep(LOGIN_POLL_MS);
       const p = await page().catch(() => undefined);   // between two loads
       const seen: Seen = p ? judge(p, { url, rule, base }) : { kind: "pending" };
-      if (seen.kind === "signed_in") return outcome("signed_in");
+      if (seen.kind === "signed_in") {
+        // Where the site went: a page that asks for something first (an old password to change, a dormant account) is the AI's to see.
+        return outcome("signed_in", { page: { url: p!.url.slice(0, 300), title: collapseSpace(p!.title).trim().slice(0, 100) } });
+      }
       if (seen.kind === "refused") {
         const m = core.redactor.redact(seen.message).slice(0, REFUSAL_MAX);
         throw new SonbalError("upstream_error", `the site refused the sign-in: ${m}`, { next_steps: [`check the ${SITE_NS}.${site} entry (secret_request("site:${site}"))`] });

@@ -846,6 +846,7 @@ describe("admin: locks page", () => {
     expect(page.body).not.toMatch(/<input type="checkbox" data-lock="[^"]*"[^>]*\bdisabled\b/);
     const ko = await raw("GET", "/locks", { host, cookie, "accept-language": "ko" });
     expect(ko.body).toContain("이 화면에서만 풀 수 있습니다");
+    for (const strict of new Set(Object.values(LOCKABLE))) expect(ko.body, `a word for ${strict}`).not.toContain(`잠그면: ${strict}<`);
   });
 
   it("marks no lock as not enforced (secret_scope and plugin_sandbox are read now), and notes the policy.writes caveat; english and korean", async () => {
@@ -974,7 +975,7 @@ describe("key expiry on the key entry page (design 8 section 7)", () => {
     expect((await post(cookie, { connector: "echo", values: { token: FAKE, key_expires: "2000-01-31" } })).status).toBe(200);
     expect(core.vault.resolveField("echo", "default", "key_expires")?.value).toBe("2000-01-31");
     const main = await raw("GET", "/", { host, cookie });
-    expect(main.body).toMatch(/keys expired 2000-01-31/);
+    expect(main.body).toMatch(/keys expired (<span class="nw">)?2000-01-31/);
     // A date alone changes the date and keeps the keys.
     expect((await post(cookie, { connector: "echo", values: { key_expires: "2000-02-01" } })).status).toBe(200);
     expect(core.vault.resolveField("echo", "default", "token")?.value).toBe(FAKE);

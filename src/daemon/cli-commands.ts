@@ -871,7 +871,7 @@ export function serverCommands(
           ...(limits === undefined ? {} : { limits }),
         }, { where: "from the CLI", session: { client: BRAND.cli, id: c.session.info.id, route: "cli" }, audit: c.core.audit, log: c.core.log });
         if (!r.ok) throw new CliError(r.message, [`${BRAND.cli} server tokens`]);
-        return { id: r.id, client: r.client, expires: iso(r.expires) };
+        return { id: r.id, client: r.client, ...(r.expires === undefined ? {} : { expires: iso(r.expires) }) };
       }
       if (name !== undefined) {
         const days = a.days === undefined ? undefined : Number(a.days);

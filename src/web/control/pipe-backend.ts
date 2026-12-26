@@ -790,7 +790,7 @@ export class PipeBackend implements Backend, ControlDownloads {
   }
 
   /** Places a window (never focuses it: J7). A position or size needs the normal state, so that goes first. */
-  async updateWindow(windowId: number, o: Partial<Pick<WindowInfo, "left" | "top" | "width" | "height">> & { focused?: boolean; state?: "normal" }): Promise<WindowInfo> {
+  async updateWindow(windowId: number, o: Partial<Pick<WindowInfo, "left" | "top" | "width" | "height">> & { focused?: boolean; attention?: boolean; state?: "normal" }): Promise<WindowInfo> {
     try {
       if (o.state === "normal") await this.pipe.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
       const bounds = Object.fromEntries((["left", "top", "width", "height"] as const).filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));

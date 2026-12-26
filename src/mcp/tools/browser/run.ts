@@ -128,7 +128,7 @@ export function runSpec(core: Core): ToolSpec {
     view: true,
     viewOmit: ["fields", "where", "fmt"],
     input: {
-      code: { type: "string", required: true, description: "The body of an async function: `return await page.title()`." },
+      code: { type: "string", required: true, description: "The body of an async function: `return await page.title()`. It runs in Node, not in the page: document and window are only inside page.evaluate(() => document.title), which sees only what it is given: page.evaluate((a) => ..., a), one value." },
       args: { type: ["object", "array", "string", "number", "boolean"], description: "A JSON value the code gets as args." },
       files: { type: "object", description: '{"name": "path"}: text files (UTF-8, 5 MB each, 10 MB in all) the code gets as files.name; a relative path is the workspace\'s.' },
       timeout_s: { type: "integer", description: `The call's limit in seconds, 1-${RUN_TIMEOUT_MAX_S} (default ${RUN_TIMEOUT_DEFAULT_S}).` },

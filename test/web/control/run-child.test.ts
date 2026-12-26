@@ -403,7 +403,7 @@ describe("the browser_run child with a fake playwright module", () => {
     expect(await c.value("await page.unroute('**/a', state.onRoute); await page.unroute('**/b', state.onRoute); return page._routes.length")).toBe(0);
   });
 
-  it("sonbal's daemon helpers ask the daemon by name with their arguments, one step each; a bad argument asks nothing; a sonbal kept past its call cannot act", async () => {
+  it("sonbal's daemon helpers ask the daemon by name with their arguments, one step each; a bad argument asks nothing", async () => {
     const c = await fakeChild();
     const { id, done } = c.run({
       code: `const g = await sonbal.goto("https://a.example/x", { waitForChallenge: false });
@@ -411,7 +411,6 @@ describe("the browser_run child with a fake playwright module", () => {
         const e = await sonbal.events();
         const d = await sonbal.dialog({ alert: "accept" });
         const s = await sonbal.screenshot({ fullPage: true });
-        state.kept = sonbal;
         return [g, f, e, d, s];`,
     });
     const d = await done;
@@ -431,8 +430,20 @@ describe("the browser_run child with a fake playwright module", () => {
       expect((await c.run({ code }).done).error, code).toMatchObject({ cause: "bad_request" });
     }
     expect(c.helpers().length).toBe(asked);
-    expect((await c.run({ code: "await state.kept.events()" }).done).error).toMatchObject({ name: "AbortError", message: RUN_ENDED_MESSAGE });
-    expect(c.helpers().length).toBe(asked);
+  });
+
+  it("a function kept in state uses the helpers of the call that runs it, as it does page; what a call left behind stays stopped", async () => {
+    const c = await fakeChild();
+    // A model keeps its own helper for the next calls: sonbal in it is the one of the call that made it.
+    expect(await c.value(`state.look = async (t) => { await page.click(t); return sonbal.screenshot({ scale: 1 }); };
+      state.left = setTimeout(() => sonbal.events().then(() => { state.late = "acted"; }, (e) => { state.late = e.message; }), 100);
+      await state.look("#a"); return 1`)).toBe(1);
+    const { id, done } = c.run({ code: `await state.look("#b"); await new Promise((r) => setTimeout(r, 250)); return state.late` });
+    const d = await done;
+    expect(d, JSON.stringify(d)).toMatchObject({ ok: true });
+    expect(JSON.parse(d.value!)).toBe(RUN_ENDED_MESSAGE);
+    expect(c.helpers().filter((h) => h.id === id).map((h) => h.name)).toEqual(["screenshot"]);
+    expect(c.steps(id)).toEqual(["click #b", "sonbal.screenshot"]);
   });
 
   it("input methods refuse a secret placeholder (bad_request) and call nothing; sonbal.fill clears the field and asks the daemon with the names only", async () => {

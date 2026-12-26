@@ -1,6 +1,6 @@
 // A failed Playwright action's message: its call log repeats every retry, which an agent pays for and learns nothing from.
 import { describe, expect, it } from "vitest";
-import { codeLine, shortLog, whatToDo } from "../../../src/web/control/engines/run-host.js";
+import { codeLine, shortLog, syntaxLine, whatToDo } from "../../../src/web/control/engines/run-host.js";
 
 const RETRY = `    - waiting for element to be visible, enabled and stable
     - element is visible, enabled and stable
@@ -36,6 +36,13 @@ describe("shortLog", () => {
     expect(whatToDo("frame.click: Timeout 1500ms exceeded.\nCall log:\n  - waiting for locator('b')\n    - locator resolved to <b>x</b>\n  - element is not visible")).toMatch(/^locator\('b'\) is on the page but hidden/);
     expect(whatToDo("frame.click: Timeout 1500ms exceeded.\nCall log:\n  - waiting for locator('b')\n    - locator resolved to <b>x</b>\n  - element is not stable")).toBeUndefined();
     expect(whatToDo("require is not defined")).toMatch(/await import\(/);
+    expect(whatToDo("Error: frame.evaluate: ReferenceError: chk is not defined\n    at eval")).toMatch(/page\.evaluate\(\(chk\) => \.\.\., chk\)/);
+    expect(whatToDo("Error: Too many arguments. If you need to pass more than 1 argument to the function wrap them in an object.")).toMatch(/one object/);
+    expect(syntaxLine("const a = 1;\nconst b = a +* 2;\nreturn b")).toBe("line 2: const b = a +* 2;");
+    expect(syntaxLine("let a = 1;\nlet a = 2;")).toBe("line 2: let a = 2;");
+    expect(syntaxLine("const t = 1;\nreturn page.title(")).toMatch(/^after line 2: a bracket/);
+    expect(syntaxLine("return await page.title()")).toBeUndefined();
+    expect(whatToDo("SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON")).toMatch(/HTML page, not JSON/);
   });
   it("names the line of the code an error came from", () => {
     const code = "const a = 1;\nawait page.click('#go');\nreturn a;";

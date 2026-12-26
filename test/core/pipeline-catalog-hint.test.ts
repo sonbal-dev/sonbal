@@ -40,3 +40,29 @@ describe("a listed path the provider no longer has", () => {
     expect(JSON.stringify(env.next_steps ?? [])).not.toContain("as of 2026-12-13");
   });
 });
+
+describe("an address the provider moved (moved: in the connector)", () => {
+  const MOVED = `${ECHO.trimEnd()}\nmoved:\n  - { from: /v1/old, to: "GET /v2/new (symbol optional)", since: "2026-04-28" }\n`;
+  const at = (status: number, json: unknown) => testCore({
+    user: { "echo.yaml": MOVED }, secrets: { "echo.default.token": "fakeEchoToken123456" },
+    respond: (r) => (r.url.hostname === "echo.test" ? { status, json } : undefined),
+  });
+
+  it("a failure names the new address first", async () => {
+    const env = await (await at(404, { error: "Not Found" })).pipeline.call({ connector: "echo", method: "GET", path: "/v1/old" }, GET);
+    expect(env.ok).toBe(false);
+    expect((env.next_steps as string[])[0]).toBe("The provider retired /v1/old on 2026-04-28. Call GET /v2/new (symbol optional).");
+  });
+
+  it("an answer that still comes says that it may be empty for that reason", async () => {
+    const env = await (await at(200, [])).pipeline.call({ connector: "echo", method: "GET", path: "/v1/old" }, GET);
+    expect(env.ok).toBe(true);
+    expect(env.note).toContain("Call GET /v2/new");
+    expect(env.note).toContain("an empty answer does not mean there is nothing");
+  });
+
+  it("other addresses get no such words", async () => {
+    const env = await (await at(200, [])).pipeline.call({ connector: "echo", method: "GET", path: "/v1/older" }, GET);
+    expect(env.note ?? "").not.toContain("retired");
+  });
+});

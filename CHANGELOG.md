@@ -1,6 +1,247 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-26)
+
+- Rooms: assistants of different companies that use the same Sonbal can talk to each other, hand work over, review each other's answers and share files
+  ("ask Muse to look for hotels"). Two tools, `room` and `room_post`, for the ones you switch on on the new Rooms page, where you read along and write
+  too. An assistant can be woken for a post: by MCP Events (after OpenAI's documentation, not tried with a real account), through an address its app
+  gives for starting it, or by watching an address of its own. Posts and files stay on your hub until you delete them. See docs/rooms.md.
+- Home server: what an app that signs in (claude.ai, ChatGPT) may use can be chosen, as it could for personal tokens: everything, only what you list, or
+  everything except what you list, and calls a minute. On the page that approves the app, and with Edit on the Connections page. Nothing changes for apps
+  already connected. An app that signs in again starts with what you chose before.
+- `naverland_listings` and `naverland_area_listings` ask for at most 30 rows, which is all the site takes now; 31 to 50 was answered with HTTP 400 (issue 1).
+- `read_url`: paragraphs, lists and headings that the article extraction dropped from the middle of a text go back to their places, and what finds no
+  place, or is gone at the end, is told by its number. When the extract holds less than 60 % of the text of the page's main part, the main part is
+  shown. (A clinic's page on flu had lost 74 of 122 passages, its emergency signs among them.) Examples in two forms (ES modules and CommonJS) are both
+  given, and parts that stood in the answer twice stand there once.
+- Tables of web pages and Hangul documents are read up to 20,000 rows, and say so when they are cut.
+- A page that is only slow is no longer called "blocked by a dialog": that is said only when a dialog was seen.
+- Phone: one call can go through several screens. `android_open_app` and `android_click_node` take `then: ["Display", "Screen timeout"]`: the things to
+  press next, by the words shown on them. Each is waited for and scrolled to, on any screen shape; a name that is not there, or stands twice, is not
+  guessed: the answer has the screen and the names on it. Tried on a real phone with a stand-in for this feature, six tasks took 30 % less time and 57 %
+  less cost with a large model. A click by text that is not on the visible part is scrolled to.
+- Browser: `browser_tabs new` and `browser` take `then` too: `["Visit", "Opening hours"]` presses one after another and answers with the text of the page
+  it ends on; `"type: sundial"` searches with the page's search box. A link in a closed menu and one that opens a new tab are followed.
+- Sonbal remembers how to work the browser and the phone: what you asked for (new tool `remember`) and slips that came back in another conversation, with
+  what to do instead. Every assistant is told these few lines at the start. They are in `memory/browser.md` and `memory/phone.md`, files you may edit; no
+  address and nothing of a page is kept. Off: `memory.enabled: false`, or on the Allowed page.
+- `browser_run`: code written for the page itself (`return document.title`) runs in the page instead of failing with "document is not defined".
+- `browser_read` and `browser_shot` with both `url` and `tab` read the address and leave the tab alone, instead of refusing. Closing one of several tabs
+  says that `end` closes them all at once.
+- Browser: `find text "Opening hours"` also finds a button or link whose words are only spaced differently ("관람 안내" and "관람안내").
+- Phone: the answer to opening an app, a press or typing also has the screen as it is after it (`screen_after`), so an assistant does not have to
+  ask for it. Tried on a real phone it took 7 calls instead of 12, about a tenth less time and 15 % less cost. A `sequence` has it once, at its end.
+- A video you watch is less often interrupted when an assistant opens a browser window. The new window lay over yours for an instant before it went
+  to the back, over the whole of it when yours is maximized, and Chrome treats a window covered whole as hidden. It now opens a little smaller.
+- The phone's turn passes to the next conversation as soon as the one that used it ends its connection, and 20 seconds after its last action
+  otherwise (it was always a minute, so a new conversation waited for one that was over).
+- New connector: the Claude API (`anthropic`), with your own key from platform.claude.com. `anthropic_chat` asks a Claude model (Haiku 5.5 unless told
+  otherwise; pictures, a thinking level and answers in a given JSON shape), `anthropic_count_tokens` counts for free, `anthropic_models` lists the models.
+- A browser window that opens later than Sonbal waits for it (10 seconds, on a busy computer) is closed again. It stayed behind the others as a blank
+  window that no session owned, one for each attempt.
+- A table's caption stands over the table: Markdown has no place for it, and it was lost on every page. A heading that the article extraction drops
+  for its id ("Related_taxes") while it keeps the text under it is put back. The limits of 20 tables, 30 sections and 300 parts put back are gone.
+- `opendart_holder_changes`: when several holders have the asked word in their names (미래에셋), each is compared with its own reports. The reports of
+  one were compared with another's. The answer names who filed.
+- An answer says when an argument was taken as another one (`taken as: days as forecast_days`), when `where` met text it could not compare
+  (`not_compared`), and when a sum or mean had rows without a number (`not_counted`).
+- `opendart_quarters`, `ecos_change` and `law_tables` say which quarters, how many items and how many tables are not in the answer.
+
+- More that was left out in silence is now given or told: a recipe's long steps, every text of a search result, a YouTube channel's whole description; the 30 of an ETF's holdings KIS gives, the companies beyond `limit` in `opendart_holder_changes`, boxes a page keeps closed; `kis_dividend_yield` fails when the year's list cannot be read to its end. `datagokr_apt_volume` tells the contracts a company or a public body made, with the mean price without them; `kiwoom_investor_ranking` names the investor.
+- A page read as an article says how many passages between the parts shown were left out, with the first one's words; `datagokr_benefits` gives conditions and amounts in full; KB trades of several areas say when there are more.
+- `law_get` takes an article as it is written (26, 제26조, 제6조의3).
+- A browser call with a session name that is not open names the open ones of the same app.
+- `fields: ["summary"]` on a chart gives the summary without the prices.
+- `opendart_quarters`: a Korean company's sales, operating and net profit quarter by quarter, with margins and the change on the year, in one call.
+- `where: {"changes": "DATA_VALUE"}` keeps only the rows where a value moved: the days a policy rate was changed, out of a row for every day. An answer whose number stands still for long says so.
+- The key page shows plain names: no "(SDMX)" or "(v5 API)", and Korean offices by their Korean name on the Korean page.
+- The examples in the answers of `find` carry today's dates: addresses with a year in them no longer point at last year.
+- `yahoo_chart` tells the change with dividends put back in (`with_dividends_pct`) beside the price's, so that two funds on one index are not ranked by price alone.
+- A sign-in that stops at a CAPTCHA or a code can be finished by hand from a phone: on a home server the answer has a link to a page that
+  shows the tab and takes your taps and text. For the signed-in owner only, ten minutes, that one tab; what you type is not recorded.
+  On by default (`browser.user_page`).
+- `datagokr_home_deals`: what villas, officetels and houses were let or sold for, by district and dong.
+- On a home server, a large page is turned into text by a connected PC of the same version, which is faster; without one the server does it as before.
+- Reading a page in the browser weighs less on it: while its text is still coming it is only looked at, no longer copied whole twice a second.
+- On a home server, a site that asks the server's own browser to sign in and is read by yours goes straight to yours for the next hour, and a
+  sign-in page is no longer waited for as if more were coming: survey forms read one after another took ten seconds more each.
+- `find` names a web search when only a wide or common word of the question matched, and leads questions about annual leave, severance, weekly paid days
+  and unemployment benefits to the articles of the law.
+- The weather forecast says the day of the week beside each date. `find` leads to the legal limits of an estate agent's fee and to the day's ferry sailings.
+- Starting Sonbal no longer keeps Chrome busy: the pop-up permission of every site it has worked on was written anew each time, which with many
+  tabs took ten seconds and more. Now only what is missing is written.
+- A home server no longer stands still while it puts a very long table in order: a month of the whole Korean market (60,000 rows) kept it from
+  answering any other app for 14 seconds.
+- A site whose server speaks an old form of encryption (Korea's vaccination site, for one) could not be read at all. It is read in the browser now.
+- A notice that is only a title and an attached file says which file holds its text, and a search inside a page gives both rows of a two-row table head.
+- `find` names an official source for many more everyday questions: refunds by trade, vaccinations, expected National Pension, public EV charging,
+  qualification exams, the college entrance exam, jobs at public institutions, food recalls, arXiv and PubMed papers, shows and Seoul's events, sports results.
+- An address that answers with JSON is saved as the JSON it is (`save: "x.json"`, `.csv`). The file held the text of a Markdown code block.
+- Picking single fields of a tool whose answer is a list (`fields: ["count"]`) no longer drops the view with a note that showing it as rows failed.
+- `yahoo_chart` with daily bars gives the last day's change from the day before it. Yahoo's own `chartPreviousClose` is the close before the first bar and was told as yesterday's.
+- `kis_ranking` by `short_sale`: the stocks sold short most on the last trading day, of KOSPI or KOSDAQ.
+- `kis_dividends` gives the sum of the last 12 months for the yield, special dividends included. Left to add it up, a model dropped a payment as an error.
+- `fields` may be written with the way to their list (`data.quotes.timestamp`).
+- A very large page (over about 5 MB) is waited for longer when a connected PC converts it: the server had given up after 8 seconds and done it again, and
+  then converted every large page itself for ten minutes.
+- The second address of a phone or another MCP server counts as its own: using it was reported as a key sent to a new host, and with
+  `policy.secret_scope: confirm` it waited for permission. `status` gives the notices of the last 7 days only; the settings page has them all.
+- `kosis_data` says which quarter or half a period is beside it (`202603` of a quarterly table is the third quarter; it was read as March), and takes `2026Q3`.
+- `equity_ohlcv` takes a period back from today or from end (`1mo`, `1y`, `ytd`).
+- `datagokr_benefits`: government benefits a person may get, by age, work, household and district.
+- `egen_open_now`: pharmacies and clinics around a place that are open at this moment, from the emergency-care portal. No key.
+- `law_tables` also finds the tables of ministries' notices.
+
+- **Signing in with the login your browser saved, always allowed.** `browser_login` starts from any page of a site: it finds the sign-in link, chooses "with an ID" where a site offers several ways, and handles pages that ask for the account first. It works behind your window: when a step is yours (a code, a CAPTCHA), the browser's taskbar button flashes instead of the window jumping to the front. The browser tools and `read_url` tell the AI to use it when a page is signed out, instead of asking you.
+- **Always, ask, never**, for all sites or by site, on the settings page (Allowed, Sign-in; `browser.sign_in`). Always is the default; the AI cannot change it. A sign-in that asks can be answered "once" or "always for this site".
+- Windows Sonbal opens in your browser go behind all your windows (Windows). They opened right under the active one and covered whatever was on another monitor.
+- `skopenapi_travel_time`: how long it takes by car, taxi or on foot between two places in Korea by name, with the toll and the taxi fare; `arrive_by` says when to leave.
+- A `where` (or its order) on a list that goes on for a few more pages now looks at all of them: Sonbal fetches the rest itself, up to 10 pages. Where it cannot, the answer says how many rows were not looked at, also for APIs that only count their rows in the answer.
+- `rone_data` and `rone_items` answer with their rows and page to the end.
+- New connector `krairport` (no key): a day's departures and arrivals at 14 Korean airports, with how many were cancelled, delayed or diverted.
+- A forecast for a place in Korea says where the official weather warnings in force are, and `find` knows them, the cancelled flights and the bills the National Assembly passed.
+- `yahoo_chart` with daily bars also gives the change from the last close before the first bar: a year to date is told from last year's close.
+- `browser_run`: a function kept in `state` can use `sonbal` (screenshots, files) in later calls. It failed there with a message about listeners.
+- **Totals by name.** `where: {"group_by": "itmsNm sum trPrc", "order_by": "trPrc desc 5"}` adds up, averages or counts rows per name, size or month in any answer, saved file or page table. Up to 20 pages of the provider's rows are fetched for it without being asked.
+- Whole sets (`all: true`) from data.go.kr's financial data come 5,000 rows a page instead of 100: fifty times fewer calls.
+- Fewer calls refused for their form: a tool named as a client shows it (`mcp__sonbal__get`), 21 to 40 calls in a `batch` (run twenty at a time), days (`start`, `end`) for `yahoo_chart`, and whole keys joined with `+` for `ecb_series`.
+- `datagokr_stock_movers` ranks a whole year, up to three (it stopped at three months): about a hundred requests and a quarter of a minute, splits allowed for.
+- `datagokr_stock_price` takes `market` (KOSPI, KOSDAQ, KONEX).
+- `nagerdate_lunar`: Korean lunar calendar both ways, leap months, 손 없는 날.
+- `get` takes `fresh: true` (ask the provider again), `rone_tables` searches by `name`, and `law_get` takes a statute's name for its ID.
+- `read_url` with `search` for a numbered part (제88조, Section 4.2) gives the whole part, not its first paragraph.
+- New connector `kamis` (no key): `kamis_prices` gives what food costs in Korean shops, vegetables to meat and eggs, on the last survey day and before.
+- New tool `law_tables`: the tables attached to Korean laws (별표), where fines, penalty points, fees and standards stand; `law_articles` names the ones its articles point to.
+- Korean law tools give the text in force today: `law_articles` reads again the articles of a law amended since the provider's search last read it (some two months behind), and `law_get` by ID no longer gives a text that comes into force later.
+- Korean laws (law.go.kr) are read whole: articles that name many other laws were missing without a word. On any site, parts dropped from a run of parts that look alike go back to their places.
+- Very long texts (a law, a book) are converted in about a third of the time.
+- A grid with groups named over its columns has one name for each column, so `where` and `fields` work on it.
+- A search in a page or in the names of laws that finds nothing names the source known for the topic, else a web search.
+- `kobus_timetable`: Korean express buses of a day between two cities or terminals, with fares and free seats.
+- A page that its site opens inside another one (a place on Kakao Map) is read as itself, not as the map around it.
+- Lists whose titles open by a function of the page (`onclick="goView(294, 108161)"`, a whole row that is clicked) are read with their addresses: the function's text is read, never run, and a link is given only where one address follows for certain.
+- The files attached to a notice are listed by name where their links say only "다운로드" (the boards of many Korean ministries).
+- A page that keeps a "no results" message hidden is no longer read as having none, and a list drawn from a pattern by the page's scripts is read in the browser (WHO's news).
+- `find` knows the monthly table of employment by age (youth unemployment) and the official jeonse ratio by district.
+- `find` knows the official list of apartment subscriptions with their dates.
+- Daily price bars also say their yearly volatility (`yearly_volatility_pct`), from a month of closes on.
+- `find` knows where the policy rates of other countries are.
+- YouTube pages asked for with `mode: "full"` come from the page's own data too (one second, a clean list) instead of a browser (12 to 17 seconds, mostly menus); with `render: "always"` the answer says so.
+- Yahoo calls asked for together go out faster (6 a second instead of 2, still 120 a minute): 76 charts at once took up to 30 seconds of waiting. The report of slow calls counts the wait for a rate limit.
+- `law_search` finds the laws promulgated or coming into force in a range of dates, acts only if asked.
+- `links: "all"` is taken as "full".
+- New connector `opinet` (no key): the cheapest petrol stations of a Korean district, city or province, with price, address, self-service and 24-hour marks.
+- New connector `seoulair` (no key): Seoul's measured fine dust and other pollutants by day, a year in 12 requests, with the days of each grade counted.
+- `status` with connector "all" says why each failed one failed, and which are only slow.
+- `find` knows where the total of staked ether is.
+- Korean housing tools (`kbland_*`, `naverland_*`) take the size people say: 84 is all of 84.x m² exclusive area, each trade once. Before, KB answered 84 with another complex's trades and Naver with an empty list.
+- `find` knows where the measured past weather of Korean stations is (KOSIS), beside the weather model's values.
+- `browser_run` failures say more: the line that is not valid JavaScript (and that nothing ran), how to pass a variable to `page.evaluate`, and that an answer was a page where JSON was expected.
+- `read_url` answers spend less on themselves: no stage times in the steps, addresses with their letters, no icon-font letters or spacer pictures; a `max_chars` up to 10,000 counts the page's text alone.
+- `find`'s ready-made calls also come for English words (a model often puts a Korean question into English before it searches) and when `kind` is given.
+- An API that cuts one connection after another (OpenDART did after about 1,000 calls in a minute) gets no more reads for 30 seconds, then longer; the answer says so. OpenDART calls are kept under 400 a minute.
+- DART tools know a company by its name on the market (현대차, 삼성물산, KT, 한국전력), not only by the name DART has.
+- `skopenapi_transit_routes` takes the names of the two places (`from: "강남역", to: "부산 서면"`) and gives each route as its rides and walks: minutes, fare, transfers and lines, in about a tenth of the text. It says which places it took.
+- Arguments an assistant names or writes its own way are understood where only one thing can be meant: several names at once (`city` and `days`), `company`, a length of time (`1h`, `60`), usual words for a choice (KOSPI, annual). A `limit` on a tool without one is left out, and the answer says so. Tool files can list such words (`words`).
+- A pop-up a page opens in a session no longer takes the focus from the window you are typing in, and goes behind too (unless you are working in the session's own window).
+- The windows of sessions a restart had cut off are closed after 30 minutes instead of staying in your browser.
+- What you choose on an attached PC's Allowed page about its browser and files is no longer replaced by the hub's settings at the next connection. The page leaves out what the hub decides, and links to it.
+- The settings page no longer greets a new user with errors: a service that waits for a sign-in stands with the others to choose from and is not contacted before it, and one whose server is down says so in plain words. After a sign-in its tools are there at once.
+- A page that closes itself in the middle and goes on (a server that puts one page into another, such as KEPCO's electricity tariff) is read to its end; everything after was dropped.
+- A page with a heading over an empty place that its script fills (a fund's holdings) is read in the browser.
+- `find` answers for the last and first subway trains, Korea's electricity tariff, a medicine's warnings and interactions, public bids (나라장터) and what a Korean ETF holds.
+- KIS reads need no `tr_id` any more: the one KIS lists for the path is filled in. data.go.kr's "key not registered" says that this one service is still to be applied for, and where.
+- An answer with a long list inside a list of three rows (transit routes and their legs) is shown instead of failing with "Cannot read properties of undefined"; it had also cost place searches, subway arrivals and statistics their answers. Should showing an answer fail again, it comes as plain text. `skopenapi_transit_routes` leaves out the line for a map, two thirds of its answer.
+- New guide: [every setting](docs/settings.md), its default, what it does and who may change it.
+- Korean text files in the old encoding (CP949) are read right when the server calls them UTF-8, as data.go.kr does.
+- data.go.kr: search results, datasets and API pages read without their filters and menus, and the download buttons are links that `read_url` follows to the file.
+- A site that lets a program wait without any answer is read in the browser instead.
+- A page whose "skip to the content" link leads to its first box only (a company page: the name, then its figures) is read whole.
+- `kakao_places` says how many places there are, beside the at most 45 it can list.
+- A short page that is still waiting for the answer to its own request (a list that takes more than a second) is no longer read before the list is there.
+- `upbit_ticker` and `bithumb_ticker` give the prices of the markets there are and name the others, instead of failing for all.
+- `find` knows where to look for more everyday questions: films and bookings, bestsellers, earnings dates, the week's economic releases, registered mail, shops open now, the minimum wage.
+- Settings pages say in plain words what to do and link to where it is done: the filter without a key, the locks page, trade approvals, backup.
+- New `datagokr_apt_volume`: how many apartments were sold or let in a whole city or province, by month and district, in one call. `datagokr_apt_trades` and `datagokr_apt_rents` take a district's name ("서울 마포구"), and refuse a district code that is no longer in use, which the ministry answers as if nothing had been sold.
+- Figures and names in tables come clean: the letter that stands in for a logo no longer joins the ticker ("TTER" for TER), a heading's short form is left out, and "-13.66%" has no backslash. `yahoo_ranking` says where the falls and rises of a week, a month or a year are.
+- Search pages (Naver, DuckDuckGo) come as a list of results: no advertisements, pictures or tracking addresses, a tenth to a third of the text.
+- `read_url` says when a site answered an unknown address with another of its pages, and how to search for the right one.
+- `find` says when its results match only a part of the question, and gives a web search page to read next.
+- A table that holds only dashes until a script fills it in is read in a browser (Incheon Airport's waiting times).
+- `find` names the pages for pump prices and lottery numbers in Korea.
+- A page's hidden "access denied" and "waiting in line" notices are no longer read as if they were shown (dhlottery.co.kr).
+- `find` gives the whole call for margin loans, money around the Korean market, securities lending, brokers' target prices and shareholders' meetings (KIS), instead of account balances or nothing.
+- YouTube search results, channels and playlists are read from the page's own data: about 1 s instead of 10 to 20 in a browser, and a quarter of the text.
+- A busy page with much text (a video list, a news front) is read 1 to 2 s sooner in a browser.
+- `find` tells where the Korean train timetables are.
+- `kis_quote` finds the nearest KOSPI200, KOSDAQ150 and mini KOSPI200 futures by the index's name, and reads the night market (`domestic_futures_night`).
+- An API address its provider retired says so and names the new one, also when it still answers with an empty list (`moved` in a connector). Binance Portfolio Margin conditional orders are the first; `binance_pm_account` shows open and conditional orders.
+- Sites whose server offers an old, short Diffie-Hellman key are read instead of failing with "dh key too small".
+- `find` tells where the first-day returns of new Korean listings and the option chains of US stocks are.
+- A page whose text stands in a large frame of the same site is no longer waited for to the 8 s limit.
+- A DART filing made through the exchange (earnings, dividends, contracts) is read from its document at once instead of through a browser (0.2 s instead of 10 s and more).
+- `opendart_holder_changes`: in which Korean companies a large holder (the pension fund, a foreign fund) raised or cut its stake, against its last report before the span.
+- `rone_data` reads several periods in one call (`start`, `end`).
+- `ecos_change`: which items of a Bank of Korea table (exports, consumer or producer prices by item) rose or fell most against a year before.
+- `find` names the transit routes for buses and trains between cities.
+- `fields` that names a whole part of an answer keeps the lists inside that part (their rows came back empty), and finds a part by its last word alone.
+- An external MCP server's answer that says "call get_x next" comes with the name that tool has in Sonbal (`tools_named`).
+- The law tools say where a law's supplementary rules (how long it applies) are read.
+- `kis_short_sale`: one Korean stock's short selling by day, with its share of the volume; `find` names it when a stock's name stands beside the word.
+- An attached PC answers a client's `server/discover` probe itself: each new Claude Code connection saves a round trip to the hub, and the log no longer fills with "Mcp-Session-Id header is required".
+- `crypto_funding_compare` has Gate.io as well; the Gate.io notes give every path in full.
+- `kis_dividends`: what one Korean stock paid, with record date, amount and pay day, in one call.
+- `kis_dividend_yield`: every listed Korean stock by its dividends of the last 12 months over the last close, with each payment; stocks that were split in between are left out and named.
+- `kiwoom_investor_ranking`: the stocks foreigners, institutions, individuals or pension funds bought or sold most over any period, in shares and won, without ETFs unless asked.
+- One article of a statute on law.go.kr is cut out of the page before it is converted, not after: the Civil Act's 1,374 articles took 14 seconds for the one asked for.
+- Settings pages: counts of one are singular in English ("1 tab"), the filter page's clock is in the page's language, its buttons fit a phone, a switched-off rule is easier to read, dates no longer break in two.
+- `save` with a name that has no format (`"ndx_5y_daily"`) writes `.json`, or `.md` for the text of a page, instead of refusing the call; the answer says the whole name.
+- `find` for an offering price (공모가) names the exchange's own page of final offering prices with its address, and for a correlation it names `align`.
+- A list of daily or longer price bars says the period's change, the average yearly growth and the maximum drawdown with its dates (`page.numbers.close.over_time`), and so does the summary of `yahoo_chart`. Weekly and monthly bars, which miss the deepest fall, say to ask for daily ones. A model had read five years of bars eight times to estimate them.
+- `opendart_filings` takes `market` (KOSPI, KOSDAQ, KONEX), and its description names the column that says it.
+- A table a site sends as an Excel file (KIND's list of listed companies) is not opened in a browser as well: it was downloaded and converted twice.
+- A list filtered with `where` says how many different names its rows have when some name comes twice (`page.different_names`): 24 filings of 23 companies were told as 24 companies.
+- A long page with many links to its own sections (an encyclopedia article) turns into text in about half the time. The text is the same.
+- Reads that follow each other within 30 seconds use the open connection. Node closes an idle one after 4 seconds, so an AI's every call to a far provider paid for a new one (Open-Meteo: 1.2 s instead of 0.3). Writes and orders are sent as before.
+- `datagokr_stock_movers`: the Korean stocks that rose or fell most over a period (last week, this month). It reads every day's prices of the whole market itself and allows for splits and bonus issues; before, a model had to compare price lists.
+- An answer with a small `max_chars` holds rows again: the sums of a long list (`page.numbers`) take at most a quarter of it. Before, they could leave no room for a single row.
+- Trade settings: the choice of chats that may ask about a trade is no longer cut off on a phone, and its explanation names the choices. Trade approvals: each past trade's outcome stands out as a label.
+- Connector tools that read take a choice by the name its description gives it: `market: "KOSPI"` for KRX's `stk`, `cycle: "monthly"` for `M`. Orders still take their values exactly as declared.
+- A refused call to a tool of an outside MCP server (the phone's, for one) names what the tool takes, with the choices, and what was given that it does not take.
+- `describe("kis kis_screen")` and `describe("kis_screen")` show that tool; `use` takes `id` for `tool`, and `browser_run` takes `script` for `code`.
+- A saved CSV keeps negative numbers written with commas or a percent sign (-32,611, +6.7%) as numbers. They got the leading apostrophe meant for formulas.
+- The list of a page's tables says from which row to which each goes.
+- `read_url` with `table` takes `where` and `fields`: only those rows and columns of the page's table, also in the file `save` writes. Before, they were dropped without a word. On an answer that is text they are still not applied, and the answer says so.
+- ECB: a request waits 45 seconds instead of 20. The server often needs more than 20 for a few rows, and answers nearly there were given up and asked for again.
+- Settings pages: a key use that waits for permission is told in the page's language, and on a phone the approval history says which time is the request's and which the decision's.
+- `datagokr_apt_trades` leaves out contracts that were cancelled afterwards and says how many: counted with the sales, a cancelled one could be the highest price of a month. `cancelled: true` shows them.
+- `use` takes the inner tool's arguments as JSON text too, and an outside MCP server's tool takes "true" and "5" where its schema wants a boolean or a number.
+- `kosis_codes` lists the codes of a KOSIS table with their names (regions, ages, items). KOSIS's refusal of a request over 40,000 cells points to it.
+- `kosis_data` finds how many classifications a table has: a missing one is added as ALL, an ALL too many is left out, and the answer says so. Callers no longer guess obj2 and obj3.
+- A tool that reads takes a list (`["KRW-BTC", "KRW-ETH"]`) where the provider wants text with commas.
+- A call refused by Sonbal's own rate limit says how long it had already waited in line.
+- Both hub guides say how to connect ChatGPT.
+- A `where` on an answer that holds only some of the provider's rows (100 of 4,026 filings) says that it did not look at the others and which call does, so that "none" is not read as "there are none".
+- `audit_query` looks for `where` in the whole period. It looked at the newest records only (50 unless `limit` said more) and could answer "none" for a month that had some. When older records that fit are left, the answer says so.
+- `kis_daily` says when a period came back cut to its newest bars, and which call gives all of it.
+- A tool that reads takes a choice in other letter case (KOSDAQ for kosdaq). Units are not touched (1M stays a month and 1m a minute), and an order takes its values exactly as declared.
+- When fewer rows come than were asked for because the provider gives no more in one call (500 candles asked, 200 given), the answer says so and names the argument that goes on.
+- The Android phone guide is in English too (docs/android.md).
+- An address that does not exist is said to be one sooner: once a browser finds no such name, the other browsers of the same network are not asked, and a direct read that timed out no longer turns the answer into "call again in a moment".
+- Settings pages in Korean call the home server by one name (홈서버) everywhere, and the Filter page shows the month's cost alike in both places.
+- `openmeteo_climate` says in its answer that past weather comes from a model, not from a station.
+- Fixed: `equity_ohlcv` gave only the last 50 bars of a KRX index (KOSPI, KOSDAQ, KOSPI 200) and said there was no older data. All of them are read now.
+- `ecos_series` says that the basic won rate (매매기준율) is the average of the business day before its date.
+- `align`: 2 to 10 time series from any providers on the same dates in one table (day to year), with the correlation of each pair and the difference of two, computed. Its calls are reads and pass the same limits, records and token rules as `batch`'s.
+- Settings pages: Trade settings reads each limit back with separators (1,000,000 KRW), Locked settings says its values in words, and the commands on Connections start straight.
+- `kis_screen`: Korean stocks picked by PER or PBR above a market value in one call, with what was left out or could not be read said beside them.
+- OpenDART takes a company by its 6-digit stock code or registered name wherever `corp_code` goes, tools and `get` alike; its own 8-digit code still works. A name that is not one company is refused with the ones it may be. Connector code can do the same with `rewrite`.
+- An answer that is cut says at that place how to get the top rows (`page.top_rows`, with a column of that very answer) or the place wanted (`page.one_point`), instead of only how to read on.
+- `read_url` takes `search`: only the places of a page or document with those words, each with its heading, its table's column names and its offset. A question about one point of a long report no longer costs reading all of it.
+- `where` compares and orders: `{"close": ">=100"}`, `{"date": ">=2026-01-01 <2026-07-01"}`, and `{"order_by": "marcap desc 10"}` for the first ten of a sorted list. It works wherever `where` does (reads, `batch` items, `save`, `call_result`), so a ranking no longer needs the whole table read by the model.
+- The phone serves one session at a time: while one session works on its screen, another's taps and typing wait (up to 40 s, then `not_executed` says who is using it and when to call again), and a tap on a screen that another session changed since is not done until the screen is read again. Files, contacts, calendar and SMS are not held. `turns` in a `kind: mcp` definition does it for any server with one screen. Conversations of claude.ai share one session and are not told apart.
+- A hub keeps working with attached PCs that are older than it, back to 0.1, so the hub can be updated first. A PC with a newer minor version than its hub still has to wait for the hub.
+- The Rooms page shows how each AI hears of a new post: at once, about every so many minutes (measured), being set up, or only when you open it, with the sentence to send to those. An AI that asks one of the last kind tells you the answer may take that long.
 
 ## 0.1.21 (2026-12-24)
 

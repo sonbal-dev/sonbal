@@ -5,12 +5,12 @@ import { childElements, local, parseXml, readZip, type XmlEl } from "./zip.js";
 import type { Converted } from "./index.js";
 
 const SECTION = /^Contents\/section(\d+)\.xml$/i;
-const MAX_ROWS = 2000;
+const MAX_ROWS = 20_000;
 const MAX_COLS = 200;
 const EXTRA_PARTS = new Set(["header", "footer", "footNote", "endNote"]);
 
 /** Collects page headers, footers and notes so they land after the body, not inside the first paragraph. */
-interface Ctx { extras: string[] }
+interface Ctx { extras: string[]; /** Cells beyond the size a table is shown in. */ cut: number }
 
 const squash = (s: string) => s.replace(/[ \t\r\u00a0]+/g, " ").trim();
 
@@ -104,9 +104,10 @@ function placeTable(tbl: XmlEl, ctx: Ctx): Placed {
   const grid: string[][] = [];
   const origins: string[] = [];
   const wide: Array<{ row: number; rows: number }> = [];
-  const rowLimit = Math.min(num(tbl, "rowCnt", 0) || MAX_ROWS, MAX_ROWS);
+  // The rows there are, where the file declares fewer.
   const colLimit = Math.min(num(tbl, "colCnt", 0) || MAX_COLS, MAX_COLS);
   const rows = childElements(tbl).filter((c) => local(c) === "tr");
+  const rowLimit = Math.min(Math.max(num(tbl, "rowCnt", 0) || MAX_ROWS, rows.length), MAX_ROWS);
   rows.forEach((tr, rowIndex) => {
     let nextCol = 0;
     for (const tc of childElements(tr).filter((c) => local(c) === "tc")) {
@@ -120,6 +121,7 @@ function placeTable(tbl: XmlEl, ctx: Ctx): Placed {
       nextCol = col + colSpan;
       const text = cellText(tc, ctx);
       origins.push(text);
+      if (row >= MAX_ROWS || col >= MAX_COLS) ctx.cut++;
       if (col === 0 && colSpan > 1 && colSpan >= colLimit) wide.push({ row, rows: rowSpan });
       for (let r = row; r < Math.min(row + rowSpan, rowLimit); r++) {
         for (let c = col; c < Math.min(col + colSpan, colLimit); c++) (grid[r] ??= [])[c] = text;
@@ -152,10 +154,10 @@ export function hwpxToMarkdown(bytes: Uint8Array): Converted {
   const names = Object.keys(files).sort((a, b) => Number(SECTION.exec(a)![1]) - Number(SECTION.exec(b)![1]));
   if (names.length === 0) throw new SonbalError("bad_request", "the HWPX file has no Contents/section*.xml");
   const blocks: string[] = [];
-  const ctx: Ctx = { extras: [] };
+  const ctx: Ctx = { extras: [], cut: 0 };
   for (const n of names) {
     const root = parseXml(files[n]!).documentElement;
     if (root) blocksOf(root, blocks, ctx);
   }
-  return { markdown: [...blocks, ...ctx.extras].join("\n\n"), notes: [] };
+  return { markdown: [...blocks, ...ctx.extras].join("\n\n"), notes: ctx.cut > 0 ? [`${ctx.cut} cells of tables beyond ${MAX_ROWS} rows or ${MAX_COLS} columns are not shown (save_original keeps the file)`] : [] };
 }

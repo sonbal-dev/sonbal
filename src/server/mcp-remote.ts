@@ -196,7 +196,7 @@ export class HubMcp {
     const send = async (approvalId?: string): Promise<Envelope> => {
       try {
         const r = await this.jobs.send(t.node.id, MCP_CALL, {
-          connector: t.connector, tool: t.tool, args, timeout_s: timeoutS, session: { client: ctx.session.client },
+          connector: t.connector, tool: t.tool, args, timeout_s: timeoutS, session: { client: ctx.session.client, id: ctx.session.id },
           ...(ctx.session.node === t.node.id ? { own_session: true } : {}),
           ...(approvalId !== undefined ? { approval_id: approvalId } : {}),
         }, (timeoutS + JOB_GRACE_S) * 1000);

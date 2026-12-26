@@ -322,7 +322,7 @@ async function acquireAll(parts: RateLimiter[], maxWaitMs: number): Promise<numb
         return waited;
       }
       if (waited + delayMs > maxWaitMs) {
-        throw new RateLimited(`${parts.map((p) => p.label).join(", ")}: local rate limit needs ${fmt(delayMs / 1000)} more`, delayMs / 1000);
+        throw new RateLimited(`${parts.map((p) => p.label).join(", ")}: local rate limit needs ${fmt(delayMs / 1000)} more${waited >= 1000 ? ` (waited ${fmt(waited / 1000)} in line already: send fewer calls at once)` : ""}`, delayMs / 1000);
       }
       // In line at the limit that holds it, so calls go in the order they came; not at the others, whose slots stay free for the calls behind.
       parts.forEach((p, k) => { if (needs[k] === delayMs) p.queue(me); else p.leave(me); });

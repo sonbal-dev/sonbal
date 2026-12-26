@@ -18,6 +18,13 @@ describe("a guessed argument name is taken as the tool's own", () => {
     expect(put("describe", { query: "dbnomics" })).toEqual({ connector: "dbnomics" });
     expect(put("find", { query: "news", max_results: "10" })).toEqual({ query: "news", limit: "10" });
   });
+  it("a tool asked of describe as if it were a connector; use by id; a script for browser_run", () => {
+    expect(put("describe", { connector: "upbit upbit_ticker" })).toEqual({ connector: "upbit", tool: "upbit_ticker" });
+    expect(put("describe", { connector: "upbit_ticker" })).toEqual({ connector: "upbit", tool: "upbit_ticker" });
+    for (const connector of ["upbit", "nothing here", "zzz_ticker"]) expect(put("describe", { connector })).toEqual({ connector });
+    expect(put("use", { id: "upbit_ticker" })).toEqual({ tool: "upbit_ticker" });
+    expect(put("browser_run", { script: "return 1" })).toEqual({ code: "return 1" });
+  });
   it("a tool's own argument is not taken for another", () => {
     expect(put("audit_query", { id: "a_1" }, { id: {} })).toEqual({ id: "a_1" });
   });

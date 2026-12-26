@@ -28,7 +28,7 @@ health: { path: /svc/apis/idx/kospi_dd_trd, params: { basDd: "20261113" } }
 
 tools:
   - name: stock_daily
-    description: "Daily trading of every stock on one KRX market for one trading day (rows of OutBlock_1: ISU_CD, ISU_NM, TDD_CLSPRC close, CMPPREVDD_PRC change, FLUC_RT %, TDD_OPNPRC, TDD_HGPRC, TDD_LWPRC, ACC_TRDVOL, ACC_TRDVAL, MKTCAP, LIST_SHRS). The API must be approved for the key."
+    description: "Daily trading of every stock on one KRX market for one trading day (rows of OutBlock_1: ISU_CD, ISU_NM, TDD_CLSPRC close, CMPPREVDD_PRC change, FLUC_RT %, TDD_OPNPRC, TDD_HGPRC, TDD_LWPRC, ACC_TRDVOL, ACC_TRDVAL, MKTCAP, LIST_SHRS). One day only; do not call it day after day. Which stocks rose or fell most over several days: datagokr_stock_movers. Totals over several days (거래대금 합계): datagokr_stock_price({start, end, market, where: {\"group_by\": \"itmsNm sum trPrc\", \"order_by\": \"trPrc desc 5\"}}). The API must be approved for the key."
     input:
       date: { type: string, pattern: '^\d{8}$', required: true, description: "basDd, YYYYMMDD: a trading day before today. A day's values come the next morning; an empty answer means not yet, or no trading that day: take the day before." }
       market: { type: string, default: stk, enum: [stk, ksq, knx], description: "stk KOSPI, ksq KOSDAQ, knx KONEX" }

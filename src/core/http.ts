@@ -1,7 +1,7 @@
 // HTTP sender: one request (plus redirects: none, same-origin only, or any http(s) target for web reading), body read
 // as bytes (optionally capped) and classified as text or binary. Transport failures become `unreachable`.
 import { adminPageRefusal } from "./admin-origin.js";
-import { AIA_MAX_BYTES, AIA_TIMEOUT_MS, aiaIntermediates, caFetch } from "./aia.js";
+import { AIA_MAX_BYTES, AIA_TIMEOUT_MS, aiaIntermediates, caFetch, noDheCiphers } from "./aia.js";
 import { originOf } from "./effects.js";
 import { resolvesPrivate, unbracket } from "./netaddr.js";
 import { CERT_TEXT, certKindOf, type CertKind } from "../web/render-types.js";
@@ -26,9 +26,28 @@ const AIA_MAX_REDIRECTS = 3;
 const TEXTUAL = /json|^text\/|xml|javascript|csv|x-www-form-urlencoded/;
 const SNIFF_BYTES = 1024;
 
+/**
+ * Keeps a connection open for 30 idle seconds, for GET and HEAD. The built-in fetch closes it after 4 when the server
+ * does not say, and an AI's next call comes 5 to 10 seconds later: each one paid for a new connection (0.9 of 1.2 s with
+ * Open-Meteo). Anything that writes keeps the short time, as a request lost with a stale connection has an unknown outcome.
+ * The class is taken from the running Node, whose fetch refuses another version's; without it the built-in one is used.
+ */
+const IDLE_MS = 30_000;
+let reading: object | undefined;
+function readingDispatcher(): object | undefined {
+  if (reading !== undefined) return reading;
+  const g = globalThis as Record<symbol, unknown>;
+  for (const n of [2, 1]) {
+    const Agent = (g[Symbol.for(`undici.globalDispatcher.${n}`)] as object | undefined)?.constructor as (new (o: object) => object) | undefined;
+    if (Agent?.name === "Agent") { try { return (reading = new Agent({ keepAliveTimeout: IDLE_MS })); } catch { return undefined; } }
+  }
+  return undefined;   // set by Node with its first fetch
+}
+
 /** Node's built-in fetch, never following redirects itself. The body stream is kept for readers that cap the size. */
 export const globalFetch: FetchLike = async (url, init) => {
-  const r = await fetch(url, { method: init.method, headers: init.headers, body: init.body, redirect: "manual", signal: init.signal });
+  const dispatcher = /^(?:GET|HEAD)$/i.test(init.method) ? readingDispatcher() : undefined;
+  const r = await fetch(url, { method: init.method, headers: init.headers, body: init.body, redirect: "manual", signal: init.signal, ...(dispatcher ? { dispatcher } : {}) } as RequestInit);
   return { status: r.status, headers: r.headers, arrayBuffer: () => r.arrayBuffer(), body: r.body };
 };
 
@@ -276,7 +295,7 @@ export class HttpSender {
     skipBody: (r: FetchResponse) => boolean, ctx: { aia: boolean; denyPrivate: boolean },
   ): Promise<{ res: FetchResponse; bytes: Uint8Array }> {
     const ctrl = new AbortController();
-    let timedOut = false;
+    let timedOut = false, answered = false;
     const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
     timer.unref?.();
     // The caller may abort too (a tool that stops waiting); that is not this sender's own timeout.
@@ -285,6 +304,7 @@ export class HttpSender {
     else outer?.addEventListener("abort", onOuter, { once: true });
     const read = async (fetch: FetchLike): Promise<{ res: FetchResponse; bytes: Uint8Array }> => {
       const res = await fetch(url, { ...init, redirect: "manual", signal: ctrl.signal });
+      answered = true;
       if (skipBody(res)) {
         void res.body?.cancel().catch(() => undefined);
         return { res, bytes: new Uint8Array() };
@@ -297,7 +317,8 @@ export class HttpSender {
     } catch (e) {
       if (e instanceof SonbalError) throw e;
       if (outer?.aborted && !timedOut) throw new SonbalError("unreachable", `Request to ${originOf(url)} was aborted by the caller.`);
-      if (timedOut) throw new SonbalError("unreachable", `TimeoutError: no complete response from ${originOf(url)} within ${totalMs / 1000} s`, { net: { kind: "timeout", code: "TIMEOUT" } });
+      // NO_ANSWER: not even its status line came (a server that lets programs wait); TIMEOUT: an answer that took too long.
+      if (timedOut) throw new SonbalError("unreachable", `TimeoutError: no ${answered ? "complete response" : "answer"} from ${originOf(url)} within ${totalMs / 1000} s`, { net: { kind: "timeout", code: answered ? "TIMEOUT" : "NO_ANSWER" } });
       const nf = describe(e, { host: new URL(url).hostname, connectTimeoutS: this.connectTimeoutS });
       const original = new SonbalError("unreachable", nf.message, { net: { kind: nf.kind, code: nf.code, ...(nf.cert ? { cert: nf.cert } : {}) } });
       // The server did not send its intermediate: fetch it over AIA and check once more (as Chrome does). Any other
@@ -305,6 +326,12 @@ export class HttpSender {
       if (nf.cert === "missing_intermediate" && ctx.aia && new URL(url).protocol === "https:") {
         const retried = await this.withAia(url, ctrl.signal, ctx.denyPrivate, read, { code: nf.code });
         if (retried) return retried;
+        if (outer?.aborted && !timedOut) throw new SonbalError("unreachable", `Request to ${originOf(url)} was aborted by the caller.`);
+      }
+      // The connection was refused before the request went out, so any method may be sent again.
+      if (nf.code === "ERR_SSL_DH_KEY_TOO_SMALL" || /dh key too small/i.test(nf.message)) {
+        try { return await read(caFetch([], { ciphers: noDheCiphers() })); }
+        catch (again) { if (again instanceof SonbalError) throw again; }
         if (outer?.aborted && !timedOut) throw new SonbalError("unreachable", `Request to ${originOf(url)} was aborted by the caller.`);
       }
       throw original;

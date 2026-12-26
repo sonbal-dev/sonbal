@@ -11,7 +11,7 @@ import { LINKS_DESCRIPTION, LINKS_MODES, shortenLinks, type LinksMode } from "..
 import type { ToolSpec } from "../../toolset.js";
 import { attachImages, MAX_IMAGES } from "../read-url.js";
 import { BROWSER_COMMON_INPUT, filterRead, noSessionError, runBrowserCall } from "./common.js";
-import { openFirst, PAGE_URL_INPUT, urlOrTab } from "./tabs.js";
+import { openFirst, PAGE_URL_INPUT, urlOverTab } from "./tabs.js";
 
 const DEFAULT_IMAGES = 3;
 const bad = (message: string): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`);
@@ -32,14 +32,14 @@ export function readSpec(core: Core): ToolSpec {
       mode: { type: "string", enum: ["article", "full"], description: "article (default): the main text only; full: the whole page." },
       images: { type: "string", enum: ["links", "none", "attach"], description: "links (default): Markdown image links; none; attach: image blocks as well." },
       max_images: { type: "integer", description: `With images: "attach", how many of the first images: 1-${MAX_IMAGES} (default ${DEFAULT_IMAGES}).` },
-      links: { type: "string", enum: [...LINKS_MODES], description: LINKS_DESCRIPTION },
+      links: { type: "string", enum: [...LINKS_MODES], words: { all: "full", true: "short", false: "none" }, description: LINKS_DESCRIPTION },
     },
-    handler: (a, t) => {
+    handler: (given, t) => {
+      const a = urlOverTab(given);
       let args: ReadArgs | undefined;
       return runBrowserCall(core, t, a, {
         label: "browser_read", line: true, needsTab: true, ...openFirst(a),
         check: () => {
-          urlOrTab(a);
           const maxImages = a.max_images === undefined ? DEFAULT_IMAGES : a.max_images;
           if (typeof maxImages !== "number" || !Number.isInteger(maxImages) || maxImages < 1 || maxImages > MAX_IMAGES) throw bad(`max_images must be a whole number from 1 to ${MAX_IMAGES} (got ${JSON.stringify(a.max_images)})`);
           if (a.mode !== undefined && a.mode !== "article" && a.mode !== "full") throw bad(`mode must be "article" or "full" (got ${JSON.stringify(a.mode)})`);

@@ -205,6 +205,18 @@ describe("page entry for connector keys", () => {
     expect(indexPage("ko", [row("used", {}), row("unused", { usable: false, hasKeys: false })], [], "n")).not.toContain("확인이 필요한 것");
   });
 
+  it("an outside server waiting for a sign-in is one to choose; one that is down for now is no task for the user; one that will not start is", () => {
+    const row = (id: string, mcp: object) => ({ id, title: id, category: "travel", usable: true, hasKeys: false, needsKeys: false, mcp: { state: "stopped", tools: 0, waits: false, ...mcp } });
+    const page = indexPage("ko", [row("fly", { signIn: true }), row("kite", { error: "kite did not start: HTTP 403: <x>", away: true }), row("local", { error: "command not found: abc" })], [], "n");
+    const part = (heading: string): string => page.slice(page.indexOf(heading), page.indexOf("</tbody>", page.indexOf(heading)));
+    expect(part("더 쓸 수 있는 서비스")).toContain("fly에 로그인할게");
+    expect(part("더 쓸 수 있는 서비스")).not.toContain("키 필요 없음");
+    expect(part("항공·숙박")).toContain("지금 응답하지 않습니다");
+    expect(part("항공·숙박")).toContain('title="kite did not start: HTTP 403: &lt;x&gt;"');
+    expect(part("확인이 필요한 것")).toContain("command not found");
+    expect(part("확인이 필요한 것")).not.toMatch(/fly|kite/);
+  });
+
   it("no tool writes _page_entry: the namespace is internal to the kv store", async () => {
     await expect(core.kv.set("_page_entry", "echo", "on")).rejects.toThrow(/Reserved kv namespace/);
   });

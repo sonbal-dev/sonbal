@@ -4,6 +4,7 @@ import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import { resetBrokerTokens } from "../../src/connectors/broker/token.js";
 import { render } from "../../src/core/envelope.js";
 import type { Recorded } from "../helpers/fake-fetch.js";
+import { fakeClock } from "../helpers/clock.js";
 import { GET, REPO_CONNECTORS, SEND, TEST_SESSION, testCore, type TestCoreOptions } from "../helpers/test-core.js";
 
 const KW_TOKEN = "kiwoom-token-abcdefghijklmnop";
@@ -96,5 +97,40 @@ describe("built-in connector kiwoom", () => {
     resetBrokerTokens();
     const limited = await kw({ respond: (r) => (r.url.pathname === "/api/dostk/stkinfo" ? { status: 200, json: { return_code: 1700, return_msg: "too many" } } : ok(r)) });
     expect(await limited.pipeline.call({ ...quote, params: { stk_cd: "000660" } }, GET)).toMatchObject({ ok: false, cause: "rate_limited" });
+  });
+});
+
+describe("kiwoom_investor_ranking", () => {
+  beforeEach(() => resetBrokerTokens());
+  const row = (code: string, name: string, qty: string, amt: string) => ({ stk_cd: `${code}_AL`, stk_nm: name, netslmt_qty: qty, netslmt_amt: amt, prsm_avg_pric: "100653", cur_prc: "-104700" });
+  const RANK = [row("064400", "LG씨엔에스", "+9692", "+97538"), row("069500", "KODEX 200", "+8365", "+68035"), row("035420", "NAVER", "+3606", "+56587")];
+  const answer = (list?: object) => (r: Recorded) => {
+    const id = r.headers["api-id"];
+    return id === "ka10058" ? { status: 200, json: { return_code: 0, invsr_daly_trde_stk: RANK } } : id === "ka10099" ? { status: 200, json: list ?? { return_code: 0, list: [{ code: "069500", marketName: "ETF" }, { code: "064400", marketName: "거래소" }] } } : ok(r);
+  };
+  const ask = (args: Record<string, unknown>, list?: object) => kw({ respond: answer(list), clock: fakeClock(Date.UTC(2026, 11, 25, 3)) }).then(async (core) => ({ core, env: await tool(core, "investor_ranking", args) as any }));   // eslint-disable-line @typescript-eslint/no-explicit-any
+
+  it("gives shares and won, without ETFs, and asks for the period, market and investor", async () => {
+    const { core, env } = await ask({ from: "20261221", to: "20261224", market: "kospi" });
+    expect(env.data).toEqual([
+      { rank: 1, code: "064400", name: "LG씨엔에스", net_shares: 969200, net_krw: 97538000000, net_amount: "975억 3,800만원", average_price: 100653, price: 104700 },
+      expect.objectContaining({ rank: 2, code: "035420" }),
+    ]);
+    expect(env.note).toContain("1 ETFs and ETNs left out");
+    expect(env.note).toMatch(/^Most bought, net, by foreign \(외국인\), /);
+    const sent = core.requests.find((r) => r.headers["api-id"] === "ka10058")!;
+    expect(JSON.parse(sent.body!)).toEqual({ strt_dt: "20261221", end_dt: "20261224", trde_tp: "2", mrkt_tp: "001", invsr_tp: "9000", stex_tp: "3" });
+  });
+
+  it("keeps funds when asked, says when the list could not be read, and asks KOSDAQ without the list", async () => {
+    expect((await ask({ from: "20261221", funds: true })).env.data).toHaveLength(3);
+    expect((await ask({ from: "20261221" }, { return_code: 9, return_msg: "no" })).env.note).toContain("could not be read");
+    const { core } = await ask({ from: "20261221", market: "kosdaq", investor: "pension", side: "sell" });
+    expect(core.requests.some((r) => r.headers["api-id"] === "ka10099")).toBe(false);
+    expect(JSON.parse(core.requests.at(-1)!.body!)).toMatchObject({ mrkt_tp: "101", invsr_tp: "6000", trde_tp: "1" });
+  });
+
+  it("refuses a period that ends before it begins or has not begun", async () => {
+    for (const a of [{ from: "20261224", to: "20261221" }, { from: "20991231" }]) { const { core, env } = await ask(a); expect(env).toMatchObject({ ok: false, cause: "bad_request" }); expect(core.requests).toHaveLength(0); }
   });
 });

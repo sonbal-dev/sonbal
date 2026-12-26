@@ -1,5 +1,6 @@
 // read_url: one web address read into Markdown (design 5.1), in character pages, with images attached as image
 // blocks when asked and the received file saved when asked. The read itself is src/web/read.ts.
+import { SEARCH_FIRST, sentElsewhere } from "../web-search.js";
 import { tablesAsked } from "../../core/text-rows.js";
 import { LINKS_DESCRIPTION, LINKS_MODES, shortenLinks, type LinksMode } from "../../web/links.js";
 import { BRAND } from "../../brand.js";
@@ -9,6 +10,7 @@ import { stamp } from "../../core/time.js";
 import { SonbalError, type Envelope } from "../../core/types.js";
 import { fetchImage } from "../../web/image.js";
 import { readUrl, type ReadArgs, type ReadResult, type Step } from "../../web/read.js";
+import { addressShown, stepsShown } from "../../web/shown.js";
 import { originalExtension } from "../../web/sniff.js";
 import { SAVE_JOB_DEADLINE_MS, type EnvelopeImage, type ToolCtx, type ToolSpec } from "../toolset.js";
 import { fail, saveOnSessionPc } from "./common.js";
@@ -28,7 +30,7 @@ function nextSteps(e: SonbalError): string[] {
     case "rate_limited": return [`Wait ${e.extra.retry_in_s ?? 60} s (the site asked to), then call again.`];
     case "unreachable": return ["Check the address; if it is right the site may be down: try again later, or read the same content from another source (say so)."];
     case "upstream_error":
-      if (status === 404 || status === 410) return ["Check the address: the site says there is no such page."];
+      if (status === 404 || status === 410) return [`Check the address: the site says there is no such page. ${SEARCH_FIRST}.`];
       if (status === 401 || status === 403) return ["The site refused the read (steps show each attempt). Try again later, or another source for the same content (say so)."];
       return ["Try again later, or another source for the same content (say so)."];
     case "blocked_by_policy": return [`Tell the user which setting refused it${e.extra.setting ? ` (${e.extra.setting})` : ""}.`];
@@ -144,13 +146,14 @@ export function readUrlTool(core: Core): ToolSpec {
       + "call again with offset=next_offset (later parts come from a 5-minute cache). steps lists every attempt; notes say what to keep in mind "
       + "(cut results, fallbacks, a page that needs a browser). Page frames are read in place. To give the user a file, no other tool is needed: save: \"page.md\" writes the whole Markdown, save: \"table.csv\" the largest table of the page.",
     input: {
-      url: { type: "string", required: true, description: "http(s) address, at most 4096 characters." },
+      url: { type: "string", required: true, description: `http(s) address, at most 4096 characters. ${SEARCH_FIRST}.` },
       render: { type: "string", enum: ["auto", "always", "never"], description: "auto (default): a browser when the page needs one (JavaScript only, a bot check, a sign-in page): the user's own Chrome or Edge when its extension is paired, else this computer's dedicated browser. If the browser read fails, the server HTML comes back with a note." },
       via: { type: "string", description: "auto (default); for diagnosis, force one route: direct (no browser), browser or local (the browser at once, no direct read); pc (hub: render on an attached PC only; an attached session's own PC fetches too); server (hub: the hub's own browser only); plugin:<id> (only that installed renderer plugin; in auto installed ones also follow the built-in renderers)." },
       mode: { type: "string", enum: ["article", "full"], description: "article (default): the main text only; full: the whole page." },
-      table: { type: "string", description: "Only this table of the page, not its text: words of its heading or column names (\"population by year\"), or its number. With save: \"x.csv\" it goes to a file. No table fits: the list of the page's tables." },
+      table: { type: "string", description: "Only this table of the page, not its text: words of its heading or column names (\"population by year\"), or its number. where: {\"year\": \">=2020\"} keeps some of its rows. With save: \"x.csv\" it goes to a file. No table fits: the list of the page's tables." },
+      search: { type: "string", description: "Only the places with these words, each with its paragraph and its offset (offset=<it> reads on from there): for one point of a long page or document. The page's own language." },
       images: { type: "string", enum: ["links", "none", "attach"], description: "links (default): Markdown image links; none; attach: image blocks as well." },
-      links: { type: "string", enum: [...LINKS_MODES], description: LINKS_DESCRIPTION },
+      links: { type: "string", enum: [...LINKS_MODES], words: { all: "full", true: "short", false: "none" }, description: LINKS_DESCRIPTION },
       max_images: { type: "integer", description: `With images: "attach", how many of the first images: 1-${MAX_IMAGES} (default ${DEFAULT_IMAGES}).` },
       fresh: { type: "boolean", description: "true: skip the 5-minute cache (with the first part; later parts page through that read)." },
       save_original: { type: ["string", "boolean"], description: "Keep the received file: a base name (extension from its format: report -> report.pdf), or a folder ending in / for its own name; true: its own name in the workspace. Same rules as save." },
@@ -158,7 +161,7 @@ export function readUrlTool(core: Core): ToolSpec {
     readOnly: true,
     view: true,
     viewOmit: ["fields", "where", "fmt"],
-    auditArgs: ["url", "render", "via", "mode", "table", "images", "links"],
+    auditArgs: ["url", "render", "via", "mode", "table", "search", "images", "links"],
     async handler(a, t) {
       const offset = t.view?.offset ?? 0;
       const maxImages = a.max_images === undefined ? DEFAULT_IMAGES : Number(a.max_images);
@@ -193,6 +196,7 @@ export function readUrlTool(core: Core): ToolSpec {
       } catch (e) { return webFailure(e); }
 
       const notes = [...r.notes];
+      if (offset === 0 && sentElsewhere(args.url, r.final_url)) notes.push(`the site sent this address on to another page of its own (${r.final_url}): there may be no page at the address asked for. ${SEARCH_FIRST}`);
       if (offset > 0 && !r.cached) notes.push(REREAD);
       if (given !== undefined && keep === undefined) notes.push("the original is saved with the first part (offset 0) only");
       let attached: { images: EnvelopeImage[]; urls: string[] } | undefined;
@@ -211,8 +215,8 @@ export function readUrlTool(core: Core): ToolSpec {
         }
       }
       const env: Envelope = {
-        ok: true, source: "web", final_url: r.final_url, ...(r.title !== undefined ? { title: r.title } : {}), format: r.format, via: r.via,
-        retrieved_at: stamp(r.fetchedAt, core.config.get().timezone), cached: r.cached === true, steps: r.steps, notes,
+        ok: true, source: "web", final_url: addressShown(r.final_url), ...(r.title !== undefined ? { title: r.title } : {}), format: r.format, via: r.via,
+        retrieved_at: stamp(r.fetchedAt, core.config.get().timezone), cached: r.cached === true, steps: stepsShown(r.steps), notes,
         ...(attached ? { images_attached: attached.urls } : {}),
         ...(r.next_steps?.length ? { next_steps: r.next_steps } : {}),
         ...(r.retry_in_s !== undefined ? { retry_in_s: r.retry_in_s } : {}),

@@ -9,6 +9,7 @@ import { fitImage, shrinkPng, type Fitted } from "../image-fit.js";
 import { Worker } from "node:worker_threads";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { timed } from "../../core/phases.js";
 import { SonbalError, type Cause } from "../../core/types.js";
 import type { WebFormat } from "../sniff.js";
 import type { HtmlFrame, HtmlSelect } from "./html-types.js";
@@ -238,7 +239,12 @@ export async function fitImageInWorker(bytes: Uint8Array, mime: string, limits: 
   return await pool.run({ format: "image", bytes, options: {} as ConvertOptions, fit: mime, ...(shot ?? {}), ms: limits.documentMs ?? DOCUMENT_MS, queueMs: limits.queueMs ?? QUEUE_MS }) as unknown as Fitted;
 }
 
-export async function convert(format: WebFormat, bytes: Uint8Array, o: ConvertOptions, limits: ConvertLimits = {}): Promise<Converted> {
+/** Turns a page or document into Markdown; the time, any wait for a free worker included, is the call's `convert` phase. */
+export function convert(format: WebFormat, bytes: Uint8Array, o: ConvertOptions, limits: ConvertLimits = {}): Promise<Converted> {
+  return timed("convert", () => converted(format, bytes, o, limits));
+}
+
+async function converted(format: WebFormat, bytes: Uint8Array, o: ConvertOptions, limits: ConvertLimits): Promise<Converted> {
   // HWP 5 needs the core (its converter is an optional module, run in a sandboxed process): read_url converts it with
   // convert/hwp5.ts, never through the worker.
   if (format === "hwp") throw new SonbalError("bad_request", "HWP 5 files are converted by read_url's HWP converter module, not by the document worker");

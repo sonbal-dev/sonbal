@@ -173,8 +173,35 @@ function unwrapLayout(document: Doc, table: El): void {
   table.replaceWith(box);
 }
 
+const colOf = (c: El): number => Number(c.getAttribute("aria-colindex") ?? NaN), colsOf = (c: El): number => Math.max(1, Number(c.getAttribute("aria-colspan") ?? 1) || 1);
+
+/**
+ * The heading rows of a grid that names groups of columns above the columns ("Cars" over "announced", "left") as one
+ * row with a name for every column: the group goes before a name that another column has too. Undefined when the rows
+ * do not say which columns they are for.
+ */
+function oneHeading(document: Doc, rows: El[][]): El[] | undefined {
+  if (rows.length < 2 || rows.some((r) => r.some((c) => !Number.isInteger(colOf(c)) || c.getAttribute("role") !== "columnheader"))) return undefined;
+  const last = Math.max(...rows.flat().map((c) => colOf(c) + colsOf(c) - 1)), own = new Map<number, El>(), over = new Map<number, string>();
+  for (const row of rows) for (const c of row) for (let i = colOf(c); i < colOf(c) + colsOf(c); i++) {
+    const above = own.get(i);
+    if (above !== undefined && above !== c) over.set(i, [over.get(i), collapseSpace(above.textContent ?? "").trim()].filter(Boolean).join(" "));
+    own.set(i, c);
+  }
+  const text = (i: number): string => collapseSpace(own.get(i)?.textContent ?? "").trim();
+  const names = Array.from({ length: last }, (_, i) => text(i + 1));
+  return names.map((name, i) => {
+    const cell = document.createElement("div");
+    cell.setAttribute("role", "columnheader");
+    cell.setAttribute("aria-colindex", String(i + 1));
+    const group = over.get(i + 1);
+    cell.textContent = group && names.indexOf(name) !== names.lastIndexOf(name) ? `${group} ${name}` : name;
+    return cell;
+  });
+}
+
 /** The most rows a table of divs is rebuilt from. */
-const ARIA_ROWS_MAX = 5000;
+const ARIA_ROWS_MAX = 20_000;
 const ARIA_TABLE = "[role=table], [role=grid], [role=treegrid]", ARIA_CELL = "[role=cell], [role=gridcell], [role=columnheader], [role=rowheader]";
 
 /**
@@ -189,7 +216,8 @@ export function ariaTables(document: Doc): { shown: number; total: number } | un
     const own = (e: El, of: string): boolean => (e.parentElement?.closest(of) as El | null) === grid;
     const rows: Array<{ at: number | undefined; cells: El[] }> = [];
     const byIndex = new Map<number, { cells: El[] }>();
-    for (const row of queryAll(grid, "[role=row]").slice(0, ARIA_ROWS_MAX)) {
+    const drawn = queryAll(grid, "[role=row]");
+    for (const row of drawn.slice(0, ARIA_ROWS_MAX)) {
       if (!own(row, ARIA_TABLE)) continue;
       const cells = queryAll(row, ARIA_CELL).filter((c) => c.parentElement?.closest("[role=row]") === row && c.parentElement?.closest(ARIA_CELL) === row.parentElement?.closest(ARIA_CELL));
       if (cells.length === 0) continue;
@@ -203,21 +231,23 @@ export function ariaTables(document: Doc): { shown: number; total: number } | un
     if (rows.length < 2 || Math.max(...rows.map((r) => r.cells.length)) < 2) continue;
     if (rows.every((r) => r.at !== undefined)) rows.sort((a, b) => a.at! - b.at!);
     const table = document.createElement("table");
+    const found = rows.length, below = rows.findIndex((r) => r.cells.some((c) => c.getAttribute("role") !== "columnheader"));
+    const heading = below > 1 ? oneHeading(document, rows.slice(0, below).map((r) => r.cells)) : undefined;
+    if (heading !== undefined) rows.splice(0, below, { at: undefined, cells: heading });
     for (const r of rows) {
-      const col = (c: El): number => Number(c.getAttribute("aria-colindex") ?? NaN);
-      if (r.cells.every((c) => Number.isInteger(col(c)))) r.cells.sort((a, b) => col(a) - col(b));
+      if (r.cells.every((c) => Number.isInteger(colOf(c)))) r.cells.sort((a, b) => colOf(a) - colOf(b));
       const tr = document.createElement("tr");
       for (const c of r.cells) {
         const cell = document.createElement(/header$/.test(c.getAttribute("role") ?? "") ? "th" : "td");
-        const span = Number(c.getAttribute("aria-colspan") ?? 1);
+        const span = colsOf(c);
         if (span > 1) cell.setAttribute("colspan", String(span));
         while (c.firstChild) cell.appendChild(c.firstChild);
         tr.appendChild(cell);
       }
       table.appendChild(tr);
     }
-    const total = Number(grid.getAttribute("aria-rowcount") ?? 0);
-    if (total > rows.length && rows.length < ARIA_ROWS_MAX && (cut === undefined || total > cut.total)) cut = { shown: rows.length, total };
+    const total = Math.max(Number(grid.getAttribute("aria-rowcount") ?? 0) || 0, drawn.length > ARIA_ROWS_MAX ? drawn.length : 0);
+    if (total > found && (cut === undefined || total > cut.total)) cut = { shown: found, total };
     grid.replaceWith(table);
   }
   return cut;
@@ -235,13 +265,19 @@ function joinDrawnApart(document: Doc): void {
   const rowsOf = (t: El): El[] => queryAll(t, "tr").filter((r) => r.closest("table") === t);
   const cellsOf = (r: El): El[] => (Array.from(r.children) as El[]).filter((c) => /^T[DH]$/.test(c.tagName));
   const wide = (rows: El[]): number => Math.max(0, ...rows.map((r) => cellsOf(r).length));
-  const gone = new Set<El>();
-  for (const a of queryAll(document, "table")) {
+  const gone = new Set<El>(), all = queryAll(document, "table");
+  const inside = (t: El | undefined, box: El): boolean => { for (let up = t as El | null | undefined; up; up = up.parentElement as El | null) if (up === box) return true; return false; };
+  let before: El | undefined;   // the table before this one that is still there
+  for (const [i, a] of all.entries()) {
+    const prior = before; before = a;
     if (gone.has(a) || a.querySelector("table, [rowspan]:not([rowspan='1'])") !== null) continue;
-    let box = a.parentElement as El | null, both: El[] = [];
-    for (let up = 0; box !== null && up < PAIR_DEPTH; up++, box = box.parentElement as El | null) if ((both = queryAll(box, "table")).length > 1) break;
-    if (box === null || both.length !== 2 || both[0] !== a) continue;
-    const b = both[1]!, left = rowsOf(a), right = rowsOf(b);
+    // The nearest box that holds another table, which is the next one or the one before; asking every box for its tables
+    // took 1.4 s on a page of 500 tables.
+    const b = all[i + 1];
+    let box = a.parentElement as El | null, up = 0;
+    while (box !== null && up < PAIR_DEPTH && !inside(b, box) && !inside(prior, box)) { up++; box = box.parentElement as El | null; }
+    if (b === undefined || box === null || up === PAIR_DEPTH || inside(prior, box) || inside(all[i + 2], box)) continue;
+    const left = rowsOf(a), right = rowsOf(b);
     if (b.querySelector("table, [rowspan]:not([rowspan='1'])") !== null || dense(box.textContent ?? "") !== dense(a.textContent ?? "") + dense(b.textContent ?? "")) continue;
     const n = wide(left), m = wide(right);
     if (left.length === right.length && left.length >= FIXED_ROWS && n >= 1 && n <= FIXED_COLUMNS && m > n) {
@@ -251,6 +287,7 @@ function joinDrawnApart(document: Doc): void {
       if (dense(right[0]!.textContent ?? "") !== dense(left[0]!.textContent ?? "")) right[0]!.parentElement!.insertBefore(left[0]!, right[0]!);
     } else continue;
     a.remove();
+    before = prior;
     gone.add(b);
   }
 }
@@ -376,7 +413,24 @@ function rebuildTable(document: Doc, table: El): void {
   thead.appendChild(build(full[0]!, true));
   const tbody = document.createElement("tbody");
   for (const row of full.slice(1)) tbody.appendChild(build(row, false));
-  table.replaceChildren(thead, tbody);
+  // The caption is the table's title: captionsOut writes it over the table.
+  const caption = Array.from(table.children).find((c) => c.localName === "caption");
+  table.replaceChildren(...(caption ? [caption] : []), thead, tbody);
+}
+
+/** A table's caption as a line over it: Markdown tables have none, and it was lost. One that repeats what stands above goes. */
+export function captionsOut(document: Doc, root: El): void {
+  for (const caption of queryAll(root, "table > caption")) {
+    const table = caption.parentElement as El, text = collapseSpace(caption.textContent ?? "");
+    caption.remove();
+    let above: El | null = table;
+    while (above !== null && above !== root && above.previousElementSibling === null) above = above.parentElement as El | null;
+    const before = above === null || above === root ? "" : collapseSpace((above.previousElementSibling as El | null)?.textContent ?? "");
+    if (text === "" || before.endsWith(text) || table.parentElement === null) continue;
+    const p = document.createElement("p");
+    p.textContent = text;
+    table.parentElement.insertBefore(p, table);
+  }
 }
 
 /** A column that repeats the one before it, its heading too, is the same column for another width of window (GitHub's file list). */

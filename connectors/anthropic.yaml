@@ -1,0 +1,71 @@
+sonbal: 1
+id: anthropic
+kind: http
+title: "Claude API (Anthropic)"
+category: ai
+docs: https://platform.claude.com/docs/en/api/overview
+notes: "Anthropic's own API to the Claude models, paid from the user's Claude Console credits (a claude.ai plan's login does not work here). USD per million tokens, input / output (checked 2026-12-26): claude-haiku-5-5 0.10 / 0.50 (prompts over 100,000 tokens: 0.50 / 2.50), claude-sonnet-5-6 2 / 10, claude-opus-5-6 4 / 20, claude-fable-5-2 8 / 40. An answer's usage gives its tokens, not dollars. Reads: GET /v1/models (what this key may use, with max_input_tokens and max_tokens) and /v1/models/{id}; POST /v1/messages/count_tokens computes only and is free. POST /v1/messages, /v1/messages/batches (half the price, done within 24 hours) and /v1/files count as writes: sent once, never repeated. stop_reason tells how an answer ended: end_turn (finished), max_tokens (cut off), refusal (declined), tool_use (it wants a tool run). Not accepted: temperature, top_p, top_k; tool_choice any or tool on the Opus and Sonnet 5.5 and 5.6 models. Leave stream out: answers come whole. What was spent: https://platform.claude.com/usage (its API needs an admin key)."
+
+hosts:
+  default: https://api.anthropic.com
+
+credentials:
+  api_key:
+    label: API key (sk-ant-...)
+    required: true
+    help: https://platform.claude.com/settings/keys
+    env: [ANTHROPIC_API_KEY]
+
+auth:
+  - { in: header, name: x-api-key, value: "{{secret.api_key}}" }
+
+defaults:
+  headers: { anthropic-version: "2026-10-21" }
+headers_allowed: [content-type, anthropic-beta]
+timeout_s: 200
+effects:
+  - { match: { method: POST, path: /v1/messages/count_tokens }, effect: read }
+cache: { ttl: 60 }
+limits:
+  enforce: "50/s"
+  back_off_by: model
+  documented: "By model, for a whole organization: up to 4,000 requests, 2 million new input tokens (cached ones are not counted) and 400,000 output tokens a minute on Haiku 5.5, Sonnet 5.6 and Opus 5.6; less in lower tiers, and a sudden jump in use is refused for a while. 429 carries retry-after. platform.claude.com/docs/en/api/rate-limits (checked 2026-12-26); Sonbal spaces calls at 50/s."
+errors:
+  - { when: { exists: error.message }, message: "Claude API {{error.type}}: {{error.message}}" }
+health: { path: /v1/models, params: { limit: "1" } }
+
+tools:
+  - name: models
+    description: "The Claude models this key may use, newest first: id, name, max_input_tokens (what fits in), max_tokens (the longest answer). Prices are in describe(\"anthropic\")."
+    request:
+      path: /v1/models
+      params: { limit: "100" }
+    result:
+      rows: data
+      fields: [id, display_name, created_at, max_input_tokens, max_tokens]
+  - name: chat
+    description: "Send messages to a Claude model with the user's own Claude API key and get its answer (the content parts of type text; usage has the tokens). It spends the user's Claude credits and is sent once, never repeated. claude-haiku-5-5 is the fastest and by far the cheapest; claude-sonnet-5-6 and claude-opus-5-6 are for harder work."
+    effect: write
+    input:
+      messages: { type: array, required: true, description: "[{role: 'user'|'assistant', content: '...'}], beginning and ending with user. content may be a list with pictures: [{type: 'image', source: {type: 'url', url: 'https://...'}}, {type: 'text', text: '...'}]" }
+      model: { type: string, default: claude-haiku-5-5, description: "Model id, from anthropic_models" }
+      system: { type: string, description: "Instructions that hold for the whole conversation" }
+      max_tokens: { type: integer, default: 8000, description: "Upper bound of the answer's length, thinking included; it also bounds the charge. An answer that reaches it is cut off (stop_reason max_tokens)" }
+      effort: { type: string, enum: [low, medium, high, xhigh, max], description: "How much it thinks and spends: low for simple work. Left out: the model's own default. Not for claude-haiku-4-5" }
+      schema: { type: object, description: "A JSON Schema the answer must fit, for data instead of prose; every object in it needs additionalProperties: false" }
+    request:
+      method: POST
+      path: /v1/messages
+      headers: { content-type: application/json }
+      json: { model: "{{model}}", max_tokens: "{{max_tokens}}", system: "{{system}}", messages: "{{messages}}", output_config: { effort: "{{effort}}", format: { type: json_schema, schema: "{{schema}}" } } }
+  - name: count_tokens
+    description: "How many input tokens messages would take on a Claude model, before paying for them: free, nothing is answered."
+    input:
+      messages: { type: array, required: true, description: "As for anthropic_chat" }
+      model: { type: string, default: claude-haiku-5-5, description: "Model id: models count differently" }
+      system: { type: string, description: "The instructions that would go with them" }
+    request:
+      method: POST
+      path: /v1/messages/count_tokens
+      headers: { content-type: application/json }
+      json: { model: "{{model}}", system: "{{system}}", messages: "{{messages}}" }

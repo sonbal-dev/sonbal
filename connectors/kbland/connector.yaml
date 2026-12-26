@@ -90,20 +90,20 @@ tools:
     description: "Current KB시세 of one 주택형 (시세: 매매/전세 일반·상한·하한가, 변동, 시세기준년월일; 매물 평균; 만원)."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true, description: "면적일련번호 (from kbland_types: sizes[].area for a size people say, 84 = 전용 84㎡)" }
+      area: { type: integer, required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types" }
     request: { path: /land-price/price/BasePrcInfoNew, params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}" } }
   - name: price_history
     description: "Monthly KB시세 of one 주택형 for a year (기준년월, 매매/전세 일반·상한·하한가, 월세; 만원). Years available: GET /land-price/price/QuotBaseYear."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true }
+      area: { type: integer, required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types" }
       year: { type: string, required: true, description: "기준년, YYYY" }
     request: { path: /land-price/price/WholQuotList, params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}", "기준년": "{{year}}" } }
   - name: trades
     description: "실거래가 of one 주택형, newest first (계약년월·일, 매매실거래금액 / 보증금액·월세, 해당층수, 취소 여부; 만원). 총갯수 and 총페이지수 say how many pages there are."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true }
+      area: { type: integer, required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types" }
       kind: { type: string, enum: ["0", "1", "2"], default: "0", description: "거래구분: 0 all, 1 매매, 2 전월세" }
       page: { type: integer, default: 1 }
       size: { type: integer, default: 50 }
@@ -123,7 +123,7 @@ tools:
     description: "Transactions of one 주택형 as KB collects them from outside sources (despite the address preSalePrices these are 실거래, not asking prices): 계약년월일, 물건거래명 매매/전세/월세, 해당층수, 매매실거래금액 / 전세실거래금액 / 보증금액·월세금액, 계약취소여부·취소년월일, 등기일자, 역대·최근1년 최고/최저가 여부, 평당가격 (만원). For 매물 themselves use kbland_listings (needs the user's KB sign-in in Chrome); for the 호가 range over time, kbland_asking_chart."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true }
+      area: { type: integer, required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types" }
       page: { type: integer, default: 1 }
       size: { type: integer, default: 20 }
     request:
@@ -134,7 +134,7 @@ tools:
     description: "호가 차트 of one 주택형: the 매물 asking-price range over time as the site's chart draws it (차트최소값·최대값, 매물매매·전세 최고/최저가, 시세 by month, 거래량, 전세가율; 만원), from (조회시작일) to (조회종료일). Read directly; the site shows it without a sign-in."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true, description: "면적일련번호 (from kbland_types: sizes[].area for a size people say, 84 = 전용 84㎡); without it KB answers No Data (31210)" }
+      area: { type: integer, required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types; without it KB answers No Data (31210)" }
       from: { type: string, pattern: '^\d{8}$', required: true, description: "조회시작일, YYYYMMDD (the site asks for the last 5 years)" }
       to: { type: string, pattern: '^\d{8}$', required: true, description: "조회종료일, YYYYMMDD" }
     request:
@@ -170,7 +170,7 @@ tools:
     result: { rows: dataBody.data }
   - name: regions
     description: "시군구 of a 시도 with their 법정동코드 (10 digits) and centre; then kbland_dong_complexes on a 법정동 code."
-    input: { sido: { type: string, required: true, description: "시도명, e.g. 서울특별시, 경기도" } }
+    input: { sido: { type: string, required: true, description: "시도명, e.g. 서울특별시, 부산시, 경기도" } }
     request: { path: /land-complex/map/siGunGuAreaNameList, params: { "시도명": "{{sido}}" } }
     result: { rows: dataBody.data }
   - name: dong_complexes

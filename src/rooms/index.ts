@@ -1,0 +1,124 @@
+// The rooms as the rest of Sonbal sees them: which connection is which member, the line other answers carry when
+// something waits, and waking. The rules themselves are in store.ts.
+import { join } from "node:path";
+import type { Clock, SessionInfo } from "../core/types.js";
+import { errorText } from "../core/util.js";
+import type { Waker } from "./wake.js";
+import { FileLinks } from "./links.js";
+import { RoomStore, type FileRef, type Member, type Post, type Posted, type Who } from "./store.js";
+
+export interface RoomsOptions {
+  clock: Clock; warn: (m: string) => void;
+  config: () => { enabled: boolean; wake_limit: number; file_mb: number; room_mb: number };
+  /** The tool lists change when a member is switched on or off. */
+  changed: () => void;
+}
+
+/** How soon the same waiting line may be said again. */
+const SAY_AGAIN_MS = 10 * 60_000;
+const TICK_MS = 60_000;
+
+/** What tells a connection apart: one member for each app that signed in, each token, and each app on a PC. */
+export function identityOf(s: SessionInfo): { name: string; keys: string[] } | undefined {
+  if (s.app !== undefined) {
+    const { grant, client_id, name, personal } = s.app, shown = name ?? "unnamed app";
+    // Signing in again makes a new connection, often under a new client id: the name the owner approved carries over.
+    return { name: shown, keys: personal ? [`grant:${grant}`, `token:${shown}`] : [`grant:${grant}`, `client:${client_id}`, `app:${shown}`] };
+  }
+  const client = (s.client ?? "").replace(/ via .*$/, "").trim();
+  if (client === "" || s.route === "admin" || s.route === "cli" || s.via !== undefined) return undefined;
+  return s.route === "attached" ? { name: s.client, keys: [`pc:${s.node ?? ""}:${client}`] } : { name: client, keys: [`local:${client}`] };
+}
+
+export class Rooms {
+  readonly store: RoomStore;
+  private readonly said = new Map<Who, { line: string; at: number }>();
+  private timer?: NodeJS.Timeout;
+  /** A document (PDF, DOCX, XLSX, HWPX) as text; undefined when it is none. Set by the core. */
+  readDocument?: (f: FileRef, bytes: Uint8Array) => Promise<string | undefined>;
+  readonly links = new FileLinks(() => this.o.clock.now());
+  /** The ways of waking (wake.ts); set by the core. */
+  waking?: Waker;
+  /** Sends one wake-up. */
+  waker: (who: Who, posted: Posted) => void = (who, posted) => this.waking?.wake(who, posted);
+
+  constructor(home: string, private readonly o: RoomsOptions) {
+    this.store = new RoomStore(join(home, "rooms"), { now: () => o.clock.now(), warn: o.warn, limits: o.config });
+  }
+
+  enabled(): boolean { return this.o.config().enabled; }
+  start(): void {
+    this.timer ??= setInterval(() => { try { for (const p of this.store.tick()) this.wake(p); this.waking?.tick(); } catch (e) { this.o.warn(`rooms: ${errorText(e)}`); } }, TICK_MS);
+    this.timer.unref();
+  }
+  stop(): void { clearInterval(this.timer); this.timer = undefined; }
+
+  /** The member this session is, or undefined. `make`: an unknown connection becomes one (switched off). */
+  memberOf(s: SessionInfo, make = false): Member | undefined {
+    const who = identityOf(s);
+    if (who === undefined) return undefined;
+    const all = [...this.store.members.values()];
+    for (const k of who.keys) {
+      const m = all.find((x) => x.keys.includes(k));
+      if (m === undefined) continue;
+      if (who.keys.some((x) => !m.keys.includes(x))) this.store.editMember(m.id, { keys: [...new Set([...m.keys, ...who.keys])].slice(-20) });
+      return m;
+    }
+    return make ? this.store.addMember(who.name, who.keys) : undefined;
+  }
+  /** Whether this session may use the rooms now. */
+  uses(s: SessionInfo): boolean {
+    // A client that lists its tools is known from then on, so the owner finds it on the Rooms page and can switch it on.
+    return this.enabled() && s.standalone === undefined && this.memberOf(s, true)?.on === true;
+  }
+
+  switchMember(id: string, on: boolean): Member { const m = this.store.editMember(id, { on }); this.o.changed(); return m; }
+
+  /** Wakes who a post is for, unless the AIs have talked among themselves long enough. */
+  wake(posted: Posted): void {
+    const room = this.store.rooms.get(posted.post.room), limit = this.o.config().wake_limit;
+    if (room === undefined || room.paused) return;
+    // Work for whoever takes it: one AI is asked at a time.
+    if (posted.wake.length === 0) { if (posted.post.task?.state === "open" && posted.post.to === undefined && !posted.again) this.waking?.offer(posted.post); return; }
+    if (room.wakes >= limit) {
+      this.store.editRoom(room.id, { paused: true });
+      const contacts = [...new Set(this.store.list(room.id, "owner").filter((p) => p.task?.state === "open" || p.task?.state === "doing").flatMap((p) => p.task!.contact ?? []))];
+      const said = this.store.say(room, `Paused: the AIs woke each other ${limit} times since the owner last spoke. Posts still arrive, but nobody is woken. Ask the user whether to go on; when they say so: room_post({room: ${JSON.stringify(room.name)}, go_on: true}).`, contacts);
+      for (const w of contacts) this.waker(w, { post: said, wake: contacts });
+      return;
+    }
+    this.store.editRoom(room.id, { wakes: room.wakes + 1 });
+    for (const w of posted.wake) this.waker(w, posted);
+  }
+
+  /** New posts that are for this member, not only in its rooms: it is called, or may take the task. */
+  forMember(id: Who): Post[] { return this.store.unread(id).filter((p) => p.to?.includes(id) || p.to === undefined && p.task?.state === "open"); }
+
+  /** Who this session can talk to through the rooms: their names, so that "ask Ben" is not looked for elsewhere. */
+  others(s: SessionInfo): string[] {
+    const m = this.enabled() && s.standalone === undefined ? this.memberOf(s) : undefined;
+    return m?.on === true ? [...this.store.members.values()].filter((x) => x.on && x.id !== m.id).map((x) => x.name.replace(/\s+/g, " ")) : [];
+  }
+  /** What a session is told of them. The user may write a name in another script than the app does. */
+  othersLine(s: SessionInfo): string | undefined {
+    const names = this.others(s);
+    if (names.length === 0) return undefined;
+    const list = names.join(", ");
+    return `The user's other AIs you can talk to: ${list.length > 200 ? `${list.slice(0, 200)}...` : list} (the user may spell a name in their own language). "Ask / tell / have <name> ..." means room_post({to: ["<name>"], text}), with task: true for work; room({}) shows their answers and what waits for you.`;
+  }
+
+  /** The line an answer of another tool carries when posts or tasks wait for this session's member; the same one at most every ten minutes. */
+  waitingLine(s: SessionInfo): string | undefined {
+    if (!this.enabled()) return undefined;
+    const m = this.memberOf(s);
+    if (m?.on !== true) return undefined;
+    const tasks = this.store.waiting(m.id).filter((p) => p.task!.state === "open").length;
+    const posts = this.forMember(m.id).filter((p) => p.task?.state !== "open").length;
+    if (posts + tasks === 0) { this.said.delete(m.id); return undefined; }
+    const what = [posts > 0 ? `${posts} new post${posts > 1 ? "s" : ""} for you` : "", tasks > 0 ? `${tasks} open task${tasks > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ");
+    const line = `${what} in the user's AI rooms: call room({}) (use("room", {}) when it is not in your list)`, now = this.o.clock.now(), last = this.said.get(m.id);
+    if (last?.line === line && now - last.at < SAY_AGAIN_MS) return undefined;
+    this.said.set(m.id, { line, at: now });
+    return line;
+  }
+}

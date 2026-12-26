@@ -82,7 +82,7 @@ describe("admin: browser control (local)", () => {
       usable: [], popups: {}, quiet_sites: [], limits: { block_admin: false, run_permissions: "off", upload_dirs: [], check_origin: true, file_urls: "allow", cert_pass: "ask", popups: "allow" } } as never;
     const plain = browserControlSection("ko", v, true).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(plain).toContain("shop claude-code PC Desk · 마지막 사용 29분 전");
-    expect(plain).toContain("허브 자신의 브라우저 · 마지막 사용 방금");
+    expect(plain).toContain("홈서버 자신의 브라우저 · 마지막 사용 방금");
   });
 
   it("shows the sessions, the pop-up sites, the quiet sites and the limits under the extension page", async () => {

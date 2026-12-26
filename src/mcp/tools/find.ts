@@ -3,6 +3,7 @@ import { keysOnHub } from "../../attach/attach.js";
 import { searchCatalog } from "../../connectors/catalog.js";
 import { categoryInfo } from "../../connectors/categories.js";
 import { connectorIds, leftOut, UPFRONT_DESCRIPTION_MAX } from "../instructions.js";
+import { webSearch } from "../web-search.js";
 import { ownTools, topicTools } from "../../connectors/topics.js";
 import { loadMap, registrableDomain, searchMap, suggestedId } from "../../connectors/map.js";
 import type { Core } from "../../core/index.js";
@@ -49,6 +50,8 @@ export function briefFor(description: string, query: string[]): string {
 }
 /** A Korean syllable or a letter by itself ("와", the s and p of "S&P") says nothing of what is asked, and stands in half of the descriptions. */
 const SYLLABLE = /^(?:[가-힣]|[a-z])$/;
+/** Words of many questions that do not say what one is about: a tool matching only these ("가격" of "책 가격") does not answer it. */
+const ANY_QUESTION = /^(?:내|나|나의|우리|이|그|저|몇|왜|더|좀|및|뭐|언제|어디|어떻게|얼마|얼마야|알려줘|보여줘|찾아줘|있어|해줘|지금|오늘|내일|모레|어제|이번|이번주|다음|다음주|이번달|다음달|현재|최근|최신|가격|비교|조회|계산|방법|추천|확인|찾기|검색|목록|조건|추가|등록|a|an|the|i|my|me|is|of|for|in|to|what|when|how|now|today|tomorrow|latest|current|price|prices|compare|list|search|find|check)$/;
 /** What a tool for the query's topic scores: above any match of words but its own name, in the topic's order. */
 const TOPIC_SCORE = 12;
 /** A query word matches a word of the text when equal, or as a prefix of three or more characters. */
@@ -218,12 +221,23 @@ export function findTool(core: Core): ToolSpec {
         }
       }
       const data = [...shown.map(({ score: _s, full, ...rest }, i) => (full !== undefined && i < MATCHES_SHOWN ? { ...rest, title: briefFor(full, query) } : rest)), ...apis.slice(0, API_RESULTS).map(({ score: _s, ...rest }) => rest), ...mapped];
+      // One word of four matched ("실시간" of "인천공항 출국장 혼잡 실시간"): a small model took that for all there is and gave up.
+      const own = ownTools(String(a.query), (id) => core.registry.usable(id));
+      const meant = asked.filter((q) => !ANY_QUESTION.test(q));
+      const covered = Math.max(0, ...shown.map((f) => meant.filter((q) => f.why.includes(`: ${q}`)).length));
+      const topical = [...topics.values()].some((x) => !x.wide);   // a wide word ("일정") says little of "수능 일정"
+      const weak = kind === undefined && only === undefined && own.length === 0 && apis.length === 0 && !topical && asked.length > 0
+        && (shown.length === 0 || (asked.length >= 2 && meant.length > 0 && covered * 2 <= meant.length)) && !query.some((q) => core.registry.get(q) !== undefined);
+      const search = `read_url({url: "${webSearch(String(a.query))}", max_chars: 8000}) searches the web; then read_url(<address of the result>) reads the page.`;
+      const others = core.rooms.others(t.session.info), called = others.some((n) => String(a.query).toLowerCase().includes(n.toLowerCase()));
       const hints = [
+        ...(others.length > 0 && (called || weak || data.length === 0) ? [core.rooms.othersLine(t.session.info)!] : []),
         ...(apis.length > API_RESULTS ? ["describe(connector, search: \"<words>\") lists more functions of one connector, with their request fields."] : []),
-        ...(kind === undefined ? ownTools(String(a.query)) : []),
-        ...(needsKey ? [`${needsKey} fits best but needs ${core.registry.needsSignIn(needsKey) ? "the user's sign-in" : "a key the user has not added"}: if what is usable does not answer the task, tell the user once and offer ${core.registry.needsSignIn(needsKey) ? `oauth_connect("${needsKey}")` : `secret_request("${needsKey}")`}.${core.registry.get(needsKey)?.def.without_key ? ` Without the key: ${core.registry.get(needsKey)!.def.without_key}` : ""}`] : []),
+        ...own,
+        ...(weak && shown.length > 0 ? [`These match only a part of the question and may not answer it. It may stand on a website: ${search}`] : []),
+        ...(needsKey && !weak ? [`${needsKey} fits best but needs ${core.registry.needsSignIn(needsKey) ? "the user's sign-in" : "a key the user has not added"}: if what is usable does not answer the task, tell the user once and offer ${core.registry.needsSignIn(needsKey) ? `oauth_connect("${needsKey}")` : `secret_request("${needsKey}")`}.${core.registry.get(needsKey)?.def.without_key ? ` Without the key: ${core.registry.get(needsKey)!.def.without_key}` : ""}`] : []),
       ];
-      if (data.length === 0 && asked.length > 0 && hints.length === 0) hints.push("Nothing matches. find(\"\") lists every connector with its tools; most descriptions are in English, so try English words. read_url and the browser tools read any website.");
+      if (data.length === 0 && asked.length > 0 && hints.length === (others.length > 0 ? 1 : 0)) hints.push(`Nothing matches. find("") lists every connector with its tools; most descriptions are in English, so try English words.${weak ? ` What stands on a website: ${search}` : " read_url and the browser tools read any website."}`);
       return { ok: true, data, ...(hints.length ? { hints } : {}) };
     },
   };

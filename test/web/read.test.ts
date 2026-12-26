@@ -85,6 +85,7 @@ const routes: Record<string, Handler> = {
   ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`/fs-n${i}`, send(200, { "content-type": "text/html" }, `<html><body><p>NUMBERED ${i} ${PARA}${PARA}</p></body></html>`)])),
   "/fs-other": send(200, { "content-type": "text/html" }, '<html><frameset cols="*,*"><frame src="/fs-a"><frame src="http://other.example.org/page"></frameset></html>'),
   "/fs-redirect": send(200, { "content-type": "text/html" }, '<html><frameset cols="*,*"><frame src="/fs-a"><frame src="/to-private"></frameset></html>'),
+  "/guide": send(200, { "content-type": "text/html" }, `<html><head><title>Guide</title></head><body><h1>Renting a home</h1><h2>The order</h2><IFRAME class="guide_content_frame" src="/fs-a" title="본문"></IFRAME><h2>Questions</h2><p>QUESTIONS ${PARA}${PARA}</p><iframe src="/fs-b" height="60"></iframe></body></html>`),
   // Empty and very short pages (W2, W9).
   "/login-bare": send(200, { "content-type": "text/html" }, '<html><body><form><input name="id"><input type="password" name="pw"></form></body></html>'),
   "/empty": send(200, { "content-type": "text/html" }, "<html><head><title>Blank</title></head><body><div></div></body></html>"),
@@ -471,6 +472,16 @@ describe("readUrl: empty and very short results (W2, W9)", () => {
 });
 
 describe("readUrl: framesets read directly (W1)", () => {
+  it("a page whose text stands in a frame of its own site reads with it, in its place; a small frame is not asked for", async () => {
+    const core = await testCore({ fetch: siteFetch });
+    const before = hits.length;
+    const r = await readUrl(core, args(`${base}/guide`), TEST_SESSION), m = r.markdown;
+    expect(m.indexOf("The order")).toBeLessThan(m.indexOf("ALPHA"));
+    expect(m.indexOf("ALPHA")).toBeLessThan(m.indexOf("QUESTIONS"));
+    expect(hits.slice(before).sort()).toEqual(["/fs-a", "/guide"]);
+    await core.close();
+  });
+
   it("a frameset page reads as the text of its frames, in order, with a frames step", async () => {
     const core = await testCore({ fetch: siteFetch });
     const before = hits.length;

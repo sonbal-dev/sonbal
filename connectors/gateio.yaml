@@ -4,7 +4,7 @@ kind: http
 title: Gate (v4 API)
 category: crypto
 docs: https://www.gate.com/docs/developers/apiv4/en/
-notes: "Public market data needs no key: GET /api/v4/spot/tickers?currency_pair=BTC_USDT, /spot/order_book, /spot/candlesticks, /futures/usdt/contracts, /futures/usdt/tickers, /futures/usdt/funding_rate?contract=BTC_USDT. With keys (APIv4 key and secret, HMAC-SHA512) private paths are signed in the core: /api/v4/spot/accounts, /wallet/total_balance, /futures/usdt/accounts, /futures/usdt/positions, /spot/open_orders, /spot/my_trades. Orders, cancels, amends, transfers and withdrawals (POST|DELETE|PATCH .../orders*, .../price_orders*, /wallet/transfers, /withdrawals) are trades and wait for the user's approval; send them with send. Errors come as {label, message}."
+notes: "Public market data needs no key: GET /api/v4/spot/tickers?currency_pair=BTC_USDT, /api/v4/spot/order_book, /api/v4/spot/candlesticks, /api/v4/futures/usdt/contracts, /api/v4/futures/usdt/tickers, /api/v4/futures/usdt/funding_rate?contract=BTC_USDT. With keys (APIv4 key and secret, HMAC-SHA512) private paths are signed in the core: /api/v4/spot/accounts, /api/v4/wallet/total_balance, /api/v4/futures/usdt/accounts, /api/v4/futures/usdt/positions, /api/v4/spot/open_orders, /api/v4/spot/my_trades. Orders, cancels, amends, transfers and withdrawals (POST|DELETE|PATCH .../orders*, .../price_orders*, /wallet/transfers, /withdrawals) are trades and wait for the user's approval; send them with send. Errors come as {label, message}."
 
 hosts:
   default: https://api.gateio.ws

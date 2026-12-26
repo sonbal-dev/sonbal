@@ -1,6 +1,6 @@
 // Framesets and the frames inside a page.
 import { collapseSpace, documentText, parsePage } from "../../detect.js";
-import type { HtmlFrame } from "../html-types.js";
+import { CONTENT_FRAME, FRAME_HEIGHT_MIN, SIDE_FRAME, type HtmlFrame } from "../html-types.js";
 import { absolute, dense, queryAll, type Doc, type El } from "./dom.js";
 import { ZERO_SIZE, absolutize, wholeDocument } from "./images.js";
 
@@ -108,9 +108,34 @@ export function inlineFrames(document: Doc, frames: HtmlFrame[], base: string, i
   }
 }
 
+const SIGNS: Record<string, string> = { lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", amp: "&" };
+/** A text box's value: the parser leaves its character references as they are written. */
+const boxed = (s: string): string => (/^\s*&lt;/.test(s) ? s.replace(/&(lt|gt|quot|#39|apos|amp);/g, (_m, n: string) => SIGNS[n]!) : s);
+const WHOLE_PAGE = /^\s*(?:<\?xml[^>]*>\s*)?(?:<!doctype html|<html[\s>])/i;
+/**
+ * A hidden text box with a whole HTML page in it, which a script writes into the frame beside it (Q-net's exam guides):
+ * the page's own text, put where it is shown. Read as the box's value it is source code, and the frame is empty.
+ */
+export function unboxPages(document: Doc, base: string, imageAttrs: string[], frames: readonly HtmlFrame[]): void {
+  let read: string[] | undefined;
+  for (const box of queryAll(document, "textarea")) {
+    const html = boxed(box.textContent ?? "");
+    if (!WHOLE_PAGE.test(html) || !(box.hasAttribute("hidden") || /display:\s*none/i.test(box.getAttribute("style") ?? ""))) continue;
+    const page = parsePage(wholeDocument(html)), holder = document.createElement("div");
+    const words = dense(documentText(page)).slice(0, 200);   // its scripts and styles go with this
+    // A browser that ran the script gave the frame itself: the box is its double.
+    if (words !== "" && (read ??= frames.map((f) => dense(documentText(parsePage(f.html))))).some((t) => t.includes(words))) { box.remove(); continue; }
+    absolutize(page, base, imageAttrs);
+    holder.innerHTML = ((page.body ?? page.documentElement) as El).innerHTML;
+    const beside = [box.previousElementSibling, box.nextElementSibling].find((e) => (e as El | null)?.localName === "iframe" && /^(?:|about:blank)$/i.test(((e as El).getAttribute("src") ?? "").trim()));
+    (beside as El | undefined)?.remove();
+    box.replaceWith(holder);
+  }
+}
+
 /** An embedded video: a frame whose content is not text, named by its address. */
 const VIDEO_FRAME = /^https?:\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com\/embed\/|player\.vimeo\.com\/|tv\.naver\.com\/embed\/|play-tv\.kakao\.com\/|dailymotion\.com\/embed\/)/i;
-const FRAME_HEIGHT_MIN = 300, AD_FRAME = /\bads?\b|advert|광고|doubleclick|googlesyndication|recaptcha|googletagmanager/i;
+const AD_FRAME = /\bads?\b|advert|광고|doubleclick|googlesyndication|recaptcha|googletagmanager/i;
 
 /** A frame that holds something and could not be put in place (it did not load, or the page was read without a browser) leaves its address: gone without a word, the page looked whole. */
 export function linkFrames(document: Doc, base: string): void {
@@ -122,7 +147,8 @@ export function linkFrames(document: Doc, base: string): void {
     if (/display:\s*none|visibility:\s*hidden/i.test(style) || AD_FRAME.test(`${title} ${url} ${f.getAttribute("id") ?? ""}`)) continue;
     const video = VIDEO_FRAME.test(url);
     if (video && /[?&](?:autoplay=1.*&mute=1|mute=1.*&autoplay=1)/.test(url)) continue;   // a moving background
-    if (!video && !(height >= FRAME_HEIGHT_MIN)) continue;
+    const named = `${title} ${f.getAttribute("id") ?? ""} ${f.getAttribute("name") ?? ""} ${f.getAttribute("class") ?? ""}`;
+    if (!video && !(height >= FRAME_HEIGHT_MIN) && (!CONTENT_FRAME.test(named) || SIDE_FRAME.test(`${named} ${url}`))) continue;
     const p = document.createElement("p"), a = document.createElement("a");
     a.setAttribute("href", url);
     a.textContent = `${video ? "Video" : "Embedded page"}${title ? `: ${title}` : ""}`;

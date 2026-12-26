@@ -10,7 +10,8 @@
  * Size budget: Claude Code moves text tool results above ~50,000 characters into a file, and claude.ai connectors
  * accept up to ~150,000. The default stays inline-safe; nothing ever exceeds the hard cap.
  */
-import { SonbalError, type Envelope, type ViewOptions } from "./types.js";
+import { changed, CHANGES_KEY, changesOf, GROUP_KEY, grouped, groupOf, isCondition, meets, namesOf, notCompared, notCounted, ORDER_KEY, ordered, orderInGroups, orderOf } from "./where.js";
+import { PART_OF, SonbalError, type Envelope, type PartOf, type ViewOptions } from "./types.js";
 import { numbersOf } from "./numbers.js";
 import { rowsInText } from "./text-rows.js";
 import type { Redactor } from "./redact.js";
@@ -86,6 +87,30 @@ function missingFields(rows: readonly unknown[], fields: readonly string[]): str
   return fields.filter((k) => !rows.some((r) => isObj(r) && hasField(r, k)));
 }
 
+/**
+ * A field written with the way to its list (data.quotes.timestamp, or quotes.timestamp for a list inside data) as the
+ * rows there name it (timestamp). Only when such a list has it; any other name stays as given.
+ */
+function inItsRows(fields: string[] | undefined, data: unknown): string[] | undefined {
+  if (fields === undefined || !fields.some((k) => k.includes(".")) || !isObj(data)) return fields;
+  const starts: Obj[] = [data, ...Object.values(data).filter(isObj)];
+  const own = (k: string): string => {
+    const parts = k.split(".");
+    if (parts.length < 2 || hasField(data, k)) return k;
+    for (const start of starts) {
+      let at: unknown = start;
+      for (let i = 0; i < parts.length - 1 && isObj(at); i++) {
+        at = at[parts[i]!];
+        if (!Array.isArray(at)) continue;
+        const rest = parts.slice(i + 1).join(".");
+        if (at.some((r) => isObj(r) && hasField(r, rest)) && !at.some((r) => isObj(r) && hasField(r, k))) return rest;
+      }
+    }
+    return k;
+  };
+  return fields.map(own);
+}
+
 /** How many rows are looked through for where an absent name does stand, and how deep. */
 const LOOK_ROWS = 200, LOOK_DEPTH = 4;
 /** Where an absent field does stand in the rows' nested records: {"cause": "result.cause"}; undefined when nowhere. */
@@ -123,7 +148,7 @@ function dateLeftOut(rows: readonly unknown[], fields: readonly string[] | undef
 
 function absentNames(rows: readonly unknown[], fields: readonly string[] | undefined, where: Record<string, unknown> | undefined): Obj {
   if (rows.length === 0) return {};
-  const f = fields ? missingFields(rows, fields) : [], w = where ? missingFields(rows, Object.keys(where)) : [];
+  const f = fields ? missingFields(rows, fields) : [], w = where ? missingFields(rows, namesOf(where)) : [];
   const at = standsAt(rows, [...new Set([...f, ...w])]);
   return { ...(f.length > 0 ? { missing_fields: f } : {}), ...(w.length > 0 ? { missing_where: w } : {}), ...(at ? { use_instead: at } : {}), ...dateLeftOut(rows, fields) };
 }
@@ -177,45 +202,62 @@ export function putAt(obj: unknown, path: Path, value: unknown): unknown {
 
 const pathStr = (path: Path): string => "data" + path.map((p) => (typeof p === "number" ? `[${p}]` : `['${p}']`)).join("");
 
-function cell(v: unknown): string {
-  if (v === undefined || v === null) return "";
-  return (typeof v === "object" ? dumps(v) : String(v)).trim().toLowerCase();
+/** The rows a where filter keeps, in its order. */
+const TEXT_NOT_NARROWED = "this answer is text, so where and fields were NOT applied to it";
+/** Whether a row meets every condition of a where filter (its order aside). */
+export function meetsWhere(row: unknown, where: Record<string, unknown>): boolean {
+  return isObj(row) && Object.entries(where).every(([k, want]) => !isCondition(k) || meets(fieldAt(row, k)?.value, want));
 }
-
-/**
- * What is wrong with a where filter, or undefined when it reads: an object of fields, each a value (text, number, true
- * or false, null), a list of values or "~substring". A condition given as an object ({"contains": ...}) would match
- * no row in silence, so it is named with the grammar.
- */
-export function whereProblem(where: unknown): string | undefined {
-  if (where === undefined || where === null) return undefined;
-  if (!isObj(where)) return 'where must be an object: {"field": value | [values] | "~substring"}';
-  const scalar = (v: unknown): boolean => v === null || ["string", "number", "boolean"].includes(typeof v);
-  for (const [key, v] of Object.entries(where)) {
-    const ok = Array.isArray(v) ? v.every(scalar) : scalar(v);
-    if (!ok) {
-      return `where.${key} is ${Array.isArray(v) ? "a list with an object in it" : "an object"}; a condition is a value, a list of values `
-        + `or "~substring" (for text that contains pdf: {"${key}": "~pdf"}). There is no greater or less than: leave where out, take the rows with fields, and pick them yourself (page.numbers has the lowest and the highest)`;
+/** From how many rows on, and with one change in how many at most, a column counts as one that mostly stands still. */
+const STILL_ROWS = 100, STILL_SHARE = 20;
+/** The columns to keep: none are picked of grouped rows, whose columns are what was asked to be reckoned. */
+const columnsOf = (fields: string[] | undefined, where: Obj | undefined): string[] | undefined => (fields && fields.length > 0 && groupOf(where) === undefined ? fields : undefined);
+export function filtered(rows: readonly unknown[], where: Obj): unknown[] {
+  const conditions = Object.keys(where).filter(isCondition);
+  // A dotted key reaches into nested records, as fields does ("session.client"); a key the row has as it is wins.
+  const met = conditions.length === 0 ? [...rows] : rows.filter((row) => meetsWhere(row, where));
+  const order = orderOf(where), group = groupOf(where), changes = changesOf(where), cell = (row: unknown, k: string) => (isObj(row) ? fieldAt(row, k) : undefined);
+  const kept = changes ? changed(met, changes, cell) : met;
+  const groups = group ? grouped(kept, group, cell) : undefined;
+  if (groups) return order ? ordered(groups, orderInGroups(order, group!), cell) : groups;
+  return order ? ordered(kept, order, cell) : kept;
+}
+/** What of the rows a filter could not judge or reckon with. */
+function unread(rows: readonly unknown[], where: Obj): Obj {
+  const cell = (row: unknown, k: string) => (isObj(row) ? fieldAt(row, k) : undefined), group = groupOf(where);
+  const compared = notCompared(rows, where, cell), counted = group ? notCounted(rows.filter((r) => meetsWhere(r, where)), group, cell) : undefined;
+  return { ...(compared !== undefined ? { not_compared: compared } : {}), ...(counted !== undefined ? { not_counted: counted } : {}) };
+}
+/** A filter on the first 100 of 4,026 rows finds what is among those: "none" is then no answer to the question asked. */
+/** Names providers give the number of rows there are in all, beside the rows they sent. */
+const COUNT_KEY = /^(?:list_?)?total_?(?:count|cnt|rows|records|elements|results)$/i;
+/** An answer that says itself that it holds only some of its rows, from a connector that does not declare where it says so. */
+function ofItsOwnCount(data: unknown, rows: unknown[]): PartOf | undefined {
+  const here = rows.length;
+  let total: number | undefined;
+  const look = (v: unknown, depth: number): void => {
+    if (total !== undefined || depth > 5 || v === rows) return;   // a row's own count is not the answer's
+    if (Array.isArray(v)) { if (v.length <= 3) for (const x of v) look(x, depth + 1); return; }
+    if (!isObj(v)) return;
+    for (const [k, x] of Object.entries(v)) {
+      if (COUNT_KEY.test(k) && (typeof x === "number" || (typeof x === "string" && /^\d+$/.test(x)))) { total = Number(x); return; }
+      if (typeof x === "object") look(x, depth + 1);
     }
-  }
-  return undefined;
+  };
+  look(data, 0);
+  return total !== undefined && total > here && here > 0 ? { here, total, rest: "ask for the next rows with this tool's or API's own page or row-number arguments (describe names them), or for all rows in one call if it allows it" } : undefined;
 }
 
-/** where grammar: {field: value | [values] | "~substring"}, a field dotted for nested records; case-insensitive, any listed option may match. */
-function match(row: unknown, where: Record<string, unknown>): boolean {
-  if (!isObj(row)) return false;
-  for (const [key, expected] of Object.entries(where)) {
-    // A dotted key reaches into nested records, as fields does ("session.client"); a key the row has as it is wins.
-    const actual = cell(fieldAt(row, key)?.value);
-    const options = Array.isArray(expected) ? expected : [expected];
-    const ok = options.some((e) => {
-      const want = String(e).trim().toLowerCase();
-      return want.startsWith("~") ? actual.includes(want.slice(1)) : actual === want;
-    });
-    if (!ok) return false;
-  }
-  return true;
+function partNote(env: Envelope, where: Obj, left: number, rows: unknown[]): Obj {
+  if (isObj(env.pages)) return {};
+  const part = (env as { [PART_OF]?: PartOf })[PART_OF] ?? ofItsOwnCount(env.data, rows);
+  if (part === undefined) return {};
+  const others = part.total !== undefined ? `NOT at the other ${part.total - part.here} the provider has` : "NOT at any the provider has beyond them";
+  return { where_note: `where${groupOf(where) ? " and its groups" : changesOf(where) ? " and its changes" : orderOf(where) ? " and its order" : ""} looked at the ${part.here} rows of this one call only, ${others}${left === 0 ? ', so this does not mean "none"' : ""}: ${part.rest}` };
 }
+/** An order among the rows of the pages fetched so far is not the order of all. */
+const orderNote = (env: Envelope, where: Obj): Obj =>
+  (orderOf(where) || groupOf(where) || changesOf(where)) && isObj(env.pages) && env.pages.complete === false ? { order_note: groupOf(where) ? "the groups are of the rows fetched, not of all the provider has: call with all: true (or a higher max_pages)" : "ordered among the rows fetched, not all the provider has: call with all: true (or a higher max_pages)" } : {};
 
 /** Largest n in [0, max] with ok(n) true, assuming ok is monotone (true then false). */
 function largest(max: number, ok: (n: number) => boolean): number {
@@ -230,10 +272,18 @@ function largest(max: number, ok: (n: number) => boolean): number {
   return lo;
 }
 
+/** Whether a list or a record stands at the path. A tool names its list even when the picked fields left it out, or the provider's answer has none. */
+function stands(data: unknown, path: ReadonlyArray<string | number>): boolean {
+  let at: unknown = data;
+  for (const k of path) { if (at === null || typeof at !== "object") return false; at = (at as Record<string | number, unknown>)[k]; }
+  return at !== null && typeof at === "object";
+}
+
 /** The path of the collection view options act on: the caller's own, else the size-based guess, adjusted for fields / where. */
 function locate(
-  data: unknown, main: ReadonlyArray<string | number> | undefined, fields: string[] | undefined, where: Record<string, unknown> | undefined,
+  data: unknown, given: ReadonlyArray<string | number> | undefined, fields: string[] | undefined, where: Record<string, unknown> | undefined,
 ): Path | null {
+  const main = given !== undefined && stands(data, given) ? given : undefined;
   let path = main !== undefined && data !== undefined && data !== null ? [...main] : data !== undefined && data !== null ? findMain(data) : null;
   // fields / where are about rows: when the main collection is one wide record inside a short list of records
   // (e.g. a one-market ticker), the list is the collection, not that record's keys.
@@ -291,9 +341,9 @@ function locate(
 /** A where that left nothing because it asked for equal where the rows only contain the words: the condition to use. */
 function containsHint(rows: readonly unknown[], where: Record<string, unknown> | undefined, left: number): Obj {
   if (!where || left > 0) return {};
-  const loose = Object.fromEntries(Object.entries(where).map(([k, v]) => [k, typeof v === "string" && v.trim() !== "" && !v.trim().startsWith("~") ? `~${v.trim()}` : v]));
+  const loose = Object.fromEntries(Object.entries(where).map(([k, v]) => [k, isCondition(k) && typeof v === "string" && v.trim() !== "" && !v.trim().startsWith("~") ? `~${v.trim()}` : v]));
   if (JSON.stringify(loose) === JSON.stringify(where)) return {};
-  const n = rows.filter((r) => match(r, loose)).length;
+  const n = filtered(rows, loose).length;
   return n === 0 ? {} : { where_hint: `no row equals that, ${n} contain it: use where: ${JSON.stringify(loose)}` };
 }
 
@@ -301,13 +351,22 @@ function containsHint(rows: readonly unknown[], where: Record<string, unknown> |
  * fields on an answer that is one record, not rows: an object of which at least one field names a key, and whose
  * lists of records (if any: Kiwoom's deposit answer is 70 amounts and a one-row currency list) have none of the
  * fields in their rows. Returns the record cut to those keys, or undefined when the rule does not apply (the fields
- * are then for the rows).
+ * are then for the rows). A name that stands only deeper in the record is taken from there, under its whole path
+ * ("부칙" of a law's answer is "법령.부칙"): it came back as the whole answer otherwise, with no word of it.
  */
-function pickRecord(data: unknown, fields: string[] | undefined): Obj | undefined {
-  if (!fields || !isObj(data)) return undefined;
-  if (!fields.some((k) => hasField(data, k))) return undefined;
-  if (rowsHaveAny(data, fields)) return undefined;
-  return project(data, fields);
+function pickRecord(data: unknown, given: string[] | undefined): { record: Obj; fields: string[]; missing: string[] } | undefined {
+  if (!given || !isObj(data) || rowsHaveAny(data, given)) return undefined;
+  const at = standsAt([data], given.filter((k) => !hasField(data, k))) ?? {};
+  const fields = given.map((k) => at[k] ?? k), missing = fields.filter((k) => !hasField(data, k));
+  return missing.length === fields.length ? undefined : { record: project(data, fields), fields, missing };
+}
+
+const DATA_LEFT_OUT = "fields names only what stands beside data, so data is not shown; call again without fields for it";
+/** Whether `fields` names only objects standing beside `data` (a chart's summary) and nothing in it: the data was not asked for. */
+function onlyBeside(env: Obj, fields: string[] | undefined): boolean {
+  return fields !== undefined && fields.length > 0 && typeof env.data === "object" && env.data !== null
+    && fields.every((f) => { const head = f.split(".")[0]!; return head !== "data" && typeof env[head] === "object" && env[head] !== null; })
+    && !(isObj(env.data) && fields.some((f) => hasField(env.data as Obj, f))) && !rowsHaveAny(env.data, fields);
 }
 
 /**
@@ -316,21 +375,23 @@ function pickRecord(data: unknown, fields: string[] | undefined): Obj | undefine
  * as it is, with a note in `narrowed`.
  */
 export function narrow(env: Envelope, fields: string[] | undefined, where: Record<string, unknown> | undefined): Envelope {
-  const f = fields && fields.length > 0 ? fields : undefined;
+  const f = inItsRows(columnsOf(fields, where), env.data);
   const w = where && Object.keys(where).length > 0 ? where : undefined;
-  if ((!f && !w) || !env.ok || typeof env.data === "string") return env;
-  const record = pickRecord(env.data, f);
-  if (record) return { ...env, data: record, narrowed: { fields: f, record: true } };
+  if ((!f && !w) || !env.ok) return env;
+  if (typeof env.data === "string") return { ...env, narrowed: { note: TEXT_NOT_NARROWED } };
+  if (!w && onlyBeside(env, f)) { const { data: _left, ...rest } = env; return { ...rest, narrowed: { fields: f, data_left_out: DATA_LEFT_OUT } } as Envelope; }
+  const picked = pickRecord(env.data, f);
+  if (picked) return { ...env, data: picked.record, narrowed: { fields: picked.fields, record: true, ...(picked.missing.length > 0 ? { missing_fields: picked.missing } : {}) } };
   const path = locate(env.data, undefined, f, w);
   const coll = path === null ? undefined : getAt(env.data, path);
   if (path === null || !Array.isArray(coll)) return { ...env, narrowed: { note: "no list of records to narrow; data shown as it is" } };
   let rows: unknown[] = coll;
   const info: Obj = { list_path: pathStr(path) };
   if (w) {
-    rows = rows.filter((row) => match(row, w));
+    rows = filtered(rows, w);
     info.where = w;
     info.total_before_filter = coll.length;
-    Object.assign(info, containsHint(coll, w, rows.length));
+    Object.assign(info, containsHint(coll, w, rows.length), orderNote(env, w), partNote(env, w, rows.length, coll), differentNames(rows, w), unread(coll, w));
   }
   if (f) {
     rows = rows.map((row) => (isObj(row) ? project(row, f) : row));
@@ -402,8 +463,9 @@ function otherTables(data: unknown, main: Path): { data: unknown; at: string[]; 
   const at: string[] = [];
   let absent = false;
   const walk = (v: unknown, path: Path): unknown => {
-    if (path.length === main.length && path.every((k, i) => k === main[i])) return v;
-    const t = shorterTable(v);
+    const holds = path.every((k, i) => k === main[i]);   // the list at `main` is in here: as a table it could not be found again
+    if (holds && path.length === main.length) return v;
+    const t = holds ? undefined : shorterTable(v);
     if (t !== undefined) { at.push(pathStr(path)); absent ||= t.absent; return t.table; }
     return isObj(v) && path.length < 8 ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, [...path, k])])) : v;
   };
@@ -442,6 +504,29 @@ export function rowsOf(env: Envelope): Record<string, unknown>[] | undefined {
   return Array.isArray(rows) && rows.length > 0 && rows.every(isObj) ? rows as Obj[] : undefined;
 }
 
+/** The sums of a list in at most a quarter of the answer: its later columns go first, a price told over time last. The rows are what was asked for. */
+function numbersWithin(all: ReturnType<typeof numbersOf>, limit: number): ReturnType<typeof numbersOf> {
+  const given = Object.entries(all ?? {}), columns = [...given.filter(([, v]) => v.over_time), ...given.filter(([, v]) => !v.over_time)];
+  while (columns.length > 0 && dumps(Object.fromEntries(columns)).length > limit / 4) columns.pop();
+  return columns.length > 0 ? Object.fromEntries(columns) : undefined;
+}
+
+/** Columns that name what a row is about: corp_name, itmsNm, ISU_NM. */
+const NAME_COLUMN = /(?:name|nm)$/i;
+/**
+ * How many different names the rows that fit a filter have, where some name comes twice. "Which companies filed" is
+ * answered with the number of rows otherwise: 24 filings became 24 companies, though one had filed two.
+ */
+function differentNames(rows: readonly unknown[], where: Obj): Obj {
+  if (rows.length < 2 || !rows.every(isObj) || groupOf(where) !== undefined || !Object.keys(where).some(isCondition)) return {};
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(rows[0] as Obj).filter((x) => NAME_COLUMN.test(x)).slice(0, 6)) {
+    const n = new Set(rows.map((r) => (r as Obj)[k]).filter((v) => typeof v === "string" && v !== "")).size;
+    if (n > 1 && n < rows.length) out[k] = n;
+  }
+  return Object.keys(out).length > 0 ? { different_names: out } : {};
+}
+
 /** What `page.numbers` says of a long list, for an answer inside a list of answers (a batch item). */
 export function numbersIn(env: Envelope): Record<string, unknown> | undefined {
   const rows = typeof env.endpoint === "string" ? rowsOf(env) : undefined;
@@ -449,12 +534,27 @@ export function numbersIn(env: Envelope): Record<string, unknown> | undefined {
   return numbers === undefined ? undefined : { of: `all ${rows!.length} rows`, ...numbers };
 }
 
+/**
+ * render, and the answer as plain JSON text when showing it as rows fails: the call was made and its answer is there, so a
+ * mistake in how it is shown must not lose it. `failed` hears of the mistake.
+ */
+export function renderSafe(env: Envelope, view: ViewOptions, redactor: Redactor, main: ReadonlyArray<string | number> | undefined, failed: (e: unknown) => void): string {
+  try { return render(env, view, redactor, main); } catch (e) {
+    failed(e);
+    const hint = "the answer is shown as plain JSON text: showing it as rows failed (fields, where and fmt were not applied)";
+    return render({ ...env, data: dumps(env.data), hints: [...(Array.isArray(env.hints) ? env.hints : []), hint] }, { max_chars: view.max_chars, ...(typeof view.offset === "number" ? { offset: view.offset } : {}) }, redactor);
+  }
+}
+
 export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor, main?: ReadonlyArray<string | number>): string {
   const given = compactEnvelope(rawGiven);
   const limit = Math.min(Math.max(Math.floor(view.max_chars || DEFAULT_MAX_CHARS), MIN_CHARS), HARD_MAX_CHARS);
   const offset = Number.isFinite(view.offset) ? Math.max(0, Math.floor(view.offset ?? 0)) : 0;
   const fmt = view.fmt ?? "auto";
-  const fields = view.fields && view.fields.length > 0 ? view.fields : undefined;
+  // One name as plain text, or several with commas, is what some callers send.
+  const asked: unknown = view.fields;
+  let fields = typeof asked === "string" ? asked.split(",").map((f) => f.trim()).filter((f) => f !== "") : view.fields;
+  fields = inItsRows(columnsOf(fields, view.where), given.data);
   const where = view.where && Object.keys(view.where).length > 0 ? view.where : undefined;
   const viewRequested = offset > 0 || !!fields || !!where || fmt !== "auto";
   // `paging: "chars"` asks for a document's character paging; the marker itself is never shown.
@@ -464,17 +564,28 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
     const { paging: _marker, ...rest } = given;
     env = rest;
   }
+  if (!where && onlyBeside(env, fields)) {
+    const { data: _left, ...rest } = env;
+    env = { ...rest, page: { fields, data_left_out: DATA_LEFT_OUT } } as Envelope;
+    const text = dumps(env);
+    if (text.length <= limit) return redactor.redact(text);
+    env = given;
+  }
   let data = env.data;
   // One record (no list of rows): fields picks its keys.
-  const record = pickRecord(data, fields);
-  if (record) {
-    const missing = (fields ?? []).filter((k) => !hasField(record, k));
-    data = record;
-    env = { ...env, data, page: { fields, record: true, ...(missing.length > 0 ? { missing_fields: missing } : {}) } };
+  const picked = pickRecord(data, fields);
+  let recordInfo: Obj = {};
+  if (picked) {
+    data = picked.record;
+    recordInfo = { fields: picked.fields, record: true, ...(picked.missing.length > 0 ? { missing_fields: picked.missing } : {}) };
+    env = { ...env, data, page: recordInfo };
+    fields = undefined;   // done: the rows of a list inside the record have none of them, and were emptied by a second cut
   }
 
   // Text that may be cut is redacted in full first (a key cut in half no longer matches); offsets refer to the redacted text.
   if (typeof data === "string") {
+    // Dropped without a word, a filter reads as applied.
+    if (where || fields) env = { ...env, page: { ...(isObj(env.page) ? env.page : {}), view_note: TEXT_NOT_NARROWED } };
     const text = redactor.redactWhole(data);
     return redactor.redact(chars ? renderChars(env, text, limit, offset) : renderText(env, text, limit, offset));
   }
@@ -495,13 +606,13 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
   const isDict = isObj(coll);
   let items: unknown[] = isDict ? Object.entries(coll) : [...(coll as unknown[])];
   const unfiltered = items;
-  const info: Obj = { list_path: pathStr(path) };
+  const info: Obj = { ...recordInfo, list_path: pathStr(path) };
   if (where && !isDict) {
     const before = items.length;
-    items = items.filter((row) => match(row, where));
+    items = filtered(items, where);
     info.where = where;
     info.total_before_filter = before;
-    Object.assign(info, containsHint(unfiltered, where, items.length));
+    Object.assign(info, containsHint(unfiltered, where, items.length), orderNote(env, where), partNote(env, where, items.length, coll as unknown[]), differentNames(items, where));
   }
   if (fields && !isDict) {
     items = items.map((row) => (isObj(row) ? project(row, fields) : row));
@@ -514,8 +625,10 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
   const names = path.at(-1) === "rows" ? (getAt(data, path.slice(0, -1)) as Obj | undefined)?.columns : undefined;
   const named = items.every(isObj) ? items as Obj[]
     : Array.isArray(names) && items.every((r) => Array.isArray(r) && r.length === names.length) ? items.map((r) => Object.fromEntries((r as unknown[]).map((v, i) => [String(names[i]), v]))) : undefined;
+  let numberColumns: string[] = [];
   if (!isDict && offset === 0 && total >= NUMBERS_FROM_ROWS && typeof env.endpoint === "string" && named !== undefined) {
-    const numbers = numbersOf(named, NUMBER_COLUMNS);
+    const all = numbersOf(named, NUMBER_COLUMNS), numbers = numbersWithin(all, limit);
+    numberColumns = Object.keys(all ?? {});
     if (numbers !== undefined) info.numbers = { of: `all ${total} rows`, ...numbers };
   }
   const rest = items.slice(offset);
@@ -533,9 +646,17 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
     if (others.at.length > 0) page.other_tables = `${others.at.join(", ")}: {columns, rows}${others.absent ? `; ${ABSENT}` : ""}`;
     if (offset + part.length < total) {
       page.next_offset = offset + part.length;
+      // Said where the model decides to read on: small models paged through 1,700 rows for the ten largest.
+      const columns = numberColumns, who = named === undefined ? undefined : Object.keys(named[0] ?? {}).find((k) => NAME_COLUMN.test(k));
+      if (columns.length > 0 && !(where && (orderOf(where) || groupOf(where) || changesOf(where)))) {
+        // A rate that stands for months: 2,549 days alike were asked for seven times over to find the days it moved.
+        const still = columns.find((k) => named!.length >= STILL_ROWS && changed(named!, { field: k }, fieldAt).length * STILL_SHARE <= named!.length);
+        page.top_rows = `Only the largest, smallest or some of the rows wanted? Do not read on: call again with where: ${JSON.stringify({ [ORDER_KEY]: `${columns[0]!} desc 10` })} (asc for the smallest)`
+          + ` or where: {"${columns[0]!}": ">100"}. Number columns: ${columns.join(", ")}.${who === undefined ? "" : ` A total per ${who}? where: ${JSON.stringify({ [GROUP_KEY]: `${who} sum ${columns[0]!}` })}.`}${still === undefined ? "" : ` ${still} stays the same for many rows: only the rows where it changed? where: ${JSON.stringify({ [CHANGES_KEY]: still })}.`}`;
+      }
       // The end of the first part was read as the end of the data ("the source goes to 18 November only").
       const last = named?.at(-1);
-      if (last !== undefined && dumps(last).length <= LAST_ROW_CHARS) page.last_row = last;
+      if (last !== undefined && dumps(last).length <= Math.min(LAST_ROW_CHARS, limit / 8)) page.last_row = last;
       page.hint =
         `Rows ${offset + 1} to ${offset + part.length} of ${total} are here; the data goes on${page.last_row !== undefined ? " up to last_row" : ""}. ` +
         "More items: call again with offset=next_offset, or narrow with where / fields / provider parameters, " +
@@ -568,6 +689,11 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
     const nTable = most(true);
     if (nTable >= n && dumps(build(nTable, true)).length < dumps(build(n, false)).length) (n = nTable, (useTable = true));
   }
+  if (n === 0 && rest.length > 0 && info.numbers !== undefined) {
+    delete info.numbers;
+    numberColumns = [];
+    n = most(useTable);
+  }
   if (n === 0 && rest.length > 0) {
     // a single item is bigger than the budget: show it as text so the caller still sees its shape
     const single = build(1, false);
@@ -599,7 +725,7 @@ function renderText(env: Envelope, text: string, limit: number, offset: number, 
     const rest = body.slice(offset);
     // A provider's CSV (the ECB's) is a list of rows as well: the sums a model would else add up itself.
     const table = typeof env.endpoint === "string" && header.includes(",") && total >= NUMBERS_FROM_ROWS ? rowsInText(text)?.rows : undefined;
-    const numbers = offset === 0 && table !== undefined ? numbersOf(table, NUMBER_COLUMNS) : undefined;
+    const numbers = offset === 0 && table !== undefined ? numbersWithin(numbersOf(table, NUMBER_COLUMNS), limit) : undefined;
     const last = table?.at(-1);
     const build = (n: number): Envelope => {
       const page: Obj = { unit: "lines (first line repeated as header)", ...(numbers !== undefined ? { numbers: { of: `all ${table!.length} rows`, ...numbers } } : {}), offset, returned: Math.min(n, rest.length), total };
@@ -633,18 +759,21 @@ function renderText(env: Envelope, text: string, limit: number, offset: number, 
 
 /**
  * One part of a document answer (`paging: "chars"`) as an envelope, for a tool that holds it among others (batch):
- * the text redacted in full, then cut as render cuts it, with its own `page`.
+ * the text redacted in full, then cut as render cuts it, with its own `page`. `whole`: max_chars is a share of a larger
+ * answer, so it counts everything the part takes.
  */
-export function documentPart(given: Envelope, view: Pick<ViewOptions, "offset" | "max_chars">, redactor: Redactor): Envelope {
+export function documentPart(given: Envelope, view: Pick<ViewOptions, "offset" | "max_chars"> & { whole?: boolean }, redactor: Redactor): Envelope {
   if (given.paging !== "chars" || typeof given.data !== "string") return given;
   const limit = Math.min(Math.max(Math.floor(view.max_chars || DEFAULT_MAX_CHARS), MIN_CHARS), HARD_MAX_CHARS);
   const offset = Number.isFinite(view.offset) ? Math.max(0, Math.floor(view.offset ?? 0)) : 0;
   const { paging: _marker, ...rest } = given;
-  return JSON.parse(renderChars(rest, redactor.redact(given.data), limit, offset)) as Envelope;
+  return JSON.parse(renderChars(rest, redactor.redact(given.data), limit, offset, view.whole)) as Envelope;
 }
 
 const isHigh = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
 const isLow = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff;
+/** Up to this max_chars counts the text of a document only. */
+const TEXT_ALONE_UNDER = 10_000;
 /** A paragraph break after this share of a page's text is where the page ends. */
 const PARAGRAPH_AFTER = 0.6;
 
@@ -654,7 +783,7 @@ const PARAGRAPH_AFTER = 0.6;
  * `page` = {offset, next_offset?, hint?, total_chars} and comes before `data`. An offset above 0 at or past the end
  * (also of an empty text) gives the last part that fits, with a note.
  */
-function renderChars(env: Envelope, text: string, limit: number, offset: number): string {
+function renderChars(env: Envelope, text: string, limit: number, offset: number, whole = false): string {
   const total = text.length;
   const past = offset > 0 && offset >= total;   // an empty text has no part past offset 0 either
   const base: Envelope = past
@@ -667,6 +796,9 @@ function renderChars(env: Envelope, text: string, limit: number, offset: number)
       page.hint = `More text: call again with offset=next_offset (the other arguments unchanged; fresh, save_original and images: attach apply to the first part only), or raise max_chars (up to ${HARD_MAX_CHARS}).`;
     }
     page.total_chars = total;
+    if (end < total && start === 0 && env.source === "web" && typeof env.format === "string") {
+      page.one_point = "Looking for one point? Do not read on: call read_url again with search: \"words of the text\" and only the places with them come back.";
+    }
     const out: Envelope = { ok: base.ok };
     for (const [k, v] of Object.entries(base)) {
       if (k === "data") out.page = page;
@@ -675,14 +807,16 @@ function renderChars(env: Envelope, text: string, limit: number, offset: number)
     out.data = text.slice(start, end);
     return out;
   };
-  const fits = (start: number, end: number): boolean => dumps(build(start, end)).length <= limit;
+  // Of a small answer the parts around the text would leave little: there max_chars is the text's own length.
+  const most = !whole && limit <= TEXT_ALONE_UNDER ? limit + dumps(build(0, 0)).length : limit;
+  const fits = (start: number, end: number): boolean => dumps(build(start, end)).length <= most;
 
   if (past) {
-    let start = total - largest(Math.min(total, limit), (n) => fits(total - n, total));
+    let start = total - largest(Math.min(total, most), (n) => fits(total - n, total));
     if (start > 0 && start < total && isLow(text.charCodeAt(start))) start++;
     return dumps(build(start, total));
   }
-  const room = Math.min(total - offset, limit);   // a character takes at least one of the answer's
+  const room = Math.min(total - offset, most);   // a character takes at least one of the answer's
   let end = offset + largest(room, (n) => fits(offset, offset + n));
   if (end < total && end > offset && isHigh(text.charCodeAt(end - 1))) end--;
   if (end === offset && offset < total) end = Math.min(total, offset + (isHigh(text.charCodeAt(offset)) ? 2 : 1));   // always move on
@@ -699,7 +833,7 @@ function renderChars(env: Envelope, text: string, limit: number, offset: number)
  * apply to a whole answer). `main` is the path of the list the rows come from, or null when `data` has none.
  */
 export function rowsForSave(env: Envelope, view: ViewOptions, main?: ReadonlyArray<string | number>): { data: unknown; main: Path | null } {
-  const fields = view.fields && view.fields.length > 0 ? view.fields : undefined;
+  const fields = columnsOf(view.fields, view.where);
   const where = view.where && Object.keys(view.where).length > 0 ? view.where : undefined;
   const data = env.data;
   if (data === undefined || data === null || typeof data === "string") return { data, main: null };
@@ -717,7 +851,7 @@ export function rowsForSave(env: Envelope, view: ViewOptions, main?: ReadonlyArr
     return { data, main: path };
   }
   let items: unknown[] = coll;
-  if (where) items = items.filter((row) => match(row, where));
+  if (where) items = filtered(items, where);
   if (fields) items = items.map((row) => (isObj(row) ? project(row, fields) : row));
   return { data: putAt(data, path, items), main: path };
 }

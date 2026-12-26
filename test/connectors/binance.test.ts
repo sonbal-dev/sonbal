@@ -430,7 +430,8 @@ describe("built-in connector binance", () => {
       const core = await bn({ secrets: FAKE_BINANCE });
       const paths: Record<string, string> = {
         account: "/papi/v1/account", balance: "/papi/v1/balance", um_positions: "/papi/v1/um/positionRisk",
-        cm_positions: "/papi/v1/cm/positionRisk", um_account: "/papi/v2/um/account", cm_account: "/papi/v1/cm/account",
+        cm_positions: "/papi/v1/cm/positionRisk", um_account: "/papi/v2/um/account", cm_account: "/papi/v1/cm/account", um_open_orders: "/papi/v1/um/openOrders",
+        um_conditional_orders: "/papi/v1/um/algo/openAlgoOrders", cm_open_orders: "/papi/v1/cm/openOrders", cm_conditional_orders: "/papi/v1/cm/algo/openAlgoOrders",
       };
       for (const [section, path] of Object.entries(paths)) {
         const env = await run(core, "pm_account", { section, asset: "usdt", symbol: "btcusdt" });
@@ -438,11 +439,18 @@ describe("built-in connector binance", () => {
         const u = last(core).url;
         expect([u.hostname, u.pathname], section).toEqual(["papi.binance.com", path]);
         expect(u.searchParams.get("asset"), section).toBe(section === "balance" ? "USDT" : null);
-        expect(u.searchParams.get("symbol"), section).toBe(section.endsWith("positions") ? "BTCUSDT" : null);
+        expect(u.searchParams.get("symbol"), section).toBe(/positions|orders/.test(section) ? "BTCUSDT" : null);
         expect(env.frequency).toBe("snapshot");
         expect(u.searchParams.has("signature"), section).toBe(true);
       }
       expect(await run(core, "pm_account", { section: "orders" })).toMatchObject({ ok: false, cause: "bad_request" });
+    });
+
+    it("COIN-M conditional orders come from the old address while the new one is not open", async () => {
+      const core = await bn({ secrets: FAKE_BINANCE, respond: (r) => r.url.pathname.includes("/cm/algo/") ? { status: 405, json: { code: -4084, msg: "Method is not allowed currently. Upcoming soon." } } : { status: 200, json: [{ strategyId: 1 }] } });
+      const env = await run(core, "pm_account", { section: "cm_conditional_orders" });
+      expect(env).toMatchObject({ ok: true, data: [{ strategyId: 1 }] });
+      expect(last(core).url.pathname).toBe("/papi/v1/cm/conditional/openOrders");
     });
 
     it("a failed call keeps its failure and gets no annotations", async () => {

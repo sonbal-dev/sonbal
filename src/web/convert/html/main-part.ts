@@ -37,8 +37,11 @@ export function proseShare(root: El): number {
   const all = dense(root.textContent ?? "").length;
   if (all === 0) return 0;
   let prose = 0;
-  for (const el of queryAll(root, "p, li, blockquote, pre, dd, td, div, section")) {
-    if (queryAll(el, "p, li, blockquote, pre, dd, td, div, section, ul, ol, table").length > 0) continue;
+  // Which blocks hold a block, from one walk: asking each for its inner ones took 1.5 s on a page of 1.1 MB.
+  const blocks = queryAll(root, "p, li, blockquote, pre, dd, td, div, section, ul, ol, table"), outer = new Set<El>();
+  for (const b of blocks) for (let up = b.parentElement as El | null; up !== null && !outer.has(up); up = up.parentElement as El | null) outer.add(up);
+  for (const el of blocks) {
+    if (outer.has(el) || /^(?:UL|OL|TABLE)$/.test(el.tagName)) continue;
     const t = dense(el.textContent ?? "").length;
     if (t < PROSE_BLOCK_CHARS) continue;
     const links = queryAll(el, "a[href]").reduce((n, a) => n + dense(a.textContent ?? "").length, 0);
@@ -48,12 +51,10 @@ export function proseShare(root: El): number {
 }
 
 const SKIP_TO_MAIN = /본문|주요\s*내용|main content|skip to (?:the )?(?:main|content)/i;
-/** An extract with less of the page's main part than this is dropped for the main part itself. */
-export const MAIN_SHARE_SHOWN = 0.2;
-/** One with less than this is shown, and what it leaves out is said. */
-export const MAIN_SHARE_SAID = 0.6;
-/** The same for all its text: a shop's goods and prices are no prose. */
-export const MAIN_SHARE_SAID_ALL = 0.5;
+/** An extract with less of the prose in the page's main part than this is dropped for the main part itself. */
+export const MAIN_PROSE_SHOWN = 0.6;
+/** One with less than this of all its text (a shop's goods and prices are no prose) is shown, and what it leaves out is said. */
+export const MAIN_ALL_SAID = 0.5;
 export const proseChars = (el: El): number => proseShare(el) * dense(el.textContent ?? "").length;
 
 export function largestMain(document: Doc): El | undefined {
@@ -100,12 +101,14 @@ export function fromHeading(document: Doc, title: string): El | undefined {
 
 /** What stands around a page's text for its use and says nothing about it: links that skip to a part, a cookie notice. */
 export function dropAround(root: El): void {
+  // The box a short page is written in may open with such a notice, or be named after one: what holds the page is not the notice.
+  const all = dense(root.textContent ?? "").length, holds = (e: El): boolean => dense(e.textContent ?? "").length > all / 2;
   for (const a of queryAll(root, 'a[href^="#"]')) if (SKIP_LINK.test(collapseSpace(a.textContent ?? ""))) a.remove();
   for (const e of queryAll(root, "div, section, aside, header")) {
     const t = collapseSpace(e.textContent ?? "");
-    if (t.length <= GOV_NOTICE_MAX && GOV_NOTICE.test(t) && queryAll(e, "main, article, h1").length === 0) e.remove();
+    if (t.length <= GOV_NOTICE_MAX && GOV_NOTICE.test(t) && !holds(e) && queryAll(e, "main, article, h1").length === 0) e.remove();
   }
-  for (const e of queryAll(root, COOKIE_BAR)) if (e !== root && dense(e.textContent ?? "").length <= COOKIE_BAR_MAX && queryAll(e, "main, article, h1").length === 0) e.remove();
+  for (const e of queryAll(root, COOKIE_BAR)) if (e !== root && dense(e.textContent ?? "").length <= COOKIE_BAR_MAX && !holds(e) && queryAll(e, "main, article, h1").length === 0) e.remove();
 }
 
 /** Whether an element is the first of a row of the same kind (section1, section2, ...) that together say as much again: not the main part, its first block. */
@@ -120,6 +123,23 @@ function firstOfBlocks(el: El): boolean {
   return others >= dense(el.textContent ?? "").length;
 }
 
+/** Text that is no link, after the part a skip link leads to: this much, and this many times the part itself, and the link led to the start of the content only. */
+const GOES_ON_CHARS = 2_000, GOES_ON_TIMES = 4;
+
+/** The box around `el` that holds what the page goes on with after it, when that is most of what it says (a company's name, then its figures); undefined when `el` is the content. */
+function goesOnIn(el: El): El | undefined {
+  const own = dense(el.textContent ?? "").length;
+  let after = 0;
+  for (let e = el; e.parentElement && e.localName !== "body"; e = e.parentElement as El) {
+    for (let n = e.nextElementSibling as El | null; n !== null; n = n.nextElementSibling as El | null) {
+      if (n.matches(`${PAGE_CHROME}, aside, script, style, template, noscript`) || isChromeName(`${n.getAttribute("id") ?? ""} ${n.getAttribute("class") ?? ""}`)) continue;
+      after += dense(n.textContent ?? "").length - linkChars(n);
+    }
+    if (after >= GOES_ON_CHARS && after >= GOES_ON_TIMES * own) return e.parentElement as El;
+  }
+  return undefined;
+}
+
 /** The part a page's own "skip to the main content" link leads to (public sites in Korea have one, and often no <main>). */
 function skipTarget(document: Doc): El | undefined {
   for (const a of queryAll(document, 'a[href^="#"]').slice(0, 20)) {
@@ -128,8 +148,9 @@ function skipTarget(document: Doc): El | undefined {
     const el = id === "" ? null : document.getElementById(id) as El | null;
     if (el === null || el.localName === "body" || el.closest(PAGE_CHROME) !== null) continue;
     if (dense(el.textContent ?? "").length < MAIN_MIN_CHARS) continue;
-    if (!firstOfBlocks(el)) return el;
-    const all = el.parentElement as El | null;
+    const more = goesOnIn(el);
+    if (more === undefined && !firstOfBlocks(el)) return el;
+    const all = more ?? el.parentElement as El | null;
     return all === null || all.localName === "body" ? undefined : all;
   }
   return undefined;

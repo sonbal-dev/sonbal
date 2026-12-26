@@ -145,6 +145,23 @@ describe("readUrl on a hub renders on an attached PC", () => {
     await core.close();
   });
 
+  it("a site that asked the hub's browser to sign in and was read by the user's goes straight there for an hour, while a PC is online", async () => {
+    const own = new HubBrowser(hubPage(LOGIN));
+    const { core, clock, pc } = await hub({ hubBrowser: own });
+    const a = pc("A", pcPage(RENDERED));
+    const read = async (n: number) => await readUrl(core, args(`http://site.example.test/spa${n}`), TEST_SESSION);
+    expect((await read(1)).title).toBe("Rendered app");
+    const second = await read(2);
+    expect(second.title).toBe("Rendered app");
+    expect([own.calls.length, a.jobs.length]).toEqual([1, 2]);
+    expect(second.steps).toContainEqual(expect.objectContaining({ step: "render", via: "local", ok: false, detail: expect.stringContaining("asked that browser to sign in") }));
+    clock.advance(60 * 60_000 + 1);
+    core.nodeJobs = undefined;   // no PC left: the hub's own browser is asked again
+    await read(3).catch(() => undefined);
+    expect(own.calls.length).toBe(2);
+    await core.close();
+  });
+
   it("a PC's dedicated window is named in the step, and a file it got arrives as bytes", async () => {
     const { core, pc } = await hub();
     pc("A", pcPage(RENDERED, "local"));

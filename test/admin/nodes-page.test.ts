@@ -178,6 +178,7 @@ describe("a PC's own admin page while attached", () => {
       expect(r.status).toBe(302);
       expect(r.headers.get("location")).toBe("https://hub.example.test/");
     }
+    expect((await get("/rooms")).headers.get("location")).toBe("https://hub.example.test/rooms");
     expect((await get("/api/notices")).status).toBe(200);
     expect((await get("/approvals")).status).toBe(200);
     expect((await get("/secrets/echo")).status).not.toBe(302);

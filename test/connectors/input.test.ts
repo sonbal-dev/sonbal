@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { providerNames, underNearName, toJsonSchema, underOwnNames, validateInput } from "../../src/connectors/input.js";
+import { providerNames, underNearName, toJsonSchema, underOwnNames, validateInput, inTheirCase, withoutRowCount, takenAs } from "../../src/connectors/input.js";
 
 describe("input validation", () => {
   it("a text of another form is refused with what is wanted; separators in a date or a code are taken out", () => {
@@ -95,6 +95,7 @@ describe("input validation", () => {
     const funding = { base: { type: "string", default: "BTC" } } as const, blog = { query: { type: "string", required: true }, type: { type: "string", enum: ["web", "blog"] } } as const;
     expect(underNearName({ symbol: "ETH" }, funding)).toEqual({ base: "ETH" });
     expect(underNearName({ query: "x", kind: "blog" }, blog)).toEqual({ query: "x", type: "blog" });
+    expect(underNearName({ query: "아파트" }, { name: { type: "string" }, page: { type: "integer" } })).toEqual({ name: "아파트" });
     expect(underNearName({ countries: "KR;US" }, { country: { type: "string" } })).toEqual({ country: "KR;US" });
     expect(underNearName({ item_code1: "0101000" }, { items: { type: "string", required: true } })).toEqual({ items: "0101000" });
     for (const [args, input] of [[{ query: "x", kind: "blog", type: "web" }, blog], [{ query: "x", colour: "red" }, blog], [{ kind: "a" }, { type: { type: "string" }, category: { type: "string" } }]] as const) expect(underNearName(args, input)).toEqual(args);
@@ -113,6 +114,35 @@ describe("input validation", () => {
     expect(underNearName({ size: 1 }, { rows: { type: "integer" }, limit: { type: "integer" } })).toEqual({ size: 1 });
     expect(underNearName({ series: "A" }, { series_id: s.series_id, other: { type: "string", required: true } })).toEqual({ series: "A" });
   });
+  it("several names not the tool's own are each taken for the one argument they can mean", () => {
+    const weather = { place: { type: "string" }, latitude: { type: "number" }, forecast_days: { type: "integer", default: 7 } } as const;
+    expect(underNearName({ city: "Busan", days: 2 }, weather)).toEqual({ place: "Busan", forecast_days: 2 });
+    expect(underNearName({ city: "Busan", colour: "red" }, weather)).toEqual({ place: "Busan", colour: "red" });
+    // Two names for one argument, a name for two, one given already: left as they are.
+    for (const same of [{ city: "a", location: "b" }, { city: "a", days: 2, place: "b", forecast_days: 1 }]) expect(underNearName(same, weather)).toEqual(same);
+    expect(underNearName({ company: "005930", fs_div: "CFS" }, { corp_code: { type: "string", required: true }, year: { type: "string" } })).toEqual({ corp_code: "005930", fs_div: "CFS" });
+    const path = { series_id: { type: "string", required: true, description: "provider/dataset/series, e.g. ECB/EXR/M.USD" } } as const;
+    expect(underNearName({ provider: "ECB", dataset: "EXR", series: "M.USD" }, path)).toEqual({ series_id: "ECB/EXR/M.USD" });
+    expect(underNearName({ provider: "ECB", dataset: "EXR" }, path)).toEqual({ provider: "ECB", dataset: "EXR" });
+  });
+
+  it("a length of time is the choice of that length however it is written, and a usual word the choice it stands for", () => {
+    const s = { interval: { type: "string", enum: ["days", "weeks", "months", "minutes/1", "minutes/60"] }, bar: { type: "string", enum: ["1m", "1h", "1d", "1M"] },
+      flag: { type: "string", enum: ["0", "1"] }, market: { type: "string", enum: ["home", "abroad"], words: { KOSPI: "home" } } } as never;
+    for (const w of ["1h", "60m", "60", 60, "hour", "60min"]) expect(inTheirCase({ interval: w }, s)).toEqual({ interval: "minutes/60" });
+    expect(["1d", "day", "daily", "1w", "1M", "1m", "monthly"].map((interval) => (inTheirCase({ interval }, s) as { interval: string }).interval)).toEqual(["days", "days", "days", "weeks", "months", "minutes/1", "months"]);
+    expect(["60min", "daily", "month"].map((bar) => (inTheirCase({ bar }, s) as { bar: string }).bar)).toEqual(["1h", "1d", "1M"]);
+    for (const same of [{ interval: "2h" }, { interval: "7" }, { flag: "1m" }, { flag: 2 }, { market: "kosda" }]) expect(inTheirCase(same, s)).toEqual(same);
+    expect(inTheirCase({ market: "kospi", flag: 1 }, s)).toEqual({ market: "home", flag: "1" });
+  });
+
+  it("a number of rows a tool cannot take is left out; its own is not", () => {
+    expect(withoutRowCount({ a: 1, limit: "3" }, { a: { type: "integer" } })).toEqual({ args: { a: 1 }, dropped: "limit" });
+    for (const [args, input] of [[{ limit: 3 }, { limit: { type: "integer" } }], [{ limit: 3 }, { count: { type: "integer" } }], [{ limit: "low" }, {}], [{ limit: 1, top: 2 }, {}]] as const) expect(withoutRowCount(args, input as never)).toEqual({ args });
+    expect(validateInput({ id: { type: "string" } }, { id: ["a_1"] })).toEqual({ ok: true, value: { id: "a_1" } });
+    expect(validateInput({ id: { type: "string" } }, { id: ["a_1", "a_2"] })).toMatchObject({ ok: false });
+  });
+
   it("a country's name is its two-letter code where one is asked for, in Korean or English", () => {
     const country = { type: "string", pattern: "^[A-Za-z]{2}$", description: "ISO alpha-2 code" } as const;
     const code = (v: string) => { const r = validateInput({ country }, { country: v }); return r.ok ? r.value.country : r.errors[0]; };
@@ -123,5 +153,29 @@ describe("input validation", () => {
     const needed = { code: { ...country, required: true } } as const;
     for (const k of ["name", "country", "country_code"]) expect(underNearName({ [k]: "베트남" }, needed)).toEqual({ code: "베트남" });
     expect(underNearName({ name: "삼성전자" }, { code: { type: "string", required: true } })).toEqual({ name: "삼성전자" });
+  });
+
+  it("a word in other letter case is put right for a read, a unit is not: 1M is a month and 1m a minute; the check itself stays exact", () => {
+    const s = { market: { type: "string", enum: ["kospi", "kosdaq"] }, period: { type: "string", enum: ["D", "W"] }, interval: { type: "string", enum: ["1m", "1h"] } } as never;
+    expect(inTheirCase({ market: "KOSDAQ", x: "Y" }, s)).toEqual({ market: "kosdaq", x: "Y" });
+    for (const as of [{ interval: "1M" }, { period: "d" }, { market: "kosda" }]) expect(inTheirCase(as, s)).toEqual(as);
+    expect(validateInput(s, { market: "KOSDAQ" })).toMatchObject({ ok: false });
+    // A choice by the name its description gives it; never a guess, and the check itself stays exact.
+    const n = { market: { type: "string", enum: ["stk", "ksq"], description: "stk KOSPI, ksq KOSDAQ" }, cycle: { type: "string", enum: ["A", "S", "M", "SM"], description: "A year, S half, M month, SM half month" }, kind: { type: "string", enum: ["Oil", "Gold"], description: "Oil (석유), Gold (금)" }, prd: { type: "string", enum: ["Y", "M"], description: "prdSe: Y year, M month" } } as never;
+    expect(inTheirCase({ market: "KOSPI", cycle: "monthly", kind: "금", prd: "annual" }, n)).toEqual({ market: "stk", cycle: "M", kind: "Gold", prd: "Y" });
+    expect(inTheirCase({ cycle: "half" }, n)).toEqual({ cycle: "S" });
+    for (const as of [{ market: "kosp" }, { market: "KONEX" }, { cycle: "m" }, { cycle: "weekly" }, { cycle: "" }]) expect(inTheirCase(as, n)).toEqual(as);
+    expect(validateInput(n, { market: "KOSPI" })).toMatchObject({ ok: false });
+    const l = { markets: { type: "string", description: "Market codes joined with ',', e.g. KRW-BTC,KRW-ETH" }, name: { type: "string" } } as never;
+    expect(inTheirCase({ markets: ["KRW-BTC", "KRW-ETH"], name: ["a"] }, l)).toEqual({ markets: "KRW-BTC,KRW-ETH", name: ["a"] });
+  });
+});
+
+describe("what an argument was taken as is told", () => {
+  it("another name and another word for a choice; not letter case, a number as text or an equal call", () => {
+    expect(takenAs({ city: "서울", days: 3 }, { place: "서울", forecast_days: 3 })).toBe("city as place, days as forecast_days");
+    expect(takenAs({ market: "kospi" }, { market: "stk" })).toBe('market "kospi" as "stk"');
+    expect(takenAs({ from: "2015-01-01", to: "2020-12-31" }, { date: "2015:2020" })).toBe('from, to as date "2015:2020"');
+    for (const [a, b] of [[{ market: "KOSPI" }, { market: "kospi" }], [{ y: 1 }, { y: "1" }], [{ l: ["a", "b"] }, { l: "a,b" }], [{ a: 1 }, { a: 1 }]] as const) expect(takenAs(a, b)).toBeUndefined();
   });
 });

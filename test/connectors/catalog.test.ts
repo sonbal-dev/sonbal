@@ -19,6 +19,7 @@ const ALL_IDS = readdirSync(REPO_CONNECTORS, { withFileTypes: true })
 /** Keyed catalog connectors and a fake value for each of their key fields. */
 const KEYS: Record<string, Record<string, string>> = {
   alphavantage: { api_key: "fakeAlphaVantage0001" },
+  anthropic: { api_key: "sk-ant-fakeAnthropic01" },
   bea: { api_key: "fakeBeaUserId0000001" },
   bls: { api_key: "fakeBlsRegistration01" },
   cmc: { api_key: "fakeCmcProApiKey00001" },
@@ -108,7 +109,7 @@ describe("built-in catalog: loading", () => {
     const c = await core();
     const env = (id: string) => Object.values(c.registry.get(id)!.def.credentials ?? {}).flatMap((d) => d.env ?? []);
     const want: Record<string, string> = {
-      alphavantage: "ALPHAVANTAGE_API_KEY", bea: "BEA_API_KEY", bls: "BLS_API_KEY", cmc: "CMC_API_KEY", coingecko: "COINGECKO_API_KEY",
+      alphavantage: "ALPHAVANTAGE_API_KEY", anthropic: "ANTHROPIC_API_KEY", bea: "BEA_API_KEY", bls: "BLS_API_KEY", cmc: "CMC_API_KEY", coingecko: "COINGECKO_API_KEY",
       datagokr: "DATAGOKR_SERVICE_KEY_DECODED", dbnomics: "DBNOMICS_API_KEY", ecos: "ECOS_API_KEY", finnhub: "FINNHUB_API_KEY",
       krx: "KRX_API_KEY", massive: "MASSIVE_API_KEY", nasdaq: "NASDAQ_DATA_LINK_API_KEY", opendart: "OPENDART_API_KEY", openrouter: "OPENROUTER_API_KEY",
       tiingo: "TIINGO_API_KEY", twelvedata: "TWELVEDATA_API_KEY",
@@ -131,10 +132,13 @@ describe.each(CATALOG)("built-in catalog connector %s", (id) => {
     // Tools on sign-in paths (oauth2.paths) need the user's sign-in: test/connectors/oauth.test.ts covers them.
     const signIn = new Set((loaded.def.tools ?? []).filter((t) => oauthApplies(loaded.def.oauth2, t.request.path.split("?")[0]!)).map((t) => t.name));
     // Declared writes (openrouter_chat) are no reads; their request shape has its own test.
+    // These read several pages or tables for one answer: test/connectors/ecos-change.test.ts, opendart-holders.test.ts, opendart-quarters.test.ts, skopenapi-transit.test.ts and datagokr*.test.ts.
+    // law_tables sends nothing without a law or words: test/connectors/law.test.ts.
+    const SEVERAL = new Set(["law_tables", "datagokr_stock_movers", "datagokr_apt_volume", "datagokr_home_deals", "datagokr_benefits", "ecos_change", "opendart_holder_changes", "opendart_quarters", "skopenapi_transit_routes", "skopenapi_travel_time"]);
     const writes = new Set((loaded.def.tools ?? []).filter((t) => t.effect !== undefined && t.effect !== "read").map((t) => t.name));
-    const tools = Object.entries(loaded.module.tools ?? {}).filter(([name]) => !(KEYED.includes(id) && PRIVATE.has(name)) && !signIn.has(name) && !writes.has(name));
+    const tools = Object.entries(loaded.module.tools ?? {}).filter(([name]) => !(KEYED.includes(id) && PRIVATE.has(name)) && !signIn.has(name) && !writes.has(name) && !SEVERAL.has(`${id}_${name}`));
     const runs: Array<{ label: string; run: () => Promise<Record<string, unknown>> }> = tools.map(([name, t]) => ({
-      label: `${id}_${name}`, run: () => t.handler(sampleArgs(t.input), c.pipeline.context(id, undefined, GET)),
+      label: `${id}_${name}`, run: () => t.handler({ ...sampleArgs(t.input), ...(t.input?.corp_code ? { corp_code: "00126380" } : {}) }, c.pipeline.context(id, undefined, GET)),
     }));
     const h = loaded.def.health;
     if (h) {
@@ -237,6 +241,23 @@ describe("built-in catalog: request shapes", () => {
     const m = await tools.chat!.handler({ model: "a/b", messages, max_tokens: 50 }, c.pipeline.context("openrouter", undefined, SEND));
     expect(m).toMatchObject({ ok: true, effect: "write" });
     expect(JSON.parse(c.requests[1]!.body!)).toEqual({ model: "a/b", messages, max_tokens: 50 });
+  });
+
+  it("anthropic: the key and the API version go in headers; chat is one write without the options left out", async () => {
+    const c = await core({ secrets: secretsOf("anthropic"), respond: () => ({ status: 200, json: { id: "msg_1", content: [{ type: "text", text: "hi" }], stop_reason: "end_turn", usage: { input_tokens: 8, output_tokens: 2 } } }) });
+    const tools = c.registry.get("anthropic")!.module.tools!, messages = [{ role: "user", content: "hi" }];
+    const m = await tools.chat!.handler({ messages, model: "claude-haiku-5-5", max_tokens: 16000 }, c.pipeline.context("anthropic", undefined, SEND));
+    expect(m).toMatchObject({ ok: true, effect: "write", data: { stop_reason: "end_turn" } });
+    expect(c.requests[0]!.url.href).toBe("https://api.anthropic.com/v1/messages");
+    expect(carries(c.requests[0]!, key("anthropic", "api_key"))).toEqual(["header:x-api-key"]);
+    expect(c.requests[0]!.headers["anthropic-version"]).toBe("2026-10-21");
+    expect(JSON.parse(c.requests[0]!.body!)).toEqual({ model: "claude-haiku-5-5", max_tokens: 16000, messages });
+    const schema = { type: "object", properties: { a: { type: "string" } }, required: ["a"], additionalProperties: false };
+    await tools.chat!.handler({ messages, model: "claude-opus-5-6", max_tokens: 500, effort: "low", schema }, c.pipeline.context("anthropic", undefined, SEND));
+    expect(JSON.parse(c.requests[1]!.body!)).toMatchObject({ output_config: { effort: "low", format: { type: "json_schema", schema } } });
+    await tools.chat!.handler({ messages, model: "claude-opus-5-6", max_tokens: 500, effort: "low" }, c.pipeline.context("anthropic", undefined, SEND));
+    expect(JSON.parse(c.requests[2]!.body!).output_config).toEqual({ effort: "low" });
+    expect(await tools.count_tokens!.handler({ messages, model: "claude-haiku-5-5" }, c.pipeline.context("anthropic", undefined, GET))).toMatchObject({ ok: true, effect: "read" });
   });
 
   it("openrouter: usage keeps the key's object; chat leaves out the encrypted reasoning blocks and keeps the rest", async () => {
@@ -429,6 +450,13 @@ describe("built-in catalog: request shapes", () => {
     expect(r.url.searchParams.get("format")).toBe("csvfile");
   });
 
+  it("ecb_series joins whole keys that differ in one place, as the ECB joins values", async () => {
+    const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, respond: () => ({ status: 200, text: "KEY,OBS_VALUE\n" }) });
+    const path = async (key: string) => { await core.registry.get("ecb")!.module.tools!.series!.handler({ flow: "IRS", key }, core.pipeline.context("ecb", undefined, GET)); return decodeURIComponent(core.requests.at(-1)!.url.pathname).split("/").pop(); };
+    expect(await path("M.DE.L.Z+M.FR.L.Z+M.IT.L.Z")).toBe("M.DE+FR+IT.L.Z");
+    for (const same of ["M.DE+FR.L.Z", "M.DE.L.Z", "M.DE.L.Z+D.FR.L.Z", "M.DE.L.Z+M.FR.L"]) expect(await path(same)).toBe(same);
+  });
+
   it("ecb: csvdata/dataonly defaults, caller may override", async () => {
     const { r } = await getOnce("ecb", "/service/data/EXR/D.USD.EUR.SP00.A", { format: "jsondata" });
     expect(r.url.searchParams.get("format")).toBe("jsondata");
@@ -511,14 +539,23 @@ describe("built-in catalog: request shapes", () => {
   });
 });
 
+it("datagokr_stock_price asks for one market only when told to", async () => {
+  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "datagokr.default.service_key": "fakeServiceKey123456" }, respond: () => ({ status: 200, json: { response: { header: { resultCode: "00", resultMsg: "NORMAL SERVICE." }, body: { totalCount: 0, items: "" } } } }) });
+  const ask = async (args: Record<string, unknown>) => { await core.registry.get("datagokr")!.module.tools!.stock_price!.handler(args, core.pipeline.context("datagokr", undefined, GET)); return core.requests.at(-1)!.url.searchParams.get("mrktCls"); };
+  expect(await ask({ date: "20261130", market: "KOSDAQ" })).toBe("KOSDAQ");
+  expect(await ask({ date: "20261127" })).toBeNull();
+});
+
 describe("built-in catalog: HTTP-200 errors", () => {
   const cases: Array<[string, string, FakeReply, RegExp]> = [
     ["alphavantage", "/query", { status: 200, json: { Note: "Thank you for using Alpha Vantage! Our standard API rate limit is 25 requests per day." } }, /Alpha Vantage: Thank you/],
     ["alphavantage", "/query", { status: 200, json: { "Error Message": "Invalid API call." } }, /Alpha Vantage: Invalid API call/],
+    ["anthropic", "/v1/models", { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low" }, request_id: "req_1" } }, /Claude API invalid_request_error: Your credit balance/],
     ["bea", "/api/data", { status: 200, json: { BEAAPI: { Results: { Error: { APIErrorCode: "3" } } } } }, /BEA error: .*APIErrorCode/],
     ["bls", "/publicAPI/v2/timeseries/data/X", { status: 200, json: { status: "REQUEST_NOT_PROCESSED", message: ["daily threshold"] } }, /BLS REQUEST_NOT_PROCESSED: .*daily threshold/],
     ["cmc", "/v1/key/info", { status: 200, json: { status: { error_code: 1002, error_message: "API key missing." } } }, /CoinMarketCap 1002: API key missing/],
-    ["datagokr", "/1160100/x", { status: 200, text: "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>" }, /data\.go\.kr error/],
+    ["datagokr", "/1160100/x", { status: 200, text: "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>" }, /data\.go\.kr error/],
+    ["datagokr", "/1160100/x", { status: 200, text: "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>" }, /not approved for this service.*활용신청/],
     ["datagokr", "/1160100/x", { status: 200, json: { response: { header: { resultCode: "22", resultMsg: "LIMITED" } } } }, /data\.go\.kr 22: LIMITED/],
     ["ecos", "/api/StatisticSearch/{key}/json/kr/1/1/X", { status: 200, json: { RESULT: { CODE: "ERROR-100", MESSAGE: "bad key" } } }, /ECOS ERROR-100: bad key/],
     ["finnhub", "/api/v1/quote", { status: 200, json: { error: "You don't have access to this resource." } }, /Finnhub: You don't have access/],
@@ -569,6 +606,11 @@ describe("built-in catalog: effects", () => {
   it("reads with GET everywhere, and hyperliquid POST /info is a read", async () => {
     for (const id of CATALOG) expect(await classify(id, "GET", "/anything"), id).toBe("read");
     expect(await classify("hyperliquid", "POST", "/info")).toBe("read");
+  });
+
+  it("anthropic: counting tokens is a read, answers, batches and files are writes", async () => {
+    expect(await classify("anthropic", "POST", "/v1/messages/count_tokens")).toBe("read");
+    for (const p of ["messages", "messages/batches", "files"]) expect(await classify("anthropic", "POST", `/v1/${p}`), p).toBe("write");
   });
 
   it("openrouter: calls that only compute are reads, charged generations are writes, buying credits waits for approval", async () => {

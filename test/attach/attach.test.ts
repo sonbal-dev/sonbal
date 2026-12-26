@@ -555,10 +555,10 @@ describe("pcCapabilities", () => {
     cores.push(pc);
     const none = () => undefined;
     const found = () => ({ path: "/opt/chrome", kind: "chrome" as const });
-    expect(pcCapabilities(pc, none)).toEqual([...PC_CAPABILITIES, "web.fetch"]);
-    expect(pcCapabilities(pc, found)).toEqual([...PC_CAPABILITIES, "web.fetch", "browser.read", "browser.open"]);
+    expect(pcCapabilities(pc, none)).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert"]);
+    expect(pcCapabilities(pc, found)).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert", "browser.read", "browser.open"]);
     const paired = { config: pc.config, extension: { paired: () => true } };
-    expect(pcCapabilities(paired, none)).toEqual([...PC_CAPABILITIES, "web.fetch", "browser.read", "browser.open", "browser.own"]);
+    expect(pcCapabilities(paired, none)).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert", "browser.read", "browser.open", "browser.own"]);
   });
 });
 
@@ -650,6 +650,20 @@ describe("an attached PC keeps connector keys on the hub only", () => {
     expect(err).toBeInstanceOf(AttachError);
     expect(err.unreachable).toBe(true);
     expect(s.pc.vault.resolveField("echo", "default", "token")?.value).toBe(PC_ECHO);
+  });
+
+  it("a hub that is starting behind its proxy is not called a wrong address; any other page there is", async () => {
+    const s = await setup();
+    await attach(s.opts({ keys: "skip", connectors: "skip" }), s.deps);
+    const asked = async (status: number): Promise<AttachError> => await storeKeysOnHub(s.pc, "echo", "default", [["token", "Another0123456789abc"]], [],
+      (async () => new Response("<html>Bad gateway</html>", { status })) as typeof fetch).catch((e: unknown) => e) as AttachError;
+    for (const status of [502, 503, 504]) {
+      const err = await asked(status);
+      expect(err.message, String(status)).toContain("starting or not running");
+      expect(err.message).not.toContain("check the address");
+      expect(err.unreachable).toBe(true);
+    }
+    expect((await asked(200)).message).toContain("check the address");
   });
 
   it("secret_set on an attached PC stores on the hub, not in the PC's vault", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, render, whereProblem, tabled } from "../../src/core/envelope.js";
+import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, render, renderSafe, tabled } from "../../src/core/envelope.js";
+import { whereProblem } from "../../src/core/where.js";
 import { Redactor } from "../../src/core/redact.js";
 
 const r = () => new Redactor();
@@ -60,6 +61,24 @@ describe("render", () => {
     const n = narrow({ ok: true, data: wide }, ["symbol"], undefined);
     expect(n.data).toEqual({ symbol: "BTCUSDT" });
     expect(n.narrowed).toMatchObject({ fields: ["symbol"], record: true });
+  });
+
+  it("leaves the data out when fields names only what stands beside it (a chart's summary, asked for alone, came with 45,000 characters of prices)", () => {
+    const env = { ok: true, summary: { change_pct: 25.98 }, note: "n", data: { chart: { result: [{ timestamp: Array.from({ length: 500 }, (_, i) => i) }] } } };
+    for (const fields of [["summary"], ["summary.change_pct"]]) {
+      const out = parse(render(env, { fields }, r()));
+      expect(out.summary).toEqual({ change_pct: 25.98 });
+      expect(out).not.toHaveProperty("data");
+      expect(out.page.data_left_out).toContain("without fields");
+      const n = narrow(env, fields, undefined) as Record<string, unknown>;
+      expect(n).not.toHaveProperty("data");
+      expect(n.narrowed).toHaveProperty("data_left_out");
+    }
+    // Named together with something of the data, or a name the rows have too: the data stays.
+    expect(parse(render(env, { fields: ["summary", "timestamp"] }, r()))).toHaveProperty("data");
+    expect(parse(render({ ok: true, summary: { a: 1 }, data: [{ summary: "row" }, { summary: "two" }] }, { fields: ["summary"] }, r())).data).toBeDefined();
+    // Only a word or a number stands beside it under that name: not what was meant.
+    expect(parse(render(env, { fields: ["note"] }, r()))).toHaveProperty("data");
   });
 
   it("applies fields to the record's own keys when its inner list has none of them (Kiwoom kt00001: 70 amounts and a currency list)", () => {
@@ -255,6 +274,18 @@ describe("render: dotted fields and fields no row has", () => {
     expect(one.data).toEqual({ id: "x", "state.up": true });
     expect(one.page.missing_fields).toEqual(["nope"]);
   });
+
+  it("a field that names a whole part of one record keeps the lists inside it, also when only its last word is given", () => {
+    const law = { ok: true, data: { law: { intro: "x".repeat(50), articles: [{ no: "1", text: "a".repeat(90) }, { no: "2", text: "b".repeat(90) }], closing: { units: [{ date: "2026", text: "in force for 4 years" }, { date: "2025", text: "c" }] } } } };
+    for (const field of ["law.closing", "closing"]) {
+      const out = parse(render(law, { fields: [field], fmt: "json" }, r()));
+      expect(out.data).toEqual({ "law.closing": law.data.law.closing });
+      expect(out.page).toMatchObject({ fields: ["law.closing"], record: true });
+      expect(narrow(law, [field], undefined)).toMatchObject({ data: { "law.closing": law.data.law.closing }, narrowed: { fields: ["law.closing"], record: true } });
+    }
+    // A field of the rows still means the rows.
+    expect(parse(render(law, { fields: ["no"], fmt: "json" }, r())).data.law.articles).toEqual([{ no: "1" }, { no: "2" }]);
+  });
 });
 
 describe("where: a filter that matches nothing, and conditions it does not know", () => {
@@ -325,10 +356,10 @@ describe("render: character paging (paging: \"chars\")", () => {
     let joined = "";
     let calls = 0;
     for (;;) {
-      const out = render(env(text), { max_chars: 9000, offset }, r());
-      expect(out.length).toBeLessThanOrEqual(9000);
+      const out = render(env(text), { max_chars: 12_000, offset }, r());
+      expect(out.length).toBeLessThanOrEqual(12_000);
       const p = parse(out);
-      if (p.page.next_offset !== undefined) expect(out.length).toBeGreaterThan(9000 - 5);   // filled up to the limit
+      if (p.page.next_offset !== undefined) expect(out.length).toBeGreaterThan(12_000 - 5);   // filled up to the limit
       joined += p.data;
       calls++;
       if (p.page.next_offset === undefined) break;
@@ -336,7 +367,7 @@ describe("render: character paging (paging: \"chars\")", () => {
       offset = p.page.next_offset;
     }
     expect(joined).toBe(text);
-    expect(calls).toBe(4);
+    expect(calls).toBe(3);
   });
 
   it("a break before 60% of the prefix is not used", () => {
@@ -355,12 +386,12 @@ describe("render: character paging (paging: \"chars\")", () => {
 
   it("an offset past the end returns the last part with a note", () => {
     const text = "x".repeat(4000) + "\n\n" + "y".repeat(16_000);
-    const out = render(env(text, { notes: ["earlier note"] }), { max_chars: 9000, offset: 50_000 }, r());
-    expect(out.length).toBeLessThanOrEqual(9000);
+    const out = render(env(text, { notes: ["earlier note"] }), { max_chars: 12_000, offset: 50_000 }, r());
+    expect(out.length).toBeLessThanOrEqual(12_000);
     const p = parse(out);
     expect(p.notes).toEqual(["earlier note", "offset is past the end (20,002 characters); showing the last part"]);
     expect(text.endsWith(p.data)).toBe(true);
-    expect(p.data.length).toBeGreaterThan(8000);
+    expect(p.data.length).toBeGreaterThan(11_000);
     expect(p.page).toEqual({ offset: 20_002 - p.data.length, total_chars: 20_002 });
   });
 
@@ -456,6 +487,21 @@ it("a long list of a provider's says the sum, mean, lowest and highest of its nu
   expect(parse(render({ ok: true, data: rows }, { max_chars: 3000 }, r())).page.numbers).toBeUndefined();
 });
 
+it("the sums never take the room of the rows: a small answer still holds some of them", () => {
+  const cols = Array.from({ length: 12 }, (_, i) => `NUMBER_COLUMN_${i}`);
+  const rows = Array.from({ length: 900 }, (_, i) => ({ name: `company ${i}`, ...Object.fromEntries(cols.map((c, k) => [c, String(1000 * k + i)])) }));
+  const env = { ok: true, source: "A provider with a name", endpoint: "GET https://api.example.test/some/path/of/it", data: rows };
+  for (const max_chars of [2000, 2600, 4000]) {
+    const text = render(env, { max_chars }, r()), o = parse(text);
+    expect(text.length).toBeLessThanOrEqual(max_chars);
+    expect(typeof o.data, `max_chars ${max_chars}`).toBe("object");
+    expect(o.page.returned).toBeGreaterThan(0);
+  }
+  const whole = parse(render(env, { max_chars: 20_000 }, r()));
+  expect(Object.keys(whole.page.numbers)).toHaveLength(7);
+  expect(parse(render(env, { max_chars: 4000 }, r())).page.top_rows).toContain("NUMBER_COLUMN_5");
+});
+
 describe("the end of a cut list", () => {
   it("is told with the first part, with how many rows are here", () => {
     const data = Array.from({ length: 400 }, (_, i) => ({ TIME: `d${i}`, DATA_VALUE: String(i), note: "x".repeat(20) }));
@@ -468,4 +514,61 @@ describe("the end of a cut list", () => {
     expect(text.page).toMatchObject({ numbers: { of: "all 400 rows", OBS_VALUE: { count: 400, mean: 199.5 } }, last_row: { OBS_VALUE: "399" } });
     expect(parse(render({ ok: true, data: data.slice(0, 3) }, { max_chars: 3000 }, r())).page?.last_row).toBeUndefined();
   });
+});
+
+it("a long list inside a row of another list is shown in part, not lost with an error (routes and their legs)", () => {
+  const routes = Array.from({ length: 3 }, (_, r) => ({ totalTime: 100 + r, transfers: r, legs: Array.from({ length: r === 2 ? 40 : 2 }, (_, i) => ({ mode: "BUS", route: `route ${i}`, stops: "x".repeat(60) })) }));
+  for (let max_chars = 1_000; max_chars <= 9_000; max_chars += 500) {
+    const out = render({ ok: true, endpoint: "GET https://api.example/routes", data: { plan: { routes } } }, { max_chars }, new Redactor());
+    expect(out.length, String(max_chars)).toBeLessThanOrEqual(max_chars + 1_500);
+    expect(out, String(max_chars)).toContain("BUS");
+  }
+});
+
+it("no shape of an answer makes showing it fail (random nested answers)", () => {
+  let seed = 7;
+  const rnd = (n: number): number => { seed = (seed * 1_103_515_245 + 12_345) & 0x7fffffff; return seed % n; };
+  const make = (depth: number): unknown => {
+    const kind = rnd(depth > 4 ? 3 : 7);
+    if (kind < 2) return rnd(1_000);
+    if (kind === 2) return "x".repeat(rnd(80));
+    if (kind < 5) { const same = rnd(2) === 0, first = make(depth + 1); return Array.from({ length: rnd(7) }, () => (same ? structuredClone(first) : make(depth + 1))); }
+    return Object.fromEntries(["a", "b", "c", "list", "row", "0"].slice(0, 1 + rnd(5)).map((k) => [k, make(depth + 1)]));
+  };
+  for (let i = 0; i < 1_500; i++) {
+    const data = make(0);
+    for (const view of [{ max_chars: 1_000 }, { max_chars: 1_000, offset: 1 }, { max_chars: 1_500, fields: ["a", "list"] }, { max_chars: 1_200, fmt: "table" as const }]) render({ ok: true, endpoint: "GET x", data }, view, new Redactor());
+  }
+});
+
+it("fields given as text are names; an answer that cannot be shown as rows is shown as text, and said", () => {
+  expect(JSON.parse(render({ ok: true, data: { a: 1, b: 2, c: 3 } }, { fields: "a, c" as never }, new Redactor())).data).toEqual({ a: 1, c: 3 });
+  const broken = new Proxy({} as Record<string, unknown>, {});
+  const failures: unknown[] = [];
+  const out = JSON.parse(renderSafe({ ok: true, data: [{ a: 1 }], endpoint: "GET x" }, { where: new Proxy(broken, { ownKeys: () => { throw new Error("bad view"); } }) }, new Redactor(), undefined, (e) => failures.push(e)));
+  expect(failures).toHaveLength(1);
+  expect(out).toMatchObject({ ok: true, data: '[{"a":1}]' });
+  expect(JSON.stringify(out.hints)).toContain("plain JSON text");
+});
+
+it("a field written with the way to its list is the field of the rows there; a dotted key of the rows, or of one record, stays", () => {
+  const env = { ok: true, data: { data: { quotes: [{ timestamp: "2026-12-01", share: 58, in: { usd: 1 } }, { timestamp: "2026-12-02", share: 57, in: { usd: 2 } }] }, status: { credit: 1 } } };
+  for (const fields of [["data.quotes.timestamp", "data.quotes.share"], ["quotes.timestamp", "quotes.share"], ["timestamp", "share"]]) {
+    expect(narrow(env, fields, undefined).data, String(fields)).toMatchObject({ data: { quotes: [{ timestamp: "2026-12-01", share: 58 }, { timestamp: "2026-12-02", share: 57 }] } });
+    expect(render(env, { fields }, r()), String(fields)).toContain("58");
+  }
+  expect(narrow(env, ["quotes.in.usd"], undefined).data).toMatchObject({ data: { quotes: [{ "in.usd": 1 }, { "in.usd": 2 }] } });
+  expect(narrow({ ok: true, data: { data: { a: { b: 5 }, c: 1 } } }, ["data.a.b"], undefined).data).toEqual({ "data.a.b": 5 });
+  expect(narrow(env, ["quotes.nothing"], undefined).narrowed).toMatchObject({ missing_fields: ["quotes.nothing"] });
+});
+
+it("a tool's own list path that the picked fields left out, or that the answer lacks, does not break the view", () => {
+  const env = { ok: true, data: { count: 2, routes: [{ minutes: 5, legs: [{ by: "bus" }] }, { minutes: 7, legs: [] }] } };
+  for (const [main, fields] of [[["routes"], ["count"]], [["routes", 0, "legs"], ["count"]], [["places"], ["count"]], [["places", 0, "legs"], ["minutes"]]] as Array<[Array<string | number>, string[]]>) {
+    const e = JSON.parse(render(env, { fields }, r(), main));
+    expect(e.data, `${main} ${fields}`).toBeDefined();
+  }
+  expect(JSON.parse(render(env, { fields: ["count"] }, r(), ["routes"])).data).toEqual({ count: 2 });
+  expect(JSON.parse(render(env, { fields: ["minutes"] }, r(), ["routes"])).data.routes).toEqual([{ minutes: 5 }, { minutes: 7 }]);
+  expect(JSON.parse(render({ ok: true, data: { count: 0 } }, { where: { minutes: "<9" } }, r(), ["routes"])).data).toEqual({ count: 0 });
 });

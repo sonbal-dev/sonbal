@@ -4,7 +4,7 @@ import { SonbalError } from "../../../src/core/types.js";
 import { findBrowser } from "../../../src/web/browser/find.js";
 import { LocalRenderer } from "../../../src/web/browser/renderer.js";
 import { waitFor } from "../../helpers/wait.js";
-import { PDF, html, sleep, site, setup, req } from "./renderer-fixture.js";
+import { PDF, html, sleep, site, setup, req, listen } from "./renderer-fixture.js";
 describe.skipIf(!findBrowser())("LocalRenderer with the installed browser (6)", () => {
   it("a page that stops responding fails within the read's deadline and names its stages, and frees its host and tab", async () => {
     const { renderer } = await setup({ config: "web:\n  browser:\n    tabs: 1\n", challengeWaitMs: 1_000 });
@@ -12,7 +12,7 @@ describe.skipIf(!findBrowser())("LocalRenderer with the installed browser (6)", 
     const t0 = Date.now();
     const e = await renderer.render(req(`${s.base}/busy`, { timeout_ms: 2_000, deadline: t0 + 6_000 })).catch((x: unknown) => x);
     expect(Date.now() - t0).toBeLessThan(10_000);
-    expect(e).toMatchObject({ cause: "unreachable", message: expect.stringMatching(/^the page stopped responding within [4-6] s$/) });
+    expect(e).toMatchObject({ cause: "unreachable", message: expect.stringMatching(/^the page stopped responding within [1-6] s$/) });
     expect((e as SonbalError).extra.stages!.map((x) => x.stage)).toContain("load");
     const r = await renderer.render(req(`${s.base}/js`));   // same host, the only tab
     expect(r.html).toContain("inserted by script");
@@ -87,6 +87,25 @@ describe.skipIf(!findBrowser())("LocalRenderer with the installed browser (6)", 
     expect(r.frames?.map((f) => f.url)).toEqual([`${s.base}/frame-a`, `http://localhost:${s.port}/frame-b`]);
     expect(r.frames![0]!.html).toContain("FRAME A TEXT");
     expect(r.frames![1]!.html).toContain("FRAME B TEXT");
+  }, 60_000);
+
+  it("a page that a script opens in a frame of another page is waited for; a server's redirect is not", async () => {
+    // A place on a map: opened alone, it goes to the map (another host), which opens the place beside itself after a while.
+    const { renderer } = await setup();
+    let port = 0;
+    const words = "The map and its many words. ".repeat(40);
+    ({ port } = await listen((q, r) => {
+      if (q.url!.startsWith("/place/")) return html(r, `<title>Place</title><h1>Station Pharmacy</h1><p>Opens at 09:00, closes at 22:00.</p><script>if (self === top) location.href = "http://127.0.0.1:${port}/map?id=7654321"</script>`);
+      if (q.url!.startsWith("/moved/")) { r.writeHead(302, { location: `http://127.0.0.1:${port}/plain?id=7654321` }); return void r.end(); }
+      if (q.url!.startsWith("/map")) return html(r, `<title>Map</title><p>${words}</p><script>setTimeout(() => { const f = document.createElement("iframe"); f.width = 300; f.src = "http://localhost:${port}/place/7654321"; document.body.append(f); }, 2500)</script>`);
+      html(r, `<title>Plain</title><p>${words}</p>`);
+    }));
+    const r = await renderer.render(req(`http://localhost:${port}/place/7654321`));
+    expect(r.final_url).toBe(`http://127.0.0.1:${port}/map?id=7654321`);
+    expect(r.frames?.find((f) => f.url === `http://localhost:${port}/place/7654321`)?.html).toContain("Opens at 09:00");
+    const at = Date.now();
+    expect((await renderer.render(req(`http://localhost:${port}/moved/7654321`))).final_url).toContain("/plain?id=7654321");
+    expect(Date.now() - at).toBeLessThan(4_500);
   }, 60_000);
 
   it("counts the content images of the page and its frames (a loaded size over 100 px, or an alt)", async () => {

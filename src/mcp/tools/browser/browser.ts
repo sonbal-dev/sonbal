@@ -23,7 +23,7 @@ import { INPUT_VERBS } from "../../../web/control/autofill.js";
 import { navigateTab, showsBotCheck } from "../../../web/control/navigate.js";
 import { enterSecret, refuseSiteOffDevice, resolveFresh, siteWhere } from "../../../web/control/secret-input.js";
 import { settled } from "../../../web/control/settled.js";
-import { chooseTarget, exactFirst, hiddenStep, parseFind, shownFrames } from "../../../web/control/find-target.js";
+import { asMeant, chooseTarget, exactFirst, hiddenStep, parseFind, shownFrames } from "../../../web/control/find-target.js";
 import { withoutOverlays, withRows } from "../../../web/control/whose.js";
 import { alike, fieldsLine, missedText } from "../../../web/control/alike.js";
 import { emulate, type Device } from "../../../web/control/viewport.js";
@@ -39,6 +39,7 @@ import { quietRefusal } from "../../../web/control/quiet.js";
 import { quietOpen, runQuiet } from "../../../web/control/quiet-commands.js";
 import { answerDialog } from "./dialog.js";
 import { closeTab, listTabs, navigationResult, newTab, quietNavigationResult, useTab } from "./tabs.js";
+import { stepsOf, THEN_INPUT, wentOn } from "./then.js";
 import { isRecord } from "../../../core/util.js";
 
 /** The fields of an engine output that hold its text, in the order they are looked for (snapshot, get text, get html, eval). */
@@ -91,6 +92,7 @@ function plan(a: Record<string, unknown>): Planned[] {
     let c: AbCommand;
     try {
       c = parseCommand(line);
+      if (c.verb === "find") c = { ...c, argv: asMeant(c.argv) };
     } catch (e) {
       if (e instanceof SonbalError) throw new SonbalError("bad_request", `${where}${unsent(e.message)}`, e.extra);
       throw e;
@@ -154,7 +156,8 @@ class Runner {
   private pending: number | undefined;
   readonly hints: string[] = [];
 
-  constructor(private readonly core: Core, private readonly x: BrowserCallCtx) { this.pending = x.tab; }
+  /** `atOnce`: what a find looks for was waited for already. */
+  constructor(private readonly core: Core, private readonly x: BrowserCallCtx, private readonly atOnce = false) { this.pending = x.tab; }
 
   /** The tab a command acts on (resolveTab: the given one, else the current, else the fallback with its hint), quiet or not. */
   private resolve(): number {
@@ -430,7 +433,7 @@ class Runner {
     for (;;) {
       try { return await this.findOnce(cx, argv, tab, ms); } catch (e) {
         if (!(e instanceof SonbalError) || !NOT_SHOWN.test(e.message)) throw e;
-        until ??= Math.min(start + (await this.justOpened(cx, tab) ? FIND_WAIT_NEW_MS : this.lines > 1 ? FIND_WAIT_MS : 0), cx.deadline - 1_000);
+        until ??= this.atOnce ? start : Math.min(start + (await this.justOpened(cx, tab) ? FIND_WAIT_NEW_MS : this.lines > 1 ? FIND_WAIT_MS : 0), cx.deadline - 1_000);
         if (clock.now() >= until || cx.running.signal?.aborted) throw e;
       }
       await clock.sleep(FIND_AGAIN_MS);
@@ -768,6 +771,18 @@ async function runCommands(core: Core, x: BrowserCallCtx, planned: Planned[], ms
   };
 }
 
+/** Runs lines one at a time, as `cmds` runs them, for a call that decides its next line from the page (then.ts). */
+export function lineRunner(core: Core, x: BrowserCallCtx, ms: number, hints: string[]): (line: string) => Promise<void> {
+  return async (line) => {
+    const p = plan({ cmd: line })[0]!, runner = new Runner(core, x.ts.current() === undefined ? x : { ...x, tab: x.ts.current()! }, true), b = bounded(x, ms);
+    try {
+      const r = await runOne(x, runner, p, b.cx, ms);
+      await probeAfterInput(x, p);
+      hints.push(...runner.hints, ...(r.hints ?? []));
+    } finally { b.clear(); }
+  };
+}
+
 export function browserToolSpec(core: Core): ToolSpec {
   return {
     name: "browser",
@@ -786,26 +801,38 @@ export function browserToolSpec(core: Core): ToolSpec {
     input: {
       cmd: { type: "string", description: "One agent-browser command line." },
       cmds: { type: "array", items: { type: "string" }, description: `Command lines, at most ${CMDS_MAX}, run in order; the first failure fails the call and stops the rest.` },
+      then: THEN_INPUT,
       ...BROWSER_COMMON_INPUT,
     },
     handler: (a, t) => {
+      let steps: ReturnType<typeof stepsOf> = [];
       let planned: Planned[] = [];
       const per = typeof a.timeout_ms === "number" ? a.timeout_ms : COMMAND_TIMEOUT_DEFAULT_MS;
       const o: BrowserCallOptions = {
         label: "browser", line: true, needsTab: false,
         // Read after check: the line, the limit and the missing-session rule follow the commands.
         check: () => {
-          planned = plan(a);
-          o.limitMs = planned.length * per;
+          steps = stepsOf(a.then);
+          planned = steps.length > 0 && a.cmd === undefined && a.cmds === undefined ? [] : plan(a);
+          o.limitMs = (planned.length + steps.length) * per;
           // A dialog answer alone answers at once: the call that hit the dialog may hold the line.
           o.line = !(planned.length === 1 && planned[0]!.how.kind === "dialog");
-          if (!opensSession(planned[0]!)) o.whenMissing = () => { throw noSessionError(`browser ${planned[0]!.c.verb}`); };
+          if (planned[0] === undefined || !opensSession(planned[0])) o.whenMissing = () => { throw noSessionError(planned[0] === undefined ? "then" : `browser ${planned[0].c.verb}`); };
         },
       };
       return runBrowserCall(core, t, a, o, async (x) => {
         // Nothing in this call answers a dialog: its policy answers at once instead of leaving time for a client.
         const alone = !planned.some((p) => p.how.kind === "dialog");
-        return alone ? x.ts.session.dialogs.prompt(() => runCommands(core, x, planned, per)) : runCommands(core, x, planned, per);
+        const all = async (): Promise<BrowserResult> => {
+          const done = planned.length > 0 ? await runCommands(core, x, planned, per) : undefined;
+          if (steps.length === 0) return done!;
+          const tab = planned.length === 0 && x.tab !== undefined ? x.tab : x.ts.resolveTab(x.ts.current() ?? x.tab).tab;
+          x.ts.use(tab);
+          const w = await wentOn(core, x, tab, steps, per);
+          return { ...(done !== undefined ? { ...(done.images !== undefined ? { images: done.images } : {}), ...(done.next_steps !== undefined ? { next_steps: done.next_steps } : {}) } : {}),
+            data: { ...(done !== undefined ? { commands: done.data } : {}), ...w.data }, hints: [...(done?.hints ?? []), ...w.hints] };
+        };
+        return alone ? x.ts.session.dialogs.prompt(all) : all();
       });
     },
   };

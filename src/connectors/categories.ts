@@ -8,12 +8,12 @@ export const CATEGORY_INFO: Readonly<Record<string, string>> = {
   macro: "economic series: central banks, statistics offices, IMF, OECD, World Bank; CFTC",
   "korea-realestate": "housing prices, listings, asking prices, trades, presales, indices; official trades: korea-public",
   "korea-stats": "official statistics and national indicators",
-  "korea-public": "data.go.kr (apartment trades and rents, tourism, travel alerts, visas, weather, holidays, prices), Seoul/Gyeonggi data, laws",
+  "korea-public": "laws and fines, food prices, data.go.kr (apartment trades, tourism, visas), Seoul/Gyeonggi data",
   "korea-portal": "maps, places, transit routes; Kakao/Naver calendars, KakaoTalk memo, Naver cafe, trends",
   ai: "other AI models (spend credits): chat, cheap text judgments, embeddings",
-  phone: "the user's Android phone: read its screen, press and type in any app, SMS, calls, notifications, contacts, calendar, camera, files",
+  phone: "the user's Android phone: its screen, any app, SMS, calls, notifications, contacts",
   travel: "flight and hotel search, price calendars and alerts, trips, bookings (spend money)",
-  "travel-info": "weather forecasts and history, holidays, travel guides, country facts; Korea travel data: korea-public",
+  "travel-info": "weather, air, holidays, petrol prices, express buses, flights at Korean airports (결항), travel guides",
 };
 
 /** The same in a few words, for the kinds of service nothing is in use of (they only need a key). */

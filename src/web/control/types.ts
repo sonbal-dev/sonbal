@@ -98,7 +98,7 @@ export interface Backend {
   closeTab(tabId: number): Promise<void>;
   reloadTab(tabId: number): Promise<void>;
   window(windowId: number): Promise<WindowInfo | undefined>;
-  updateWindow(windowId: number, o: Partial<Pick<WindowInfo, "left" | "top" | "width" | "height">> & { focused?: boolean; state?: "normal" }): Promise<WindowInfo>;
+  updateWindow(windowId: number, o: Partial<Pick<WindowInfo, "left" | "top" | "width" | "height">> & { focused?: boolean; attention?: boolean; state?: "normal" }): Promise<WindowInfo>;
   allowPopups(patterns: string[]): Promise<void>;
   /** Gives these patterns' pop-ups back to the browser's own setting; `all`: every pattern this backend ever set, named or not. */
   clearPopups(patterns: string[], o?: { all?: boolean }): Promise<void>;

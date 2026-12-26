@@ -121,12 +121,18 @@ function describeBundle(core: Core, c: LoadedConnector, tools: ToolInfo[], first
   };
 }
 
-const SEARCH_MAX = 25;
+const SEARCH_MAX = 25, TOOLS_FOUND_MAX = 8;
 
-/** describe(connector, search): the catalog functions matching the words, best first. */
-function describeSearch(id: string, catalog: readonly CatalogEntry[] | undefined, search: string, info?: CatalogInfo): Envelope {
+/** describe(connector, search): the catalog functions matching the words, best first; of a connector without such a list, its tools. */
+function describeSearch(id: string, catalog: readonly CatalogEntry[] | undefined, search: string, info: CatalogInfo | undefined, tools: readonly Extract<ToolInfo, { description: string }>[]): Envelope {
   if (!catalog?.length) {
-    return fail(`${id} has no list of API functions to search; its docs and examples are in describe("${id}").`, "bad_request", {
+    const words = search.toLowerCase().split(/[\s,_-]+/).filter(Boolean), named = (x: ToolInfo): number => words.filter((w) => x.name.toLowerCase().includes(w)).length;
+    const found = words.length === 0 ? [] : tools.filter((x) => words.every((w) => `${x.name} ${x.description}`.toLowerCase().includes(w))).sort((a, b) => named(b) - named(a));
+    if (found.length > 0) {
+      return { ok: true, data: { id, search, matched: found.length, shown: Math.min(found.length, TOOLS_FOUND_MAX), tools: found.slice(0, TOOLS_FOUND_MAX),
+        ...(found.length > TOOLS_FOUND_MAX ? { hint: "Add words to narrow the list." } : {}) } };
+    }
+    return fail(`${id} has no list of API functions to search, and no tool of its own matches "${search}"; its docs and examples are in describe("${id}").`, "bad_request", {
       next_steps: [`describe {"connector": "${id}"} without search.`],
     });
   }
@@ -153,7 +159,7 @@ export function describeTool(core: Core): ToolSpec {
     input: {
       connector: { type: "string", required: true, description: "Connector id, e.g. from find." },
       tool: { type: "string", description: "One of the connector's tools (its listed name, or an MCP server's own name): shows it in full." },
-      search: { type: "string", description: "Words to look up in the connector's list of API functions (name, id, path, group, fields; Korean or English), e.g. \"체결 내역\" or \"balance\": answers the matching functions with their path, method, id and request fields." },
+      search: { type: "string", description: "Words to look up in the connector's list of API functions (name, id, path, group, fields; Korean or English), e.g. \"체결 내역\" or \"balance\": answers the matching functions with their path, method, id and request fields. A connector without such a list: its matching tools." },
     },
     readOnly: true,
     auditArgs: ["connector", "tool", "search"],
@@ -168,7 +174,6 @@ export function describeTool(core: Core): ToolSpec {
         return unknownConnector(id, core);
       }
       const { def } = c;
-      if (typeof a.search === "string") return describeSearch(id, c.module.catalog, a.search, c.module.catalogInfo);
       const stored = core.vault.list(id);
       const exposed = core.registry.exposedTools().filter((e) => e.id === id);
       const toolArg = typeof a.tool === "string" ? a.tool : undefined;
@@ -176,6 +181,7 @@ export function describeTool(core: Core): ToolSpec {
         const t = c.module.tools?.[e.tool];
         return { name: e.name, description: t?.description ?? "", effect: t?.effect ?? "read", input: t?.input ?? {} };
       };
+      if (typeof a.search === "string") return describeSearch(id, c.module.catalog, a.search, c.module.catalogInfo, exposed.map(full));
       // A tool already in the client's tool list carries its description and inputs there: here it is named with its
       // first sentence and argument names only, and describe(id, tool) gives it in full (nothing is lost, only not said twice).
       const exposure = core.config.get().tools.exposure;

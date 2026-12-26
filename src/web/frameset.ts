@@ -3,7 +3,7 @@
 import type { Core } from "../core/index.js";
 import { SonbalError, type ReadStep } from "../core/types.js";
 import { decodeText } from "./charset.js";
-import { isFrameset, type HtmlFrame } from "./convert/html-types.js";
+import { CONTENT_FRAME, FRAME_HEIGHT_MIN, SIDE_FRAME, isFrameset, type HtmlFrame } from "./convert/html-types.js";
 import { stepCode } from "./direct-failure.js";
 import type { RawResponse } from "./fetch.js";
 import { sniff } from "./sniff.js";
@@ -52,6 +52,32 @@ export function framesetSources(html: string, base: string, originOfPage: string
   return { same, other: others.size };
 }
 
+/** Frames of an ordinary page read with it: more are more likely a page of widgets. */
+const CONTENT_FRAMES_MAX = 3;
+
+/**
+ * The frames of an ordinary page (no frameset) that seem to hold its own text: of the page's own site, not hidden, and
+ * either named so (title, id, name or class: "본문", "content") or as tall as a document. A law guide's or a notice's
+ * text stands in one, and the page around it reads as if whole.
+ */
+export function contentFrames(html: string, base: string): string[] {
+  const text = html.replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, "");
+  const out: string[] = [];
+  for (const m of text.matchAll(/<iframe\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    const attr = (name: string): string => { const a = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(m[1]!); return a ? unescapeAttr(a[1] ?? a[2] ?? a[3] ?? "") : ""; };
+    const style = attr("style"), named = ["title", "id", "name", "class"].map(attr).join(" ");
+    const height = Number.parseInt(/(?:^|;)\s*height:\s*(\d+)px/i.exec(style)?.[1] ?? attr("height"), 10);
+    if (/display:\s*none|visibility:\s*hidden/i.test(style) || /(?:^|\s)hidden(?:\s|=|$)/i.test(m[1]!.replace(/"[^"]*"|'[^']*'/g, "")) || /^[01](?:px)?$/.test(attr("width")) || height <= 1) continue;
+    let u: URL;
+    try { u = new URL(attr("src").trim(), base); } catch { continue; }
+    if (attr("src").trim() === "" || u.origin !== new URL(base).origin) continue;
+    if (SIDE_FRAME.test(`${named} ${u.pathname}`) || !(CONTENT_FRAME.test(named) || height >= FRAME_HEIGHT_MIN)) continue;
+    u.hash = "";
+    if (u.toString() !== base.replace(/#.*$/s, "") && !out.includes(u.toString())) out.push(u.toString());
+  }
+  return out.slice(0, CONTENT_FRAMES_MAX);
+}
+
 /** Why frames are missing from a step's detail: named so tests and docs share the wording. */
 export const FRAMES_REFUSED = "refused";
 export const FRAMES_FAILED = "failed";
@@ -70,9 +96,10 @@ export const FRAMES_NONE = "FRAMES_NONE";
  */
 export async function fetchFrames(core: Core, base: string, html: string, o: {
   hop: (next: string) => void; signal?: AbortSignal; deadline: number; fetch: (url: string, signal: AbortSignal) => Promise<RawResponse>; via?: string;
+  /** The frames to fetch, when `html` is no frameset (contentFrames). */ sources?: string[];
 }): Promise<{ frames: HtmlFrame[]; visited: string[]; step: ReadStep }> {
   const origin = new URL(base).origin;
-  const first = framesetSources(html, base);
+  const first = o.sources !== undefined ? { same: o.sources, other: 0 } : framesetSources(html, base);
   let other = first.other;
   const known = new Set<string>(first.same);
   const queue = [...first.same];

@@ -9,8 +9,10 @@ import { SonbalError } from "../core/types.js";
 import { DedicatedWindow } from "../web/browser/window.js";
 import { blockFailure, BlockRests, SELF_NETWORK } from "../web/block-rest.js";
 import { fetchRaw, WEB_TIMEOUT_MS } from "../web/fetch.js";
+import { convertForHub } from "../web/pc-convert.js";
 import { SAME_SITE_BUSY } from "../web/extension/wire.js";
 import { extensionReserve, parseAddress, refuseAdminPage, SITE_REFUSED, warningPassFor } from "../web/read.js";
+import { NAME_NOT_RESOLVED } from "../web/read/base.js";
 import type { CertKind, PageDialog, Renderer, RenderRequest, RenderResult, StageTiming, WarningPassed } from "../web/render-types.js";
 import { localFileTarget, openLocalFile, ownBrowserRoute, shownAddress, type BrowserOpenHub, type LocalOpenDeps } from "../mcp/tools/browser-open.js";
 import type { JobHandler } from "./handlers.js";
@@ -116,7 +118,7 @@ function addressOf(core: Core, raw: unknown, kind: string): URL {
   return u;
 }
 
-export function createWebJobHandlers(core: Core, deps: WebJobDeps = {}): { "browser.read": JobHandler; "browser.open": JobHandler; "web.fetch": JobHandler } {
+export function createWebJobHandlers(core: Core, deps: WebJobDeps = {}): { "browser.read": JobHandler; "browser.open": JobHandler; "web.fetch": JobHandler; "web.convert": JobHandler } {
   return {
     async "browser.read"(raw) {
       const a = argsOf(raw, "browser.read");
@@ -158,6 +160,8 @@ export function createWebJobHandlers(core: Core, deps: WebJobDeps = {}): { "brow
           // A browser that kept the read waiting in the same-site line until its time ran short skipped it: the next one goes on.
           if (se.extra.skip && se.extra.extension === "busy") busy++;
           tried.push({ via: r.id, detail: se.message });
+          // The next browser of this PC asks the same name server.
+          if (NAME_NOT_RESOLVED.test(se.message)) break;
           continue;
         }
         // An error page or an unresolved check of a renderer that is not the user's own browser makes way for the next.
@@ -236,6 +240,8 @@ export function createWebJobHandlers(core: Core, deps: WebJobDeps = {}): { "brow
       await (deps.window ?? DedicatedWindow.shared(core)).open(u.href);
       return { opened: "dedicated" };
     },
+
+    "web.convert": convertForHub,
 
     async "web.fetch"(raw) {
       const a = argsOf(raw, "web.fetch");

@@ -1,0 +1,19 @@
+sonbal: 1
+id: krairport
+kind: http
+title: Flights at Korean airports, with cancellations and delays (한국공항공사, airport.co.kr)
+category: travel-info
+docs: https://www.airport.co.kr/jeju/cms/frCon/index.do?CONTENTS_NO=1&MENU_ID=30
+notes: "No key. Departures and arrivals of a day at the 14 airports of Korea Airports Corporation (김포, 김해, 제주, 청주, 대구, 무안, 양양, 광주, 울산, 여수, 포항경주, 사천, 군산, 원주) with 결항, 지연, 회항: krairport_flights. Incheon (인천) is run by another company and is not in it. It asks the address of the site's own flight board, which is not a published API and may change."
+
+hosts:
+  default: https://www.airport.co.kr
+
+headers_allowed: [content-type]
+effects:
+  - { match: { method: POST, path: "/jeju/ajaxf/frPryInfoSvc/getPryInfoList.do" }, effect: read }
+cache: { ttl: 60 }
+limits:
+  enforce: "2/s, 30/min"
+  documented: "No published limit (the site's own page address, seen 2026-12-25). A day at one airport is one request."
+health: { path: /jeju/index.do }

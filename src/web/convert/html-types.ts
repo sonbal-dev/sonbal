@@ -12,3 +12,9 @@ export interface HtmlFrame { url: string; html: string }
 export function isFrameset(html: string): boolean {
   return /<frameset[\s>]/i.test(html.replace(/<!--[\s\S]*?(?:-->|$)/g, ""));
 }
+
+/** Words a frame that holds the page's own text goes by (its title, id, name or class). */
+export const CONTENT_FRAME = /본문|내용|문서|content|article|document|viewer|main_?frame|board/i;
+/** Frames that are no part of the text: advertisements, sign-in, comments, sharing, maps, players, a script's helper. */
+export const SIDE_FRAME = /\bads?\b|advert|광고|doubleclick|googlesyndication|recaptcha|captcha|googletagmanager|login|sign-?in|로그인|comment|reply|댓글|share|공유|\bsns\b|\bmap\b|지도|chat|player|video|hidden|blank|빈\s*프레임|editor|uploader|print/i;
+export const FRAME_HEIGHT_MIN = 300;

@@ -862,7 +862,7 @@ const COMMANDS: Record<string, Command> = {
   },
 
   "server tokens": {
-    usage: "server tokens [--new <name> [--days N] [--allow '<rule>; <rule>' | --allow-file <file> | --deny '<rule>; <rule>'] [--per-minute N] | --edit <grant> [--name X] [--days N] [--allow ... | --allow-file ... | --deny ... | --no-scope] [--per-minute N] | --revoke <grant> | --revoke-all]   (lists connected apps, also from an attached PC; on the hub: --new issues a personal token for an app without OAuth, --edit renames one or sets a new expiry from today, --revoke ends one, --revoke-all every one)",
+    usage: "server tokens [--new <name> [--days N] [--allow '<rule>; <rule>' | --allow-file <file> | --deny '<rule>; <rule>'] [--per-minute N] | --edit <grant> [--name X] [--days N] [--allow ... | --allow-file ... | --deny ... | --no-scope] [--per-minute N] | --revoke <grant> | --revoke-all]   (lists connected apps, also from an attached PC; on the hub: --new issues a personal token for an app without OAuth, --edit renames one, sets a new expiry from today or changes what it may use (that also for an app that signed in), --revoke ends one, --revoke-all every one)",
     flags: { revoke: "value", "revoke-all": "bool", new: "value", days: "value", edit: "value", name: "value", allow: "value", "allow-file": "value", deny: "value", "per-minute": "value", "no-scope": "bool" }, args: [0, 0],
     async run(p, io) {
       const revoke = flag(p, "revoke");
@@ -886,7 +886,7 @@ const COMMANDS: Record<string, Command> = {
         const r = (await viaDaemon(io, "server-tokens", { edit: editId, ...(newName === undefined ? {} : { name: newName }), ...(days === undefined ? {} : { days: Number(days) }), ...scope })) as {
           id: string; client: string; expires: string;
         };
-        return { data: r, text: `Changed ${r.client} (connection ${r.id}); valid until ${when(r.expires)}. The token itself is unchanged.` };
+        return { data: r, text: `Changed ${r.client} (connection ${r.id})${r.expires === undefined ? "; it holds from the app's next call" : `; valid until ${when(r.expires)}. The token itself is unchanged`}.` };
       }
       if (name !== undefined) {
         const days = flag(p, "days");

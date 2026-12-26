@@ -15,12 +15,21 @@ browser reads it: the installed Chrome or Edge with a separate profile.
 | Format | Result |
 |---|---|
 | HTML | The main text (`mode: "article"`, default) or the whole page (`mode: "full"`): headings, lists, links, images, tables, code. When article extraction would lose too much, more of the page is given and `notes` says so. |
+| YouTube | A video: its facts (channel, date, length, views) and description. A search, a channel or a playlist: the first entries with length, views and age, without a browser; `render: "always"` scrolls for more. |
+| Search page (Naver, DuckDuckGo) | Each result once: title with address, site, date, text. Advertisements and pictures are left out. |
 | PDF | The text layer, pages separated by `---`. A scan has no text; a note says so. |
 | DOCX, HWPX | Text and tables. |
 | HWP 5 | Text and tables, no pictures. The first read downloads a converter module of about 4 MB. Encrypted and distribution-only documents cannot be read. |
-| XLSX | Each sheet as a table of its first 200 rows and 500 columns; a note gives the number of rows. |
+| XLSX | Each sheet as a table, up to 5,000 rows and 500 columns a sheet and 200,000 cells a workbook; a note says how many rows were left out. |
 | JSON, text | As they are. |
 | Image address | A link; see it with `images: "attach"` or `read_image`. |
+
+For one point of a long page or document, `search: "words"` gives only the places that have them, each with its heading and
+its offset; `offset` without `search` reads on from there.
+
+When the address is not known, a search page is the first read: `https://search.naver.com/search.naver?query=<Korean words>` or
+`https://html.duckduckgo.com/html/?q=<words>`, then the address of a result. A guessed address is often answered with the
+site's front page; `notes` says so.
 
 Other binary files are refused with their type and size; `save_original` keeps them. The format is judged from the file
 itself, so an attachment with a wrong content type still reads.
@@ -33,21 +42,26 @@ itself, so an attachment with a wrong content type still reads.
 | `mode` | `article`, `full` | `article` |
 | `render` | `auto`; `always` (use a browser); `never` (server HTML only) | `auto` |
 | `via` | `auto`; `direct` (never a browser); `browser` (browsers at once); `local` (the dedicated browser only); on a hub also `pc` and `server`; `plugin:<id>` for a [renderer plugin](plugins.md) | `auto` |
+| `search` | Words, in the page's language: only the places that have them, each with its heading and offset | |
+| `table` | Words of a table's heading or columns, or its number: only that table. `where` and `fields` keep some of its rows and columns | |
+| `links` | `short` (addresses without tracking parameters), `none` (link text only), `full` (as on the page) | `short` |
 | `images` | `links`, `none`, `attach` (image blocks as well) | `links` |
 | `max_images` | 1 to 5, with `images: "attach"` | 3 |
 | `fresh` | `true` skips the 5-minute cache, and tries a browser that rests on the site after a bot check | `false` |
 | `save_original` | A name (`report` becomes `report.pdf`), or a folder ending in `/` to keep the received name | |
-| `save` | Writes the whole Markdown to this file instead of answering it | |
+| `save` | Writes the whole Markdown to this file instead of answering it; with `table` and a `.csv` name, that table. A name without a format gets `.md` | |
 | `max_chars`, `offset` | The size and start of the part returned | 45000, 0 |
 
 If a page reads badly, try `render: "always"`, `mode: "full"` and `fresh: true` together before giving up on it.
+
+An address of law.go.kr that names an article (`/법령/민법/제750조`) gives that article only.
 
 ## The answer
 
 - `data` is the Markdown; `title`, `final_url`, `format` and `retrieved_at` describe it.
 - `via` is the route that worked: `direct`, `extension` (your own browser), `local` (the dedicated one) or `pc`.
 - `steps` lists every attempt with its cause, so a fallback is never silent.
-- `notes` says what to keep in mind: a cut result, very little text, a browser read that failed (then `data` is the server
+- `notes` says what to keep in mind: a cut result, passages or table rows that were left out and how many, very little text, a browser read that failed (then `data` is the server
   HTML only), a certificate that could not be verified.
 - `page.next_offset` means there is more. Call again with the same arguments and `offset` set to it.
 - `retry_in_s` can come with a successful answer: the browser read failed for a passing reason and may work after that time.

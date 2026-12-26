@@ -10,7 +10,7 @@ import { writeDurable } from "../core/durable.js";
 import type { Core } from "../core/index.js";
 import { UNLOCK_PATH } from "../filter/lock.js";
 import type { MonthStats } from "../filter/stats.js";
-import { esc, layout, nav, type Lang, timeTag } from "./pages.js";
+import { esc, layout, nav, single, type Lang, timeTag } from "./pages.js";
 
 export class FilterError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
@@ -107,13 +107,13 @@ const T = {
     title: "Filter",
     intro: "Say in your own words what the AI should not be given, or what it must not press.",
     attached: "This PC follows the rules of its hub. Change them on the hub's admin page.",
-    noKey: "No OpenRouter key is stored, so nothing can be judged yet. Add it on the Keys page (connector openrouter).",
+    noKey: "Your rules do nothing yet: there is no OpenRouter key for the models that judge the text.", needsKey: "An AI model reads the text and judges it by your rules. That takes an OpenRouter key; free models will do.", addKey: "Add the key",
     rules: "Rules", kind: "What it is about", text: "Text to take out", action: "Buttons not to press", name: "Name of the rule", meaning: "What it means", meaningHint: "Also saying what does not count makes it more exact.", then: "Then",
     remove: "Remove it", mark: "Keep it, with a note", ask: "Ask me first", deny: "Never press", allow: "Allow (an exception)",
     sites: "Sites", sitesHint: "Separate with commas; !example.com leaves one out.", allSites: "every site", scope: "Where it holds", drop: "Delete", add: "Add a rule", example: "Add an example", save: "Save", none: "No rule yet: nothing is filtered.",
     hide: "When no model answers", hideNo: "Give the text unfiltered and say so", hideYes: "Give the AI no text",
     limit: "Monthly limit for paid models", cost: "${c} used this month", models: "Models",
-    recent: "Taken out lately", recentHint: "Only you see this. Older ones are in the audit log.", nothing: "Nothing since this daemon started.", with: "with the sentence before",
+    recent: "Taken out lately", recentHint: "Only you see this. Older ones are in the audit log.", nothing: "Nothing since Sonbal was started.", with: "with the sentence before",
     privacy: "The text of the pages these rules apply to goes to OpenRouter and the model's provider, signed-in pages too. Leave private sites out with \"!\".",
     apps: "Apps it works for", others: "Apps connected later", all: "every app", noApp: "no app", except: "every app except {a}", only: "only {a}",
     far: "How far it goes", farHint: "The words of pages are always filtered. Choose what else is covered.", edit: "Edit", fold: "Close", order: "Order",
@@ -135,14 +135,14 @@ const T = {
   ko: {
     title: "필터",
     intro: "AI에게 주고 싶지 않은 내용이나 누르지 않았으면 하는 버튼을 평소 말로 적으세요.",
-    attached: "이 PC는 허브의 규칙을 따릅니다. 허브의 관리 화면에서 바꾸세요.",
-    noKey: "OpenRouter 키가 없어 아직 판단할 수 없습니다. 키 화면에서 openrouter 커넥터에 넣으세요.",
+    attached: "이 PC는 홈서버의 규칙을 따릅니다. 홈서버의 관리 화면에서 바꾸세요.",
+    noKey: "규칙이 아직 동작하지 않습니다. 글을 판단할 모델에 쓸 OpenRouter 키가 없습니다.", needsKey: "AI 모델이 글을 읽고 규칙에 맞는지 판단합니다. OpenRouter 키가 필요하고, 무료 모델로도 됩니다.", addKey: "키 넣기",
     rules: "규칙", kind: "대상", text: "빼고 싶은 글", action: "누르지 말 버튼", name: "규칙 이름", meaning: "뜻", meaningHint: "해당하지 않는 것도 함께 적으면 더 정확합니다.", then: "처리",
     remove: "지우기", mark: "남기고 표시만", ask: "나에게 먼저 묻기", deny: "절대 누르지 않기", allow: "허용(예외)",
     sites: "사이트", sitesHint: "여러 개는 쉼표로 나눕니다. !example.com처럼 적으면 그 사이트만 뺍니다.", allSites: "모든 사이트", scope: "적용 범위", drop: "삭제", add: "규칙 추가", example: "예시로 추가", save: "저장", none: "규칙이 없습니다. 아무것도 거르지 않습니다.",
     hide: "모델이 모두 답하지 않을 때", hideNo: "거르지 않은 글을 주고 알리기", hideYes: "AI에게 글을 주지 않기",
     limit: "유료 모델 월 한도", cost: "이번 달 ${c} 사용", models: "모델",
-    recent: "최근에 지운 문장", recentHint: "나에게만 보입니다. 더 오래된 것은 감사 기록에 있습니다.", nothing: "데몬이 시작된 뒤로 지운 것이 없습니다.", with: "앞 문장에 이어진 말",
+    recent: "최근에 지운 문장", recentHint: "나에게만 보입니다. 더 오래된 것은 감사 기록에 있습니다.", nothing: "Sonbal이 켜진 뒤로 지운 것이 없습니다.", with: "앞 문장에 이어진 말",
     privacy: "규칙이 적용되는 페이지의 글은 OpenRouter와 모델 제공사로 나갑니다. 로그인한 페이지도 같습니다. 빼고 싶은 사이트는 \"!\"를 붙여 적으세요.",
     apps: "적용할 앱", others: "새로 연결하는 앱", all: "모든 앱", noApp: "적용하는 앱 없음", except: "{a} 빼고 모두", only: "{a}만",
     far: "어디까지 막을지", farHint: "페이지의 글은 항상 거릅니다. 그 밖에 무엇까지 막을지 고르세요.", edit: "편집", fold: "접기", order: "쓰는 순서",
@@ -186,7 +186,7 @@ const SCRIPT = `
   const count = () => {
     if (none) none.hidden = list.children.length > 0;
     const all = [...list.querySelectorAll("[name=on]")], n = data.locked || { on: all.filter((x) => x.checked).length, all: all.length };
-    F.querySelector("#state").textContent = master.checked ? D.count.replace("{n}", n.on).replace("{m}", n.all) : D.off;
+    F.querySelector("#state").textContent = master.checked ? D.count.replace("{n}", n.on).replace("{m}", n.all).replace(" 1 rules", " 1 rule") : D.off;
   };
   // The bar at the bottom: what is not saved yet, or for a moment what just happened.
   let changed = false, timer;
@@ -263,7 +263,7 @@ const SCRIPT = `
   if (free) fetch("/api/filter/free").then((r) => r.ok ? r.json() : {}).catch(() => ({})).then((j) => {
     const n = (x) => x.toLocaleString(), text = free.querySelector(".of"), left = free.querySelector(".left"), box = free.querySelector("progress");
     if (!j.limit) { text.textContent = D.freeunknown; return; }
-    const at = new Date(j.resets_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const at = new Date(j.resets_at).toLocaleTimeString(document.documentElement.lang, { hour: "numeric", minute: "2-digit" });
     text.textContent = D.freeof.replace("{used}", n(j.used)).replace("{limit}", n(j.limit));
     left.textContent = (j.remaining > 0 ? D.freeleft.replace("{n}", n(j.remaining)) : D.freenone).replace("{t}", at);
     box.max = j.limit; box.value = Math.min(j.used, j.limit); box.hidden = false;
@@ -391,12 +391,12 @@ export function filterPage(lang: Lang, v: FilterView, nonce: string, o: { pendin
   const head = (title: string, hint = "", more = ""): string => `<div class="head"><div><h2>${esc(title)}</h2>${hint ? `<p class="hint">${esc(hint)}</p>` : ""}</div>${more}</div>`;
   const body = `<h1>${esc(t.title)}</h1>${nav(lang, "/filter", o.pending, o.hub ?? false)}<div id="cf"${attrs}><p class="sub">${esc(t.intro)}</p>`
     + (o.full === false ? `<p class="warn" role="alert">${esc(t.keysOnly)}</p>` : "")
-    + (v.attached ? `<p class="warn">${esc(t.attached)}</p>` : !v.key ? `<p class="warn">${esc(t.noKey)}</p>` : "")
+    + (v.attached ? `<p class="warn">${esc(t.attached)}</p>` : !v.key ? `<p class="${v.count.all > 0 ? "warn" : "mut"}">${esc(v.count.all > 0 ? t.noKey : t.needsKey)} <a href="/secrets/openrouter">${esc(t.addKey)}</a></p>` : "")
     + `<div class="card list"><label class="line"><div><b>${esc(t.master)}</b><span class="hint" id="state"></span></div><input type="checkbox" class="sw" name="master"${v.enabled ? " checked" : ""}${off}></label>`
     + `<div class="line top" id="apps"><div class="f"><div><b>${esc(t.apps)}</b><span class="hint which"></span></div><div class="chips apps"></div></div></div></div>`
     + head(t.stats) + usePart(t, v.stats, v.key)
     + (v.locked
-      ? head(t.rules) + `<div id="rules"></div><div class="card locked">${LOCK}<div><b>${esc(t.lockedTitle)}</b><span class="hint">${esc(t.lockedText.replace("{m}", String(v.count.all)).replace("{n}", String(v.count.on)))}</span></div><button type="button" class="sec" name="unlock"${off}>${esc(t.unlock)}</button></div>`
+      ? head(t.rules) + `<div id="rules"></div><div class="card locked">${LOCK}<div><b>${esc(t.lockedTitle)}</b><span class="hint">${esc(single(t.lockedText.replace("{m}", String(v.count.all)).replace("{n}", String(v.count.on))))}</span></div><button type="button" class="sec" name="unlock"${off}>${esc(t.unlock)}</button></div>`
       : head(t.rules, "", `<div class="acts"><select name="example" aria-label="${esc(t.example)}"${off}><option value="">${esc(t.example)}</option>${EXAMPLES[lang].map((x, i) => option(String(i), x.name)).join("")}</select><button type="button" class="sec" name="add"${off}>+ ${esc(t.add)}</button><button type="button" class="sec" name="lock" title="${esc(t.lockHint)}"${off}>${LOCK}${esc(t.lock)}</button></div>`)
         + `<div id="rules"></div><p class="mut" id="none">${esc(t.none)}</p><p class="hint">${esc(t.privacy)}</p>`)
     + head(t.far, t.farHint)
@@ -407,7 +407,7 @@ export function filterPage(lang: Lang, v: FilterView, nonce: string, o: { pendin
     + ([["filter", t.codeFilter, t.codeFilterHint], ["block", t.codeBlock, t.codeBlockHint]] as const).map(([k, label, hint]) => `<label class="pick"><input type="radio" name="scripts" data-far="scripts" value="${k}"${v.cover.scripts === k ? " checked" : ""}${off}><b>${esc(label)}</b><span class="hint">${esc(hint)}</span></label>`).join("") + `</div></fieldset></div>`
     + head(t.models)
     + `<div class="card list"><div class="line two" role="group" aria-label="${esc(t.order)}"><div><b>${esc(t.order)}</b><span class="hint">${esc(t.modelHint)}</span></div><div class="models">${Array.from({ length: Math.max(4, v.models.length) }, (_, i) => `<label class="order"><i>${i + 1}</i><select name="model" aria-label="${esc(t.model)} ${i + 1}"${off}></select></label>`).join("")}</div></div>`
-    + `<label class="line"><div><b>${esc(t.limit)}</b><span class="hint">${esc(t.cost.replace("{c}", v.spent_usd.toFixed(3)))}</span></div><span class="money">$ <input name="usd" type="number" min="0" max="1000" step="0.5" value="${esc(String(v.monthly_usd))}"${off}></span></label>`
+    + `<label class="line"><div><b>${esc(t.limit)}</b><span class="hint">${esc(t.cost.replace("{c}", v.spent_usd.toFixed(4)))}</span></div><span class="money">$ <input name="usd" type="number" min="0" max="1000" step="0.5" value="${esc(String(v.monthly_usd))}"${off}></span></label>`
     + `<label class="line stack"><div><b>${esc(t.hide)}</b></div><select name="hide"${off}>${option("show", t.hideNo, undefined, v.on_error === "show")}${option("hide", t.hideYes, undefined, v.on_error === "hide")}</select></label></div>`
     + (v.locked ? "" : head(t.recent, t.recentHint)
     + (v.recent.length === 0 ? `<p class="mut">${esc(t.nothing)}</p>` : `<div class="card recent">${v.recent.map((r) => `<details><summary>${timeTag(new Date(r.at).toISOString())} · ${esc(r.url.slice(0, 120))} <span class="badge">${r.removed.length}</span></summary><ul class="det">`

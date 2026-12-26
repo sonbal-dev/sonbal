@@ -97,7 +97,7 @@ export function grantOf(g: PermissionGrant, browserId: string): boolean {
 }
 
 /** What the sessions use of the core. */
-export type ControlCore = Partial<Pick<Core, "filter">> & Pick<Core, "kv" | "redactor" | "log" | "clock" | "config" | "paths" | "queue" | "selfOrigins" | "webRules">;
+export type ControlCore = Partial<Pick<Core, "filter">> & { extension?: { behind?: { back(): void } } } & Pick<Core, "kv" | "redactor" | "log" | "clock" | "config" | "paths" | "queue" | "selfOrigins" | "webRules">;
 
 /** What a session needs of the others (ControlSessions). */
 export interface SessionHost {
@@ -1336,6 +1336,7 @@ export class ControlSession implements GateTarget, BrowserScope, RelayHooks {
     const opener = tab.openerTabId;
     const from = opener === undefined ? undefined : this.held.get(opener);
     if (this.state !== "live" || opener === undefined || !from || this.host.ownerOf(tab.tabId, this.backend)) return;
+    this.host.core.extension?.behind?.back();
     const { armed } = e;
     const taken = from.own.how === "taken";
     this.adopt(tab, taken ? "taken" : "popup", armed?.targetId, { openerTabId: opener, ...(taken ? { popup: true as const } : {}) });

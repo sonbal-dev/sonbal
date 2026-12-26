@@ -120,7 +120,7 @@ describe("the daemon's sonbal helpers through browser_run", () => {
     const seen: { deadline?: number; aborted?: number } = {};
     const start = Date.now();
     const run = host.run({
-      code: "return await sonbal.goto('https://slow.example/')", args: null, files: {}, timeoutMs: 1_000, onDialogCode: false, targetId,
+      code: "return await sonbal.goto('https://slow.example/')", args: null, files: {}, timeoutMs: 3_000, onDialogCode: false, targetId,
       running: { id: "r-limit", signal: new AbortController().signal, step: () => {} },
       helpers: {
         goto: async (_a, cx) => {
@@ -132,9 +132,9 @@ describe("the daemon's sonbal helpers through browser_run", () => {
       },
     });
     await expect(run).rejects.toMatchObject({ cause: "engine_failed", message: expect.stringContaining("timed out") });
-    expect(seen.deadline! - start).toBeGreaterThanOrEqual(900);
-    expect(seen.deadline! - start).toBeLessThanOrEqual(1_500);
-    expect(seen.aborted! - start).toBeLessThan(3_000);
+    expect(seen.deadline! - start).toBeGreaterThanOrEqual(2_900);
+    expect(seen.deadline! - start).toBeLessThanOrEqual(3_500);
+    expect(seen.aborted! - start).toBeLessThan(6_000);
   });
 
   it("a call's helpers cannot replace the host's own upload check", async () => {

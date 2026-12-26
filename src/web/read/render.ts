@@ -1,16 +1,16 @@
 // Step 2 of a read: the renderers in order. The user's own browser (and a PC's) has the last word: a sign-in page,
 // members-only notice or bot check it loaded ends the read (design 4, 5.4).
-import { timed } from "../../core/phases.js";
+import { phases, timed } from "../../core/phases.js";
 import { SonbalError, type FailureExtra } from "../../core/types.js";
 import { STATIC_DENY_WHY, blockSkipDetail } from "../block-rest.js";
 import { PARTS_TO_COME } from "../convert/lost.js";
-import { Cooldowns } from "../cooldown.js";
+import { Cooldowns, NEEDS_SIGN_IN_MS, NEEDS_SIGN_IN_NS } from "../cooldown.js";
 import { networkBlockQuote } from "../direct-failure.js";
 import type { RawResponse } from "../fetch.js";
 import { isPcSideUrl as pcSide } from "../pc-address.js";
 import { PcRenderer, PcUnavailable } from "../pc-renderer.js";
 import { CERT_TEXT, DIALOGS_MAX, MIN_RENDER_MS, STAGES_SEP, stagesText, type CertKind, type PageDialog, type RenderRequest, type RenderResult, type Renderer } from "../render-types.js";
-import { ACCEPT_EXTENSION_ADVICE, BOT_CHECK_UNRESOLVED, BUDGET_SKIPPED, BUDGET_STOPPED, COOLDOWN_ADVICE, EMPTY_RENDER, INSTALL_EXTENSION_ADVICE, NOT_FOUND_NOTE, NO_CONNECT_RENDER_MS, NO_RENDERER, PC_SIDE_REFUSAL, READ_BUDGET_MS, RENDER_MARGIN_MS, RENDER_RETRY_ADVICE, RENDER_TIMEOUT_MS, SITE_REFUSED, SITE_REFUSED_ADVICE, asSonbal, bad, collapse, extensionReserve, hostOf, ownPassCheckAdvice, ownSignInAdvice, passCheckAdvice, signInAdvice, type EmptyWhy, type ReadResult, warningPassFor } from "./base.js";
+import { ACCEPT_EXTENSION_ADVICE, BOT_CHECK_UNRESOLVED, BUDGET_SKIPPED, BUDGET_STOPPED, COOLDOWN_ADVICE, EMPTY_RENDER, INSTALL_EXTENSION_ADVICE, NAME_NOT_RESOLVED, NEVER_REACHED, NOT_FOUND_NOTE, NO_CONNECT_RENDER_MS, NO_RENDERER, PC_SIDE_REFUSAL, READ_BUDGET_MS, RENDER_MARGIN_MS, RENDER_RETRY_ADVICE, RENDER_TIMEOUT_MS, SITE_REFUSED, SITE_REFUSED_ADVICE, asSonbal, bad, collapse, extensionReserve, hostOf, ownPassCheckAdvice, ownSignInAdvice, passCheckAdvice, signInAdvice, type EmptyWhy, type ReadResult, warningPassFor } from "./base.js";
 import type { Got } from "./convert.js";
 import type { DirectRead } from "./direct.js";
 import type { ReadRun, ReadTools } from "./open.js";
@@ -164,12 +164,15 @@ function startAttempts(run: ReadRun, tools: ReadTools, fetched: DirectRead) {
   // next. The user's own browser (an authoritative renderer) has the last word: a sign-in page, members-only notice or
   // bot check it loaded ends the loop.
   const cooldowns = Cooldowns.shared(core.kv, core.clock, (m) => core.log.warn(m));
+  const needsSignIn = Cooldowns.shared(core.kv, core.clock, (m) => core.log.warn(m), { ns: NEEDS_SIGN_IN_NS, durationMs: NEEDS_SIGN_IN_MS });
   const failures: RenderFailure[] = [];
   const tries: Tries = { failures, budgetOver: false, ended: false, emptyFrameset: false };
   /** Records a renderer's failure: its step (at `at` in `steps`, by default last) and its failure. */
   const failed = (r: Renderer, kind: RenderFailure["kind"], cause: SonbalError["cause"], detail: string, error?: SonbalError, at = steps.length): void => {
     // A browser read that failed after timing some stages (the extension at its deadline): they stay in its step.
     const stages = error?.extra.stages;
+    for (const x of stages ?? []) phases().addStage(`${r.id}.${x.stage}`, x.ms);
+    if (kind !== "skipped") phases().addTried(`${r.id}: ${detail}`);
     steps.splice(at, 0, {
       step: "render", via: r.id, ok: false, cause, detail: stages?.length && !detail.includes(STAGES_SEP) ? `${detail}${STAGES_SEP}${stagesText(stages)}` : detail,
       ...(stages?.length ? { stages } : {}),
@@ -202,7 +205,7 @@ function startAttempts(run: ReadRun, tools: ReadTools, fetched: DirectRead) {
     ...(tries.budgetOver || failures.some((f) => f.detail === BUDGET_SKIPPED || f.detail === BUDGET_STOPPED) ? { budgetOver: true } : {}),
   });
 
-  return { tries, cooldowns, failures, failed, extensionAdvice, renderMs, req, budgetLeft, directWhy, attemptsWhy };
+  return { tries, cooldowns, needsSignIn, failures, failed, extensionAdvice, renderMs, req, budgetLeft, directWhy, attemptsWhy };
 }
 
 export type Attempts = ReturnType<typeof startAttempts>;
@@ -211,7 +214,7 @@ export type Attempts = ReturnType<typeof startAttempts>;
 async function askRenderer(run: ReadRun, tools: ReadTools, fetched: DirectRead, attempts: Attempts, r: Renderer, at: number): Promise<RenderResult | "next" | "stop"> {
   const { core, args, o, startedReal, failWith, rule, host, renderers } = run;
   const { rests, restFailure, netOf, mirrored } = tools;
-  const { tries, cooldowns, failed, renderMs, req, budgetLeft } = attempts;
+  const { tries, cooldowns, needsSignIn, failed, renderMs, req, budgetLeft } = attempts;
 
   // A PC that cannot take the read (no browser, none online): its failure is the step, and no job is sent.
   if (r instanceof PcUnavailable) { failed(r, "no_pc", r.error.cause, r.error.message, r.error); return "next"; }
@@ -227,6 +230,11 @@ async function askRenderer(run: ReadRun, tools: ReadTools, fetched: DirectRead, 
     const min = Math.ceil(rest / 60_000);
     failed(r, "cooldown", "rate_limited", `skipped (bot-check cooldown, ${min} min left)`, new SonbalError("rate_limited",
       `${r.label} rests on ${host} for ${min} more min after a bot check it could not wait out`, { retry_in_s: Math.ceil(rest / 1000) }));
+    return "next";
+  }
+  // This machine's browser met a sign-in page here lately and the user's read the site: straight to that one, when it is there.
+  if (!r.authoritative && needsSignIn.active(r.id, host) !== undefined && renderers.slice(at + 1).some((n) => !(n instanceof PcUnavailable))) {
+    failed(r, "skipped", "upstream_error", "skipped (this site asked that browser to sign in; the user's reads it)");
     return "next";
   }
   const left = budgetLeft();
@@ -330,12 +338,24 @@ async function turnedAway(run: ReadRun, tools: ReadTools, fetched: DirectRead, a
   return undefined;
 }
 
+/**
+ * The page asked for, when the site opened another page around it (Kakao Map's place inside the whole map): the frame
+ * whose address is the one asked for. The page around it is the site's menus and an empty map. Undefined when there is none.
+ */
+export function askedFrame(res: Pick<RenderResult, "final_url" | "frames">, target: string): { url: string; html: string } | undefined {
+  const same = (u: string): string => u.replace(/^http:/i, "https:").replace(/#.*$/s, "").replace(/\/$/, "");
+  if (res.frames === undefined || same(res.final_url) === same(target)) return undefined;
+  const f = res.frames.find((x) => same(x.url) === same(target));
+  return f !== undefined && f.html.replace(/<(script|style)\b[^]*?<\/\1>|<[^>]*>/gi, " ").replace(/\s+/g, " ").length >= FRAME_TEXT_MIN ? f : undefined;
+}
+const FRAME_TEXT_MIN = 200;
+
 /** Converts what the browser shows and judges it: the answer, or a sign-in, error or empty page that makes way for the next renderer. */
 async function judgePage(run: ReadRun, tools: ReadTools, fetched: DirectRead, attempts: Attempts, r: Renderer, at: number, res: RenderResult, raw: RawResponse | undefined): Promise<Turn> {
   const { core, steps, rule, target, host, renderers } = run;
   const { convertRaw, finish } = tools;
   const { visited, direct, markFirst, browserFirst } = fetched;
-  const { tries, cooldowns, failures, failed, extensionAdvice, req, budgetLeft, directWhy } = attempts;
+  const { tries, cooldowns, needsSignIn, failures, failed, extensionAdvice, req, budgetLeft, directWhy } = attempts;
 
   // An error page (status 400 or more). The user's own browser's one is still judged: sites serve their sign-in page
   // or members-only notice with 401 or 403, and the dedicated window (without the user's sign-ins) would not do better
@@ -349,6 +369,7 @@ async function judgePage(run: ReadRun, tools: ReadTools, fetched: DirectRead, at
   const status = res.status > 0 ? `${res.status} ` : "";   // 0: the browser saw no status (a download from a script)
   // An error page's render step is its failure, put here once the page has been judged.
   const renderAt = steps.length;
+  if (!httpError) for (const x of res.stages ?? []) phases().addStage(`${r.id}.${x.stage}`, x.ms);
   if (!httpError) {
     steps.push({
       step: "render", via: r.id, ok: true,
@@ -358,8 +379,9 @@ async function judgePage(run: ReadRun, tools: ReadTools, fetched: DirectRead, at
   }
   const fetchedAt = core.clock.now();
   let c: Awaited<ReturnType<typeof convertRaw>>;
+  const own = res.kind === "html" ? askedFrame(res, target) : undefined;
   try {
-    c = await convertRaw(raw, r.id, fetchedAt, false, true, res.kind === "html" ? res.frames : undefined);
+    c = await convertRaw(own !== undefined ? { ...raw, finalUrl: own.url, bytes: new TextEncoder().encode(own.html) } : raw, r.id, fetchedAt, false, true, res.kind === "html" ? res.frames?.filter((f) => f !== own) : undefined);
   } catch (e) {
     // Its convert step is in `steps`; the next renderer, or the server HTML, may still do.
     if (!(e instanceof SonbalError)) throw e;
@@ -416,6 +438,7 @@ async function judgePage(run: ReadRun, tools: ReadTools, fetched: DirectRead, at
   // page is the answer when no other does better.
   if (partsToCome && tries.partial === undefined && rule?.login !== true && !core.loginHosts.has(host) && budgetLeft() > PARTS_RETRY_MS && renderers.slice(at + 1).some((n) => !(n instanceof PcUnavailable))) { tries.partial = rendered; return "next"; }
   await cooldowns.clear(r.id, host);
+  for (const f of failures) if (f.kind === "login" && f.own !== true && f.via !== r.id) await needsSignIn.start(f.via, host);
   // The direct read met the site's bot protection (or a redirect loop) and a browser got through: the next reads go to
   // the browser first. Any other direct failure leaves no mark, so the next read starts direct again (ruling W10).
   if (markFirst || direct?.body.botCheck) await browserFirst.start("direct", host);
@@ -426,6 +449,10 @@ async function judgePage(run: ReadRun, tools: ReadTools, fetched: DirectRead, at
 export async function readInBrowser(run: ReadRun, tools: ReadTools, fetched: DirectRead): Promise<{ result: ReadResult } | { attempts: Attempts }> {
   const attempts = startAttempts(run, tools, fetched);
   for (const [at, r] of run.renderers.entries()) {
+    // One browser found no such name and the direct read never got there: another browser of this network only waits for
+    // the same answer (15 s on a slow name server). A plugin reads from elsewhere, past a filter of this network.
+    if (!r.id.startsWith("plugin:") && NEVER_REACHED.has(fetched.directError?.extra.net?.kind)
+      && attempts.failures.some((f) => NAME_NOT_RESOLVED.test(f.detail) || NAME_NOT_RESOLVED.test(f.error.message))) continue;
     const res = await askRenderer(run, tools, fetched, attempts, r, at);
     if (res === "next") continue;
     if (res === "stop") break;

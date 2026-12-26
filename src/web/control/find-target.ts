@@ -14,6 +14,16 @@ const POINTS = new Set(["click", "check", "hover"]);
 
 export interface FindCall { locator: Locator; value: string; action: string; text?: string; name?: string; exact: boolean }
 
+/**
+ * A `find` line as it is meant: words without quotes are one text (find text Opening hours click), and words after a role
+ * are its name (find role link "Fees" click). Any other line is left as it is.
+ */
+export function asMeant(argv: readonly string[]): string[] {
+  const at = argv.findIndex((a, i) => i > 2 && ACTIONS.has(a));
+  if (argv[0] !== "find" || !LOCATORS.has(argv[1] ?? "") || at < 4 || argv.slice(2, at).some((a) => a.startsWith("--"))) return [...argv];
+  return argv[1] === "role" ? (argv.includes("--name") ? [...argv] : [...argv.slice(0, 3), ...argv.slice(at), "--name", argv.slice(3, at).join(" ")]) : ["find", argv[1]!, argv.slice(2, at).join(" "), ...argv.slice(at)];
+}
+
 /** The parts of a `find` line; undefined for one that is not chosen here (testid, first, last, nth, an unknown flag). */
 export function parseFind(argv: readonly string[]): FindCall | undefined {
   if (argv[0] !== "find" || !LOCATORS.has(argv[1] ?? "") || argv[2] === undefined) return undefined;
@@ -67,7 +77,11 @@ export function chooseName(names: readonly string[], want: string): { name: stri
   const same = exact.length > 0 ? exact : names.filter((n) => squash(n).toLowerCase() === w);
   if (same.length > 0) return { name: same[0]!, same: same.length, others: [] };
   const part = names.filter((n) => holds(squash(n).toLowerCase(), w));
-  if (part.length === 0) return undefined;
+  // "관람 안내" and "관람안내", "Log in" and "Login" are one name: spacing is the last thing to be strict about.
+  if (part.length === 0) {
+    const bare = (t: string): string => t.replace(/\s+/g, "").toLowerCase(), b = bare(want), loose = b.length < 2 || NUMBER.test(b) ? [] : names.filter((n) => bare(n) === b);
+    return loose.length === 0 ? undefined : { name: loose[0]!, same: loose.filter((n) => n === loose[0]).length, others: [] };
+  }
   return { name: part[0]!, same: part.filter((n) => n === part[0]).length, others: [...new Set(part)].filter((n) => n !== part[0]) };
 }
 
@@ -152,6 +166,9 @@ const PICK = `(function (want, exact, points) {${IN_PAGE}
   return css ? { css: css, kind: kind, text: best.text, same: best.ties } : null;
 })`;
 
+/** PICK with spacing left out of the comparison. */
+const PICK_LOOSE = PICK.replace('replace(/\\s+/g, " ").trim()', 'replace(/\\s+/g, "").toLowerCase()');
+
 /** In the page: the best element for a label, placeholder, alt or title; as PICK, null when it is not one the engine can be sent to. */
 const PICK_BY = `(function (by, want, exact) {${IN_PAGE}
   var w = sq(want), all = [];
@@ -207,18 +224,19 @@ const HIDDEN = `(function (want) {${IN_PAGE}
     if (!hit || (t === w && hit.t !== w)) hit = { e: e, t: t };
   }
   if (!hit) return null;
+  var to = /^https?:/.test(hit.e.href || "") && (/#\\//.test(hit.e.href) || hit.e.href.split("#")[0] !== location.href.split("#")[0]) ? hit.e.href : undefined;
   var box = null;
   for (var p = hit.e; p && p !== document.body; p = p.parentElement) {
-    if (p.id) { var by = document.querySelector('[aria-controls~="' + CSS.escape(p.id) + '"]'); if (by && shown(by)) return { how: "click", css: pathOf(by), name: sq(by.getAttribute("aria-label") || by.textContent) }; }
-    if (p.localName === "details" && !p.open && shown(p)) { var s = p.querySelector("summary"); if (s) return { how: "click", css: pathOf(s), name: sq(s.textContent) }; }
+    if (p.id) { var by = document.querySelector('[aria-controls~="' + CSS.escape(p.id) + '"]'); if (by && shown(by)) return { how: "click", css: pathOf(by), name: sq(by.getAttribute("aria-label") || by.textContent), to: to }; }
+    if (p.localName === "details" && !p.open && shown(p)) { var s = p.querySelector("summary"); if (s) return { how: "click", css: pathOf(s), name: sq(s.textContent), to: to }; }
     if (shown(p)) { box = p; break; }
   }
-  if (!box) return { how: "" };
+  if (!box) return { how: "", to: to };
   // The box's own first shown control ("Products" beside its list).
   var c = Array.prototype.filter.call(box.querySelectorAll("a,button,[role=button],[role=menuitem],[aria-haspopup]"), shown)[0];
-  if (box.textContent.length > 4000 || !c) return { how: "" };
+  if (box.textContent.length > 4000 || !c) return { how: "", to: to };
   var opens = c.getAttribute("aria-haspopup") || c.getAttribute("aria-expanded");
-  return { how: opens ? "click" : "hover", css: pathOf(c), name: sq(c.getAttribute("aria-label") || c.textContent) };
+  return { how: opens ? "click" : "hover", css: pathOf(c), name: sq(c.getAttribute("aria-label") || c.textContent), to: to };
 })`;
 
 /** For a find that met nothing: the step that shows a control with these words which the page keeps hidden. */
@@ -226,14 +244,14 @@ export async function hiddenStep(ts: ToolSession, tab: number, c: FindCall, time
   const want = c.locator === "role" ? c.name : c.locator === "text" ? c.value : undefined;
   if (want === undefined) return undefined;
   try {
-    const r = await ts.session.command(tab, "Runtime.evaluate", { expression: `${HIDDEN}(${JSON.stringify(want)})`, returnByValue: true }, { timeoutMs }) as { result?: { value?: { how: string; css?: string; name?: string } | null } };
+    const r = await ts.session.command(tab, "Runtime.evaluate", { expression: `${HIDDEN}(${JSON.stringify(want)})`, returnByValue: true }, { timeoutMs }) as { result?: { value?: { how: string; css?: string; name?: string; to?: string } | null } };
     const v = r.result?.value;
     if (typeof v?.how !== "string") return undefined;
     const there = `${JSON.stringify(cut(want))} is on the page but not shown now`;
-    if (v.how === "" || v.css === undefined) return `${there} (a closed menu, tab or panel): open what holds it first.`;
+    if (v.how === "" || v.css === undefined) return `${there} (a closed menu, tab or panel): open what holds it first${v.to !== undefined ? `, or go to its address: open ${JSON.stringify(v.to)}` : ""}.`;
     const run = ts.session.textFilter(tab);
     const say = v.name !== undefined && v.name !== "" && (run === undefined || ((await run([v.name])).cuts[0] ?? []).length === 0);
-    return `${there}: ${v.how} ${JSON.stringify(v.css)} first${say ? ` (${JSON.stringify(cut(v.name!))}, which seems to open it)` : ""}, then find it again in the same cmds.`;
+    return `${there}: ${v.how} ${JSON.stringify(v.css)} first${say ? ` (${JSON.stringify(cut(v.name!))}, which seems to open it)` : ""}, then find it again in the same cmds${v.to !== undefined ? `; or go to its address: open ${JSON.stringify(v.to)}` : ""}.`;
   } catch { return undefined; }
 }
 
@@ -276,7 +294,12 @@ export async function chooseTarget(ts: ToolSession, tab: number, c: FindCall, ti
     if (c.locator === "text" && c.action === "fill") return undefined;
     const expression = c.locator === "text" ? `${PICK}(${JSON.stringify(c.value)}, ${c.exact}, ${POINTS.has(c.action)})` : `${PICK_BY}(${JSON.stringify(c.locator)}, ${JSON.stringify(c.value)}, ${c.exact})`;
     const r = await s.command(tab, "Runtime.evaluate", { expression, returnByValue: true }, { timeoutMs }) as { result?: { value?: { css?: string; kind: string; text: string; same: number } | null } };
-    const v = r.result?.value;
+    let v = r.result?.value;
+    // Nothing with these words as they are spaced: the same letters with other spacing ("관람 안내" for "관람안내").
+    if ((v === undefined || v === null) && c.locator === "text" && !c.exact && squash(c.value).length > 1 && !NUMBER.test(squash(c.value))) {
+      const loose = await s.command(tab, "Runtime.evaluate", { expression: `${PICK_LOOSE}(${JSON.stringify(c.value)}, true, ${POINTS.has(c.action)})`, returnByValue: true }, { timeoutMs }) as typeof r;
+      if (loose.result?.value?.css !== undefined) v = loose.result.value;
+    }
     if ((v === undefined || v === null) && NUMBER.test(squash(c.value))) return { argv: line(c, { exact: true }) };
     if (v === undefined || v === null) return c.locator === "text" || c.exact ? undefined : { argv: line(c, { exact: true }), otherwise: line(c, { exact: false }) };
     // In a shadow tree no CSS path leads there from the document; a control is found by its role and name.

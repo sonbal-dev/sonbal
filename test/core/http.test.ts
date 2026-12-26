@@ -2,7 +2,7 @@ import { createServer as createHttpsServer, request as httpsRequest } from "node
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { CERT_TEXT, DNS_TEXT, REFUSED_TEXT, TCP_TIMEOUT_TEXT, RESET_TEXT, connectTimeoutText, describe as describeNet, HttpSender, hostNotFound, type CertKind, type NetKind } from "../../src/core/http.js";
+import { globalFetch, CERT_TEXT, DNS_TEXT, REFUSED_TEXT, TCP_TIMEOUT_TEXT, RESET_TEXT, connectTimeoutText, describe as describeNet, HttpSender, hostNotFound, type CertKind, type NetKind } from "../../src/core/http.js";
 import { makeCa, makeLeaf } from "../helpers/certs.js";
 import { waitFor } from "../helpers/wait.js";
 import { resolvesPrivate, type LookupFn } from "../../src/core/netaddr.js";
@@ -112,7 +112,12 @@ describe("HttpSender", () => {
   it("times out", async () => {
     const fetch: FetchLike = (_u, i) => new Promise((_res, rej) => i.signal?.addEventListener("abort", () => rej(new Error("aborted"))));
     const err = await new HttpSender(fetch, { timeoutMs: 20 }).send("https://a.test/x", init, "none").catch((e) => e);
-    expect(err.cause).toBe("unreachable"); expect(err.message).toMatch(/TimeoutError/);
+    expect(err.cause).toBe("unreachable"); expect(err.message).toMatch(/TimeoutError: no answer/);
+    expect(err.extra.net).toEqual({ kind: "timeout", code: "NO_ANSWER" });
+    // An answer that began and did not end in time is another matter: a large file, not a server that keeps programs waiting.
+    const slow: FetchLike = async (_u, i) => ({ status: 200, headers: { get: () => null }, arrayBuffer: () => new Promise((_res, rej) => i.signal?.addEventListener("abort", () => rej(new Error("aborted")))) });
+    const late = await new HttpSender(slow, { timeoutMs: 20 }).send("https://a.test/x", init, "none").catch((e) => e);
+    expect(late.extra.net).toEqual({ kind: "timeout", code: "TIMEOUT" });
   });
 
   it("a same-host redirect is followed only while the check allows the new request", async () => {
@@ -383,3 +388,23 @@ describe("describe(): a real loopback TLS server", () => {
     });
   }
 });
+
+it("a reading keeps its connection past the four seconds of the built-in fetch; a write does not share it", async () => {
+  const server = createServer((_q, r) => r.end("ok"));
+  server.keepAliveTimeout = 0;   // says nothing of how long it keeps one
+  let connections = 0;
+  server.on("connection", () => { connections++; });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const send = async (method: string) => { await (await globalFetch(url, { method, headers: {}, redirect: "manual" })).arrayBuffer(); };
+  try {
+    await send("GET");   // the first one of a process may still go by the built-in dispatcher
+    await send("GET");
+    const before = connections;
+    await new Promise((done) => setTimeout(done, 5000));
+    await send("GET");
+    expect(connections).toBe(before);
+    await send("POST");
+    expect(connections).toBe(before + 1);
+  } finally { server.closeAllConnections(); server.close(); }
+}, 15_000);

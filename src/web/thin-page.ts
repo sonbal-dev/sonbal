@@ -32,6 +32,12 @@ export const SETTLE_QUIET_MS = 1_000;
 export const SETTLE_STABLE_MS = 1_000;
 /** ...or, when its network never goes quiet (ads, analytics), once its text has not changed for this long. */
 export const SETTLE_NOISY_MS = 2_500;
+/**
+ * ...or this long when it has much text: of twelve busy sites (video lists, news fronts, shops) none got more after such a
+ * pause, while a page of 3,500 characters did. A read of a video list waits twice, before and after the scroll.
+ */
+export const SETTLE_RICH_MS = 1_500;
+export const RICH_TEXT_CHARS = 5_000;
 
 /** A page taller than its window is scrolled through once after the load (page-scroll.ts): at most this many windows... */
 export const SCROLL_STEPS = 10;
@@ -46,6 +52,24 @@ export const AFTER_LOAD_MS = LOADING_WAIT_MS + SCROLL_MS;
 const SAME_SHARE = 0.01;
 const sameLength = (was: number, now: number): boolean => Math.abs(now - was) <= SAME_SHARE * was;
 
+/** The longest a page's own request for data that has no answer yet is waited for: longer ones are kept open on purpose. */
+export const ASKING_MS = 5_000;
+
+/** Whether two hosts are of one site ("api.shop.co.kr" and "www.shop.co.kr"), as far as their names tell. */
+export function oneSite(a: string, b: string): boolean {
+  const site = (h: string): string => { const p = h.toLowerCase().split("."); return p.slice(p.length > 2 && p.at(-1)!.length === 2 && /^(?:com?|or|go|ac|ne|re|pe|net|org|gov|edu)$/.test(p.at(-2)!) ? -3 : -2).join("."); };
+  return a !== "" && site(a) === site(b);
+}
+
+/** The requests for data (fetch, XMLHttpRequest) a page made to its own site that have no answer yet. */
+export class Asking {
+  private readonly open = new Set<unknown>();
+  constructor(private readonly host: () => string) {}
+  begin(id: unknown, url: string): void { try { if (oneSite(new URL(url).hostname, this.host())) this.open.add(id); } catch { /* no address of a site */ } }
+  end(id: unknown): void { this.open.delete(id); }
+  get any(): boolean { return this.open.size > 0; }
+}
+
 /** A page without any text that showed a dialog ("no such table") is not waited for longer than this. */
 export const SAID_STABLE_MS = 2_000;
 
@@ -59,6 +83,14 @@ export function isThinText(text: string): boolean {
   return text.length < THIN_TEXT_CHARS || (text.length < LOADING_MAX_CHARS && LOADING.test(text));
 }
 
+/** A page with a password field in sight and no more text than this asks to sign in: nothing else is still to come. */
+const SIGN_IN_CHARS = 1_500;
+interface Seen { text: string; /** A password field is seen (page-snapshot.ts). */ signIn?: boolean; /** Characters its large frames of the same site show (page-snapshot.ts). */ framed?: number }
+/** A page whose text stands in a frame (a document viewer) has little of its own for ever: it was waited for to the end each time. */
+const isThin = (s: Seen): boolean => isThinText(s.text) && !(s.framed !== undefined && s.text.length + s.framed >= THIN_TEXT_CHARS && !LOADING.test(s.text));
+const asksSignIn = (s: Seen): boolean => s.signIn === true && lengthOf(s) <= SIGN_IN_CHARS;
+const lengthOf = (s: Seen): number => s.text.length + (s.framed ?? 0);
+
 /**
  * Reads a page again every THIN_POLL_MS while its content may still be arriving, and returns the last snapshot read
  * (or `first` when none was).
@@ -66,28 +98,32 @@ export function isThinText(text: string): boolean {
  *   page finished for THIN_QUIET_MS (`quietMs` of the snapshot; a skeleton that its data requests are still filling in
  *   has text too).
  * - A page with text (a change of its length by a hundredth or less is no change): returned at once when no resource finished for SETTLE_QUIET_MS (or `quietMs` is unknown);
- *   otherwise until its length has not changed for SETTLE_STABLE_MS with THIN_QUIET_MS of quiet, or for SETTLE_NOISY_MS.
+ *   otherwise until its length has not changed for SETTLE_STABLE_MS with THIN_QUIET_MS of quiet, or for SETTLE_NOISY_MS (SETTLE_RICH_MS from RICH_TEXT_CHARS on).
  * - A page that shows it is loading (`loading`): also until the mark is gone or its requests have been over for LOADING_QUIET_MS;
  *   past the usual wait while `fetched` (how many different files it got) keeps growing.
+ * - A page of less than RICH_TEXT_CHARS that waits for the answer to a request for data (`asking`): until it came, ASKING_MS at
+ *   most. Such a request leaves no trace in `quietMs`: a list that took 1.2 s to come was missed, and the page read as empty.
+ * - A sign-in page is not waited for beyond the first of these: its script keeps a request open, and its few words are all.
  * Either way at most `waitMs`. `read` returns undefined while a navigation replaces the document; `stop` ends the wait
  * early (a download started); `said`: the page showed a dialog, so a page that stays empty and quiet has said what it had to. `waited` says whether the page was read again.
  */
-export async function waitForText<S extends { text: string; quietMs?: number; loading?: boolean; fetched?: number }>(
+export async function waitForText<S extends Seen & { quietMs?: number; loading?: boolean; fetched?: number }>(
   first: S,
   read: () => Promise<S | undefined>,
   sleep: (ms: number) => Promise<void>,
-  o: { waitMs?: number; pollMs?: number; stableMs?: number; stop?: () => boolean; said?: () => boolean; now?: () => number } = {},
+  o: { waitMs?: number; pollMs?: number; stableMs?: number; stop?: () => boolean; said?: () => boolean; asking?: () => boolean; now?: () => number } = {},
 ): Promise<{ snap: S; waited: boolean }> {
-  const thin = isThinText(first.text);
+  const thin = isThin(first);
   const loads = (s: S): boolean => s.loading === true && (s.quietMs ?? 0) < LOADING_QUIET_MS;
-  if (!thin && !loads(first) && (first.quietMs ?? SETTLE_QUIET_MS) >= SETTLE_QUIET_MS) return { snap: first, waited: false };
+  const asks = (s: S): boolean => lengthOf(s) < RICH_TEXT_CHARS && !asksSignIn(s) && o.asking?.() === true;
+  if (!thin && !loads(first) && !asks(first) && (first.quietMs ?? SETTLE_QUIET_MS) >= SETTLE_QUIET_MS) return { snap: first, waited: false };
   const now = o.now ?? Date.now;
   const poll = o.pollMs ?? THIN_POLL_MS;
   let snap = first;
   let files = first.fetched ?? 0, newAt = -Infinity;
   const start = now(), end = (): number => start + (o.waitMs ?? (!loads(snap) ? THIN_WAIT_MS : now() - newAt <= LOADING_NEW_MS ? LOADING_MORE_MS : LOADING_WAIT_MS));
   const stable = o.stableMs ?? (thin ? THIN_STABLE_MS : SETTLE_STABLE_MS);
-  let prev = first.text.length;
+  let prev = lengthOf(first);
   let changedAt = now();
   while (now() < end() && !o.stop?.()) {
     await sleep(Math.min(poll, Math.max(0, end() - now())));
@@ -96,13 +132,13 @@ export async function waitForText<S extends { text: string; quietMs?: number; lo
     if (!s) continue;
     snap = s;
     if ((s.fetched ?? 0) > files) { files = s.fetched!; newAt = now(); }
-    const len = s.text.length;
+    const len = lengthOf(s);
     if (thin ? len !== prev : !sameLength(prev, len)) { prev = len; changedAt = now(); continue; }
     const still = now() - changedAt;
     const quiet = (s.quietMs ?? THIN_QUIET_MS) >= THIN_QUIET_MS;
     if (len === 0 && o.said?.() && still >= SAID_STABLE_MS && quiet) break;
-    if (loads(s)) continue;
-    if (!isThinText(s.text) && ((still >= stable && quiet) || (!thin && still >= SETTLE_NOISY_MS))) break;   // arrived and settled
+    if (loads(s) || (now() - start < ASKING_MS && asks(s))) continue;
+    if ((!isThin(s) || asksSignIn(s)) && ((still >= stable && quiet) || (!thin && still >= (len >= RICH_TEXT_CHARS ? SETTLE_RICH_MS : SETTLE_NOISY_MS)))) break;   // arrived and settled
   }
   return { snap, waited: true };
 }

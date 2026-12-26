@@ -91,7 +91,7 @@ tools:
     result:
       rows: documents
   - name: places
-    description: "Kakao Map keyword search for places (documents: place_name, category_name, address_name, road_address_name, phone, x, y, distance when x/y are given, place_url)."
+    description: "Kakao Map keyword search for places. How many there are (카페가 몇 개): the note says it, at most 45 of them can be listed; count around a point with x, y and radius. (documents: place_name, category_name, address_name, road_address_name, phone, x, y, distance when x/y are given, place_url). No opening hours: pharmacies and clinics open now are in egen_open_now; what else is open now, and until when, is on read_url({url: \"https://search.naver.com/search.naver?query=강남역 영업중인 약국\", links: \"none\"}) (the place and the kind of shop in the query); one place's score (별점), reviews, menu with prices and hours of each day are on read_url of its place_url."
     input:
       query: { type: string, required: true, description: "Keyword, e.g. 여의도 증권사" }
       x: { type: string, description: "Center longitude, to sort or limit by distance" }
@@ -105,6 +105,7 @@ tools:
       params: { query: "{{query}}", x: "{{x}}", y: "{{y}}", radius: "{{radius}}", sort: "{{sort}}", page: "{{page}}", size: "{{size}}" }
     result:
       rows: documents
+      total: meta.total_count
   - name: profile
     description: "The signed-in Kakao user's profile (needs oauth_connect(\"kakao\")): id and the items the user allowed (kakao_account.profile nickname, image)."
     request:

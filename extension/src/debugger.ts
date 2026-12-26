@@ -106,7 +106,10 @@ export class DebuggerOps {
 
   private async attachForSend(tabId: number): Promise<void> {
     const r = await this.attach(tabId);
-    if ("blocked" in r) throw new DebuggerError("blocked_by_dialog", "a dialog stands open in the tab: close it, or reload the tab");
+    if (!("blocked" in r)) return;
+    throw new DebuggerError("blocked_by_dialog", r.blocked.unanswered === true
+      ? "the page does not answer yet: it is slow, or a dialog no one saw stands open in it. Try again shortly"
+      : "a dialog stands open in the tab: close it, or reload the tab");
   }
 
   private async attachNow(tabId: number): Promise<AttachResult> {
@@ -188,9 +191,9 @@ export class DebuggerOps {
 
   /**
    * Turns `Page.enable`, then auto-attach, on for the tab's root session. "blocked" when a dialog holds the tab (nothing
-   * more is asked then): `Page.enable` silent for ARM_STALL_MS with the page hook's record of a dialog, or silent until
-   * ARM_CONFIRM_MS while the browser answers its target list (G3: a slow renderer under load is not a dialog).
-   * "unanswered" when neither answered until ARM_GIVE_UP_MS (a dialog may be open; the daemon checks again).
+   * more is asked then): `Page.enable` silent for ARM_STALL_MS with the page hook's record of a dialog, while the browser
+   * answers its target list (G3: a slow renderer under load is not a dialog).
+   * "unanswered" when the page answered nothing until ARM_GIVE_UP_MS (a dialog may be open; the daemon checks again).
    */
   private async armRoot(tabId: number): Promise<"armed" | "blocked" | "unanswered"> {
     // A dialog that opens after the attach comes through CDP even while Page.enable waits behind it (a pop-up of an

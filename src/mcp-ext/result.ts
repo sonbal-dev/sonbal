@@ -18,6 +18,20 @@ function canonical(v: unknown): string {
 }
 
 /** `read`: a long text answer pages by characters (offset calls the tool again, which only a read may). */
+/**
+ * What an answer's "call get_flight_results next" is called here: Sonbal lists that tool as letsfg_get_flight_results, and a
+ * model that looked for the server's own name found nothing and answered from another source. `names`: the server's
+ * tools by their own name, with the name to call.
+ */
+export function namedTools(env: Envelope, names: ReadonlyMap<string, string>, tool: string): Envelope {
+  if (!env.ok) return env;
+  const text = [env.data, env.text].map((v) => (typeof v === "string" ? v : JSON.stringify(v ?? ""))).join("\n");
+  const words = new Set(text.match(/[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)+/g) ?? []);
+  const said = [...names].filter(([own, here]) => own !== tool && own !== here && words.has(own));
+  if (said.length === 0) return env;
+  return { ...env, tools_named: { ...Object.fromEntries(said), how: `the answer names tools of its server; call them by the name on the right: use("${said[0]![1]}", {args})` } };
+}
+
 export function toEnvelope(r: CallToolResult, o: { connector: string; tool: string; restarted: boolean; read?: boolean }): Envelope {
   const texts: string[] = [], images: EnvelopeImage[] = [], resources: Array<{ uri: string; name?: string }> = [];
   const dropped: string[] = [];

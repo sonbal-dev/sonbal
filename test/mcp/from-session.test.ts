@@ -66,3 +66,9 @@ describe("get / send from the site tab", () => {
     expect(text(r)).toContain("declares no session");
   });
 });
+
+it("get keeps an answer for the connector's cache time; fresh asks again, and overwrite is let through", async () => {
+  const { c } = await setup(`${TAB().replace(/session:[\s\S]*?effects:/, "effects:")}cache: { ttl: 600 }\n`);
+  const get = async (more: Record<string, unknown> = {}) => { expect((await c.call("get", { connector: "tabby", path: "/api/items", ...more })).isError ?? false).toBe(false); return c.core.requests.length; };
+  expect([await get(), await get(), await get({ fresh: true }), await get({ overwrite: true })]).toEqual([1, 1, 2, 2]);
+});

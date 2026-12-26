@@ -89,16 +89,22 @@ function same(a: unknown, b: unknown): boolean {
   return isPrimitive(a) && isPrimitive(b) ? String(a) === String(b) : JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** The text `contains` looks in, made when first asked for and kept: several rules look at the same answer, which may be megabytes. */
+export function textOf(data: unknown): () => string {
+  let text: string | undefined;
+  return () => (text ??= typeof data === "string" ? data : JSON.stringify(data) ?? "");
+}
+
 /** Evaluates a condition against a parsed response (or a text body for `contains`). Keys of one condition are ANDed. */
-export function evalCond(c: Cond, data: unknown): boolean {
+export function evalCond(c: Cond, data: unknown, text: () => string = textOf(data)): boolean {
   const checks: boolean[] = [];
   if (c.exists !== undefined) checks.push(getPath(data, c.exists) !== undefined);
   for (const [p, v] of Object.entries(c.eq ?? {})) checks.push(same(getPath(data, p), v));
   for (const [p, v] of Object.entries(c.ne ?? {})) checks.push(!same(getPath(data, p), v));
   for (const [p, vs] of Object.entries(c.in ?? {})) checks.push(vs.some((v) => same(getPath(data, p), v)));
   for (const [p, vs] of Object.entries(c.not_in ?? {})) checks.push(!vs.some((v) => same(getPath(data, p), v)));
-  if (c.contains !== undefined) checks.push((typeof data === "string" ? data : JSON.stringify(data) ?? "").includes(c.contains));
-  if (c.any) checks.push(c.any.some((s) => evalCond(s, data)));
-  if (c.all) checks.push(c.all.every((s) => evalCond(s, data)));
+  if (c.contains !== undefined) checks.push(text().includes(c.contains));
+  if (c.any) checks.push(c.any.some((s) => evalCond(s, data, text)));
+  if (c.all) checks.push(c.all.every((s) => evalCond(s, data, text)));
   return checks.length > 0 && checks.every(Boolean);
 }

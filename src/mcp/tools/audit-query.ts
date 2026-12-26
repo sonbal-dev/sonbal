@@ -4,6 +4,7 @@ import { FILTER_REMOVED, type AuditRecord } from "../../core/audit.js";
 import { withMain, type ToolSpec } from "../toolset.js";
 import { issueReport } from "../../core/issues.js";
 import { timeOrSpan } from "../../core/time.js";
+import { meetsWhere } from "../../core/envelope.js";
 import { fail } from "./common.js";
 import { withoutRules } from "../../filter/lock.js";
 
@@ -17,11 +18,14 @@ function withoutRemoved(rec: AuditRecord): AuditRecord {
   return { ...rec, body: { ...rec.body, received: { ...got, [FILTER_REMOVED]: `${Array.isArray(list) ? list.length : "some"} removed (shown to the user on the admin page only)` } } };
 }
 
+/** The parts of a record a condition can name. */
+const PARTS = new Set(["ts", "id", "session", "tool", "connector", "via", "effect", "args", "request", "result", "body", "body_ref", "note", "call_id", "sequence_id", "same_as", "late", "approval", "origin", "pc_id", "pc_ts", "feedback", "order_by", "group_by", "changes"]);
+
 export function auditQueryTool(core: Core): ToolSpec {
   return {
     name: "audit_query",
     description: "Look up what was called before: newest first, filtered by time, tool, connector, effect or text. "
-      + "A write's full response is kept here: pass its audit_id as id. Page long results with offset. "
+      + "A write's full response is kept here: pass its audit_id as id. Page long results with offset. where searches the whole period: {ok: false} is what failed, {elapsed_ms: \">10000\"} what was slow, {client: \"~claude\"} who called. "
       + "report: \"issues\" groups failures by who has to act (Sonbal, usage, setup, provider), slow and repeated calls and open feedback instead (since defaults to 7 days ago).",
     input: {
       id: { type: "string", description: "One record by its audit_id, with its full stored request and response body (also a long one)." },
@@ -36,8 +40,12 @@ export function auditQueryTool(core: Core): ToolSpec {
     },
     readOnly: true,
     view: true,
+    columns: {
+      ok: "result.ok", error: "result.error", cause: "result.cause", elapsed_ms: "result.elapsed_ms", http_status: "result.http_status", cached: "result.cached", bytes: "result.bytes",
+      client: "session.client", route: "session.route", session_id: "session.id", url: "request.url", method: "request.method", params: "request.params",
+    },
     auditArgs: ["id", "since", "until", "connector", "tool", "effect", "text", "limit", "report"],
-    async handler(a) {
+    async handler(a, t) {
       const shown = (rec: AuditRecord): AuditRecord => (core.config.get().filters.locked ? withoutRules(withoutRemoved(rec)) : withoutRemoved(rec));
       if (typeof a.id === "string") {
         const rec = await core.audit.get(a.id);
@@ -63,10 +71,16 @@ export function auditQueryTool(core: Core): ToolSpec {
         ...(typeof a.tool === "string" ? { tool: a.tool } : {}),
         ...(typeof a.effect === "string" ? { effect: a.effect } : {}),
         ...(typeof a.text === "string" ? { text: a.text, ...(core.config.get().filters.cover.search ? { seen: shown } : {}) } : {}),
-        ...(typeof a.limit === "number" ? { limit: Math.max(1, Math.floor(a.limit)) } : {}),
       };
+      // where is looked for in the whole period: applied to the newest records only, "none in 30 days" would be untrue.
+      const where = t.view?.where;
+      const limit = typeof a.limit === "number" ? Math.max(1, Math.floor(a.limit)) : 50;
+      const found = await core.audit.query({ ...q, limit: limit + 1, ...(where ? { keep: (rec: AuditRecord) => meetsWhere(shown(rec), where) } : {}) });
+      const strange = found.length > 0 || where === undefined ? [] : Object.keys(where).filter((k) => !PARTS.has(k.split(".")[0]!));
+      const hints = strange.length > 0 ? { hints: [`A record has no part called ${strange.map((k) => `"${k}"`).join(", ")}, so nothing could fit. The parts: ts, tool, connector, effect, ok, error, cause, elapsed_ms, client, route, url, args, note.`] } : {};
+      const note = found.length > limit ? { note: `the newest ${limit} records that fit are here and there are older ones: a higher limit gives more` } : {};
       // The records are the list to page and filter, also when they are few and one holds a longer list.
-      return withMain({ ok: true, data: (await core.audit.query(q)).map(shown) }, []);
+      return withMain({ ok: true, data: found.slice(0, limit).map(shown), ...note, ...hints }, []);
     },
   };
 }

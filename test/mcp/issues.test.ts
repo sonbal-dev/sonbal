@@ -119,6 +119,17 @@ describe("issueReport", () => {
     expect(r.slow).toEqual([expect.objectContaining({ tool: "read_url", count: 1, calls: 20, p50_ms: 1000, p95_ms: 1900, max_ms: SLOW_MS * 2, example_id: "t19" })]);
   });
 
+  it("an API call that waited long for its turn is slow, though the provider answered at once", () => {
+    const r = issueReport([
+      rec({ id: "w1", tool: "yahoo_chart", connector: "yahoo", result: { ok: true, elapsed_ms: 118, phases: { wait_limit: SLOW_MS, provider: 118 } } }),
+      rec({ id: "w2", tool: "yahoo_chart", connector: "yahoo", result: { ok: true, elapsed_ms: 100, phases: { provider: 100 } } }),
+      // A batch counts its waits in its own time already.
+      rec({ id: "w3", tool: "batch", result: { ok: true, elapsed_ms: SLOW_MS - 1, phases: { wait_limit: SLOW_MS - 500, provider: 400 } } }),
+    ], "a", "b");
+    expect(r.slow).toHaveLength(1);
+    expect(r.slow[0]).toMatchObject({ tool: "yahoo_chart", count: 1, calls: 2, max_ms: SLOW_MS + 118, main_phase: "wait_limit" });
+  });
+
   it("slow groups name the phase the slow calls spent most in, with p95 by phase; records without phases are left out of it", () => {
     const r = issueReport([
       rec({ id: "q1", tool: "browser_run", result: { ok: true, elapsed_ms: SLOW_MS + 1, phases: { browser_start: 18_000, code: 3_000 } } }),
@@ -151,6 +162,20 @@ describe("feedback tool and the issues report", () => {
     const rep = JSON.parse(text(await s.call("audit_query", { report: "issues" })));
     expect(rep.data.feedback).toEqual([expect.objectContaining({ kind: "missing", about_tool: "kosis_data", text: "kosis_data needed objL1 I did not know" })]);
     expect(rep.data.failures).toEqual([expect.objectContaining({ tool: "feedback", cause: "bad_request", count: 1 })]);
+  });
+
+  it("an answer that cannot be shown as rows comes as text, and the mistake is in the report", async () => {
+    // Its keys cannot be listed while the display looks for rows: a stand-in for a mistake in the display code.
+    const data = new Proxy({ a: 1 }, { ownKeys: (o) => { if (/findMain/.test(new Error().stack ?? "")) throw new Error("no such row"); return Reflect.ownKeys(o); } });
+    const s = await connect({ register: (toolset, core) => {
+      fakeCoreTools(toolset, core);
+      toolset.register({ name: "odd", description: "x", readOnly: true, view: true, input: {}, handler: async () => ({ ok: true, data }) });
+    } });
+    const out = JSON.parse(text(await s.call("odd", {}))) as { ok: boolean; data: unknown; hints: string[] };
+    expect(out).toMatchObject({ ok: true, data: '{"a":1}' });
+    expect(out.hints.join()).toContain("plain JSON text");
+    await expect.poll(async () => JSON.parse(text(await s.call("audit_query", { report: "issues" }))).data.failures)
+      .toEqual([expect.objectContaining({ tool: "odd", cause: "plugin_error", example_error: expect.stringContaining("showing the answer failed: no such row") })]);
   });
 
   it("feedback is listed as read-only", async () => {

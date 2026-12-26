@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { strToU8, zipSync } from "fflate";
+import { beforeEach, describe, expect, it } from "vitest";
+import { forget } from "../../connectors/opendart/companies.js";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import { connect, text } from "../helpers/mcp.js";
 import { GET, REPO_CONNECTORS, testCore } from "../helpers/test-core.js";
@@ -47,5 +49,65 @@ describe("opendart_key_accounts", () => {
     expect(seen).toHaveLength(1);
     const wrong = JSON.parse(text(await c.call("opendart_key_accounts", { corp_code: "01133217", year: "2026", account: "nobody" })));
     expect(wrong.error).toContain("Unknown account");
+  });
+});
+
+describe("a company by its stock code or name", () => {
+  beforeEach(forget);
+  const one = (code: string, name: string, stock = " "): string => `<list>\n<corp_code>${code}</corp_code>\n<corp_name>${name}</corp_name>\n<corp_eng_name>X</corp_eng_name>\n<stock_code>${stock}</stock_code>\n<modify_date>20260101</modify_date>\n</list>`;
+  const zip = zipSync({ "CORPCODE.xml": strToU8(`<?xml version="1.0"?><result>${[
+    one("00126380", "삼성전자", "005930"), one("00164742", "현대자동차", "005380"), one("00111111", "현대차증권", "001500"), one("00222222", "에이&amp;비"),
+    one("00333333", "동명"), one("00444444", "동명"), one("00555555", "삼성전자", " "), one("00666666", "새코드", "0001A0"), one("00126229", "삼성물산", "000830"), one("00149655", "삼성물산", "028260"),
+    one("00777771", "겹친이름", "111111"), one("00777772", "겹친이름", "222222"), one("00888881", "둘다상장", "333333"), one("00888882", "둘다상장", "444444"),
+  ].join("")}</result>`) });
+  async function open(broken = false) {
+    const seen: string[] = [];
+    const core = await testCore({
+      builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "opendart.default.api_key": "k-secret-1" },
+      respond: (r) => {
+        seen.push(`${r.url.pathname} ${r.url.searchParams.get("corp_code") ?? ""}`);
+        return r.url.pathname.endsWith("corpCode.xml") ? (broken ? { status: 200, json: { status: "020", message: "요청 제한" } } : { status: 200, bytes: zip } as never) : { status: 200, json: { status: "000", corp_name: "ok", corp_cls: r.url.searchParams.get("corp_code") === "00777771" ? "E" : "K" } };
+      },
+    });
+    const get = (corp_code: string, path = "/api/company.json") => core.pipeline.call({ connector: "opendart", method: "GET", path, params: { corp_code } }, GET);
+    return { get, seen };
+  }
+  it("a stock code, a name (also with (주) and spaces) and a listed one before another of the same name; the list is read once", async () => {
+    const { get, seen } = await open();
+    for (const [given, code] of [["005930", "00126380"], ["(주) 삼성 전자", "00126380"], ["현대자동차", "00164742"], ["현대차", "00164742"], ["삼성물산", "00149655"], ["에이&비", "00222222"], ["0001a0", "00666666"], ["005930,현대자동차", "00126380,00164742"]] as const) {
+      expect(await get(given), given).toMatchObject({ ok: true });
+      expect(seen.at(-1)).toBe(`/api/company.json ${code}`);
+    }
+    expect(seen.filter((x) => x.includes("corpCode"))).toHaveLength(1);
+  });
+  it("of two companies of one name the one still on a market is meant; two that both are stay a question", async () => {
+    const { get, seen } = await open();
+    expect(await get("겹친이름", "/api/list.json")).toMatchObject({ ok: true });
+    expect(seen.at(-1)).toBe("/api/list.json 00777772");
+    expect(await get("둘다상장", "/api/list.json")).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("333333") });
+    expect(seen.filter((x) => x.startsWith("/api/list.json"))).toHaveLength(1);
+  });
+  it("an 8-digit code goes as it is, without the list", async () => {
+    const { get, seen } = await open();
+    await get("00126380");
+    expect(seen).toEqual(["/api/company.json 00126380"]);
+  });
+  it("a name that is not one company is refused with the ones it may be, and nothing is sent", async () => {
+    const { get, seen } = await open();
+    const near = await get("현대자"), two = await get("동명"), none = await get("없는회사"), stock = await get("999999");
+    expect(near).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(near.error).toContain("현대자동차 00164742 (stock 005380)");
+    expect(two.error).toContain("00333333");
+    expect(two.error).toContain("00444444");
+    expect(none.error).toContain("no company named 없는회사");
+    expect(stock.error).toContain("999999");
+    expect(seen.filter((x) => !x.includes("corpCode"))).toEqual([]);
+  });
+  it("a list that cannot be read says so, without the key", async () => {
+    const { get } = await open(true);
+    const e = await get("삼성전자");
+    expect(e.ok).toBe(false);
+    expect(e.error).toContain("list of company codes");
+    expect(JSON.stringify(e)).not.toContain("k-secret-1");
   });
 });

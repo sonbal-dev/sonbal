@@ -9,7 +9,7 @@ export function allowScreen(cx: AdminContext): Screen {
   /** POST /api/allow: what the user allows, audited as admin_allow. */
   async function changeAllow(body: string): Promise<{ ok: true; done: string }> {
     let done: string;
-    try { done = saveAllow(core, o.server !== undefined, parseJson(body)); } catch (e) {
+    try { done = saveAllow(core, o.server !== undefined, parseJson(body), o.attached?.()?.hub); } catch (e) {
       if (e instanceof AllowError) throw new HttpError(e.status, e.message);
       throw e;
     }
@@ -22,7 +22,7 @@ export function allowScreen(cx: AdminContext): Screen {
     const { req, res, path, method, lang, full, needFull } = v;
 
     if (method === "GET" && path === "/allow") {
-      return safeHtml(res, 200, (n) => allowPage(lang, allowView(core, o.server !== undefined), n, { pending: core.approvals.pending().length, full }));
+      return safeHtml(res, 200, (n) => allowPage(lang, allowView(core, o.server !== undefined, o.attached?.()?.hub), n, { pending: core.approvals.pending().length, full }));
     }
 
     if (method === "POST" && path === "/api/allow") {

@@ -248,6 +248,8 @@ export class ExtensionHub {
   readonly pairings: Pairings;
   /** The port the extension connects to, once serveExtensionPort listens. */
   port?: number;
+  /** Keeps the windows the extension opens behind the user's (the daemon sets it; none: they open where Chrome puts them). */
+  behind?: { expect(): Promise<void>; back(): void; close(): void };
   /** The answers in assembly, all extension links together (and the dedicated browser's pipe with the default budget). */
   private readonly answers: AnswerBudget;
   /**
@@ -385,6 +387,12 @@ export class ExtensionHub {
    * max_bytes). Failures are SonbalErrors.
    */
   request(conn: Connection, op: RequestOp, payload: Record<string, unknown>, o: { timeoutMs: number; signal?: AbortSignal; maxBytes?: number; onAnswer?: () => void }): Promise<unknown> {
+    // A window the extension opens for this goes behind the user's (window-behind.ts), so its watcher is told first.
+    const opens = op === "read" || op === "pass.start" || (op === "tabs.create" && payload.newWindow !== undefined);
+    return this.behind !== undefined && opens ? this.behind.expect().then(() => this.ask(conn, op, payload, o)) : this.ask(conn, op, payload, o);
+  }
+
+  private ask(conn: Connection, op: RequestOp, payload: Record<string, unknown>, o: { timeoutMs: number; signal?: AbortSignal; maxBytes?: number; onAnswer?: () => void }): Promise<unknown> {
     const live = this.lives.get(conn.pairing.id);
     if (!live || live.conn !== conn || live.ws.readyState !== WebSocket.OPEN) {
       return Promise.reject(new SonbalError("unreachable", "the browser extension is not connected"));
@@ -493,6 +501,7 @@ export class ExtensionHub {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.behind?.close();
     for (const s of this.sockets) s.ws.close(CLOSE.stopping, "the daemon is stopping");
     for (const w of [...this.waiters]) w();
     this.wss.close();

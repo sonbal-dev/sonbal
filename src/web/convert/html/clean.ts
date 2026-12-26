@@ -1,11 +1,13 @@
 // What is put right in a page before its text is chosen: hidden layers, form choices, links that are scripts, code, formulas.
 import { collapseSpace } from "../../detect.js";
 import { HIDDEN_ATTR } from "../../page-snapshot.js";
-import { HIDDEN_SELECTOR_MARKED, dense, linkChars, queryAll, type Doc, type El } from "./dom.js";
+import { HIDDEN_SELECTOR_MARKED, dense, elementsById, linkChars, queryAll, type Doc, type El } from "./dom.js";
 import { MENU_LINKS, MENU_LINK_SHARE } from "./main-part.js";
 
 /** What a page keeps ready and does not show: its error text, and the panel its results are filtered with. */
 export const UNSHOWN = '[style*="display:none"], [style*="display: none"]', FAILURE_CLASS = /(?:^|[\s_-])(?:error|fail(?:ed|ure)?|retry)(?:$|[\s_-])/i;
+/** What a list says when nothing was found, kept ready while something is. */
+export const NONE_FOUND = /(?:no|n[o']t (?:have |find |found )?any) (?:matching |search )?(?:results?|items?|records?|data|matches)\b|(?:결과|데이터|자료|내역|게시물|상품)(?:이|가|은|는)? ?(?:없|존재하지)/i;
 /** What a link says of its window to a screen reader. */
 export const NEW_WINDOW = /^[([]?\s*(?:새\s*창(?:\s*(?:열림|열기|으로 열기|으로 이동|이동))?|opens? in (?:a )?new (?:tab|window))\s*[)\]]?$/i;
 /** Messages a page keeps ready and does not show ("You signed out in another tab"). Only these: hidden text can be content. */
@@ -52,11 +54,23 @@ const NOT_CODE = "img, table, p, ul, ol, h1, h2, h3, h4, h5, h6, input, textarea
 const COPY_BUTTON_CHARS = 20;
 const LINE = "div, li, span[class~=line], span[class~=token-line]";
 
+/** An example in several forms (ES modules and CommonJS) in one <pre>, a switch showing one at a time: each gets a <pre> of its own. */
+function splitForms(document: Doc, pre: El): void {
+  const kids = Array.from(pre.children) as El[], forms = kids.filter((k) => k.localName === "code");
+  if (forms.length < 2 || !forms.every((f) => (f.textContent ?? "").includes("\n") || /\blang(?:uage)?-/.test(f.getAttribute("class") ?? ""))) return;
+  // Beside them only the switch and a bar with the language's name; anything else is the page's text.
+  const around = Array.from(pre.childNodes).filter((n) => !forms.includes(n as El)).map((n) => n.textContent ?? "").join("").replace(/\bcopy\b/gi, "").trim();
+  if (around.length > COPY_BUTTON_CHARS) return;
+  for (const f of forms) { const own = document.createElement("pre") as El; own.appendChild(f); pre.before(own); }
+  pre.remove();
+}
+
 /**
  * Code as its plain text in <pre><code>, the one shape that becomes a fenced block: a <pre> without <code>, or with its
  * lines in elements of their own, came out as escaped text (a manual's SQL as "\\[ WHERE \\]") or on a single line.
  */
 export function plainCode(document: Doc): void {
+  for (const pre of queryAll(document, "pre")) splitForms(document, pre);
   for (const pre of queryAll(document, "pre")) {
     // The "Copy" button a site puts into its code boxes, with the bar it stands in.
     for (const b of queryAll(pre, "button")) {
@@ -71,7 +85,7 @@ export function plainCode(document: Doc): void {
     const lines = queryAll(pre, LINE).filter((l) => l.querySelector(LINE) === null);
     const whole = pre.textContent ?? "";
     const broken = lines.length > 1 && !whole.trim().includes("\n");
-    if (only !== undefined && !broken) continue;
+    if (only !== undefined && lines.length === 0) continue;   // in boxes, extraction would take the lines for paragraphs and drop their indentation
     const text = broken ? lines.map((l) => l.textContent ?? "").join("\n") : whole;
     if (text.trim() === "") continue;
     const code = document.createElement("code");
@@ -158,7 +172,8 @@ export function dropChoices(root: El): number {
 }
 
 /**
- * Links that work by the page's own script. A rule says which address an onclick stands for (KIND's filings); any other
+ * Links that work by the page's own script. A rule says which address an onclick stands for (KIND's filings; a button
+ * becomes a link then: data.go.kr's downloads); any other
  * whose address is "#" or a mark the page does not have leads nowhere outside the page: its words stay, not the link.
  */
 export function scriptLinks(document: Doc, rules: ReadonlyArray<{ onclick: string; href: string }>): void {
@@ -167,8 +182,18 @@ export function scriptLinks(document: Doc, rules: ReadonlyArray<{ onclick: strin
     const re = r.onclick.split(/(\{\w+\})/).map((p) => (/^\{\w+\}$/.test(p) ? (names.push(p.slice(1, -1)), "([^'\"(),;]*)") : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
     return { re: new RegExp(re), names, href: r.href };
   });
+  const values = (run: string): string => run.replace(/,\s+/g, ",").replace(/\s+\)/g, ")");
+  for (const b of made.length === 0 ? [] : queryAll(document, "button[onclick]")) {
+    const run = values(b.getAttribute("onclick") ?? "");
+    if (!made.some((m) => m.re.test(run))) continue;
+    const a = document.createElement("a") as unknown as El;
+    a.setAttribute("onclick", run);
+    a.textContent = collapseSpace(b.textContent ?? "") || (b.getAttribute("title") ?? "");
+    b.replaceWith(a as never);
+  }
+  let byId: ReturnType<typeof elementsById> | undefined;
   for (const a of queryAll(document, "a[onclick]")) {
-    const href = (a.getAttribute("href") ?? "").trim(), run = a.getAttribute("onclick") ?? "";
+    const href = (a.getAttribute("href") ?? "").trim(), run = values(a.getAttribute("onclick") ?? "");
     for (const m of made) {
       const hit = m.re.exec(run);
       if (hit === null) continue;
@@ -176,7 +201,7 @@ export function scriptLinks(document: Doc, rules: ReadonlyArray<{ onclick: strin
       break;
     }
     if (a.getAttribute("href") !== href || !/^#(?![/!])/.test(href)) continue;
-    if (href === "#" || document.getElementById(href.slice(1)) === null) a.removeAttribute("href");
+    if (href === "#" || (byId ??= elementsById(document))(href.slice(1)) === null) a.removeAttribute("href");
   }
 }
 
@@ -217,14 +242,15 @@ const HIDDEN_ABOVE_MIN = 300, HIDDEN_ABOVE_MAX = 0.6;
  * What stands above the page's heading and is not shown is the site's, not the page's: forms, offers and panels waiting
  * for a click (Barchart has thousands of characters of them). Below the heading a hidden part stays: a closed section.
  */
-export function dropHiddenBefore(document: Doc): void {
+export function dropHiddenBefore(document: Doc): number {
   const h1 = queryAll(document, "h1").find((h) => h.closest(HIDDEN_SELECTOR_MARKED) === null && dense(h.textContent ?? "") !== "" && h.closest("header, nav, [role=banner]") === null);
-  if (!h1) return;
+  if (!h1) return 0;
   const above = queryAll(document, HIDDEN_SELECTOR_MARKED).filter((el) => (h1.compareDocumentPosition(el) & 2) !== 0 && !el.contains(h1) && el.closest("table") === null && queryAll(el, "h1, article, main").length === 0);
   const outer = above.filter((el) => el.parentElement?.closest(HIDDEN_SELECTOR_MARKED) == null);
   const chars = outer.reduce((n, el) => n + dense(el.textContent ?? "").length, 0);
-  if (chars < HIDDEN_ABOVE_MIN || chars > HIDDEN_ABOVE_MAX * dense(document.body?.textContent ?? "").length) return;
+  if (chars < HIDDEN_ABOVE_MIN || chars > HIDDEN_ABOVE_MAX * dense(document.body?.textContent ?? "").length) return 0;
   for (const el of outer) el.remove();
+  return chars;
 }
 
 /** A closed menu (a site map in a layer, a breadcrumb's list) in a <nav> or outside the page's main part: a hidden box of mostly links. */
@@ -335,10 +361,43 @@ export function flattenBold(root: El): void {
 /** A name of its own for a loading sign or the pattern drawn before a list has its rows. */
 const WAIT_SIGN = /^(?:skeleton[\w-]*|[\w-]*skeleton|loading|loader|spinner|loading[-_]?(?:bar|box|wrap|area|img|image|layer|div|spinner|indicator|overlay))$/i;
 
-/** Hidden parts stay in the Markdown (a closed tab has content), but not the signs a page shows while it waits: they read as an empty list. */
+/** What a page keeps ready, hidden, for a visitor it turns away or lets wait. */
+const REFUSAL = /(?:접속|접근|이용)이? ?(?:차단|제한|거부) ?되었습니다|접속이? ?불가(?:능)?합니다|(?:접근|접속) ?대기 ?중입니다|\baccess (?:is |has been )?(?:denied|blocked)\b|\byou have been blocked\b|\btoo many requests\b|\byou are (?:now )?in (?:line|the queue)\b/i;
+/** The longest such notice; a longer hidden part is content that speaks of one. */
+const REFUSAL_CHARS = 300;
+
+/**
+ * Hidden parts stay in the Markdown (a closed tab has content), but not the signs a page shows while it waits: they read
+ * as an empty list. Nor the notices of a refusal that did not happen: they stand first and read as if it had.
+ */
 export function dropHiddenSigns(document: Doc): void {
   for (const e of queryAll(document, `[hidden], [style*="display:none"], [style*="display: none"], ${HIDDEN_SELECTOR_MARKED}`)) {
-    if ([e.getAttribute("id") ?? "", ...(e.getAttribute("class") ?? "").split(/\s+/)].some((n) => WAIT_SIGN.test(n))) e.remove();
+    if ([e.getAttribute("id") ?? "", ...(e.getAttribute("class") ?? "").split(/\s+/)].some((n) => WAIT_SIGN.test(n))) { e.remove(); continue; }
+    if (e.closest("details, dl, li, td") !== null) continue;   // the answer to a question about it
+    const said = collapseSpace(e.textContent ?? "");
+    if (said.length <= REFUSAL_CHARS && REFUSAL.test(said)) e.remove();
+  }
+}
+
+/** A class name that ends as the short form of its neighbour's ("header-label" and "header-label-short"). */
+const SHORT_FORM = /^(.+?)(?:-|_|--|__)(?:short|abbr)$/;
+
+/**
+ * What a page holds twice and shows once: a name with its short form for narrow windows ("Perf WeekPerf W"), and the
+ * first letter that stands in for a logo until it loads, which made the ticker TER read "TTER".
+ */
+export function dropStandIns(document: Doc): void {
+  for (const e of queryAll(document, '[class*="short"], [class*="abbr"]')) {
+    const long = e.previousElementSibling ?? e.nextElementSibling;
+    if (long === null || collapseSpace(long.textContent ?? "") === "") continue;
+    const names = (long.getAttribute("class") ?? "").split(/\s+/);
+    if ((e.getAttribute("class") ?? "").split(/\s+/).some((c) => { const m = SHORT_FORM.exec(c); return m !== null && names.some((n) => n === m[1] || new RegExp(`[-_](?:long|full)$`).test(n) && n.startsWith(m[1]!)); })) e.remove();
+  }
+  for (const e of queryAll(document, '[aria-hidden="true"]')) {
+    const letter = collapseSpace(e.textContent ?? "");
+    if (letter === "" || [...letter].length > 1 || queryAll(e, "img").length === 0) continue;
+    if (!collapseSpace(e.parentElement?.textContent ?? "").slice(letter.length).trimStart().toLowerCase().startsWith(letter.toLowerCase())) continue;
+    for (const t of queryAll(e, "*")) if (t.children.length === 0 && collapseSpace(t.textContent ?? "") === letter) t.remove();
   }
 }
 

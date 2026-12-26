@@ -29,6 +29,13 @@ export const AUTOFILL_PROBE = `(function () {
   return out;
 })()`;
 
+/** Whether the page shows exactly one password field. */
+export const ONE_PASSWORD_PROBE = `(function () {
+  var n = 0, pw = document.querySelectorAll("input[type=password]");
+  for (var i = 0; i < pw.length; i++) { var r = pw[i].getBoundingClientRect(); if (r.width > 0 && r.height > 0) n++; }
+  return n === 1;
+})()`;
+
 /** The agent-browser verbs that can click, focus or fill a field (and so reveal an autofilled value or move it). */
 export const INPUT_VERBS: ReadonlySet<string> = new Set(["click", "dblclick", "fill", "type", "press", "keyboard", "focus", "check", "uncheck", "select", "tap", "drag"]);
 
@@ -53,6 +60,7 @@ const MIN_PROBE_MS = 100;
 export class AutofillWatch {
   private readonly held = new Set<string>();
   private readonly found = new Set<number>();
+  private readonly told = new Set<string>();
   private readonly timers = new Map<number, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly ts: ToolSession) {}
@@ -68,6 +76,7 @@ export class AutofillWatch {
       if (!s.live || !s.owns(tab)) return 0;
       // A dialog blocks the page's script: nothing can be read (or is worth a log line) until it is answered.
       if (s.dialogs.blockFor(tab) !== undefined) return 0;
+      let any = false;
       for (const f of s.frames(tab)) {
         if (o.signal?.aborted) break;
         const r = (await s.command(tab, "Runtime.evaluate", { expression: AUTOFILL_PROBE, returnByValue: true }, { ...(f.child !== undefined ? { child: f.child } : {}), timeoutMs: PROBE_WAIT_MS }).catch((e: unknown) => {
@@ -78,13 +87,14 @@ export class AutofillWatch {
         const v = r?.result?.value;
         if (!Array.isArray(v)) continue;
         const values = v.filter((x): x is string => typeof x === "string");
-        if (values.length > 0) this.found.add(tab);
+        if (values.length > 0) any = true;
         for (const x of values) {
           if (x === "" || this.held.has(x)) continue;
           this.held.add(x);
           if (this.ts.secrets.hold(x, "autofill").masked) added++;
         }
       }
+      if (any) this.found.add(tab); else if (o.signal?.aborted !== true) this.found.delete(tab);
     } catch (e) {
       this.ts.log.warn(`browser session ${this.ts.session.id}: the autofill probe failed: ${errorText(e)}`);
     }
@@ -104,8 +114,23 @@ export class AutofillWatch {
     this.timers.set(tab, t);
   }
 
-  /** Whether a probe found autofilled password fields on the tab (their value may still have been hidden). */
+  /** Whether the last probe found autofilled password fields on the tab (their value may still have been hidden). */
   seen(tab: number): boolean { return this.found.has(tab); }
+
+  /**
+   * Whether the tab shows a sign-in form Chrome filled with the user's saved login (one password field: a page that changes
+   * a password has more), said once for a tab and a site. Never throws.
+   */
+  async signInWaits(tab: number, host: string): Promise<boolean> {
+    const key = `${tab} ${host}`;
+    if (!this.found.has(tab) || this.told.has(key)) return false;
+    try {
+      const r = (await this.ts.session.command(tab, "Runtime.evaluate", { expression: ONE_PASSWORD_PROBE, returnByValue: true }, { timeoutMs: PROBE_WAIT_MS })) as { result?: { value?: unknown } };
+      if (r.result?.value !== true) return false;
+    } catch { return false; }
+    this.told.add(key);
+    return true;
+  }
 
   /**
    * The probe, waited for at most `ms` (a call's end must not hang on it) and not once `o.signal` (the call's cancel) has
@@ -128,5 +153,6 @@ export class AutofillWatch {
     this.timers.clear();
     this.held.clear();
     this.found.clear();
+    this.told.clear();
   }
 }

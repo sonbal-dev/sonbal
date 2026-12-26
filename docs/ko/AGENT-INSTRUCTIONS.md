@@ -17,7 +17,7 @@ Sonbal은 능력이 먼저인 도구입니다. 아래 지침도 그렇게 썼습
 | `AGENTS.md`를 읽는 다른 도구(Cursor, Gemini CLI 등) | 프로젝트의 `AGENTS.md` 또는 그 도구의 전역 지침 파일 |
 | claude.ai와 Claude 앱 채팅 | 설정 > 프로필 > 개인 선호 사항, 또는 프로젝트 지침 |
 
-claude.ai에서는 이름이 `Sonbal` 커넥터(허브 경유)이고, Claude Code와 Codex에서는 `sonbal` MCP 서버입니다. 아래
+claude.ai에서는 이름이 `Sonbal` 커넥터(홈서버 경유)이고, Claude Code와 Codex에서는 `sonbal` MCP 서버입니다. 아래
 지침은 둘 다에 그대로 쓸 수 있습니다.
 
 Claude Code를 쓰면 `sonbal install skills`도 실행하세요. 데이터 수집, 종목 보고서, 한국 웹 조사, 계정 작업 절차가
@@ -36,9 +36,12 @@ Sonbal은 내 손발이다. 내 키로 API를 부르고, 내 네트워크로 페
 - 추측하기 전에 찾는다: find("<키워드>")로 커넥터와 도구를, describe(id)로 경로·한도·키 등록 여부를,
   describe(id, search: "<단어>")로 제공처의 전체 기능 목록을 본다. 목록에 없는 도구는 use("<이름>", {args}),
   여러 조회는 batch로 한 번에 한다. Sonbal에 없는 API는 connector_add로 추가한다.
+- 페이지 주소를 짐작하지 않는다. 모르면 검색 페이지(search.naver.com/search.naver?query=<한글 단어>,
+  html.duckduckgo.com/html/?q=<영어 단어>)를 read_url로 먼저 읽고, 거기 나온 주소를 읽는다.
 - 질문에 필요한 만큼은 빠짐없이 가져온다: 목록·합계·순위·시계열은 page.next_offset을 끝까지 따라가고, 페이지가 있는 API는
   all: true, 큰 결과는 파일로 save한다. 첫 부분만 보고 결론 내리지 않는다. 사실 하나만 필요하면 전부 읽지 않고
-  where, fields, table로 좁혀 부른다.
+  where(크다·작다, 정렬, 묶어 합계), fields로 좁히고, 페이지에서는 read_url의 search나 table로 그 부분만 읽는다. 여러 시계열을
+  견줄 때는 align으로 날짜를 맞춘다.
 - 읽기가 막히면 될 때까지 이 순서로 계속한다.
   1. 그 사이트의 커넥터나 도구(find), 또는 read_url
   2. read_url을 render: "always", mode: "full", fresh: true로 다시
@@ -57,10 +60,12 @@ Sonbal은 내 손발이다. 내 키로 API를 부르고, 내 네트워크로 페
 - 읽기, 내려받기, 양식 채우기는 묻지 않고 한다. 브라우저에서 결제·보내기·게시·삭제가 되는 단추는, 내 요청에 바로 그 일을
   하라고 적혀 있지 않으면 누르기 직전에 묻는다.
 - 브라우저: 작업마다 session 이름을 정하고 browser_tabs new로 내 탭과 별개인 탭을 연다. 클릭은 snapshot의 @ref로 하고,
-  끝나면 연 탭을 닫는다. 내 기존 탭은 쓰라고 한 경우에만 browser_tabs take로 가져오고 끝나면 release한다.
+  끝나면 연 탭을 닫는다. 메뉴를 따라 들어갈 때는 then: ["<이름>", "<이름>"]으로 한 번에 간다. 내 기존 탭은 쓰라고 한 경우에만 browser_tabs take로 가져오고 끝나면 release한다.
   시간 초과나 not_executed 뒤에는 다시 보내기 전에 browser_tabs status로 확인해 클릭·결제를 두 번 보내지 않는다.
   로그인은 browser_login이나 {{secret:<site>.<field>}}로 하고, 내가 해야 하는 단계(코드,
   CAPTCHA, 패스키)만 나에게 넘긴다.
+- 브라우저나 휴대폰 일에서 내가 "앞으로는 이렇게 해"라고 하면 remember로 적어 둔다.
+- 다른 AI에게 맡기거나 물어보라고 하면 room_post로 보내고, 결과가 오면(room) 나에게 알려 준다.
 ```
 
 ## 더 넣으면 좋은 줄

@@ -5,6 +5,8 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Core } from "../../src/core/index.js";
 import { describeTool } from "../../src/mcp/tools/describe.js";
+import { registerCoreTools } from "../../src/mcp/tools/index.js";
+import { runMcpTool } from "../../src/mcp-ext/call.js";
 import { mcpToolName } from "../../src/mcp-ext/module.js";
 import { fakeClock } from "../helpers/clock.js";
 import { connect, text } from "../helpers/mcp.js";
@@ -16,9 +18,9 @@ const TOOLS = ["android_get_screen_state", "android_tap", "android_list_sms", "a
 const open: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const f of open.splice(0).reverse()) await f(); });
 
-interface Phone { port: number; url: string; calls: { name: string; arguments: unknown }[]; gone: { drop: boolean }; stop(): Promise<void> }
+interface Phone { port: number; url: string; calls: { name: string; arguments: unknown }[]; gone: { drop: boolean; screen?: boolean }; answer?: (name: string, args: unknown) => unknown; stop(): Promise<void> }
 async function phone(o: { port?: number; tools?: string[]; token?: string } = {}): Promise<Phone> {
-  const calls: Phone["calls"] = [], gone = { drop: false };
+  const calls: Phone["calls"] = [], gone: Phone["gone"] = { drop: false }, made = {} as Phone;
   const s: Server = createServer((q, r) => {
     let body = "";
     q.on("data", (d: Buffer) => { body += d.toString(); });
@@ -33,6 +35,10 @@ async function phone(o: { port?: number; tools?: string[]; token?: string } = {}
       if (m.method === "tools/list") return answer({ tools: (o.tools ?? TOOLS).map((name) => ({ name, description: `Does ${name}`, inputSchema: { type: "object", properties: { x: { type: "integer" } } } })) });
       calls.push(m.params);
       if (gone.drop) { q.socket.destroy(); return; }
+      if (gone.screen === true && m.params.name.endsWith("get_screen_state")) return answer({ isError: true, content: [{ type: "text", text: "the screen is off" }] });
+      const own = made.answer?.(m.params.name, m.params.arguments);
+      if (own !== undefined) return answer(own);
+      if (m.params.name.endsWith("wait_for_idle")) return answer({ isError: true, content: [{ type: "text", text: "still moving" }] });
       if (m.params.name.endsWith("get_screen_state")) return answer({ content: [{ type: "text", text: "screen:1080x2400\nnode_a1b2\tButton\t확인" }, { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }] });
       answer({ content: [{ type: "text", text: "done" }] });
     });
@@ -41,12 +47,13 @@ async function phone(o: { port?: number; tools?: string[]; token?: string } = {}
   const port = (s.address() as AddressInfo).port;
   const stop = (): Promise<void> => new Promise((ok) => { s.closeAllConnections(); s.close(() => ok()); });
   open.push(stop);
-  return { port, url: `http://127.0.0.1:${port}/mcp`, calls, gone, stop };
+  return Object.assign(made, { port, url: `http://127.0.0.1:${port}/mcp`, calls, gone, stop });
 }
 const options = (p?: { url: string }): Parameters<typeof testCore>[0] =>
   ({ builtinDir: REPO_CONNECTORS, ...(p ? { secrets: { "android.default.url": p.url, "android.default.token": TOKEN } } : {}) });
 async function withClient(p: Phone): Promise<Awaited<ReturnType<typeof connect>>> {
-  const c = await connect({ core: options(p)! });
+  const links = { secretUrl: () => "fake", open: async () => true, adminUrl: () => "fake", approvalUrl: () => "fake" };
+  const c = await connect({ core: options(p)!, register: (toolset, core) => registerCoreTools(toolset, core, links, { pid: 1, version: "0", started: 0, sessions: () => [] }) });
   open.push(() => c.core.close());
   await loaded(c.core);
   return c;
@@ -90,7 +97,128 @@ describe("the android connector", () => {
     expect(s.r.content.some((b: { type: string }) => b.type === "image")).toBe(true);
     expect((await env("android_tap", { x: 5 })).e).toMatchObject({ ok: true, data: "done" });
     expect((await env("android_send_sms", {})).e).toMatchObject({ ok: false, cause: "needs_approval" });
-    expect(p.calls.map((x) => x.name)).toEqual(["android_get_screen_state", "android_tap"]);
+    expect(p.calls.map((x) => x.name)).toEqual(["android_get_screen_state", "android_tap", "android_get_screen_state"]);   // the last: the screen after the tap
+  });
+
+  describe("the screen after a press", () => {
+    const WITH_IDLE = [...TOOLS, "android_wait_for_idle", "android_open_app", "android_press_back"];
+    const LOOK = { name: "android_get_screen_state", arguments: { include_hierarchy: false, include_offscreen: false } };
+    async function client(): Promise<{ p: Phone; c: Awaited<ReturnType<typeof withClient>>; call: (name: string, args?: object) => Promise<any>; names: () => string[] }> {
+      const p = await phone({ tools: WITH_IDLE }), c = await withClient(p);
+      return { p, c, call: async (name, args = {}) => env(await c.client.callTool({ name, arguments: args as Record<string, unknown> }) as never), names: () => p.calls.splice(0).map((x) => x.name) };
+    }
+
+    it("comes in the press's own answer, once the screen is still (or after the wait)", async () => {
+      const { p, call } = await client();
+      const e = await call("android_tap", { x: 5 });
+      expect(e).toMatchObject({ ok: true, data: "done" });
+      expect(e.screen_after).toContain("확인");
+      expect(p.calls.map((x) => x.name)).toEqual(["android_tap", "android_wait_for_idle", "android_get_screen_state"]);
+      expect(p.calls[2]).toMatchObject(LOOK);
+      expect((await call("android_open_app")).screen_after).toContain("확인");
+    });
+
+    it("does not come with a read, nor with a press that failed", async () => {
+      const { p, call, names } = await client();
+      expect(await call("android_get_screen_state")).not.toHaveProperty("screen_after");
+      expect(await call("android_list_sms")).not.toHaveProperty("screen_after");
+      expect(names()).toEqual(["android_get_screen_state", "android_list_sms"]);
+      p.gone.drop = true;
+      const e = await call("android_tap");
+      expect(e.ok).toBe(false);
+      expect(e).not.toHaveProperty("screen_after");
+    });
+
+    it("a screen that cannot be read leaves the press done, and says how to look", async () => {
+      const { p, call } = await client();
+      p.gone.screen = true;
+      const e = await call("android_tap");
+      expect(e).toMatchObject({ ok: true, data: "done" });
+      expect(e).not.toHaveProperty("screen_after");
+      expect(JSON.stringify(e.notes ?? e.note)).toContain("android_get_screen_state");
+    });
+
+    it("in a sequence it comes once, after the last press, also when a later step fails", async () => {
+      const { c, names } = await client();
+      const run = async (calls: object[]): Promise<any> => env(await c.client.callTool({ name: "sequence", arguments: { calls } }) as never);
+      const e = await run([{ tool: "android_tap", args: { x: 1 } }, { tool: "use", args: { name: "android_press_back", args: {} } }]);
+      expect(e.ok, JSON.stringify(e).slice(0, 400)).toBe(true);
+      expect(e.screen_after).toContain("확인");
+      expect(e.data.some((d: object) => "screen_after" in d)).toBe(false);
+      expect(names()).toEqual(["android_tap", "android_press_back", "android_wait_for_idle", "android_get_screen_state"]);
+      const f = await run([{ tool: "android_tap", args: { x: 1 } }, { tool: "no_such_tool", args: {} }]);
+      expect(f.ok).toBe(false);
+      expect(f.screen_after).toContain("확인");
+    });
+
+    it("a sequence that looks at the screen itself after its last press is not looked at again", async () => {
+      const { c, names } = await client();
+      const e = env(await c.client.callTool({ name: "sequence", arguments: { calls: [{ tool: "android_tap", args: { x: 1 } }, { tool: "android_get_screen_state", args: {} }] } }) as never);
+      expect(e).not.toHaveProperty("screen_after");
+      expect(names()).toEqual(["android_tap", "android_get_screen_state"]);
+    });
+
+    it("the tools that carry it say so in their description", async () => {
+      const { c } = await client();
+      const { tools } = await c.client.listTools();
+      const d = (n: string): string => tools.find((t) => t.name === n)!.description!;
+      expect(d("android_tap")).toContain("screen_after");
+      expect(d("android_open_app")).toContain("screen_after");
+      expect(d("android_get_screen_state")).not.toContain("screen_after");
+    });
+  });
+
+  describe("then: going on in the same call", () => {
+    const TREE = [...TOOLS, "android_open_app", "android_click_node", "android_scroll_node", "android_wait_for_idle"];
+    const page = (rows: string[]): string => `screen:1080x2400 density:420\n--- window:1 type:APP pkg:com.example.app title:Example activity:x layer:0 ---\nnode_id\tclass\ttext\tdesc\tres_id\tbounds\tflags\n${rows.map((t, i) => `node_${t.replace(/\W/g, "")}\tButton\t${t}\t-\t-\t0,${300 + i * 200},1000,${400 + i * 200}\ton,clk,ena`).join("\n")}`;
+    async function going(): Promise<{ p: Phone; c: Awaited<ReturnType<typeof withClient>>; call: (name: string, args?: object) => Promise<any>; acts: () => string[] }> {
+      const p = await phone({ tools: TREE }), c = await withClient(p);
+      let at = page(["Phone"]);
+      p.answer = (name, a: any) => {
+        if (name.endsWith("open_app")) at = page(["Wi-Fi", "Display"]);
+        if (name.endsWith("click_node") && a.node_id === "node_Display") at = page(["Screen timeout"]);
+        if (name.endsWith("click_node") && a.node_id === "node_Screentimeout") at = page(["30 seconds"]);
+        if (name.endsWith("click_node") && a.by === "text") return { isError: true, content: [{ type: "text", text: `No node matches by=text value='${a.value}'` }] };
+        return name.endsWith("get_screen_state") ? { content: [{ type: "text", text: at }] } : undefined;
+      };
+      return { p, c, call: async (name, args = {}) => env(await c.client.callTool({ name, arguments: args as Record<string, unknown> }) as never), acts: () => p.calls.filter((x) => !/screen_state|idle/.test(x.name)).map((x) => `${x.name} ${JSON.stringify(x.arguments)}`) };
+    }
+    it("opens the app and presses on by the words; the phone never sees `then`", async () => {
+      const { call, acts } = await going();
+      const e = await call("android_open_app", { package_id: "com.example.app", then: ["Display", "Screen timeout"] });
+      expect(e, JSON.stringify(e)).toMatchObject({ ok: true, pressed: ["Display", "Screen timeout"] });
+      expect(e.screen_after).toContain("30 seconds");
+      expect(acts()).toEqual(['android_open_app {"package_id":"com.example.app"}', 'android_click_node {"node_id":"node_Display"}', 'android_click_node {"node_id":"node_Screentimeout"}']);
+    });
+    it("says how far it came when a name is not there, with the screen to go on from", async () => {
+      const { call } = await going();
+      const e = await call("android_open_app", { package_id: "com.example.app", then: ["Display", "Printer"] });
+      expect(e).toMatchObject({ ok: false, pressed: ["Display"] });
+      expect(e.error).toMatch(/open_app was done.*"Display" was pressed.*Stopped before "Printer"/);
+      expect(e.screen_after).toContain("Screen timeout");
+    });
+    it("is offered only by the tools the definition names, and a bad list does nothing", async () => {
+      const { c, call, acts } = await going();
+      const { tools } = await c.client.listTools();
+      const has = (n: string): boolean => "then" in (tools.find((t) => t.name === n)!.inputSchema.properties ?? {});
+      expect([has("android_open_app"), has("android_click_node"), has("android_tap")]).toEqual([true, true, false]);
+      expect((await call("android_open_app", { then: "Display" })).ok).toBe(false);
+      expect((await call("android_open_app", { then: [""] })).cause).toBe("bad_request");
+      expect(acts()).toEqual([]);
+    });
+    it("in a sequence the step still goes on, and the screen comes once at the end", async () => {
+      const { c } = await going();
+      const e = env(await c.client.callTool({ name: "sequence", arguments: { calls: [{ tool: "android_open_app", args: { package_id: "x", then: ["Display"] } }] } }) as never);
+      expect(e.ok, JSON.stringify(e)).toBe(true);
+      expect(e.screen_after).toContain("Screen timeout");
+    });
+    it("a click by text that is not on the screen is looked for like a name of then", async () => {
+      const { call, acts } = await going();
+      await call("android_open_app", { package_id: "x" });
+      const e = await call("android_click_node", { by: "text", value: "Display" });
+      expect(e, JSON.stringify(e)).toMatchObject({ ok: true, pressed: ["Display"] });
+      expect(acts().at(-1)).toContain("node_Display");
+    });
   });
 
   it("without an address nothing is called, and the answer says how to connect", async () => {
@@ -134,7 +262,7 @@ describe("the android connector", () => {
       expect((d.data as { tools_error?: string }).tools_error).toBeUndefined();
     } else {
       expect(env(await c.call("android_tap", { x: 1 }))).toMatchObject({ ok: true });
-      expect(p.calls.length).toBe(1);
+      expect(p.calls.filter((x) => x.name === "android_tap").length).toBe(1);
     }
   });
 
@@ -172,6 +300,7 @@ describe("the android connector", () => {
     clock.advance(6_000);
     await Promise.all([tap(), tap()]);
     expect(tunnel.calls.length).toBe(2);
+    expect(c.notices.list().map((n) => n.kind)).not.toContain("secret_new_host");   // its own second address
     expect(c.mcp.state("android").address).toBe("second");
     const back = await phone({ port: vpn.port });
     await tap();                       // within the minute: no look at the first
@@ -187,6 +316,43 @@ describe("the android connector", () => {
     await phone({ port: tunnel.port });
     await tap();
   });
+
+  it("two sessions: the second one's press waits for the first, and after it reads the screen again", async () => {
+    const p = await phone();
+    const c = await withPhone(p);
+    await loaded(c);
+    const def = c.registry.get("android")!.def;
+    const call = (id: string, tool: string, more: { turnOf?: string } = {}) => runMcpTool(c, def, c.mcpCatalog.get("android")!.tools.find((t) => t.name === tool)!, {},
+      { session: { id, client: id === "s1" ? "claude-code" : "codex", route: "local", capabilities: {} }, ...more });
+    const names = (): string[] => p.calls.splice(0).map((x) => x.name);
+    expect(await call("s1", "android_get_screen_state")).toMatchObject({ ok: true });
+    expect(await call("s1", "android_tap")).toMatchObject({ ok: true });
+    names();
+    const look = await call("s2", "android_get_screen_state");
+    expect(look.ok).toBe(true);
+    expect(look.note).toContain("claude-code");
+    // The first is quiet for its 20 seconds: the second's press waits for them, then is done on the screen it read.
+    const clock = c.clock as ReturnType<typeof fakeClock>, slept = (): number => clock.slept.reduce((x, y) => x + y, 0), from = slept();
+    expect(await call("s2", "android_list_sms")).toMatchObject({ ok: true });
+    expect(slept()).toBe(from);
+    expect(await call("s2", "android_tap")).toMatchObject({ ok: true });
+    expect(slept() - from).toBe(20_000);
+    expect(names()).toEqual(["android_get_screen_state", "android_list_sms", "android_tap", "android_get_screen_state"]);
+    // The first comes back and changes the screen: the second must read again before it presses.
+    clock.advance(21_000);
+    await call("s1", "android_get_screen_state");
+    expect(await call("s1", "android_tap")).toMatchObject({ ok: true });
+    names();
+    clock.advance(21_000);
+    const stale = await call("s2", "android_tap");
+    expect(stale).toMatchObject({ ok: false, cause: "not_executed" });
+    expect((stale.next_steps as string[])[0]).toContain("android_get_screen_state");
+    expect(names()).toEqual([]);
+    await call("s2", "android_get_screen_state");
+    expect(await call("s2", "android_tap")).toMatchObject({ ok: true });
+    // Jobs a hub sends run under one session here; the hub's own sessions still take turns.
+    expect(await call("s2", "android_tap", { turnOf: "hub:x" })).toMatchObject({ ok: false, cause: "not_executed" });
+  }, 20_000);
 
   it("a connection that breaks in the middle of a press is told as maybe done", async () => {
     const p = await phone();

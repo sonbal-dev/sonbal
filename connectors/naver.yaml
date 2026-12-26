@@ -1,7 +1,7 @@
 sonbal: 1
 id: naver
 kind: http
-title: "Naver Open API (네이버 데이터랩 검색어트렌드·로그인 API)"
+title: "Naver Open API (네이버, 데이터랩 검색어트렌드·로그인 API)"
 category: korea-portal
 docs: https://developers.naver.com/docs/serviceapi/datalab/search/search.md
 without_key: "read_url(\"https://search.naver.com/search.naver?where=news&query=<words>&sort=1\") reads Naver's news search, newest first."

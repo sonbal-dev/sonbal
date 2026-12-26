@@ -4,7 +4,7 @@ kind: http
 title: ECB Data Portal (SDMX)
 category: macro
 docs: https://data.ecb.europa.eu/help/api/overview
-notes: "No key. Ready calls of ecb_series(flow, key, last: 12). Euro area inflation, % over a year (유로존 물가상승률): HICP, M.U2.N.000000.4D0.ANR; without energy and food: HICP, M.U2.N.XEF000.4D0.ANR; one country: DE, FR, IT, ES in place of U2. ECB deposit rate, the policy rate (유럽 기준금리): FM, D.U2.EUR.4F.KR.DFR.LEV. Euro exchange rates (유로 환율), units per euro: EXR, D.USD+KRW+JPY.EUR.SP00.A. 10-year government bond yield of the AAA countries: YC, B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y. The flow ICP ended with 2025-12: do not use it. Raw: GET /service/data/<flow>/<key>?startPeriod=2026-01-01, e.g. /service/data/EXR/D.USD.EUR.SP00.A. Default format=csvdata&detail=dataonly (TIME_PERIOD, OBS_VALUE per line; about 4x smaller than SDMX-JSON and pages cleanly by lines); pass format=jsondata or detail=full for metadata."
+notes: "No key. The ECB is slow to answer, 10 to 25 s even for one row: wait for it, the same call within the hour is instant. Ready calls of ecb_series(flow, key, last: 12). Euro area inflation, % over a year (유로존 물가상승률): HICP, M.U2.N.000000.4D0.ANR; without energy and food: HICP, M.U2.N.XEF000.4D0.ANR; one country: DE, FR, IT, ES in place of U2. ECB deposit rate, the policy rate (유럽 기준금리): FM, D.U2.EUR.4F.KR.DFR.LEV. Euro exchange rates (유로 환율), units per euro: EXR, D.USD+KRW+JPY.EUR.SP00.A. 10-year government bond yield of the AAA countries: YC, B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y. The flow ICP ended with 2025-12: do not use it. Raw: GET /service/data/<flow>/<key>?startPeriod=2026-01-01, e.g. /service/data/EXR/D.USD.EUR.SP00.A. Default format=csvdata&detail=dataonly (TIME_PERIOD, OBS_VALUE per line; about 4x smaller than SDMX-JSON and pages cleanly by lines); pass format=jsondata or detail=full for metadata."
 
 hosts:
   default: https://data-api.ecb.europa.eu
@@ -13,6 +13,8 @@ defaults:
   params: { format: csvdata, detail: dataonly }
 headers_allowed: [accept]
 cache: { ttl: 3600 }
+# The server often needs 10 to 25 s for a few rows (measured 2026-12-25: 23 s where the usual 20 s gave up twice).
+timeout_s: 45
 limits:
   enforce: "5/s"
   documented: "No rate limit documented (no 429 in status codes). data.ecb.europa.eu/help/api/status-codes (checked 2026-11-17)"

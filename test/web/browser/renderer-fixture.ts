@@ -85,6 +85,10 @@ export async function site(privatePort = 0): Promise<Site> {
         return html(r, '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd"><title>Guide</title><style>.sheet-overlay{display:none}.menu-strip.narrow{visibility:hidden}</style>' +
           "<div id=modal class=sheet-overlay><p>Sign in to view</p><input type=password></div><nav id=mob class='menu-strip narrow'><a href=/m>menu</a></nav>" +
           `<main id=main><p id=shown>${"The guide's own words. ".repeat(12)}</p><details id=faq><summary>FAQ</summary><p id=answer>Parking is by the north gate.</p></details></main>`);
+      case "/watched":   // a hidden part, text that comes for three seconds, and a script that counts how often the page was touched from outside
+        return html(r, `<title>Watched</title><p id=t>start</p><div id=x style="display:none">hidden</div><script>
+          let touched = 0; new MutationObserver(() => { document.documentElement.dataset.touched = String(++touched); }).observe(document.getElementById('x'), { attributes: true });
+          let n = 0; const id = setInterval(() => { document.getElementById('t').textContent += ' more words of the page'.repeat(3); if (++n === 10) clearInterval(id); }, 300);</script>`);
       case "/slow":
         return void setTimeout(() => html(r, `<title>slow</title><p>slow ${u.search}</p>`), Number(u.searchParams.get("ms") ?? 1000));
       case "/private-reach":

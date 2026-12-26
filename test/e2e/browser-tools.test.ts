@@ -218,6 +218,39 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     }
   }, 120_000);
 
+  it("then goes on by the words on the page, in one call, and answers with the page it ends on", async () => {
+    const S = { session: "way" };
+    const go = (then: string[]): Promise<Answer> => call(x, "browser_tabs", { action: "new", url: `${A}/way`, then, ...S });
+    // A link that is drawn late is waited for.
+    const one = ok(await go(["Visit us", "Hours and fees"]), "two presses").data;
+    expect(one, JSON.stringify(one)).toMatchObject({ status: 200, pressed: ["Visit us", "Hours and fees"], url: `${A}/way-hours`, page: expect.stringContaining("closed on Mondays") });
+    // One in a closed menu is reached by its address.
+    expect(ok(await go(["Opening hours"]), "closed menu").data.page).toContain("nine to five");
+    expect(ok(await go(["Aside map"]), "drawn beside the page").data.page).toContain("three halls");
+    expect(ok(await go(["type: sun dial"]), "search").data.page).toContain("looked for sun dial");
+    // A search box behind a button is opened first.
+    expect(ok(await call(x, "browser_tabs", { action: "new", url: `${A}/way-narrow`, then: ["type: dial"], ...S }), "narrow").data.page).toContain("looked for dial");
+    // One that opens a tab of its own: the way goes on there, and that tab is current.
+    const map = ok(await go(["Visit us", "Map"]), "new tab");
+    expect(map.data.page).toContain("three halls");
+    expect(map.hints.join()).toMatch(/opened tab \d+, now current/);
+    expect(JSON.stringify(ok(await b({ cmd: "get url", ...S }), "url").data)).toContain("/way-map");
+    // A name that is not there: nothing more is done, and the page and its names are in the answer.
+    const no = (await go(["Visit us", "Tickets"])).env;
+    expect(no, JSON.stringify(no)).toMatchObject({ ok: false, stopped_at: 1, error: expect.stringMatching(/Done: "Visit us"\. Stopped before "Tickets".*Hours and fees/) });
+    expect(no.results[0].page).toContain("How to reach");
+    // Not the six seconds a find of its own waits on a page just opened.
+    expect(no.elapsed_ms ?? 0).toBeLessThan(6_000);
+    const hid = (await b({ cmds: [`open ${A}/way`, 'find text "Opening hours" click'], ...S })).env;
+    expect(JSON.stringify(hid.next_steps)).toContain(`open \\"${A}/way-hours`);
+    // On the open tab, after commands; a press that changes nothing ends the way.
+    ok(await b({ cmd: `open ${A}/way`, ...S }), "open");
+    const dead = (await b({ then: ["Nothing happens", "Visit us"], ...S })).env;
+    expect(dead.error, JSON.stringify(dead)).toMatch(/changed nothing/);
+    expect(ok(await b({ cmd: "get title", then: ["Visit us"], ...S }), "commands first").data).toMatchObject({ commands: { cmd: "get title" }, pressed: ["Visit us"] });
+    ok(await call(x, "browser_tabs", { action: "end", ...S }), "end");
+  }, 120_000);
+
   it("find acts on the element meant: the same words before more words, shown before hidden, a control before a sentence; type sends keys", async () => {
     const S = { session: "find" };
     ok(await b({ cmd: `open ${A}/find`, ...S }), "open");

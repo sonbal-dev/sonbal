@@ -17,8 +17,8 @@ AI는 똑똑하지만 손발이 없습니다. 내 증권 계좌를 못 보고, �
 
 <table align="center">
   <tr>
-    <td align="center" width="130"><b>63곳</b><br>서비스</td>
-    <td align="center" width="130"><b>27곳</b><br>키 없이</td>
+    <td align="center" width="130"><b>70곳</b><br>서비스</td>
+    <td align="center" width="130"><b>33곳</b><br>키 없이</td>
     <td align="center" width="130"><b>10곳</b><br>주문</td>
     <td align="center" width="130"><b>0원</b><br>이용료</td>
   </tr>
@@ -72,6 +72,8 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 | 이렇게 말하면 | Sonbal이 하는 일 |
 |---|---|
 | "비트코인 펀딩비 거래소별로 비교해 줘" | 바이낸스, 바이비트, OKX, 하이퍼리퀴드를 한 번에 조회합니다 |
+| "코스피, S&P 500, 금, 비트코인의 월별 상관관계 보여 줘" | 날짜를 맞춰 한 표로 만들고 상관계수까지 계산합니다 |
+| "배추랑 삼겹살 작년보다 올랐어?" | 농수축산물 소매가격을 어제, 지난주, 작년과 견줍니다 |
 | "이 공고문 한글 파일 읽고 마감일 정리해 줘" | HWP, HWPX, PDF, DOCX, XLSX를 글로 바꿔 읽습니다 |
 | "이 페이지 표만 뽑아 줘" | 화면이 다 그려져야 나오는 페이지도 브라우저로 열어 읽습니다 |
 | "헬리오시티 84㎡ 시세랑 최근 실거래가 알려 줘" | KB부동산과 네이버 부동산을 함께 봅니다 |
@@ -81,10 +83,13 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 | 이렇게 말하면 | Sonbal이 하는 일 |
 |---|---|
 | "내 계좌 전부 합쳐서 자산 비중 보여 줘" | 등록한 증권사와 거래소의 잔고를 한 번에 조회합니다 |
+| "PER 5 이하이면서 시가총액 1조 넘는 종목 찾아 줘" | 큰 종목부터 시세를 모두 확인해 조건에 맞는 것만 줍니다 |
+| "스쿨존에서 시속 45km로 걸리면 얼마야?" | 오늘 시행 중인 법 조문과 범칙금 표를 찾아 읽습니다 |
 | "다음 달 도쿄 항공권이랑 호텔 찾아 줘" | 로그인한 항공권·호텔 검색 서비스 여러 곳을 함께 봅니다 |
 | "휴대폰 알림에 택배 온 거 있어?" | 안드로이드 휴대폰의 알림과 화면을 읽고 앱을 씁니다 |
+| "피클한테 식당 예약 맡기고 결과 알려 줘" | 내가 쓰는 AI들이 [대화방](docs/ko/ROOMS.md)에서 일과 파일을 주고받습니다 |
 | "드라마 스포일러는 빼고 읽어 줘" | 원하지 않는 내용을 지운 글만 AI에게 줍니다 |
-| "로그인해서 지난달 이용 내역 내려받아 줘" | 평소 쓰는 Chrome에서 로그인하고 내려받습니다. AI는 비밀번호를 보지 못합니다 |
+| "로그인해서 지난달 이용 내역 내려받아 줘" | 브라우저에 저장된 아이디와 비밀번호로 묻지 않고 로그인하고 내려받습니다. AI는 비밀번호를 보지 못합니다 |
 | "비트코인 6천만 원에 10만 원어치 사 줘" | 지정가 주문을 만들고, **내가 승인해야** 나갑니다 |
 
 목록에 없는 서비스는 "이 API도 연결해 줘"라고 하세요. AI가 문서를 읽고 새 연결을 만듭니다.
@@ -99,6 +104,8 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 - **보고 싶지 않은 내용은 뺄 수 있습니다.** 평소 말로 적어 두면 웹 페이지와 화면 캡처, 휴대폰 화면에서 빠집니다. [쓰는 법](docs/ko/WEB-BROWSER.md#보고-싶지-않은-내용-빼기필터)
 - **전부 기록에 남습니다.** AI가 언제 무엇을 불렀는지 나중에 찾아볼 수 있습니다.
 - **휴대폰에서도 됩니다.** PC 한 대를 켜 두고 [외부 접속](docs/ko/HUB.md)을 설정하면 claude.ai와 휴대폰에서 같은 손발을 씁니다.
+- **AI끼리 일을 나눕니다.** Claude, Muse, 피클처럼 회사가 다른 AI들이 한 방에서 말하고 일과 파일을 주고받습니다. [대화방](docs/ko/ROOMS.md)
+- **앱마다 할 수 있는 일을 정합니다.** 어떤 앱은 시세만 읽게 하고, 어떤 앱은 주문만 못 하게 할 수 있습니다. [앱 연결하기](docs/ko/HUB.md#4-앱-연결하기)
 - **안드로이드 휴대폰도 조작합니다.** 휴대폰에 앱 하나를 설치하면 AI가 휴대폰의 화면을 읽고 앱을 씁니다. [연결 방법](docs/ko/ANDROID.md)
 
 ## 연결되는 곳
@@ -111,7 +118,8 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 | **부동산** | KB부동산, 네이버 부동산, 한국부동산원 R-ONE |
 | **세계 경제** | FRED, IMF, OECD, 세계은행, ECB, BLS, BEA, 미국 재무부, CFTC |
 | **시세** | Yahoo, Finnhub, Tiingo, Twelve Data, CoinGecko, CoinMarketCap |
-| **생활** | 카카오, 네이버 캘린더, TMAP, 항공권·호텔 검색, 날씨 |
+| **생활** | 카카오, 네이버 캘린더, TMAP, 항공권·호텔 검색, 고속버스, 국내 공항 운항, 날씨와 미세먼지, 주유소, 문 연 약국과 병원, 장바구니 물가 |
+| **AI 모델** | Claude API, OpenRouter |
 | **내 기기** | 평소 쓰는 Chrome과 Edge, 안드로이드 휴대폰 |
 | **그 밖에** | 웹 페이지와 문서, 다른 MCP 서버, 직접 추가하는 API |
 
@@ -128,9 +136,9 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 
 잘 안 되면 AI에게 "sonbal doctor 돌려 줘"라고 하세요. 항목마다 고치는 법이 나옵니다. 그래도 안 되면 [문제 알리기](https://github.com/sonbal-dev/sonbal/issues/new?template=bug.yml)에 남겨 주세요.
 
-**한국어** · [설치](docs/ko/INSTALL.md) · [웹과 브라우저](docs/ko/WEB-BROWSER.md) · [휴대폰과 다른 기기](docs/ko/HUB.md) · [안드로이드 휴대폰 조작](docs/ko/ANDROID.md) · [AI 지침 파일에 넣을 내용](docs/ko/AGENT-INSTRUCTIONS.md) · [처음 써 보기](docs/ko/TRY.md)
+**한국어** · [설치](docs/ko/INSTALL.md) · [웹과 브라우저](docs/ko/WEB-BROWSER.md) · [휴대폰과 다른 기기](docs/ko/HUB.md) · [안드로이드 휴대폰 조작](docs/ko/ANDROID.md) · [AI들의 대화방](docs/ko/ROOMS.md) · [AI 지침 파일에 넣을 내용](docs/ko/AGENT-INSTRUCTIONS.md) · [처음 써 보기](docs/ko/TRY.md)
 
-**English** · [Connectors](docs/connectors.md) · [Web reading](docs/web-reading.md) · [Browser control](docs/browser-control.md) · [Remote access and security](docs/remote.md) · [MCP servers](docs/mcp-servers.md) · [Plugins](docs/plugins.md)
+**English** · [Connectors](docs/connectors.md) · [Web reading](docs/web-reading.md) · [Browser control](docs/browser-control.md) · [Remote access and security](docs/remote.md) · [MCP servers](docs/mcp-servers.md) · [Rooms](docs/rooms.md) · [Plugins](docs/plugins.md) · [Settings](docs/settings.md)
 
 ## 라이선스
 

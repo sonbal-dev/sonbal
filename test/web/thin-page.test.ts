@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isThinText, SETTLE_NOISY_MS, SETTLE_QUIET_MS, THIN_TEXT_CHARS, waitForText } from "../../src/web/thin-page.js";
+import { Asking, ASKING_MS, oneSite, isThinText, RICH_TEXT_CHARS, SETTLE_NOISY_MS, SETTLE_RICH_MS, SETTLE_QUIET_MS, THIN_TEXT_CHARS, waitForText } from "../../src/web/thin-page.js";
 
 const text = (n: number): { text: string } => ({ text: "x".repeat(n) });
 
 /** A fake clock: sleep advances it; read returns the next scripted snapshot. */
-function harness(script: ({ text: string } | undefined)[]) {
+function harness<S extends { text: string; framed?: number }>(script: (S | undefined)[]) {
   let t = 0;
   const reads: number[] = [];
   return {
@@ -38,6 +38,60 @@ describe("thin pages", () => {
     expect((await waitForText(text(0), fills.read, fills.sleep, { now: fills.now, said: () => true })).snap).toEqual(text(5000));
   });
 
+  it("a sign-in page is taken once it stands still, whatever its script keeps asking; a page with as much text is waited for", async () => {
+    const took = async (chars: number, signIn: boolean): Promise<number> => { const s = { ...text(chars), quietMs: 5_000, signIn }, h = harness([s]); await waitForText(s, h.read, h.sleep, { now: h.now, asking: () => true }); return h.now(); };
+    expect(await took(400, true)).toBe(0);
+    expect(await took(400, false)).toBeGreaterThanOrEqual(ASKING_MS);
+    expect(await took(100, true)).toBeLessThanOrEqual(2_500);   // "Sign in", two fields and a button
+    expect(await took(4_000, true)).toBeGreaterThanOrEqual(ASKING_MS);   // a page with a sign-in box in its header
+  });
+
+  it("a page with much text whose network never goes quiet is taken sooner than one with some", async () => {
+    const took = async (n: number): Promise<number> => { const s = { ...text(n), quietMs: 0 }, h = harness([s]); await waitForText(s, h.read, h.sleep, { now: h.now }); return h.now(); };
+    expect(await took(RICH_TEXT_CHARS)).toBe(SETTLE_RICH_MS);
+    expect(await took(RICH_TEXT_CHARS - 1)).toBe(SETTLE_NOISY_MS);
+  });
+
+  it("a short page that waits for the answer to its own request is waited for, a long one is not, and no request for ever", async () => {
+    const quiet = { ...text(1046), quietMs: 9_000 }, full = { ...text(14_665), quietMs: 100 };
+    let open = true;
+    const comes = harness([quiet, quiet, quiet, full, { ...full, quietMs: 2_000 }]);
+    const r = await waitForText(quiet, async () => { const s = await comes.read(); if (s === full) open = false; return s; }, comes.sleep, { now: comes.now, asking: () => open });
+    expect(r.snap.text).toHaveLength(14_665);
+    const never = harness([quiet]);
+    expect((await waitForText(quiet, never.read, never.sleep, { now: never.now, asking: () => true })).snap).toEqual(quiet);
+    expect(never.now()).toBe(ASKING_MS);
+    const long = { ...text(RICH_TEXT_CHARS), quietMs: 9_000 };
+    expect(await waitForText(long, never.read, never.sleep, { asking: () => true })).toEqual({ snap: long, waited: false });
+    expect(await waitForText(quiet, never.read, never.sleep, { asking: () => false })).toEqual({ snap: quiet, waited: false });
+  });
+
+  it("only requests to the page's own site count", () => {
+    expect([oneSite("api.kakaocorp.com", "www.kakaocorp.com"), oneSite("api.shop.co.kr", "www.shop.co.kr"), oneSite("a.co.kr", "b.co.kr"), oneSite("www.google-analytics.com", "www.kakaocorp.com"), oneSite("", "")]).toEqual([true, true, false, false, false]);
+    const a = new Asking(() => "www.kakaocorp.com");
+    a.begin("1", "https://www.google-analytics.com/g/collect");
+    expect(a.any).toBe(false);
+    a.begin("2", "https://www.kakaocorp.com/api/milestones");
+    expect(a.any).toBe(true);
+    a.end("2");
+    expect(a.any).toBe(false);
+  });
+
+  it("a short page whose large frame shows the text is not waited for to the end; one still loading is", async () => {
+    const framed = { ...text(170), framed: 900 };
+    const h = harness([framed]);
+    expect(await waitForText(framed, h.read, h.sleep, { now: h.now })).toEqual({ snap: framed, waited: false });
+    const comes = harness<{ text: string; framed?: number }>([text(170), framed]);
+    expect((await waitForText<{ text: string; framed?: number }>(text(170), comes.read, comes.sleep, { now: comes.now })).snap).toEqual(framed);
+    expect(comes.now()).toBeLessThanOrEqual(3_500);
+    const small = harness([{ ...text(20), framed: 30 }]);
+    await waitForText({ ...text(20), framed: 30 }, small.read, small.sleep, { now: small.now });
+    expect(small.now()).toBeGreaterThanOrEqual(8_000);
+    const says = { text: "문서를 불러오는 중입니다", framed: 900 }, busy = harness([says]);
+    await waitForText(says, busy.read, busy.sleep, { now: busy.now });
+    expect(busy.now()).toBeGreaterThanOrEqual(8_000);
+  });
+
   it("returns a page with text at once, reading nothing more, when its network is quiet or not known", async () => {
     const h = harness([text(5000)]);
     const r = await waitForText(text(1000), h.read, h.sleep, { now: h.now });
@@ -69,7 +123,7 @@ describe("thin pages", () => {
     const run = (grow: number) => waitForText<{ text: string; quietMs?: number }>({ text: "x".repeat(14_700), quietMs: 10 },
       async () => ({ text: "x".repeat(lens[i++ % lens.length]! + grow * i), quietMs: 10 }), async (ms) => { t += ms; }, { now: () => t });
     await run(0);
-    expect(t).toBe(SETTLE_NOISY_MS);
+    expect(t).toBe(SETTLE_RICH_MS);
     t = 0; i = 0;
     await run(400);
     expect(t).toBe(8_000);

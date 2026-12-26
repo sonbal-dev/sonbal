@@ -39,6 +39,7 @@ import { createMcpSessions, createRemoteMcp, nodeMcp, type McpSessions, type Rem
 import { HubBrowsers } from "../server/browser-route.js";
 import { onThisComputer } from "../core/screen.js";
 import { browserAvailable } from "../mcp/tools/browser/common.js";
+import { UserSteps } from "../server/user-steps.js";
 import { attachedMode, hubUrl, listenAddress, noteVolumeKey, publicBase, serverMode } from "../server/mode.js";
 import { unavailableReason } from "../server/oauth/routes.js";
 import { OAuthStore } from "../server/oauth/store.js";
@@ -66,6 +67,7 @@ import { closeOrphanSessions } from "../web/control/engines/agent-browser.js";
 import { ToolSessions } from "../web/control/tool-session.js";
 import { TabSiteSender } from "../web/control/site-fetch.js";
 import { signIn } from "../web/control/login.js";
+import { WindowsBehind } from "../web/window-behind.js";
 import { HubSiteSender } from "../server/site-forward.js";
 import { listenPipe, pipeAddress } from "./pipe.js";
 import { probeDaemon } from "./probe.js";
@@ -284,6 +286,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   if (hubMode && nodeStore) core.hubMcp = new HubMcp(core, jobs, nodeStore);   // design 7: attached PCs' external MCP servers   // approvals, key links, saved files and local path reads go to attached PCs
   if (hubMode) {
     // B5: which browser each hub session drives. The tool list follows the PCs that can drive one (and the hub's own, once it has one).
+    if (hubBase !== undefined) core.userSteps = new UserSteps(core.clock, hubBase);
     core.hubBrowsers = new HubBrowsers(jobs, {
       // This machine's browser: for its own clients always, for the hub's other apps unless the user turned that off.
       hubBrowser: (s) => core.browserTools !== undefined && browserAvailable(core)
@@ -324,6 +327,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   if (attached) core.filter.remote = (press, client) => askFilter({ base: hubUrl(core.config.get())!, fetch: hubFetch, token: deviceToken() }, press, client);
   if (attached) core.filter.remotePieces = (texts, url, client, signal) => askPieces({ base: hubUrl(core.config.get())!, fetch: hubFetch, token: deviceToken() }, texts, url, client, signal);
   if (attached) core.filter.follow(() => askGate({ base: hubUrl(core.config.get())!, fetch: hubFetch, token: deviceToken() }));
+  core.rooms.start();
   void core.filter.warm({ id: "filter", client: "daemon", route: "local", capabilities: {} }).catch((e: unknown) => core.log.warn(`filter: not ready ahead: ${String(e)}`));
   const fallback = attached ? new Fallback({
     paths: p, clock: core.clock, audit: core.audit,
@@ -443,8 +447,10 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     admin.handler,
   );   // before the pipe: tools need the port for links
   httpPort = http.port;
+  core.mcpCatalog.retryAll();   // a server asked for its tools before this had no address to come back to for a sign-in
   if (hubMode) serveHomeLink(http.server, homeKeys, admin.handler);
   refuseUpgrades(http.server);
+  core.extension.behind = new WindowsBehind();
   extensionPort = await serveExtensionPort(core.extension);
   // The installed extension's folder gets this daemon's build (when it differs), and the port it connects to and this
   // run's handshake secret (always). The dialog token is new at each start (a token a page in a reading tab captured

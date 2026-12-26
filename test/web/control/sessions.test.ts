@@ -598,15 +598,21 @@ describe("ControlSessions", () => {
 
   it("a session record nobody opens again within 30 min of the restore is dropped", async () => {
     const a = await sessions.open(KEY_A);
-    await a.openTab("https://work.example/");
+    const made = await a.openTab("https://work.example/");
+    const other = await a.openTab("https://work.example/2");
+    await a.take(5);
     const id = a.id;
     await restart();
     await sessions.restore();
+    // The browser gave this id to another tab meanwhile: not the session's to close.
+    backend.tabList.find((t) => t.tabId === other.tabId)!.targetId = "someone-else";
     clock.advance(SESSION_IDLE_MS);
     await sessions.sweep();
     expect(record(id)).toBeUndefined();
-    // Its tabs were left open (the session made them, but nobody ended it).
-    expect(backend.tabList).toHaveLength(3);
+    // The tab it had opened goes, as at its own end: each restart left a window behind. The user's own (5) stays.
+    const left = backend.tabList.map((t) => t.tabId);
+    expect(left).not.toContain(made.tabId);
+    expect(left).toEqual(expect.arrayContaining([5, other.tabId]));
   });
 
   it("on link up, owned tabs are attached and armed again (F27); a blocked one is reported", async () => {

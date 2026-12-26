@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetKisTokens } from "../../connectors/kis/index.js";
+import { forgetDividends } from "../../connectors/kis/dividends.js";
+import { nearestFuture, resetKisTokens } from "../../connectors/kis/index.js";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import { render } from "../../src/core/envelope.js";
 import { fakeClock } from "../helpers/clock.js";
@@ -33,6 +34,14 @@ describe("built-in connector kis", () => {
     expect(tokenCalls(second)).toHaveLength(0);
     expect(second.requests.at(-1)!.headers.authorization).toBe(`Bearer ${TOKEN}`);
     expect(second.requests.at(-1)!.method).toBe("GET");
+  });
+
+  it("a read without a tr_id gets the one KIS lists for its path; the paper profile gets paper trading's", async () => {
+    const core = await kis({ secrets: { ...FAKE_KIS, "kis.paper.app_key": FAKE.KIS_APP_KEY, "kis.paper.app_secret": FAKE.KIS_APP_SECRET, "kis.paper.account_no": "50000001-01" } });
+    const shown = async (path: string, account?: string): Promise<unknown> => (await core.pipeline.call({ connector: "kis", method: "GET", path, ...(account ? { account } : {}) }, GET)).params;
+    expect(await shown(price)).toMatchObject({ tr_id: "FHKST01010100" });
+    expect(await shown(balance, "stock")).toMatchObject({ tr_id: "TTTC8434R" });
+    expect(await shown(balance, "paper")).toMatchObject({ tr_id: "VTTC8434R" });
   });
 
   it("sends the app key, secret, tr_id and customer type", async () => {
@@ -72,7 +81,7 @@ describe("built-in connector kis", () => {
     expect(await call(balance, { params: { CANO: "99999999" } })).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("account=<profile>") });
     expect(await call(balance, { params: { acnt_prdt_cd: "01" }, account: "stock" })).toMatchObject({ ok: false, cause: "bad_request" });
     expect(await call(balance)).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("account=<profile>") });
-    expect(await core.pipeline.call({ connector: "kis", method: "GET", path: price }, GET)).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("tr_id") });
+    expect(await core.pipeline.call({ connector: "kis", method: "GET", path: "/uapi/domestic-stock/v1/quotations/no-such-read" }, GET)).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("tr_id") });
     expect(await core.pipeline.call({ ...quote, headers: { tr_id: "X", appkey: "y" } }, GET)).toMatchObject({ ok: false, cause: "bad_request" });
     expect(core.requests).toHaveLength(0);
   });
@@ -327,8 +336,30 @@ describe("built-in connector kis", () => {
         respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output1: {}, output2: {} } }),
       });
       const env = await run(core, "quote", { symbol: "101W12", market: "domestic_futures" });
-      expect(env).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("check the code format, e.g. A01612") });
+      expect(env).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("check the code format, e.g. A01") });
       expect(String(env.error)).toContain("101W12");
+      expect((env.next_steps as string[]).join(" ")).toContain('symbol: "KOSPI200"');
+    });
+
+    it("the nearest contract of an index future, by the index's name", () => {
+      const at = (day: string, time = "10:00") => Date.parse(`${day}T${time}:00+09:00`);
+      expect(nearestFuture("KOSPI200", at("2026-12-25"))).toEqual(["A01703", "A01706"]);
+      expect(nearestFuture("코스피200", at("2026-12-10"))).toEqual(["A01612", "A01703"]);            // the last trading day, a second Thursday
+      expect(nearestFuture("kospi 200", at("2026-12-10", "15:20"))).toEqual(["A01703", "A01706"]);   // trading in it is over
+      expect(nearestFuture("KOSDAQ150", at("2027-01-04"))).toEqual(["A06703", "A06706"]);
+      expect(nearestFuture("MINI KOSPI200", at("2026-12-25"))).toEqual(["A05701", "A05702"]);        // one a month
+      expect(nearestFuture("A01703", at("2026-12-25"))).toBeUndefined();
+    });
+
+    it("an index's name takes the nearest contract that answers, and the night market its own", async () => {
+      const core = await kis({
+        secrets: FAKE_KIS, clock: fakeClock(Date.UTC(2026, 11, 25, 7)),
+        respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output1: r.url.searchParams.get("FID_INPUT_ISCD") === "A01703" ? {} : { futs_prpr: "795.00" } } }),
+      });
+      const env = await run(core, "quote", { symbol: "KOSPI200", market: "domestic_futures_night" });
+      expect(env).toMatchObject({ ok: true, data: { output1: { futs_prpr: "795.00" } } });
+      expect(env.note).toContain("A01706 is the nearest contract of KOSPI200");
+      expect(last(core).url.searchParams.get("FID_COND_MRKT_DIV_CODE")).toBe("CM");
     });
 
     it("kis_ranking gives the largest companies, the most traded and the movers in one shape", async () => {
@@ -350,6 +381,19 @@ describe("built-in connector kis", () => {
       expect(q(core)).toMatchObject({ fid_input_iscd: "0000", fid_rank_sort_cls_code: "1" });
       expect((down.data as { code: string }[])[0]!.code).toBe("047400");
     });
+    it("kis_short_sale gives a stock's short selling by day, and says when a code has none", async () => {
+      const day = { stck_bsop_date: "20231114", stck_clpr: "183900", acml_vol: "12222643", ssts_cntg_qty: "91112", ssts_vol_rlim: "0.75", ssts_tr_pbmn: "16745454000", ssts_tr_pbmn_rlim: "0.75" };
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output1: {}, output2: r.url.searchParams.get("FID_INPUT_ISCD") === "005930" ? [day] : [{}, {}] } }) });
+      const env = await run(core, "short_sale", { symbol: "005930" });
+      expect(last(core).url.pathname).toBe("/uapi/domestic-stock/v1/quotations/daily-short-sale");
+      expect(last(core).headers.tr_id).toBe("FHPST04830000");
+      expect(q(core)).toMatchObject({ FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_DATE_1: "20231016", FID_INPUT_DATE_2: "20231115" });
+      expect(env.data).toEqual([{ date: "2023-11-14", close: 183900, volume: 12222643, short_volume: 91112, short_pct: 0.75, short_value: 16745454000, short_value_pct: 0.75 }]);
+      expect(env.note).toBeUndefined();
+      const none = await run(core, "short_sale", { symbol: "999999", start: "2023-11-01" });
+      expect(none).toMatchObject({ ok: true, data: [], note: expect.stringContaining("check the code") });
+      expect(await run(core, "short_sale", { symbol: "삼성전자" })).toMatchObject({ ok: false, cause: "bad_request" });
+    });
     it("kis_ranking before the open, when KIS has emptied it, says so and what to call", async () => {
       const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output: [] } }) });
       const env = await run(core, "ranking", { market: "kosdaq" });
@@ -370,6 +414,109 @@ describe("built-in connector kis", () => {
       expect(env).toMatchObject({ ok: true, source: "data.go.kr", as_of: { latest_bar: "20231113" }, note: expect.stringContaining("instead") });
       expect((env.data as { code: string; market_cap_eok: number }[]).map((r) => [r.code, r.market_cap_eok])).toEqual([["000003", 7], ["000001", 3]]);
     });
+    it("kis_screen reads the larger ordinary stocks itself, keeps those that fit and says what it left out", async () => {
+      const quotes: Record<string, object> = { "000010": { per: "4.50", pbr: "0.4" }, "000020": { per: "2.10", pbr: "1.4" }, "000030": { per: "-3.00", pbr: "0.2" }, "000040": { per: "0.00", pbr: "0.0" }, "000050": { per: "9.00", pbr: "0.9" } };
+      const seen: string[] = [];
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => {
+        if (r.url.pathname === "/oauth2/tokenP") return undefined;
+        const code = r.url.searchParams.get("FID_INPUT_ISCD")!;
+        seen.push(code);
+        return { status: 200, json: quotes[code] ? { rt_cd: "0", output: { ...quotes[code], eps: "10", bps: "20", stck_prpr: "100", hts_avls: "20000", bstp_kor_isnm: "화학" } } : { rt_cd: "1", msg_cd: "X", msg1: "no" } };
+      } });
+      const item = (srtnCd: string, eok: number, mrktCtg = "KOSPI") => ({ srtnCd, itmsNm: `n${srtnCd}`, mrktCtg, mrktTotAmt: String(eok * 1e8) });
+      const list = [...Object.keys(quotes).map((c) => item(c, 20000)), item("000060", 15000), item("000025", 30000), item("000070", 500), item("000080", 90000, "KOSDAQ")];
+      const ctx = { ...core.pipeline.context("kis", undefined, GET), use: async () => ({ ok: true, source: "data.go.kr", data: { response: { body: { items: { item: list } } } } }) };
+      const go = (args: object) => core.registry.get("kis")!.module.tools!.screen!.handler(args as never, ctx as never);
+      const env = await go({ per_max: 5 });
+      expect(seen.sort()).toEqual(["000010", "000020", "000030", "000040", "000050", "000060"]);   // no preferred, small or KOSDAQ stock
+      expect((env.data as { code: string; per: number }[]).map((r) => [r.code, r.per])).toEqual([["000020", 2.1], ["000010", 4.5]]);
+      expect(env.note).toContain("2 of the 5");
+      expect(env.note).toContain("1 with a loss and 1 without a PER");
+      expect(env.note).toContain("1 could NOT be read, say so: n000060");
+      expect(((await go({ pbr_max: 0.5, sort: "pbr", limit: 1 })).data as { code: string }[]).map((r) => r.code)).toEqual(["000030"]);
+      expect(await go({})).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("per_max") });
+    });
+    it("kis_dividend_yield adds up a year of payments over the last close, page by page, and leaves out a stock that was split", async () => {
+      forgetDividends();
+      const asked: string[] = [];
+      const pay = (sht_cd: string, record_date: string, won: string) => ({ sht_cd, record_date, divi_kind: "결산", per_sto_divi_amt: won });
+      const core = await kis({ secrets: FAKE_KIS, clock: fakeClock(Date.UTC(2026, 11, 25, 3)), respond: (r) => {
+        if (r.url.pathname === "/oauth2/tokenP") return undefined;
+        const q = r.url.searchParams, from = q.get("F_DT")!, cts = q.get("CTS")!;
+        asked.push(`${from}-${q.get("T_DT")}${cts && ` after ${cts}`}`);
+        if (from !== "20261219") return { status: 200, headers: { tr_cont: "E" }, json: { rt_cd: "0", output1: [] } };
+        return cts === "" ? { status: 200, headers: { tr_cont: "F" }, json: { rt_cd: "0", output1: [pay("000010", "20261220", "30"), pay("000020", "20261221", "0")] } }
+          : { status: 200, headers: { tr_cont: "E" }, json: { rt_cd: "0", output1: [pay("000010", "20261222", "20"), pay("000030", "20261222", "900"), pay("000015", "20261222", "10"), pay("069500", "20261222", "99")] } };
+      } });
+      const item = (srtnCd: string, shares: number) => ({ srtnCd, itmsNm: `n${srtnCd}`, mrktCtg: "KOSPI", clpr: "1000", lstgStCnt: String(shares), mrktTotAmt: "1000000000000" });
+      const ctx = { ...core.pipeline.context("kis", undefined, GET), use: async (_t: string, a: { date: string }) => ({ ok: true, source: "data.go.kr", data: { response: { body: { items: { item: ["000010", "000020", "000030", "000015"].map((c) => item(c, c === "000030" && a.date > "20260601" ? 500 : 100)) } } } } }) };
+      const go = (args: object) => core.registry.get("kis")!.module.tools!.dividend_yield!.handler(args as never, ctx as never);
+      const env = await go({});
+      expect(env.data).toEqual([
+        expect.objectContaining({ rank: 1, code: "000010", yield_pct: 5, dividends_per_share: 50, paid: "2026-12-20 결산 30, 2026-12-22 결산 20" }),
+        expect.objectContaining({ rank: 2, code: "000015", preferred: true, yield_pct: 1 }),
+      ]);
+      expect(env.note).toContain("not comparable: n000030");
+      expect(asked.filter((x) => x.includes("after"))).toEqual(["20261219-20261225 after 20261221000020"]);
+      expect(asked.map((x) => x.slice(0, 8)).sort()[0]).toBe("20251226");
+      const calls = asked.length;
+      expect((await go({ preferred: false })).data).toHaveLength(1);
+      expect(asked).toHaveLength(calls);   // a year's payments are read once
+      forgetDividends();
+    });
+    it("kis_dividend_yield does not add up a year whose pages do not end", async () => {
+      forgetDividends();
+      let n = 0;
+      const core = await kis({ secrets: FAKE_KIS, clock: fakeClock(Date.UTC(2026, 11, 25, 3)), respond: (r) => {
+        if (r.url.pathname === "/oauth2/tokenP") return undefined;
+        const endless = r.url.searchParams.get("F_DT") === "20261219";
+        return { status: 200, headers: { tr_cont: endless ? "M" : "E" }, json: { rt_cd: "0", output1: endless ? [{ sht_cd: String(++n).padStart(6, "0"), record_date: "20261220", divi_kind: "결산", per_sto_divi_amt: "1" }] : [] } };
+      } });
+      const ctx = { ...core.pipeline.context("kis", undefined, GET), get: async (_c: string, _p: string, o: { params: Record<string, string> }) => {
+        const endless = o.params.F_DT === "20261219";
+        return { ok: true, upstream: { tr_cont: endless ? "M" : "E" }, data: { output1: endless ? [{ sht_cd: String(++n).padStart(6, "0"), record_date: "20261220", divi_kind: "결산", per_sto_divi_amt: "1" }] : [] } };
+      }, use: async () => ({ ok: true, source: "data.go.kr", data: { response: { body: { items: { item: [{ srtnCd: "000010", itmsNm: "a", mrktCtg: "KOSPI", clpr: "1000", lstgStCnt: "1", mrktTotAmt: "1000000000000" }] } } } } }) };
+      expect(await core.registry.get("kis")!.module.tools!.dividend_yield!.handler({} as never, ctx as never)).toMatchObject({ ok: false, cause: "upstream_error", error: expect.stringContaining("did not end") });
+      forgetDividends();
+    });
+    it("kis_dividends gives one stock's payments, and says of an amount of 0 that it is not decided yet", async () => {
+      let asked: URLSearchParams | undefined;
+      const row = (record_date: string, won: string, paid: string) => ({ record_date, sht_cd: "005930", isin_name: "삼성전자", divi_kind: "분기", per_sto_divi_amt: won, stk_divi_rate: "0.00", divi_pay_dt: paid, stk_kind: "보통" });
+      const core = await kis({ secrets: FAKE_KIS, clock: fakeClock(Date.UTC(2026, 11, 26, 3)), respond: (r) => {
+        if (r.url.pathname === "/oauth2/tokenP") return undefined;
+        asked = r.url.searchParams;
+        return { status: 200, json: { rt_cd: "0", output1: asked.get("SHT_CD") === "005930" ? [row("20261231", "0", ""), row("20260930", "4601", "2026/11/27"), row("20260630", "374", "2026/08/28"), row("20251231", "566", "2026/04/17"), row("20250930", "370", "2025/11/19")] : [] } };
+      } });
+      const env = await run(core, "dividends", { symbol: "005930" });
+      expect(Object.fromEntries(asked!)).toMatchObject({ F_DT: "20250101", T_DT: "20261231", SHT_CD: "005930" });
+      expect(env.data).toEqual([
+        { record_date: "2026-12-31", name: "삼성전자", kind: "분기", won_per_share: null, paid_on: null },
+        { record_date: "2026-09-30", name: "삼성전자", kind: "분기", won_per_share: 4601, paid_on: "2026-11-27" },
+        expect.objectContaining({ won_per_share: 374 }), expect.objectContaining({ won_per_share: 566 }), expect.objectContaining({ won_per_share: 370 }),
+      ]);
+      expect(env.note).toMatch(/not decided/);
+      // A special dividend twelve times the usual one was left out of the sum as an error, and the yield told as 0.7% instead of 3.2%.
+      expect(env.note).toContain("record date in the 12 months to 2026-12-26: 5,541 won a share (566 + 374 + 4,601)");
+      expect((await run(core, "dividends", { symbol: "005930", start: "2026-06-01" })).note).not.toContain("12 months");
+      expect(await run(core, "dividends", { symbol: "000001", start: "2024-01-01" })).toMatchObject({ ok: true, data: [], note: expect.stringContaining("no dividend") });
+      expect(asked!.get("F_DT")).toBe("20240101");
+    });
+    it("kis_ranking by short_sale is one day's short selling, with its day and the amounts in words", async () => {
+      let asked: URLSearchParams | undefined;
+      const row = (code: string, name: string, qty: string, won: string, day: string) => ({ mksc_shrn_iscd: code, hts_kor_isnm: name, stck_prpr: "3860", prdy_ctrt: "-1.66", acml_vol: "5009478", ssts_cntg_qty: qty, ssts_vol_rlim: "7.54", ssts_tr_pbmn: won, stnd_date1: day, stnd_date2: day });
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => {
+        if (r.url.pathname === "/oauth2/tokenP") return undefined;
+        asked = r.url.searchParams;
+        return { status: 200, json: { rt_cd: "0", output: [row("034020", "나", "206028", "11328283650", "20261224"), row("018880", "가", "377839", "1467681112", "0")] } };
+      } });
+      const env = await run(core, "ranking", { by: "short_sale", market: "kospi", limit: 2 });
+      expect(Object.fromEntries(asked!)).toMatchObject({ fid_input_iscd: "0001", fid_input_cnt_1: "0", fid_period_div_code: "D" });   // 1 is two days added up
+      expect(env.data).toEqual([
+        { rank: 1, code: "018880", name: "가", short_volume: 377839, short_pct: 7.54, short_value: 1467681112, short_value_read: "14억 6,768만원", price: 3860, change_pct: -1.66, volume: 5009478 },
+        expect.objectContaining({ rank: 2, code: "034020", short_value_read: "113억 2,828만원" }),
+      ]);
+      expect(env.note).toContain("2026-12-24");
+    });
     it("kis_ranking before the first trade: no order by figures that are all zero, and no zeros beside the largest companies", async () => {
       const zero = { mksc_shrn_iscd: "000020", data_rank: "1", hts_kor_isnm: "가", stck_prpr: "5270", prdy_ctrt: "0.00", acml_vol: "0", stck_avls: "1472", acml_tr_pbmn: "0" };
       const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output: [zero, zero] } }) });
@@ -377,6 +524,16 @@ describe("built-in connector kis", () => {
       const cap = await run(core, "ranking", {});
       expect((cap.data as object[])[0]).toEqual({ rank: 1, code: "000020", name: "가", price: 5270, market_cap_eok: 1472, market_cap_eok_read: "1,472억원" });
       expect(cap.note).toContain("last close");
+    });
+    it("kis_daily says when a period came back cut, and what gives all of it", async () => {
+      const days = Array.from({ length: 100 }, (_, i) => ({ stck_bsop_date: new Date(Date.UTC(2023, 10, 14 - i)).toISOString().slice(0, 10).replaceAll("-", "") }));
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output2: days } }) });
+      const cut = await run(core, "daily", { symbol: "005930", start: "2023-01-02" });
+      expect(cut.note).toContain("back to 20230807");
+      expect(cut.note).toContain('equity_ohlcv({"symbol": "005930", "start": "2023-01-02"})');
+      expect((await run(core, "daily", { symbol: "0001", market: "domestic_index", start: "2023-01-02" })).note).toContain('"KOSPI"');
+      expect((await run(core, "daily", { symbol: "005930", start: "2023-08-05" })).note).toBeUndefined();
+      expect((await run(core, "daily", { symbol: "005930" })).note).toBeUndefined();
     });
     it("kis_daily asks for domestic bars with the default window ending today in Korea", async () => {
       const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: rows("stck_bsop_date", "20231114") }) });
@@ -515,6 +672,16 @@ describe("built-in connector kis", () => {
       expect(core.requests.filter((r) => r.url.pathname === balance)).toHaveLength(2);
     });
 
+    it("says that an ETF's holdings are the 30 largest of more", async () => {
+      const path = "/uapi/etfetn/v1/quotations/inquire-component-stock-price";
+      const core = await kis({
+        secrets: FAKE_KIS,
+        respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output1: { etf_cnfg_issu_cnt: r.url.searchParams.get("FID_INPUT_ISCD") === "069500" ? "201" : "2" }, output2: [{ hts_kor_isnm: "A" }, { hts_kor_isnm: "B" }] } }),
+      });
+      const ask = (code: string) => core.pipeline.call({ connector: "kis", method: "GET", path, params: { FID_INPUT_ISCD: code } }, GET);
+      expect((await ask("069500")).upstream).toMatchObject({ rows_missing: expect.stringMatching(/2 of the ETF's 201 holdings/) });
+      expect(JSON.stringify(await ask("000001"))).not.toContain("rows_missing");
+    });
     it("tr_cont from the response header is in upstream", async () => {
       const core = await kis({
         secrets: FAKE_KIS,

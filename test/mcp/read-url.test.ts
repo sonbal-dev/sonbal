@@ -52,6 +52,8 @@ const routes: Record<string, Handler> = {
   // Noise does not compress: a real 800×600 PNG of about 1.9 MB, within 2000 px, so nothing shrinks it.
   "/img/noisy.png": (_q, s) => { const p = new PngImage({ width: 800, height: 600 }); randomBytes(p.data.length).copy(p.data); s.writeHead(200, { "content-type": "image/png" }); s.end(PngImage.sync.write(p)); },
   "/img/wide.png": (_q, s) => { const p = new PngImage({ width: 2600, height: 100 }); p.data.fill(255); s.writeHead(200, { "content-type": "image/png" }); s.end(PngImage.sync.write(p)); },
+  "/table": send(200, { "content-type": "text/html; charset=utf-8" }, `<!doctype html><html><head><title>People</title></head><body><article><h1>People</h1><p>${PARA}</p><p>${PARA}</p><p>${PARA}</p><h2>Since 1945</h2>
+<table><tr><th>연도 (년)</th><th>인구(명)</th><th>출생자수</th></tr>${[[1945, "16,695,819", "544,786"], [2020, "51,836,239", "272,337"], [2021, "51,744,876", "260,562"], [2022, "51,628,117", "249,186"]].map((r) => `<tr>${r.map((v) => `<td>${v}</td>`).join("")}</tr>`).join("")}</table></article></body></html>`),
   "/missing": send(404, { "content-type": "text/html" }, "<html><body><h1>Not here</h1></body></html>"),
 };
 const server = createServer((q, s) => {
@@ -114,7 +116,7 @@ describe("read_url", () => {
     expect(rec!.note).toContain(`"url":"${base}/article"`);
     const listed = (await c.client.listTools()).tools.find((t) => t.name === "read_url")!;
     expect(Object.keys(listed.inputSchema.properties!).sort()).toEqual(
-      ["fresh", "images", "links", "max_chars", "max_images", "mode", "offset", "render", "save", "save_original", "table", "url", "via"].sort(),
+      ["fresh", "images", "links", "max_chars", "max_images", "mode", "offset", "render", "save", "save_original", "search", "table", "url", "via"].sort(),
     );
     expect(listed.annotations?.readOnlyHint).toBe(true);
   });
@@ -156,6 +158,47 @@ describe("read_url", () => {
     expect(joined).toBe(LONG);
     expect(calls).toBeGreaterThan(2);
     expect(count("/long.txt")).toBe(before + 1);
+  });
+
+  it("where and fields narrow the table asked for, also in the saved file and a batch; a wrong column names the right ones", async () => {
+    const c = await tc(), url = `${base}/table`;
+    const ask = async (args: Record<string, unknown>) => parse(await c.call("read_url", { url, table: "1945", ...args }));
+    const some = await ask({ where: { "연도": ">=2021" }, fields: ["연도", "인구"] });
+    expect(some.data).toBe("## Since 1945\n\n| 연도 (년) | 인구(명) |\n| --- | --- |\n| 2021 | 51,744,876 |\n| 2022 | 51,628,117 |");
+    expect(some.notes).toContain("2 of the table's 4 rows fit where");
+    expect((await ask({ where: { order_by: "출생자수 desc 1" } })).data).toMatch(/\| 1945 \| 16,695,819 \| 544,786 \|$/);
+    expect((await ask({ where: { group_by: "연도 max 출생자수", order_by: "출생자수 desc 1" } })).data).toBe("## Since 1945\n\n| 연도 (년) | rows | max_출생자수 |\n| --- | --- | --- |\n| 1945 | 1 | 544786 |");
+    expect(await ask({ where: { group_by: "year" } })).toMatchObject({ ok: false, error: expect.stringContaining('no column "year"') });
+    expect(await ask({ where: { year: 2021 } })).toMatchObject({ ok: false, cause: "bad_request", error: 'The table has no column "year". Its columns: 연도 (년), 인구(명), 출생자수.' });
+    expect(JSON.stringify(parse(await c.call("batch", { calls: [{ tool: "read_url", args: { url, table: "1945", where: { "연도": 2022 } } }] })))).not.toContain("51,744,876");
+    const saved = await ask({ where: { "연도": ">=2021" }, save: "people.csv" });
+    expect(readFileSync(saved.data.saved, "utf8").replace(/^\uFEFF/, "").trim().split(/\r?\n/)).toHaveLength(3);
+    const whole = parse(await c.call("read_url", { url, where: { "연도": ">=2021" } }));
+    expect(whole.data).toContain("16,695,819");
+    expect(whole.page.view_note).toMatch(/NOT applied/);
+    expect(JSON.stringify(parse(await c.call("batch", { calls: [{ tool: "read_url", args: { url, where: { "연도": 2022 } } }] })))).toContain("NOT applied");
+  });
+  it("search: only the places with the words, an offset that reads on from there, also in a batch; nothing found says so", async () => {
+    const c = await tc();
+    const url = `${base}/long.txt`;
+    const e = parse(await c.call("read_url", { url, search: "paragraph 321." }));
+    expect(e.data).toMatch(/^\[offset \d+\]\nParagraph 321\. word/);
+    expect(e.data.length).toBeLessThan(200);
+    expect(e.notes.join(" ")).toContain(`1 place with "paragraph 321.", in the text of ${LONG.length.toLocaleString("en-US")} characters`);
+    const at = Number(/\d+/.exec(e.data)![0]);
+    expect(parse(await c.call("read_url", { url, offset: at, max_chars: 4000 })).data.startsWith("Paragraph 321.")).toBe(true);
+    expect(parse(await c.call("read_url", { url, search: "paragraph 9", offset: at, max_chars: 4000 })).data.startsWith("Paragraph 321.")).toBe(true);
+    const b = parse(await c.call("batch", { calls: [{ tool: "read_url", args: { url, search: "paragraph 5." } }] }));
+    expect(b.data[0].data).toContain("Paragraph 5.");
+    expect(parse(await c.call("read_url", { url, max_chars: 4000 })).page.one_point).toContain("search");
+    const none = parse(await c.call("read_url", { url, search: "zebra" }));
+    expect(none).toMatchObject({ ok: true, data: "" });
+    expect(none.notes.join(" ")).toContain("stands nowhere");
+    // Where it is answered: the topic's own source when one is known, else a search of the web.
+    expect(none.notes.join(" ")).toContain("https://html.duckduckgo.com/html/?q=zebra");
+    const known = parse(await c.call("read_url", { url, search: "근로장려금" }));
+    expect(known.notes.join(" ")).toContain("cntntsId=7783");
+    expect(known.notes.join(" ")).not.toContain("search.naver.com");
   });
 
   it("fresh: true re-reads with the first part only; offset calls with the same arguments page through the cache (one fetch)", async () => {
@@ -301,7 +344,7 @@ describe("read_url", () => {
     expect(e).toMatchObject({ ok: false, source: "web", cause: "upstream_error", http_status: 404 });
     expect(e.error).toContain("404");
     expect(e.steps).toEqual([{ step: "fetch", via: "direct", ok: false, cause: "upstream_error", detail: expect.stringContaining("404: Not here"), code: "404" }]);
-    expect(e.next_steps).toEqual(["Check the address: the site says there is no such page."]);
+    expect(e.next_steps).toEqual([expect.stringMatching(/^Check the address: the site says there is no such page\. .*search\.naver\.com/)]);
     expect(typeof e.audit_id).toBe("string");
     const bad = parse(await c.call("read_url", { url: "ftp://example.com/x" }));
     expect(bad).toMatchObject({ ok: false, cause: "bad_request", steps: [] });
@@ -330,7 +373,7 @@ describe("read_url", () => {
     }
     const own = parse(await c.call("batch", { calls: [{ tool: "read_url", args: { url: `${base}/long.txt`, max_chars: 4000, offset: 5000 } }] }));
     expect(own.data[0].page.offset).toBe(5000);
-    expect(own.data[0].data.length).toBeLessThan(4000);
+    expect(own.data[0].data.length).toBeLessThanOrEqual(4000);
     expect(LONG.slice(5000).startsWith(own.data[0].data)).toBe(true);
     // For other tools the length is the whole batch's: said, not refused.
     const other = parse(await c.call("batch", { calls: [{ tool: "status", args: { max_chars: 4000 } }] }));
@@ -374,7 +417,7 @@ describe("help and instructions", () => {
     const { HELP_TOPICS } = await import("../../src/mcp/help.js");
     const { INSTRUCTIONS } = await import("../../src/mcp/instructions.js");
     expect(INSTRUCTIONS).toContain("not curl or another HTTP client, for pages, files and JSON");
-    expect(INSTRUCTIONS).toContain("it paces each site and stops hitting one that blocked this network");
+    expect(INSTRUCTIONS).toContain("it paces each site");
     expect(INSTRUCTIONS).toContain("One page of a site at a time.");
     expect(HELP_TOPICS.web).toContain("one request at a time per site");
     expect(HELP_TOPICS.web).toContain("blocked this network");

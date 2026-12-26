@@ -1,5 +1,5 @@
-// crypto_funding_compare: the current perpetual funding rate of one coin at Binance (USD-M), Bybit, OKX and Hyperliquid
-// in one call, each with its funding interval and two computed comparisons. The four venues are asked in parallel;
+// crypto_funding_compare: the current perpetual funding rate of one coin at Binance (USD-M), Bybit, OKX, Gate.io and Hyperliquid
+// in one call, each with its funding interval and two computed comparisons. The five venues are asked in parallel;
 // one that cannot be used or fails is a row of its own with its cause, never dropped and never replaced by another.
 import { OHLCV_INPUT, ohlcv } from "./ohlcv.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
@@ -10,17 +10,17 @@ import { stamp } from "../../src/core/time.js";
 import type { Envelope } from "../../src/core/types.js";
 import { asObject } from "../../src/connectors/helpers.js";
 
-type Venue = "binance" | "bybit" | "okx" | "hyperliquid";
+type Venue = "binance" | "bybit" | "okx" | "gateio" | "hyperliquid";
 /** What a venue gives: its row without the computed part, or a failure. */
 type Found = { ok: true; row: Record<string, unknown> & { funding_rate: number; interval_hours: number } } | { ok: false; fail: Record<string, unknown> };
 
-const VENUES: Venue[] = ["binance", "bybit", "okx", "hyperliquid"];
+const VENUES: Venue[] = ["binance", "bybit", "okx", "gateio", "hyperliquid"];
 const INTERVAL_TTL_S = 3600;                       // a symbol's funding interval seldom changes
 const DEFAULT_INTERVAL_H = 8;
 const HOUR_MS = 3_600_000;
 
 const INPUT: Record<string, InputField> = {
-  base: { type: "string", default: "BTC", description: "Base coin, e.g. BTC or ETH. Compared as <base>USDT perpetuals (Binance, Bybit, OKX) and the <base> perp at Hyperliquid (USDC)." },
+  base: { type: "string", default: "BTC", description: "Base coin, e.g. BTC or ETH. Compared as <base>USDT perpetuals (Binance, Bybit, OKX, Gate.io) and the <base> perp at Hyperliquid (USDC)." },
 };
 
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -112,6 +112,23 @@ async function okx(base: string, ctx: ConnectorContext): Promise<Found> {
   };
 }
 
+async function gateio(base: string, ctx: ConnectorContext): Promise<Found> {
+  const contract = `${base}_USDT`;
+  const env = await ctx.get("gateio", `/api/v4/futures/usdt/contracts/${encodeURIComponent(contract)}`);
+  if (!env.ok) return failedCall(env);
+  const d = asObject(env.data), rate = num(d.funding_rate), seconds = num(d.funding_interval), next = num(d.funding_next_apply);
+  if (rate === null) return unexpected("gateio", "funding_rate");
+  return {
+    ok: true,
+    row: {
+      exchange: "gateio", symbol: d.name ?? contract, funding_rate: rate, interval_hours: positive(seconds) ? seconds / 3600 : DEFAULT_INTERVAL_H,
+      next_funding_time: msStamp(next !== null ? next * 1000 : undefined, ctx.timeZone()) ?? null, mark_price: num(d.mark_price),
+      semantics: "funding_rate = rate for the current period",
+      ...(positive(seconds) ? {} : assumed("the contract has no funding_interval")),
+    },
+  };
+}
+
 async function hyperliquid(base: string, ctx: ConnectorContext): Promise<Found> {
   // POST /info is classified as a read at this connector, so get takes it.
   const env = await ctx.get("hyperliquid", "/info", { method: "POST", body: { type: "metaAndAssetCtxs" } });
@@ -132,7 +149,7 @@ async function hyperliquid(base: string, ctx: ConnectorContext): Promise<Found> 
   };
 }
 
-const RUN: Record<Venue, (base: string, ctx: ConnectorContext) => Promise<Found>> = { binance, bybit, okx, hyperliquid };
+const RUN: Record<Venue, (base: string, ctx: ConnectorContext) => Promise<Found>> = { binance, bybit, okx, gateio, hyperliquid };
 
 /** One venue's row: usable check, the request, and a failure of any kind as the venue's own failed row. */
 async function venueRow(venue: Venue, base: string, ctx: ConnectorContext): Promise<Record<string, unknown>> {
@@ -156,7 +173,7 @@ async function venueRow(venue: Venue, base: string, ctx: ConnectorContext): Prom
 export const crypto: ConnectorModule = {
   sourceUse: {
     ordered: false,
-    how: "crypto_funding_compare asks every member (binance, bybit, okx, hyperliquid) in parallel and returns one row per venue; a venue that fails or is not usable is a row with ok:false and cause.",
+    how: "crypto_funding_compare asks every member (binance, bybit, okx, gateio, hyperliquid) in parallel and returns one row per venue; a venue that fails or is not usable is a row with ok:false and cause.",
   },
   tools: {
     ohlcv: {
@@ -165,7 +182,7 @@ export const crypto: ConnectorModule = {
       handler: ohlcv,
     },
     funding_compare: {
-      description: "Current perpetual funding rates of <base>/USDT across Binance (USD-M), Bybit, OKX and Hyperliquid in one call: one row per venue with funding_rate per interval as the venue reports it, interval_hours, next_funding_time, mark_price, open_interest where given and semantics (what the venue's rate means). computed (by Sonbal, simple, no compounding): rate_8h_equiv and annualized_pct. A venue that fails or is not usable is a row with ok:false, cause and error; the others still answer.",
+      description: "Current perpetual funding rates of <base>/USDT across Binance (USD-M), Bybit, OKX, Gate.io and Hyperliquid in one call: one row per venue with funding_rate per interval as the venue reports it, interval_hours, next_funding_time, mark_price, open_interest where given and semantics (what the venue's rate means). computed (by Sonbal, simple, no compounding): rate_8h_equiv and annualized_pct. A venue that fails or is not usable is a row with ok:false, cause and error; the others still answer.",
       input: INPUT,
       async handler(args, ctx) {
         const v = validateInput(INPUT, args);
@@ -174,7 +191,7 @@ export const crypto: ConnectorModule = {
         if (base === "") return { ok: false, cause: "bad_request", error: "base is empty", next_steps: ['Give a coin such as "BTC" or "ETH".'] };
         const data = await Promise.all(VENUES.map((venue) => venueRow(venue, base, ctx)));
         return {
-          ok: data.some((r) => r.ok === true), source: "Binance, Bybit, OKX, Hyperliquid", retrieved_at: stamp(ctx.now(), ctx.timeZone()),
+          ok: data.some((r) => r.ok === true), source: "Binance, Bybit, OKX, Gate.io, Hyperliquid", retrieved_at: stamp(ctx.now(), ctx.timeZone()),
           base, frequency: "snapshot",
           unit: "funding_rate = fraction per interval (0.0001 = 0.01%); computed fields are calculations by this gateway",
           data,

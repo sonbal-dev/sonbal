@@ -76,6 +76,8 @@ export interface Config {
     block_admin: boolean;
     /** Whether a connector's tab request that finds the site signed out signs in by the connector's session.login and sends again (design 2026-12-19-session-auto-login). */
     site_auto_login: boolean;
+    /** Whether a sign-in that waits for the user gets a page on the hub where they finish it by hand from any browser. User only. */
+    user_page: boolean;
     /** Which agent-browser build runs: the pinned one, or the newest (falls back to the pinned one if it will not start). User only. */
     engines: { agent_browser: "pinned" | "latest" };
     /** The folders uploads may come from (B2, 7.5); empty: any file outside the home (its workspace exempt). User only. */
@@ -96,11 +98,20 @@ export interface Config {
     run: { permissions: "full" | "sandbox" };
     /** Site sign-ins (B3). check_origin: fill a vault value only on a page whose origin is listed for that sign-in. Default off (the user's choice; the config tool refuses it). */
     secrets: { check_origin: boolean };
+    /**
+     * Whether a saved login (Chrome's saved password, the vault's site entry) may be used to sign in: allow (without asking),
+     * ask (the user's yes for each) or never, by default and for the listed hosts (subdomains included; the strictest list wins). User only.
+     */
+    sign_in: { default: "allow" | "ask" | "never"; allow: string[]; ask: string[]; never: string[] };
     /** Whether the CDP gate keeps a trace of every client command per session in logs/browser-trace/ (B2 Task 24); off by default. */
     trace: boolean;
   };
   /** Tool calls: per-client time budgets in seconds (key: a client name prefix, or "default"). */
   calls: { budget: Record<string, { wait_s: number; answer_s: number }> };
+  /** What the user wants and slips that came back, told to every AI (memory/browser.md, phone.md). */
+  memory: { enabled: boolean };
+  /** The rooms where the user's AIs work together: how often they may wake each other without a word from the owner, and how large files may be. */
+  rooms: { enabled: boolean; wake_limit: number; file_mb: number; room_mb: number };
   /**
    * The context filter (design 2026-12-22): rules in the user's words, judged by OpenRouter decision models in the order
    * given (free_only: used only while it costs nothing). `edit: owner`: the config tool may not change any of it.
@@ -150,9 +161,11 @@ export const DEFAULT_CONFIG: Config = {
   web: { max_bytes: 52_428_800, browser: { path: "", tabs: 4, downloads_dir: "", use: "auto", exclude: [], launch: true }, block_rest_minutes: 30, renderers: [] },
   browser: {
     dialogs: { timeout_ms: 3000, ask_timeout_ms: 60_000, pre_attach: "report", loop: "blank", alert: "accept", confirm: "accept", prompt: "accept", beforeunload: "accept", sites: {} },
-    popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", network_files: "private", block_admin: false, site_auto_login: true, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false },
+    popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", network_files: "private", block_admin: false, site_auto_login: true, user_page: true, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false }, sign_in: { default: "allow", allow: [], ask: [], never: [] },
   },
   calls: { budget: { "claude-code": { wait_s: 90, answer_s: 170 }, codex: { wait_s: 90, answer_s: 170 }, default: { wait_s: 20, answer_s: 50 } } },
+  memory: { enabled: true },
+  rooms: { enabled: true, wake_limit: 20, file_mb: 50, room_mb: 1024 },
   filters: {
     enabled: true, apps: [],
     models: [
@@ -277,6 +290,7 @@ const makeSchema = (strict: boolean) => {
       network_files: z.enum(["private", "any", "off"]).optional(),
       block_admin: z.boolean().optional(),
       site_auto_login: z.boolean().optional(),
+      user_page: z.boolean().optional(),
       engines: section({ agent_browser: z.enum(["pinned", "latest"]).optional() }),
       upload_dirs: z.array(uploadDir).optional(),
       quiet_sites: z.array(quietSite).optional(),
@@ -284,7 +298,13 @@ const makeSchema = (strict: boolean) => {
       run: section({ permissions: z.enum(["full", "sandbox"]).optional() }),
       trace: z.boolean().optional(),
       secrets: section({ check_origin: z.boolean().optional() }),
+      sign_in: section({
+        default: z.enum(["allow", "ask", "never"]).optional(),
+        allow: z.array(excludeHost).optional(), ask: z.array(excludeHost).optional(), never: z.array(excludeHost).optional(),
+      }),
     }),
+    memory: section({ enabled: z.boolean().optional() }),
+    rooms: section({ enabled: z.boolean().optional(), wake_limit: z.number().int().min(1).max(1000).optional(), file_mb: z.number().int().min(1).max(500).optional(), room_mb: z.number().int().min(1).max(100_000).optional() }),
     calls: section({
       budget: z.record(z.string(), z.strictObject({ wait_s: z.number().int().min(1).max(3600), answer_s: z.number().int().min(1).max(3600) })).optional(),
     }),

@@ -68,6 +68,7 @@ match:
   hosts: [www.law.go.kr, law.go.kr]
   paths: ["/법령/**", "/행정규칙/**", "/자치법규/**", "/LSW/lsInfoP.do", "/LSW/admRulInfoP.do", "/LSW/ordinInfoP.do", "/lsInfoP.do", "/admRulInfoP.do", "/ordinInfoP.do"]
 extract:
+  main: "#bodyContent, #contentBody"
   drop: [".lawico01"]
 render: always
 `,
@@ -77,6 +78,19 @@ match:
   hosts: [www.sec.gov]
   paths: ["/ix"]
 rewrite: "https://www.sec.gov{doc}"
+`,
+  // Its results stand behind a filter of 130 choices, and its files behind a button that asks for the file's number first.
+  data_go_kr: `id: data_go_kr
+match:
+  hosts: [www.data.go.kr]
+  paths: ["/data/{pk}/fileData.do", "/data/{pk}/openapi.do", "/data/{pk}/standard.do", "/tcs/dss/selectDataSetList.do"]
+extract:
+  main: ".contents.data, .data-list-wrap"
+  title: "h1.h-tit"
+  drop: [".krds-modal", ".modal", ".quick-summary", ".sns-wrap", ".data-sch-wrap", ".list-filter-wrap", ".page-title-etc", ".krds-in-page-navigation-area", ".data-info-buttons", "[onclick*=fn_preview]"]
+  links:
+    - { onclick: "fn_fileDataDown('{pk}','{detail}','{file}','{sn}'", href: "https://www.data.go.kr/tcs/dss/selectFileDataDownload.do?publicDataPk={pk}&publicDataDetailPk={detail}&fileDetailSn={sn}" }
+    - { onclick: "fn_fileDownload('{file}','{sn}'", href: "https://www.data.go.kr/cmm/cmm/fileDownload.do?atchFileId={file}&fileDetailSn={sn}" }
 `,
   krx_data: `id: krx_data
 match:

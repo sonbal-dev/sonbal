@@ -4,7 +4,7 @@ import { publicBase } from "../../server/mode.js";
 import { validExtraRedirect } from "../../server/oauth/clients.js";
 import { disconnect as endConnections } from "../../server/oauth/disconnect.js";
 import { editPersonalToken, issuePersonalToken } from "../../server/oauth/personal.js";
-import { readDeny, readScope, type TokenLimits } from "../../server/oauth/scope.js";
+import { limitsFromBody, type TokenLimits } from "../../server/oauth/scope.js";
 import { clientLabel } from "../../server/oauth/store.js";
 import { remotePage, text, type Lang, type RemoteView } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
@@ -86,36 +86,15 @@ export function remoteScreen(cx: AdminContext): Screen {
     };
   }
 
-  /**
-   * The scope a token body asks for (design 2026-12-20-token-scope): undefined when it names none, null when `allow` is
-   * empty (the scope is removed: no limit), else the rules read against this hub. A bad rule is a 400 naming it. `deny`
-   * is the other kind of list (design 2026-12-23-token-deny); empty, it holds only the calls a minute.
-   */
+  /** The limits a body asks for (see limitsFromBody); a bad rule is a 400 naming it. */
   function scopeFromBody(b: Record<string, unknown>, done: string): TokenLimits | null | undefined {
-    if (b.allow === undefined && b.deny === undefined && b.per_minute === undefined) return undefined;
-    if (b.allow !== undefined && b.deny !== undefined) throw new HttpError(400, `Give allow or deny, not both; nothing was ${done}.`);
-    if (b.deny !== undefined && typeof b.deny !== "string") throw new HttpError(400, `deny is the rules as text, one a line; nothing was ${done}.`);
-    const allow = b.allow === undefined ? undefined : Array.isArray(b.allow) && b.allow.every((x) => typeof x === "string") ? b.allow.join("\n") : b.allow;
-    if (allow !== undefined && typeof allow !== "string") throw new HttpError(400, `allow is the rules as text, one a line; nothing was ${done}.`);
-    const per = b.per_minute === null || b.per_minute === "" ? undefined : b.per_minute;
-    if (per !== undefined && typeof per !== "number") throw new HttpError(400, `per_minute is a number of calls, or empty for no limit; nothing was ${done}.`);
-    if (b.deny !== undefined) {
-      if (b.deny.trim() === "" && per === undefined) return null;
-      const r = readDeny(b.deny, per, toolset.scopeKnown());
-      if (!r.ok) throw new HttpError(400, `${r.message} Nothing was ${done}.`);
-      return r.limits;
-    }
-    if (allow === undefined || allow.trim() === "") {
-      if (per !== undefined) throw new HttpError(400, `Calls a minute go with a scope: give the allowed tools too; nothing was ${done}.`);
-      return null;
-    }
-    const r = readScope(allow, per, toolset.scopeKnown());
+    const r = limitsFromBody(b, toolset.scopeKnown());
     if (!r.ok) throw new HttpError(400, `${r.message} Nothing was ${done}.`);
     return r.limits;
   }
 
-  /** POST /api/remote/token/edit {grant, name?, days?, allow?, per_minute?}: renames a personal token, gives it a new expiry from now, or changes its scope. */
-  async function editToken(srv: NonNullable<typeof o.server>, body: string, lang: Lang): Promise<{ ok: true; id: string; client: string; expires: string }> {
+  /** POST /api/remote/token/edit {grant, name?, days?, allow?, per_minute?}: renames a personal token, gives it a new expiry from now, or changes what it or an app that signed in may use. */
+  async function editToken(srv: NonNullable<typeof o.server>, body: string, lang: Lang): Promise<{ ok: true; id: string; client: string; expires?: string }> {
     const p = parseJson(body);
     const keys = isRecord(p) ? Object.keys(p) : [];
     if (!isRecord(p) || typeof p.grant !== "string" || (p.name !== undefined && typeof p.name !== "string") || (p.days !== undefined && typeof p.days !== "number")
@@ -130,7 +109,7 @@ export function remoteScreen(cx: AdminContext): Screen {
       ...(limits === undefined ? {} : { limits }),
     }, { where: "on the admin page", session: ADMIN_SESSION, audit: core.audit, log: core.log });
     if (!r.ok) throw new HttpError(r.cause === "bad_request" ? 400 : r.cause === "unknown_token" ? 404 : 503, r.message);
-    return { ok: true, id: r.id, client: r.client, expires: local(r.expires) };
+    return { ok: true, id: r.id, client: r.client, ...(r.expires === undefined ? {} : { expires: local(r.expires) }) };
   }
 
   return (v) => {

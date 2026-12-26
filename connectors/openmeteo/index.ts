@@ -79,13 +79,19 @@ const withPlace = (env: Envelope, at: At): Envelope => ({
   ...env, ...(at.place !== undefined ? { place: at.place } : {}), ...(at.note !== undefined ? { note: [env.note, at.note].filter(Boolean).join("; ") } : {}),
 });
 
+/** The forecast is a model's: the warnings in force are the Korean weather office's. */
+const warningsOf = (p: Place | undefined): string | undefined => (p?.country_code !== "KR" ? undefined
+  : 'official weather warnings (기상특보) are not in this forecast; those in force now, by area: read_url({url: "https://www.weather.go.kr/w/wnuri-fct2021/weather/warning.do", table: "해제예고"})');
+
 /** A tool that answers for one place: its arguments checked, the place found, and named in the answer. */
-const weather = (input: Record<string, InputField>, ask: (v: Record<string, unknown>, at: At, ctx: ConnectorContext) => Promise<Envelope>) =>
+const weather = (input: Record<string, InputField>, ask: (v: Record<string, unknown>, at: At, ctx: ConnectorContext) => Promise<Envelope>, more: (p: Place | undefined) => string | undefined = () => undefined) =>
   async (args: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> => {
     const v = validateInput(input, args);
     if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
     const at = await whereabouts(v.value, ctx);
-    return "failed" in at ? at.failed : withPlace(inWords(await ask(v.value, at, ctx)), at);
+    if ("failed" in at) return at.failed;
+    const env = await ask(v.value, at, ctx), note = env.ok ? more(at.place) : undefined;
+    return withPlace(inWords(note === undefined ? env : { ...env, note: [env.note, note].filter(Boolean).join("; ") }), at);
   };
 /** The service's weather codes (WMO 4677, as its docs list them) in words. */
 const SKY: Record<number, string> = {
@@ -111,36 +117,57 @@ function period(d: Record<string, unknown>): Record<string, unknown> | undefined
     unit: "°C; wet_days: days with 1 mm or more",
   };
 }
-/** The answer with each day's weather in words beside its code. */
+/** A day of the week beside each date: a model told Saturday's storm as Friday's. */
+const WEEKDAY = ["일 (Sun)", "월 (Mon)", "화 (Tue)", "수 (Wed)", "목 (Thu)", "금 (Fri)", "토 (Sat)"];
+const weekday = (d: unknown): string | null => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()] ?? null : null);
+/** The answer with each day's weather in words beside its code, and its day of the week. */
 function inWords(env: Envelope): Envelope {
   const d = env.data as { daily?: Record<string, unknown>; current?: Record<string, unknown> } | undefined;
   const now = d?.current !== undefined && typeof d.current.weather_code === "number" ? { current: { ...d.current, weather: SKY[d.current.weather_code] ?? null } } : {};
   const codes = d?.daily?.weather_code;
   if (!env.ok || !Array.isArray(codes)) return env;
   const s = period(d!.daily!);
-  return { ...env, ...(s !== undefined ? { summary: s } : {}), data: { ...d, ...now, daily: { ...d!.daily, weather: codes.map((c) => (typeof c === "number" ? SKY[c] ?? null : null)) } } };
+  return { ...env, ...(s !== undefined ? { summary: s } : {}), data: { ...d, ...now, daily: { ...d!.daily, ...(Array.isArray(d!.daily!.time) ? { weekday: d!.daily!.time.map(weekday) } : {}), weather: codes.map((c) => (typeof c === "number" ? SKY[c] ?? null : null)) } } };
 }
 const DAILY = "temperature_2m_max,temperature_2m_min,precipitation_sum";
+const MODELLED = "past weather worked out by a model for an area of several km, not measured at a station: say so. A station's count of wet days can differ, most of all near mountains and coasts";
 
 const GRADES = ["좋음 (good)", "보통 (moderate)", "나쁨 (bad)", "매우 나쁨 (very bad)"];
 /** Korea's own grades of the air (에어코리아), by the upper end of each: µg/m³. */
 export const grade = (v: unknown, ends: readonly number[]): string | undefined =>
   (typeof v === "number" && Number.isFinite(v) ? GRADES[ends.filter((e) => Math.round(v) > e).length] : undefined);
 const PM10 = [30, 80, 150], PM25 = [15, 35, 75];
+/** Hours in days: each day's average with its grade, and its highest hour. A day the model does not reach the end of says how many hours it has. */
+function airDays(hours: readonly Place[]): Place[] {
+  const of = new Map<string, Place[]>();
+  for (const x of hours) { const day = String(x.time).slice(0, 10); of.set(day, [...(of.get(day) ?? []), x]); }
+  return [...of].flatMap(([date, rows]) => {
+    const part = (key: "pm10" | "pm2_5", ends: readonly number[]): Place => {
+      const got = rows.filter((x) => typeof x[key] === "number") as (Place & Record<typeof key, number>)[];
+      if (got.length === 0) return {};
+      const avg = Math.round(got.reduce((a, x) => a + x[key], 0) / got.length * 10) / 10, top = got.reduce((a, x) => (x[key] > a[key] ? x : a));
+      return { [`${key}_avg`]: avg, [`${key}_grade`]: grade(avg, ends), [`${key}_max`]: top[key], [`${key}_max_at`]: String(top.time).slice(11, 16) };
+    };
+    const both = { ...part("pm10", PM10), ...part("pm2_5", PM25) };
+    return Object.keys(both).length > 0 ? [{ date, weekday: weekday(date), hours: rows.length, ...both }] : [];
+  });
+}
 
 export const openmeteo: ConnectorModule = {
   tools: {
     air: {
-      description: "Fine dust and air quality at a place, now and for the next 24 hours: PM10 (미세먼지) and PM2.5 (초미세먼지) in µg/m³ with the grade Korea uses (좋음, 보통, 나쁨, 매우 나쁨) already worked out. From a weather model, not a measuring station.",
+      description: "Fine dust and air quality at a place, now and for the next 24 hours per hour, and for today and the next three days (days: average, highest and when, for '내일 미세먼지'): PM10 (미세먼지) and PM2.5 (초미세먼지) in µg/m³ with the grade Korea uses (좋음, 보통, 나쁨, 매우 나쁨) already worked out. From a weather model, not a measuring station.",
       input: WHERE,
+      names: { name: "place" },
       handler: weather(WHERE, async (_v, at, ctx) => {
-        const r = await ctx.get("openmeteo", "/v1/air-quality", { params: { latitude: at.latitude, longitude: at.longitude, current: "pm10,pm2_5", hourly: "pm10,pm2_5", forecast_hours: "24", timezone: "auto" } });
+        const r = await ctx.get("openmeteo", "/v1/air-quality", { params: { latitude: at.latitude, longitude: at.longitude, current: "pm10,pm2_5", hourly: "pm10,pm2_5", forecast_days: "4", timezone: "auto" } });
         const d = r.data as { current?: Record<string, unknown>; hourly?: Record<string, unknown[]>; timezone?: string } | undefined;
         if (!r.ok || d?.current === undefined) return r;
         const row = (time: unknown, pm10: unknown, pm25: unknown): Place => ({ time, pm10, pm10_grade: grade(pm10, PM10), pm2_5: pm25, pm2_5_grade: grade(pm25, PM25) });
-        const h = d.hourly ?? {};
+        const h = d.hourly ?? {}, hour = String(d.current.time).slice(0, 13);
+        const all = (h.time ?? []).map((t, i) => row(t, h.pm10?.[i], h.pm2_5?.[i])).filter((x) => String(x.time).slice(0, 13) >= hour);
         return {
-          ...r, data: { now: row(d.current.time, d.current.pm10, d.current.pm2_5), next_24_hours: (h.time ?? []).map((t, i) => row(t, h.pm10?.[i], h.pm2_5?.[i])) },
+          ...r, data: { now: row(d.current.time, d.current.pm10, d.current.pm2_5), days: airDays(all), next_24_hours: all.slice(0, 24) },
           unit: "µg/m³", timezone: d.timezone,
           note: "use the grades as given. They are Korea's (PM10 0-30, 31-80, 81-150, over; PM2.5 0-15, 16-35, 36-75, over). A model's value for the area: the nearest station (airkorea.or.kr) can differ",
         };
@@ -149,20 +176,25 @@ export const openmeteo: ConnectorModule = {
     forecast: {
       description: "The weather now (current: temperature, 체감온도 apparent_temperature, humidity, rain, wind) and the daily forecast for a place given by its name, up to 16 days (rows per day: max/min temperature °C, precipitation mm and its chance %, the weather in words, max wind km/h, sunrise, sunset, UV index), in the place's local time.",
       input: FORECAST,
+      names: { name: "place" },
       handler: weather(FORECAST, (v, at, ctx) => {
         const dates = v.start_date !== undefined || v.end_date !== undefined;
         return ctx.get("openmeteo", "/v1/forecast", { params: {
           latitude: at.latitude, longitude: at.longitude, daily: `${DAILY},precipitation_probability_max,weather_code,wind_speed_10m_max,sunrise,sunset,uv_index_max`, timezone: "auto",
           ...(dates ? { start_date: String(v.start_date ?? v.end_date), end_date: String(v.end_date ?? v.start_date) } : { forecast_days: String(v.forecast_days), current: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m" }),
         } });
-      }),
+      }, warningsOf),
     },
     climate: {
-      description: "Past daily weather for a place given by its name and a date range (from 1940): use the same dates in earlier years to see what a trip's season is usually like. summary has the average high and low, the warmest and coldest day, the precipitation and the wet days of the period: ask one year's month at a time.",
+      description: "Past daily weather for a place given by its name and a date range (from 1940): use the same dates in earlier years to see what a trip's season is usually like. summary has the average high and low, the warmest and coldest day, the precipitation and the wet days of the period: ask one year's month at a time. From a weather model, not a station.",
       input: CLIMATE,
-      handler: weather(CLIMATE, (v, at, ctx) => ctx.get("openmeteo", "/v1/archive", { params: {
+      names: { name: "place" },
+      handler: weather(CLIMATE, async (v, at, ctx) => {
+        const r = await ctx.get("openmeteo", "/v1/archive", { params: {
         latitude: at.latitude, longitude: at.longitude, start_date: String(v.start_date), end_date: String(v.end_date), daily: `${DAILY},weather_code,wind_speed_10m_max`, timezone: "auto",
-      } })),
+        } });
+        return r.ok ? { ...r, note: MODELLED } : r;
+      }),
     },
     place: {
       description: "Find a place's coordinates, country and time zone by name (city, town, airport; Korean, English or local spelling), the largest first. Check country and admin1. The weather tools take a name themselves; use this for the coordinates, or to choose between places of one name.",

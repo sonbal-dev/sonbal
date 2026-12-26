@@ -9,8 +9,9 @@ import { makeControl } from "../../../src/web/control/diagnose.js";
 import { UIA_CHROME_WHY } from "../../../src/web/control/uia-chrome.js";
 import { CdpGate } from "../../../src/web/control/gate.js";
 import {
-  AUTOFILL_WAIT_MS, findForm, judgeOnce, LOGIN_JUDGE_MS, PICKED_HINT, signIn, siteFor, type LoginDeps, type LoginRequest,
+  AUTOFILL_WAIT_MS, findEntry, findForm, judgeOnce, LISTED_HINT, LOGIN_JUDGE_MS, PICKED_HINT, signIn, siteFor, type LoginDeps, type LoginRequest,
 } from "../../../src/web/control/login.js";
+import { signInRule } from "../../../src/web/control/sign-in-rule.js";
 import type { RunningCall } from "../../../src/web/control/queue.js";
 import type { SessionKey } from "../../../src/web/control/session.js";
 import { ControlSessions } from "../../../src/web/control/sessions.js";
@@ -41,6 +42,8 @@ let site: LoginSite;
 let picks: { account: string; pid: number }[];
 let saves: string[];
 let order: string[];
+/** The saved login Chrome lists under a pressed field without having filled it. */
+let listed: { user: string; password: string; userField: string; passwordField: string } | undefined;
 
 async function start(o: { config?: string; pages?: Parameters<typeof loginPages>[1]; at?: string } = {}): Promise<void> {
   clock = fakeClock(1_700_000_010_000 - (1_700_000_010_000 % 30_000) + 5_000);   // 5 s into a 30 s period
@@ -57,6 +60,7 @@ async function start(o: { config?: string; pages?: Parameters<typeof loginPages>
   picks = [];
   saves = [];
   order = [];
+  listed = undefined;
 }
 
 async function vaultEntry(withTotp = false): Promise<void> {
@@ -81,6 +85,13 @@ const deps = (): LoginDeps => ({
     picks.push({ account, pid: t.pid });
     order.push("pick");
     site.autofill = { ...site.autofill!, user: account, password: OTHER_PASSWORD, revealed: true };
+    return { ok: true, restored: true };
+  },
+  pickFirst: async (t) => {
+    order.push("pick first");
+    if (listed === undefined) return { ok: false, why: "Chrome showed no account list" };
+    picks.push({ account: listed.user, pid: t.pid });
+    site.autofill = { ...listed, revealed: true };
     return { ok: true, restored: true };
   },
   answerSaveBubble: async (_t, choice) => { saves.push(choice); return { ok: true }; },
@@ -260,6 +271,9 @@ describe("signIn: TOTP and the hand-off", () => {
     await vaultEntry();
     const r = await signIn(ts, tab, req(), cx());
     expect(r).toMatchObject({ state: "needs_user", asks: "code", shown: true });
+    // The user's window stays in front.
+    expect(backend.calls.filter((c) => c.startsWith("updateWindow")).join()).toMatch(/"attention":true/);
+    expect(backend.calls.join()).not.toContain('"focused":true');
     expect(r.image).toEqual({ mime: "image/png", base64: "iVBORw0KGgo=" });
   });
 
@@ -428,7 +442,137 @@ describe("signIn: Chrome's saved password", () => {
   });
 });
 
+describe("signIn: from any page of the site", () => {
+  const filled = (userField = "#user", passwordField = "#password"): void => { site.autofill = { user: USER, password: PASSWORD, userField, passwordField, revealed: false }; };
+
+  it("a front page: its sign-in link is followed, and Chrome's login used there", async () => {
+    filled();
+    const r = await signIn(ts, tab, req({ url: `${ORIGIN}/front`, method: "auto" }), cx());
+    expect(r).toMatchObject({ state: "signed_in", method: "chrome" });
+    expect(site.page.url).toBe(`${ORIGIN}/home`);
+  });
+
+  it("a sign-in button that shows the form without an address of its own is pressed", async () => {
+    filled();
+    const r = await signIn(ts, tab, req({ url: `${ORIGIN}/front-layer`, method: "auto" }), cx());
+    expect(r.state).toBe("signed_in");
+    expect(site.clicks[0]).toBe("#open");
+  });
+
+  it("a front page's own small form that Chrome leaves empty: the sign-in page is tried before Chrome's list", async () => {
+    filled();
+    const r = await signIn(ts, tab, req({ url: `${ORIGIN}/front-form`, method: "auto" }), cx());
+    expect(r).toMatchObject({ state: "signed_in", method: "chrome", page: { url: `${ORIGIN}/home`, title: "Home" } });
+    expect(order).toEqual([]);
+  });
+
+  it("a page that offers several ways to sign in: the one with an account and a password", async () => {
+    filled();
+    const r = await signIn(ts, tab, req({ url: `${ORIGIN}/front-ways`, method: "auto" }), cx());
+    expect(r.state).toBe("signed_in");
+    expect(site.clicks[0]).toBe("#by-id");
+  });
+
+  it("a page that is signed in already says so, and nothing is pressed", async () => {
+    const r = await signIn(ts, tab, req({ url: `${ORIGIN}/home`, method: "auto" }), cx());
+    expect(r).toMatchObject({ state: "signed_in", already: true });
+    expect(site.clicks).toEqual([]);
+  });
+
+  it("here: the page the tab shows is not opened again", async () => {
+    filled();
+    const navigate = vi.fn(deps().navigate);
+    const r = await signIn(ts, tab, req({ here: true, method: "auto" }), cx({ deps: { ...deps(), navigate } }));
+    expect(r.state).toBe("signed_in");
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("the account first, the password on the next page: both as Chrome fills them, nothing typed", async () => {
+    filled("#email", "#pw2");
+    const r = await signIn(ts, tab, req({ url: `${ORIGIN}/two-step`, method: "auto" }), cx());
+    expect(r).toMatchObject({ state: "signed_in", method: "chrome" });
+    expect(site.clicks).toEqual(["#email", "#next", "#pw2", "#go2"]);
+    expect(inserts()).toEqual([]);
+  });
+
+  it("a form Chrome did not fill: the login at the top of its list is chosen, and the user's window given back", async () => {
+    listed = { user: USER, password: PASSWORD, userField: "#user", passwordField: "#password" };
+    // Not unasked: Chrome shows its list only in the window in front.
+    await expect(signIn(ts, tab, req({ method: "auto" }), cx())).rejects.toMatchObject({ cause: "not_configured" });
+    expect(order).toEqual([]);
+    const r = await signIn(ts, tab, req({ method: "chrome" }), cx());
+    expect(r).toMatchObject({ state: "signed_in", method: "chrome", window_moved: true });
+    expect(r.hints).toContain(LISTED_HINT);
+    expect(order).toEqual(["foreground", "pick first", "restore 777"]);
+  });
+
+  it("the vault's entry is used before Chrome's list is opened", async () => {
+    await vaultEntry();
+    const r = await signIn(ts, tab, req({ method: "auto" }), cx());
+    expect(r.method).toBe("vault");
+    expect(order).toEqual([]);
+  });
+
+  it("no form and no way to one: says so, and what to do with another service's button", async () => {
+    const e = (await signIn(ts, tab, req({ url: `${ORIGIN}/passkey`, method: "auto" }), cx()).catch((x: unknown) => x)) as { cause: string; message: string };
+    expect(e).toMatchObject({ cause: "bad_request" });
+    expect(e.message).toMatch(/no sign-in form/);
+  });
+});
+
+describe("signIn: the user's rule for the site (browser.sign_in)", () => {
+  const filled = (): void => { site.autofill = { user: USER, password: PASSWORD, userField: "#user", passwordField: "#password", revealed: false }; };
+  const again = async (config: string): Promise<void> => { await sessions.close(); await gate.close(); await core.close(); await start({ config }); filled(); };
+
+  it("never: refused before the page is opened", async () => {
+    await again("browser:\n  sign_in:\n    never: [127.0.0.1]\n");
+    const navigate = vi.fn(deps().navigate);
+    await expect(signIn(ts, tab, req({ method: "auto" }), cx({ deps: { ...deps(), navigate } }))).rejects.toMatchObject({ cause: "blocked_by_policy" });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("ask: waits for the user's yes, which lets one sign-in through", async () => {
+    await again("browser:\n  sign_in:\n    default: ask\n");
+    await expect(signIn(ts, tab, req({ method: "auto" }), cx())).rejects.toMatchObject({ cause: "needs_approval" });
+    await expect(signIn(ts, tab, req({ method: "auto" }), cx())).rejects.toMatchObject({ cause: "needs_approval" });
+    const open = core.approvals.pending();
+    expect(open).toHaveLength(1);
+    expect(site.clicks).toEqual([]);
+    await core.approvals.decide(open[0]!.id, "approve", "admin");
+    expect((await signIn(ts, tab, req({ method: "auto" }), cx())).state).toBe("signed_in");
+    filled();
+    await expect(signIn(ts, tab, req({ method: "auto" }), cx())).rejects.toMatchObject({ cause: "needs_approval" });
+  });
+
+  it("the strictest list wins, and a listed site differs from the default", async () => {
+    await again("browser:\n  sign_in:\n    default: never\n    allow: [example.com, b.example]\n    ask: [b.example]\n");
+    expect([signInRule(core, "www.example.com"), signInRule(core, "b.example"), signInRule(core, "other.org")]).toEqual(["allow", "ask", "never"]);
+  });
+});
+
+describe("findEntry", () => {
+  const at = "https://www.shop.example/main";
+  it("reads what a control says, not where it stands", () => {
+    expect(findEntry(`<a href="/member/login"><img alt="\ub85c\uadf8\uc778"></a>`, at)).toMatchObject({ href: "https://www.shop.example/member/login" });
+    expect(findEntry(`<a href="javascript:go()">\ub85c\uadf8\uc778/\ud68c\uc6d0\uac00\uc785</a>`, at)).toMatchObject({ press: "body > a:nth-of-type(1)" });
+    expect(findEntry(`<button>\uce74\uce74\uc624\ub85c \ub85c\uadf8\uc778</button><p>\ub85c\uadf8\uc778\uc774 \ud544\uc694\ud569\ub2c8\ub2e4</p>`, at)).toBeUndefined();
+    expect(findEntry(`<a href="/logout">\ub85c\uadf8\uc544\uc6c3</a>`, at)).toBe("signed_in");
+    expect(findEntry(`<a href="#a">\uac04\ud3b8\uc778\uc99d\uc73c\ub85c \ub85c\uadf8\uc778</a><a href="#!">\uc544\uc774\ub514 \ub85c\uadf8\uc778 <span>\ub4f1\ub85d\ud55c \uc544\uc774\ub514\ub85c</span></a>`, at)).toEqual({ press: "body > a:nth-of-type(2)", byPassword: true });
+    expect(findEntry(`<a hidden href="https://sign.shop.example/login?s=1">Log in to go on</a><a href="https://nid.other.example/login">Log in with Other</a>`, at)).toMatchObject({ href: "https://sign.shop.example/login?s=1" });
+    expect(findEntry(`<a href="/my">\uae40\uc190\ubc1c\ub2d8</a>`, at)).toBe("signed_in");
+    expect(findEntry(`<a href="/my">\ud68c\uc6d0\ub2d8</a>`, at)).toBeUndefined();
+    expect(findEntry(`<a href="/out" hidden>Log out</a><a href="/in">Log in</a>`, at)).toMatchObject({ href: "https://www.shop.example/in" });
+  });
+});
+
 describe("findForm and siteFor", () => {
+  it("a domain given as the site is where to sign in", () => {
+    const d = { vault: core.vault, webRules: core.webRules };
+    expect(siteFor({ site: "www.example.co.kr", method: "auto", submit: true }, d)).toEqual({ site: "example", url: "https://www.example.co.kr" });
+    expect(siteFor({ site: "example.co.kr", url: "https://m.example.co.kr/x", method: "auto", submit: true }, d)).toEqual({ site: "example", url: "https://m.example.co.kr/x" });
+  });
+
+
   it("finds the user, password, OTP and submit fields by CSS path", () => {
     const html = `<form><input id="user" type="email"><input name="pw" type="password"><input type="hidden" name="csrf"><button>Log in</button></form>`;
     expect(findForm(html)).toEqual({ user: "#user", password: `input[name="pw"]`, submit: "body > form:nth-of-type(1) > button:nth-of-type(1)" });
@@ -439,6 +583,8 @@ describe("findForm and siteFor", () => {
     // A newsletter or search box on a page without a password field is not a user field.
     expect(findForm(`<h1>Home</h1><form class="newsletter"><input type="email" name="email"><button>Subscribe</button></form>`).user).toBeUndefined();
     expect(findForm(`<form><input id="email" type="email" name="email" autocomplete="username"><button>Next</button></form>`).user).toBe("#email");
+    // A page that changes a password is not a sign-in form.
+    expect(findForm(`<form><input type="password" id="old"><input type="password" id="new"><button>Save</button></form>`)).toEqual({});
   });
 
   it("a site: the url given, else the rule's login url, else the first origin; none is bad_request", async () => {

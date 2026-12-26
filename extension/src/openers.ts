@@ -3,6 +3,8 @@
 // listens to both once for the whole extension and reports each tab once, so the Reader (whose read tabs open pop-ups)
 // and ControlOps (whose control tabs do) each take the tabs whose opener is theirs, and neither sees the other's.
 
+import { FocusKeeper } from "./focus.js";
+
 /** Which browser event reported the tab first. */
 export type OpenedVia = "tabs.onCreated" | "webNavigation";
 
@@ -20,6 +22,8 @@ export const OPENED_KEPT_MAX = 1_000;
 const addressOf = (url: string | undefined): string | undefined => (url === undefined || url === "" || url === "about:blank" ? undefined : url);
 
 export class Openers {
+  /** Gives the focus back when an opened window took it from the user's (the two that know whose the opener is ask for it). */
+  readonly focus = new FocusKeeper();
   private readonly listeners: OpenedListener[] = [];
   /** The tabs reported so far, by id: whether the report carried an address. */
   private readonly seen = new Map<number, boolean>();

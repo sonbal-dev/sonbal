@@ -51,7 +51,7 @@ tools:
       json: { build_dtl_cd: "{{build_dtl_cd}}", supp_cd: "{{supp_cd}}" }
 
   - name: schedule
-    description: "Subscription schedule of one pre-sale (result.list: schdl_code such as 입주자모집공고, 특별공급청약접수, 1순위, 당첨자발표, 계약; start_ymd, end_ymd)."
+    description: "Subscription schedule of ONE pre-sale; which ones open this week or month (청약 일정) is one call: read_url({url: \"https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancListView.do?beginPd=<YYYYMM>&endPd=<YYYYMM>&suplyAreaCode=서울\", table: \"청약기간\"}) (months; a province or none; 10 a page, pageIndex=2) (result.list: schdl_code such as 입주자모집공고, 특별공급청약접수, 1순위, 당첨자발표, 계약; start_ymd, end_ymd)."
     input:
       build_dtl_cd: { type: string, required: true }
       supp_cd: { type: string, required: true }
@@ -88,10 +88,10 @@ tools:
   - name: schedule_list
     description: "Pre-sales nationwide or in one region, newest or most popular first (result.list with build_dtl_cd, supp_cd, build_nm, address, min/max price, step; has_next_page, total_count)."
     input:
-      region: { type: string, default: "0000000000", description: "법정동코드; 0000000000 = 전국, 1100000000 = 서울" }
+      region: { type: string, default: "0000000000", description: "A province only: 0000000000 = 전국, 1100000000 = 서울, 4100000000 = 경기; a district's code gives none (search its name with naverpresale_search)" }
       sort: { type: string, default: "LATEST", enum: [LATEST, POPULARITY, PRESALE_STEP, NAME_ASC, HOUSE_DESC, PRICE_ASC, PRICE_DESC], description: "LATEST newest first, POPULARITY most viewed, PRESALE_STEP by stage of the sale, NAME_ASC by name, HOUSE_DESC most homes first." }
       page: { type: integer, default: 1 }
-      limit: { type: integer, default: 10 }
+      limit: { type: integer, default: 10, description: "at most 20" }
     request:
       method: POST
       path: /api/home/preSaleScheduleList

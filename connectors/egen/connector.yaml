@@ -1,0 +1,18 @@
+sonbal: 1
+id: egen
+kind: http
+title: "Pharmacies and hospitals open now in Korea (응급의료포털 E-GEN, unofficial address)"
+category: korea-public
+docs: https://www.e-gen.or.kr/egen/search_pharmacy.do
+notes: "No key. egen_open_now: pharmacies (약국) or hospitals and clinics (병원, 의원) around a place that are open at this moment, with today's hours and phone, from the National Emergency Medical Center's portal. It asks the address of the portal's own map search, which is not a published API and may change. Hours are what each place reported: tell the user to call before going. In an emergency: 119."
+hosts:
+  default: https://www.e-gen.or.kr
+headers_allowed: [content-type]
+effects:
+  - { match: { method: POST, path: "/egen/retrieve_pharmacy_list.do" }, effect: read }
+  - { match: { method: POST, path: "/egen/retrieve_hospital_list.do" }, effect: read }
+cache: { ttl: 120 }
+limits:
+  enforce: "2/s, 30/min"
+  documented: "No published limit (the portal's own page address, seen 2026-12-26). A question is one to six requests."
+health: { path: /egen/search_pharmacy.do }

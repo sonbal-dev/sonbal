@@ -34,6 +34,7 @@ import { headerNames, sendResultOf, type SiteRequest } from "./site-request.js";
 import { stamp } from "./time.js";
 import { Done, maskedFieldsOf } from "./flow-parts.js";
 import { TradeFlow } from "./trade-flow.js";
+import { ConnectionCuts, cutFailure } from "./cuts.js";
 import { blockFailure, BlockRests, retryAfterOf, SELF_NETWORK, type Rest, type Started } from "../web/block-rest.js";
 import { htmlPageSummary, networkBlockQuote } from "../web/direct-failure.js";
 import { DETAIL_MASK, maskAccountText } from "./trade-describe.js";
@@ -62,7 +63,8 @@ export interface CallOptions {
 }
 /** One progress report: `progress` grows with every report (milliseconds waited), `total` is the wait budget. */
 export interface ProgressUpdate { progress: number; total?: number; message: string; /** A repeat of the same wait (the text only refreshes); the first report of it is not. */ refresh?: boolean }
-export interface PagesRequest { max: number; reports?: PagesInfo[]; attempts?: number }
+/** `size`: rows per page where the request has fewer (a tool's own default is made for one answer, not for a whole set). */
+export interface PagesRequest { max: number; size?: number; reports?: PagesInfo[]; attempts?: number }
 type ToolRunner = (tool: string, args: Record<string, unknown>, o: CallOptions) => Promise<Envelope>;
 
 const BINARY_NOTE = "Binary body. File output (save) ships in stage 2; document reading ships in stage 3.";
@@ -243,7 +245,10 @@ export class Pipeline {
 
   private readonly trades: TradeFlow;
 
-  constructor(private readonly core: Core) { this.trades = new TradeFlow(core, this); }
+  /** Hosts whose connections are cut one after another: reads stop there for a while. */
+  private readonly cuts: ConnectionCuts;
+
+  constructor(private readonly core: Core) { this.trades = new TradeFlow(core, this); this.cuts = new ConnectionCuts(() => core.clock.now()); }
 
   /** A trade made by a tool (code or external MCP): held for approval like a request; see TradeFlow. */
   approveToolTrade(...a: Parameters<TradeFlow["approveToolTrade"]>): ReturnType<TradeFlow["approveToolTrade"]> { return this.trades.approveToolTrade(...a); }
@@ -310,7 +315,7 @@ export class Pipeline {
     try { splitPath(req.path, req.params); } catch { return this.call(req, one); }   // a bad path: call() reports and audits it
     let env: Envelope;
     try {
-      env = await fetchAll(req, pg, max, (r, fresh) => this.call(r, fresh ? { ...one, refresh: true } : one), () => o.signal?.aborted === true);
+      env = await fetchAll(req, pg, max, (r, fresh) => this.call(r, fresh ? { ...one, refresh: true } : one), () => o.signal?.aborted === true, pages?.size);
     } catch (e) {
       if (!(e instanceof SonbalError)) throw e;
       return { ok: false, cause: e.cause, error: e.message, ...(e.extra.next_steps ? { next_steps: e.extra.next_steps } : {}) };
@@ -360,7 +365,7 @@ export class Pipeline {
     // all: true reaches only this connector's own reads (ctx.get); every other call from its code runs without it.
     const { pages, refresh: _refresh, ...base } = o;
     o = base;
-    const def = this.core.registry.get(connector)?.def;
+    const loaded = this.core.registry.get(connector), def = loaded?.def, catalog = loaded?.module?.catalog;
     const firstOrigin = def ? Object.values(def.hosts).map(originOf)[0] ?? "" : "";
     const use = (): SecretUse => ({ connector, origin: firstOrigin, session: o.session });
     // The caller's choice travels on only to the same connector, and only when one was made.
@@ -377,6 +382,7 @@ export class Pipeline {
       profileBase: def ? profileBase(def, profile ?? DEFAULT_PROFILE) : profile ?? DEFAULT_PROFILE,
       ...(def && profileHost(def, profile ?? DEFAULT_PROFILE) !== undefined ? { profileHost: profileHost(def, profile ?? DEFAULT_PROFILE)! } : {}),
       account: this.accountFields(connector, def, profile),
+      ...(catalog !== undefined ? { catalog } : {}),
       secret: (field) => broker.token(connector, profile, field),
       secretId: (field) => vault.resolveField(connector, profile, field)?.id,
       secretValue: (field) => broker.raw(connector, profile, field, use()),
@@ -582,7 +588,7 @@ export class Pipeline {
     if (why === undefined) return;
     throw new Stop({
       ok: false, cause: "token_scope", error: `${why}; nothing was sent`, blocked: { tool: f.o.tool, connector, path },
-      next_steps: ["The token's owner can change its rules on the admin page (Remote > personal tokens > edit)."],
+      next_steps: ["The owner can change what this app may use on the hub's admin page: Connections, Edit beside this app."],
     });
   }
 
@@ -844,8 +850,11 @@ export class Pipeline {
   /** A request to a host this network rests on (after it blocked this network) is refused before anything is sent. */
   /** @internal used by TradeFlow */
   restCheck(f: Flow, id: string, p: Pick<PreparedRequest, "origin">): void {
-    const rest = BlockRests.of(this.core).active(SELF_NETWORK, unbracket(new URL(p.origin).hostname));
+    const host = unbracket(new URL(p.origin).hostname);
+    const rest = BlockRests.of(this.core).active(SELF_NETWORK, host);
     if (rest) throw new Stop(this.restAnswer(f, id, rest));
+    const cut = f.effect === "read" ? this.cuts.held(host) : undefined;
+    if (cut !== undefined) throw new Stop({ ok: false, cause: "rate_limited", rate_limited: true, retry_in_s: cut, ...cutFailure(host, cut), alternatives: this.alternatives(id) });
   }
 
   /** The failure of a call the rest refused: rate_limited with when it ends and what to do meanwhile. */
@@ -896,7 +905,7 @@ export class Pipeline {
       ok: okStatus && !soft, http_status: sent.status, retrieved_at: stamp(clock.now(), this.core.config.get().timezone),
       elapsed_ms: sent.elapsedMs, cached: false,
     };
-    const upstream: Record<string, unknown> = { ...(c.module.upstreamMeta?.(res) ?? {}) };
+    const upstream: Record<string, unknown> = { ...(c.module.upstreamMeta?.(res, data) ?? {}) };
     if (limiter.windows.some((w) => w.seconds > 60)) upstream.quota = limiter.summary();
     if (Object.keys(upstream).length) env.upstream = upstream;
     if (!okStatus) {
@@ -962,6 +971,14 @@ export class Pipeline {
           `${prepared.method} ${entry.path} is in ${id}'s API list (${entry.id}${asOf ? `, as of ${asOf}` : ""}); ${soft || providerSaid(data) !== undefined ? "if the error above is not about a wrong code or id, " : ""}the provider may have changed or removed it since.`
           + (doc ? ` Check its current form in the docs: ${doc} (read_url), then call the new path.` : ` Check the provider's docs (describe("${id}")).`)];
       }
+    }
+
+    // A retired address: some fail, others go on answering with an empty list, which reads as "there is none".
+    const moved = c.def.moved?.find((m) => m.from === prepared.path);
+    if (moved) {
+      const said = `The provider retired ${moved.from}${moved.since !== undefined ? ` on ${moved.since}` : ""}. Call ${moved.to}.`;
+      if (env.ok) env.note = [`${said} This address still answers, but an empty answer does not mean there is nothing.`, env.note].filter((x) => x !== undefined).join(" ");
+      else env.next_steps = [said, ...((env.next_steps as string[] | undefined) ?? [])];
     }
 
     // The provider works and has nothing under this name: the way to the right one, instead of another guess.
@@ -1104,13 +1121,19 @@ export class Pipeline {
       log.warn(`${id} redirect to ${method} ${u.pathname} not followed: classified as ${effect}, stricter than the ${checked} request that was checked`);
       return false;
     };
+    const host = unbracket(new URL(p.origin).hostname);
     for (let attempt = 0; ; attempt++) {
       let res: SendResult;
       try {
         // A trade never follows a redirect: it would re-send the approved order to a path nobody approved.
         res = await http.send(url, init, f.effect === "trade" ? "none" : c.def.redirects ?? "none", follow, f.o.signal,
           c.def.timeout_s !== undefined ? { timeoutMs: c.def.timeout_s * 1000 } : {});
+        this.cuts.answered(host);
       } catch (e) {
+        if (e instanceof SonbalError && (e.extra.net as { kind?: string } | undefined)?.kind === "reset") {
+          this.cuts.cut(host);
+          this.restCheck(f, id, p);
+        }
         // A provider that let a whole time-out pass once more is not asked a third time: a batch waited a minute for it.
         if (e instanceof SonbalError && (e.extra.net as { kind?: string } | undefined)?.kind === "timeout" && attempt >= 1) throw e;
         if (f.o.signal?.aborted || attempt >= retries || !(e instanceof SonbalError && e.cause === "unreachable")) throw e;

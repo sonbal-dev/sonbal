@@ -3,7 +3,7 @@
 // pages read /front-api/v1/...; the shapes below were confirmed in a signed-in Chrome on 2026-12-18/19. Answers are
 // {isSuccess, detailCode, message, result}; tools return `result`. A 매물's own page has no JSON address: its data is
 // in the page's React Query state (self.__next_f), read from there.
-import { bySpokenSize } from "../../src/connectors/korean-sizes.js";
+import { areasNote, askedSize, bySpokenSize, exactAreas, sizeNote, type SizeType } from "../../src/connectors/korean-sizes.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
@@ -40,8 +40,29 @@ async function complexType(ctx: ConnectorContext, complex: number): Promise<stri
   return typeof t === "string" ? t : { ...env, ok: false, cause: "upstream_error", error: "naverland: the complex summary has no complexInfo.type; pass type." };
 }
 
+const typesOf = (list: Array<Record<string, unknown>>): SizeType[] => list.map((p) => ({ id: p.number, name: String(p.name ?? ""), exclusive: Number(p.exclusiveArea), households: Number(p.householdCount) || 0 }));
+
+/** The complex's types when `n` is a size and not one of them; undefined when it is one (or they cannot be read). */
+async function sizeOf(ctx: ConnectorContext, complex: number, n: number): Promise<SizeType[] | Envelope | undefined> {
+  const env = await call(ctx, "/complex/pyeongList", { query: [["complexNumber", String(complex)]] });
+  if (!env.ok || !Array.isArray(env.data) || env.data.length === 0) return undefined;
+  const asked = askedSize(typesOf(env.data as Array<Record<string, unknown>>), n, "pyeong");
+  return asked.kind === "type" ? undefined : asked.kind === "size" ? asked.types : bad([asked.error]);
+}
+const nothing = (env: Envelope): boolean => env.ok && Array.isArray(env.data) && env.data.length === 0;
+
+/** An answer for one type; when it has none and the number is a size, that size's type with the most households. */
+async function forSize(ctx: ConnectorContext, a: { complex: number; pyeong: number }, ask: (pyeong: number) => Promise<Envelope>): Promise<Envelope> {
+  const env = await ask(a.pyeong);
+  if (!nothing(env)) return env;
+  const types = await sizeOf(ctx, a.complex, a.pyeong);
+  if (types === undefined || isEnv(types)) return types ?? env;
+  const again = await ask(Number(types[0]!.id));
+  return again.ok ? { ...again, note: sizeNote(a.pyeong, "pyeong", types.slice(0, 1), types) } : again;
+}
+
 const COMPLEX = { type: "integer", required: true, description: "complexNumber (from naverland_search)" } as const;
-const PYEONG = { type: "integer", required: true, description: "The type's number from naverland_complex: sizes[].pyeong for a size people say (84 = 전용 84㎡), or pyeongs[].number" } as const;
+const PYEONG = { type: "integer", required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or one type's number from naverland_complex (pyeongs[].number)" } as const;
 const TYPE = { type: "string", description: "realEstateType of the complex (A01 아파트, A04 재건축, A02 오피스텔...); omitted: read from the complex" } as const;
 
 const INPUTS: Record<string, Record<string, InputField>> = {
@@ -55,10 +76,10 @@ const INPUTS: Record<string, Record<string, InputField>> = {
   listings: {
     complex: COMPLEX,
     trade: { type: "array", items: { type: "string", enum: TRADE }, default: [], description: "tradeTypes; empty: all" },
-    pyeong: { type: "array", items: { type: "integer" }, default: [], description: "pyeongTypes (평형 numbers); empty: all" },
+    pyeong: { type: "array", items: { type: "integer" }, default: [], description: "Sizes people say (84 = 전용 84㎡) or 평형 numbers; empty: all" },
     dong: { type: "array", items: { type: "integer" }, default: [], description: "dongNumbers (from naverland_complex buildings); empty: all" },
     sort: { type: "string", default: "RANKING_DESC", enum: ["RANKING_DESC", "DATE_DESC", "PRICE_ASC", "PRICE_DESC", "SPACE_DESC"], description: "articleSortType" },
-    size: { type: "integer", default: 30, description: "1 to 50" },
+    size: { type: "integer", default: 30, description: "1 to 30: the site refuses more. Next page: cursor" },
     cursor: { type: "string", description: "The previous answer's cursor, for the next page" },
   },
   article: { article: { type: "string", required: true, description: "articleNumber (from naverland_listings)" } },
@@ -78,7 +99,7 @@ const INPUTS: Record<string, Record<string, InputField>> = {
     kinds: { type: "array", items: { type: "string" }, default: ["A01", "A04", "B01"], description: "realEstateTypes, e.g. C02 빌라, A02 오피스텔, C01 원룸, D02 상가, E01 토지" },
     zoom: { type: "number", default: 16, description: "Map precision the site sends (zoom level)" },
     sort: { type: "string", default: "RANKING_DESC", enum: ["RANKING_DESC", "DATE_DESC", "PRICE_ASC", "PRICE_DESC", "SPACE_DESC"], description: "articleSortType" },
-    size: { type: "integer", default: 30, description: "1 to 50" },
+    size: { type: "integer", default: 30, description: "1 to 30: the site refuses more. Next page: cursor" },
     cursor: { type: "string", description: "The previous answer's cursor, for the next page" },
   },
   redevelopment: {
@@ -94,6 +115,8 @@ function args<T>(name: string, a: Record<string, unknown>): T | Envelope {
 }
 const isEnv = (v: unknown): v is Envelope => isRecord(v) && typeof v.ok === "boolean";
 const sizeOk = (n: number): boolean => n >= 1 && n <= 50;
+/** The listing addresses refuse 31 and more (HTTP 400, checked 2026-12-26). */
+const listSizeOk = (n: number): boolean => n >= 1 && n <= 30;
 
 /** The site pages with lastInfo plus the seed of the first page; without the seed the next page repeats 매물. */
 type Cursor = { lastInfo: unknown[]; seed?: string };
@@ -157,7 +180,7 @@ const handlers: Record<string, (a: Record<string, unknown>, ctx: ConnectorContex
     const pyeongs = await call(ctx, "/complex/pyeongList", { query: q }); if (!pyeongs.ok) return pyeongs;
     const buildings = await call(ctx, "/complex/buildingList", { query: q });
     const list = Array.isArray(pyeongs.data) ? (pyeongs.data as Array<Record<string, unknown>>) : [];
-    const spoken = bySpokenSize(list.map((p) => ({ id: p.number, name: String(p.name ?? ""), exclusive: Number(p.exclusiveArea), households: Number(p.householdCount) || 0 })), "pyeong");
+    const spoken = bySpokenSize(typesOf(list), "pyeong");
     const shown = Array.isArray(pyeongs.data) && !a.floor_plans ? list.map(({ floorPlanUrls: _f, ...rest }) => rest) : pyeongs.data;
     return { ...summary, ...(spoken ? { note: spoken.note } : {}), data: { ...(spoken ? { sizes: spoken.sizes } : {}), summary: summary.data, pyeongs: shown, buildings: buildings.ok ? (Array.isArray(buildings.data) ? (buildings.data as Array<Record<string, unknown>>).map(({ coordinates: _c, ...rest }) => rest) : buildings.data) : { error: buildings.error } } };
   },
@@ -167,10 +190,24 @@ const handlers: Record<string, (a: Record<string, unknown>, ctx: ConnectorContex
   },
   async listings(raw, ctx) {
     const a = args<{ complex: number; trade: string[]; pyeong: number[]; dong: number[]; sort: string; size: number; cursor?: string }>("listings", raw); if (isEnv(a)) return a;
-    if (!sizeOk(a.size)) return bad([`size is 1 to 50 (got ${a.size}); nothing was sent.`]);
+    if (!listSizeOk(a.size)) return bad([`size is 1 to 30 (got ${a.size}); nothing was sent.`]);
     const cur = readCursor(a.cursor); if (isEnv(cur)) return cur;
-    const env = await call(ctx, "/complex/article/list", { body: { size: a.size, complexNumber: a.complex, tradeTypes: a.trade, pyeongTypes: a.pyeong, dongNumbers: a.dong, userChannelType: "PC", articleSortType: a.sort, ...cur } });
+    const ask = (pyeongTypes: number[]): Promise<Envelope> => call(ctx, "/complex/article/list", { body: { size: a.size, complexNumber: a.complex, tradeTypes: a.trade, pyeongTypes, dongNumbers: a.dong, userChannelType: "PC", articleSortType: a.sort, ...cur } });
+    const env = await ask(a.pyeong);
     if (!env.ok || !isRecord(env.data)) return env;
+    if (a.pyeong.length > 0 && Number(env.data.totalCount) === 0) {
+      const ids: number[] = [], notes: string[] = [];
+      for (const n of a.pyeong) {
+        const types = await sizeOf(ctx, a.complex, n);
+        if (types !== undefined && isEnv(types)) return types;
+        ids.push(...(types?.map((t) => Number(t.id)) ?? [n]));
+        if (types !== undefined) notes.push(sizeNote(n, "pyeong", types, types));
+      }
+      if (notes.length > 0) {
+        const again = await ask(ids);
+        return again.ok && isRecord(again.data) ? { ...again, data: page(again.data), note: `${notes.join("; ")}. For the next page give those numbers with the cursor` } : again;
+      }
+    }
     return { ...env, data: page(env.data) };
   },
   async article(raw, ctx) {
@@ -191,22 +228,34 @@ const handlers: Record<string, (a: Record<string, unknown>, ctx: ConnectorContex
   async trades(raw, ctx) {
     const a = args<{ complex: number; pyeong: number; trade: string; from?: string; to?: string; type?: string }>("trades", raw); if (isEnv(a)) return a;
     const type = a.type ?? await complexType(ctx, a.complex); if (isEnv(type)) return type;
-    return call(ctx, "/complex/pyeong/realPrice/list", { query: [["complexNumber", String(a.complex)], ["pyeongTypeNumber", String(a.pyeong)], ["startDate", a.from ?? yearAgo()], ["endDate", a.to ?? today()], ["tradeType", a.trade], ["realEstateType", type]] });
+    const ask = (pyeong: number): Promise<Envelope> => call(ctx, "/complex/pyeong/realPrice/list", { query: [["complexNumber", String(a.complex)], ["pyeongTypeNumber", String(pyeong)], ["startDate", a.from ?? yearAgo()], ["endDate", a.to ?? today()], ["tradeType", a.trade], ["realEstateType", type]] });
+    const env = await ask(a.pyeong);
+    if (!nothing(env)) return env;
+    const types = await sizeOf(ctx, a.complex, a.pyeong);
+    if (types === undefined || isEnv(types)) return types ?? env;
+    const areas = exactAreas(types), rows: Array<Record<string, unknown>> = [];
+    for (const t of areas.asked) {
+      const one = await ask(Number(t.ask.id));
+      if (!one.ok) return one;
+      if (Array.isArray(one.data)) rows.push(...one.data.filter(isRecord).map((r) => ({ ...r, exclusiveArea: t.area })));
+    }
+    rows.sort((x, y) => String(y.tradeDate).localeCompare(String(x.tradeDate)));
+    return { ...env, data: rows, note: areasNote(a.pyeong, "pyeong", areas) };
   },
   async prices(raw, ctx) {
     const a = args<{ complex: number; pyeong: number; from?: string; to?: string; type?: string }>("prices", raw); if (isEnv(a)) return a;
     const type = a.type ?? await complexType(ctx, a.complex); if (isEnv(type)) return type;
-    return call(ctx, "/complex/marketPrice/list", { query: [["complexNumber", String(a.complex)], ["pyeongTypeNumber", String(a.pyeong)], ["realEstateType", type], ["startDate", a.from ?? yearAgo()], ["endDate", a.to ?? today()], ...CP.map((c): [string, string] => ["cpList[]", c])] });
+    return forSize(ctx, a, (pyeong) => call(ctx, "/complex/marketPrice/list", { query: [["complexNumber", String(a.complex)], ["pyeongTypeNumber", String(pyeong)], ["realEstateType", type], ["startDate", a.from ?? yearAgo()], ["endDate", a.to ?? today()], ...CP.map((c): [string, string] => ["cpList[]", c])] }));
   },
   async price_now(raw, ctx) {
     const a = args<{ complex: number; pyeong: number; type?: string }>("price_now", raw); if (isEnv(a)) return a;
     const type = a.type ?? await complexType(ctx, a.complex); if (isEnv(type)) return type;
-    return call(ctx, "/complex/marketPrice/recent", { query: [["complexNumber", String(a.complex)], ["pyeongTypeNumber", String(a.pyeong)], ["realEstateType", type], ...CP.map((c): [string, string] => ["cpList[]", c])] });
+    return forSize(ctx, a, (pyeong) => call(ctx, "/complex/marketPrice/recent", { query: [["complexNumber", String(a.complex)], ["pyeongTypeNumber", String(pyeong)], ["realEstateType", type], ...CP.map((c): [string, string] => ["cpList[]", c])] }));
   },
   async area_listings(raw, ctx) {
     const a = args<{ left: number; right: number; top: number; bottom: number; trade: string[]; kinds: string[]; zoom: number; sort: string; size: number; cursor?: string }>("area_listings", raw); if (isEnv(a)) return a;
     if (a.left >= a.right || a.bottom >= a.top) return bad(["the box needs left < right and bottom < top; nothing was sent."]);
-    if (!sizeOk(a.size)) return bad([`size is 1 to 50 (got ${a.size}); nothing was sent.`]);
+    if (!listSizeOk(a.size)) return bad([`size is 1 to 30 (got ${a.size}); nothing was sent.`]);
     const cur = readCursor(a.cursor); if (isEnv(cur)) return cur;
     const env = await call(ctx, "/article/boundedArticles", { body: {
       filter: { tradeTypes: a.trade, realEstateTypes: a.kinds, roomCount: [], bathRoomCount: [], optionTypes: [], oneRoomShapeTypes: [], moveInTypes: [], filtersExclusiveSpace: false, floorTypes: [], directionTypes: [], hasArticlePhoto: false, isAuthorizedByOwner: false, parkingTypes: [], entranceTypes: [], hasArticle: false },
@@ -238,7 +287,7 @@ const DESCRIPTIONS: Record<string, string> = {
   listing_stats: "매물 counts (dealCount, leaseDepositCount, leaseMonthlyCount, leaseShortTerm) and price ranges (원) of a complex.",
   listings: "매물 of a complex, newest ranking first: {total, has_next, cursor, rows}. Each row has representativeArticleInfo (articleNumber, dongName, tradeType, priceInfo 원, floorInfo, spaceInfo ㎡, articleFeatureDescription, verificationInfo, brokerInfo) and the same 매물 from other 중개사. Pass cursor for the next page.",
   article: "One 매물 in full from its page: priceInfo (원, loan), detailInfo (articleDetailInfo: description, floor, direction, moveIn, verification; facilityInfo; spaceInfo; brokerInfo), plus maintenance_fee, agent_fee (중개보수) and tax (취득세 등).",
-  trades: "실거래가 of one 평형: list of {tradeDate, floor, dealPrice / deposit·monthlyRent (원), tradeCategory 중개/직거래, isDelete 취소}.",
+  trades: "실거래가 of one size (84: all of 전용 84㎡, newest first) or one 평형: list of {tradeDate, floor, dealPrice / deposit·monthlyRent (원), tradeCategory 중개/직거래, isDelete 취소}.",
   prices: "시세 추이 of one 평형 from 한국부동산원 (kab), KB (kbstar) and 부동산뱅크 (neonet): weekly 매매·전세 시세 per source (원).",
   price_now: "Latest 시세 of one 평형 per source (kab, kbstar, neonet): baseDate, dealPriceRange (ceiling/floor), dealAveragePrice, depositPriceRange, leaseAveragePrice, leasePerDealRate (원).",
   area_listings: "매물 in a map box (any 매물 종류: 아파트, 오피스텔, 빌라, 원룸, 상가, 토지...): {total, has_next, cursor, rows} with the same row shape as naverland_listings. Pass cursor for the next page.",

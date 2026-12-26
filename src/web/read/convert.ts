@@ -1,18 +1,23 @@
 // One answer (fetched or rendered) sniffed and converted to Markdown, and the result put together (design 6.1-6.7).
 // Nothing here loads the DOM or document libraries in this thread: conversion and page signals run in the worker.
+import { attachedText } from "../attached-text.js";
 import type { Core } from "../../core/index.js";
 import { safeFileName } from "../../core/save.js";
 import { SonbalError } from "../../core/types.js";
 import type { WebCacheEntry } from "../cache-entry.js";
 import { decodeText } from "../charset.js";
-import { dartFiling, isDartFiling } from "../convert/dart.js";
+import { dartDocument, dartFiling, isDartFiling } from "../convert/dart.js";
+import { portalFile } from "../convert/portal.js";
 import { feedMarkdown } from "../convert/feed.js";
 import type { HtmlFrame, HtmlSelect } from "../convert/html-types.js";
 import { hwp5ToMarkdown } from "../convert/hwp5.js";
 import { convert, type Converted } from "../convert/index.js";
+import { convertNear } from "../pc-convert.js";
 import { isYoutubeVideo, youtubeVideo } from "../convert/youtube.js";
+import { isSearchPage, tidySearch } from "../convert/search-page.js";
+import { isYoutubeList, youtubeList } from "../convert/youtube-list.js";
 import type { RawResponse } from "../fetch.js";
-import { lawArticle } from "../law-article.js";
+import { lawArticle, onlyArticleHtml } from "../law-article.js";
 import { withoutImages } from "../links.js";
 import { withoutHiddenMarks } from "../page-snapshot.js";
 import { membersOnlyNotice, renderNeed } from "../render-need.js";
@@ -60,6 +65,8 @@ export interface Body {
   cacheable: boolean;
   /** HTML with little text and a short <meta refresh>: the address it sends the reader to. */
   refresh?: string;
+  /** Why the read goes on at `refresh`, when the page itself has no <meta refresh>. */
+  refreshWhy?: string;
   /** What to do instead when the text is of no use (an all-garbled PDF). */
   next_steps?: string[];
   /** A directly read page that needs a browser to show its content (design 6.3): why. */
@@ -85,6 +92,12 @@ export interface Body {
 /** What a video read from the page's own data leaves out. */
 export const YOUTUBE_NOTE = 'the video\'s own data, without its comments and related videos (render: "always" shows them, slower)';
 
+/** What a YouTube page read in a browser is told: the same address costs a tenth without one. */
+export const YOUTUBE_PLAIN = "a YouTube page comes cleaner and in about a second without render: \"always\": a video's facts and description, a search or a channel as a list; a browser is needed only for comments, or for more than the list's first part";
+
+/** What a list read from the page's own data is. */
+export const youtubeListNote = (n: number): string => `the first ${n} entries, as the page has them before it is scrolled and without the user's sign-in (render: "always" scrolls for more, ten times slower)`;
+
 /** A <meta refresh> is followed only from a page with less visible text than this (the same bar as needing a browser). */
 const REFRESH_MAX_TEXT = 600;
 
@@ -108,27 +121,45 @@ const WAITING_ROOM = /서비스 접속 ?대기 ?중|접속 ?대기 ?(?:순번|�
  * `canRefresh`: a <meta refresh> may still be followed in this read (once per read). `rendered`: the page comes from a
  * browser, which ran its scripts and refreshes already: it is not judged for a browser again.
  */
-async function convertHtml(raw: RawResponse, args: ReadArgs, rule: WebRule | undefined, steps: Step[], canRefresh: boolean, rendered: boolean, loginHost: boolean, frames: HtmlFrame[] | undefined): Promise<Body> {
+async function convertHtml(...a: Parameters<typeof convertPage>): Promise<Body> {
+  const [, raw, args, , , , rendered] = a, body = await convertPage(...a);
+  return rendered && args.render === "always" && (isYoutubeVideo(raw.finalUrl) || isYoutubeList(raw.finalUrl)) ? { ...body, notes: [YOUTUBE_PLAIN, ...body.notes] } : body;
+}
+async function convertPage(core: Core, raw: RawResponse, args: ReadArgs, rule: WebRule | undefined, steps: Step[], canRefresh: boolean, rendered: boolean, loginHost: boolean, frames: HtmlFrame[] | undefined): Promise<Body> {
   // A browser's snapshot marks the elements it did not render; direct HTML's attribute of that name is the page's own.
   const opts = { baseUrl: raw.finalUrl, mode: args.mode, contentType: raw.contentTypeHeader, ...(frames?.length ? { frames } : {}), ...(rendered ? { hiddenMarks: true } : {}), ...(args.as_shown ? { asShown: true } : {}) };
-  if (!rendered && args.render !== "always" && args.mode !== "full" && rule === undefined && isYoutubeVideo(raw.finalUrl)) {
+  if (!rendered && args.render !== "always" && rule === undefined && isYoutubeVideo(raw.finalUrl)) {
     const video = youtubeVideo(new TextDecoder().decode(raw.bytes));
     if (video) {
       steps.push({ step: "convert", via: "youtube", ok: true });
       return { markdown: video.markdown, title: video.title, images: video.image !== undefined ? [video.image] : [], notes: [YOUTUBE_NOTE], cacheable: true };
     }
   }
+  if (!rendered && args.render !== "always" && rule === undefined && isYoutubeList(raw.finalUrl)) {
+    const list = youtubeList(new TextDecoder().decode(raw.bytes), raw.finalUrl);
+    if (list) {
+      steps.push({ step: "convert", via: "youtube", ok: true, detail: `${list.count} entries` });
+      return { markdown: list.markdown, title: list.title, images: [], notes: [youtubeListNote(list.count)], cacheable: true };
+    }
+  }
   if (!rendered && args.render !== "always" && args.mode !== "full" && rule === undefined && isDartFiling(raw.finalUrl)) {
-    const filing = dartFiling(decodeText(raw.bytes, raw.contentTypeHeader, true), raw.finalUrl);
+    const page = decodeText(raw.bytes, raw.contentTypeHeader, true), filing = dartFiling(page, raw.finalUrl);
+    const only = filing === undefined && canRefresh ? dartDocument(page) : undefined;
+    if (only !== undefined) return { markdown: "", images: [], notes: [], cacheable: false, refresh: only, refreshWhy: "the filing is one document, which its page loads with a script" };
     if (filing) {
       steps.push({ step: "convert", via: "dart", ok: true, detail: `${filing.parts} parts` });
       return { markdown: filing.markdown, title: filing.title, images: [], notes: [`the filing's list of ${filing.parts} parts; the text of each is behind its link`], cacheable: true };
     }
   }
+  if (rendered && args.mode !== "full") {
+    const page = new TextDecoder().decode(raw.bytes), less = onlyArticleHtml(raw.finalUrl, page);
+    // So little text is left that the search for the main part would take it for the page's furniture: the article is cut out below.
+    if (less !== page) { raw = { ...raw, bytes: new TextEncoder().encode(less) }; opts.mode = "full"; }
+  }
   const select = selectOf(rule);
   // Notes that change how the text must be read: first in `notes`, and at the top of the text.
   const lead: string[] = [];
-  let conv: Converted = await convert("html", raw.bytes, select ? { ...opts, select } : opts);
+  let conv: Converted = await convertNear(core, raw.bytes, select ? { ...opts, select } : opts);
   if (rule && select && conv.page) {
     const p = conv.page;
     const short = rule.min_text !== undefined && p.contentChars < rule.min_text;
@@ -136,7 +167,7 @@ async function convertHtml(raw: RawResponse, args: ReadArgs, rule: WebRule | und
       const found = p.mainMissed ? `its main selector "${select.main}" matched nothing` : `found ${p.contentChars} characters (under min_text ${rule.min_text})`;
       steps.push({ step: "rule", via: rule.id, ok: false, detail: `${found}; converted without the rule's selectors` });
       lead.push(`the site rule ${rule.id}${p.mainMissed ? ":" : ""} ${found}; this is the page converted without it`);
-      conv = await convert("html", raw.bytes, opts);
+      conv = await convertNear(core, raw.bytes, opts);
     }
   }
   steps.push({ step: "convert", via: "html", ok: true });
@@ -149,14 +180,19 @@ async function convertHtml(raw: RawResponse, args: ReadArgs, rule: WebRule | und
   // A soft 404 is the site's answer, not a page waiting for its scripts: not read again in a browser. The read fails on
   // it, except with render: "never" (the caller wants the server's page): then it is said on top.
   if (p?.notFound && args.render === "never") lead.push(`${NOT_FOUND_NOTE}; ${NOT_FOUND_ADVICE}`);
+  // A table sent as an Excel file (kind.krx.co.kr's list of companies is HTML named .xls) is whole as it came: no script
+  // runs in it, and a browser only downloads the same bytes again, to be converted a second time (15 s instead of 7).
+  const sheet = /ms-excel|spreadsheet/.test(raw.contentType) && p !== undefined && p.visibleChars >= SHORT_TEXT_CHARS && !p.botCheck && !p.login;
   // A page that is about to be left for its <meta refresh> target is not judged for a browser.
   const need = rendered || refresh || (p?.notFound && args.render !== "always") ? { needed: false } : args.render === "always"
     ? { needed: true, reason: "render: always was asked" }
-    : p ? renderNeed({ ...(rule ? { rule } : {}), visibleChars: p.visibleChars, ...(p.bodyChars !== undefined ? { bodyChars: p.bodyChars } : {}), ...(p.bodyHead !== undefined ? { bodyText: p.bodyHead } : {}), text: p.textHead, ...(p.toFill !== undefined ? { toFill: p.toFill } : {}), botCheck: p.botCheck, login: p.login, loginHost })
+    : p && !sheet ? renderNeed({ ...(rule ? { rule } : {}), visibleChars: p.visibleChars, ...(p.bodyChars !== undefined ? { bodyChars: p.bodyChars } : {}), ...(p.bodyHead !== undefined ? { bodyText: p.bodyHead } : {}), text: p.textHead, ...(p.toFill !== undefined ? { toFill: p.toFill } : {}), botCheck: p.botCheck, login: p.login, loginHost })
       : { needed: false };
   const article = args.mode === "full" ? undefined : lawArticle(raw.finalUrl, conv.markdown);
   if (article !== undefined) lead.push(article.note);
-  const shownText = article?.markdown ?? conv.markdown;
+  const results = args.mode !== "full" && isSearchPage(raw.finalUrl) ? tidySearch(conv.markdown) : undefined;
+  if (results !== undefined) conv.notes.push("a search page: each result once, without advertisements and pictures (mode full keeps them); read the address of a result for its text");
+  const shownText = article?.markdown ?? results ?? conv.markdown;
   const markdown = [...lead.map(noteLine), ...(shownText ? [shownText] : [])].join("\n\n");
   // Judged on a rendered page too: one still showing the notice in the browser lacks a sign-in.
   const membersOnly = p ? membersOnlyNotice({ loginHost, visibleChars: p.visibleChars, ...(p.bodyChars !== undefined ? { bodyChars: p.bodyChars } : {}), ...(p.bodyHead !== undefined ? { bodyText: p.bodyHead } : {}), text: p.textHead }) : false;
@@ -179,14 +215,16 @@ const isOldOffice = (b: Uint8Array): boolean => [0xd0, 0xcf, 0x11, 0xe0].every((
 /** Converts an HWP 5 file (it needs the core: its converter is an optional module, run in a child process). */
 type HwpConverter = (bytes: Uint8Array) => Promise<Converted>;
 
-async function toMarkdown(raw: RawResponse, format: WebFormat, mime: string, args: ReadArgs, rule: WebRule | undefined, steps: Step[], canRefresh: boolean, rendered: boolean, loginHost: boolean, frames: HtmlFrame[] | undefined, hwp?: HwpConverter): Promise<Body> {
+async function toMarkdown(core: Core, raw: RawResponse, format: WebFormat, mime: string, args: ReadArgs, rule: WebRule | undefined, steps: Step[], canRefresh: boolean, rendered: boolean, loginHost: boolean, frames: HtmlFrame[] | undefined, hwp?: HwpConverter): Promise<Body> {
   switch (format) {
-    case "html": return convertHtml(raw, args, rule, steps, canRefresh, rendered, loginHost, frames);
+    case "html": return convertHtml(core, raw, args, rule, steps, canRefresh, rendered, loginHost, frames);
     case "image": return { markdown: `![image](${mdUrl(raw.finalUrl)})`, images: [raw.finalUrl], notes: [], cacheable: true };
     case "json": {
       const text = decodeText(raw.bytes, raw.contentTypeHeader, false);
       try {
-        return { markdown: fenced("json", JSON.stringify(JSON.parse(text), null, 2)), images: [], notes: [], cacheable: true };
+        const data: unknown = JSON.parse(text), file = canRefresh ? portalFile(raw.finalUrl, data) : undefined;
+        if (file !== undefined) return { markdown: "", images: [], notes: [], cacheable: false, refresh: file, refreshWhy: "the address of the dataset's file" };
+        return { markdown: fenced("json", JSON.stringify(data, null, 2)), images: [], notes: [], cacheable: true };
       } catch {
         const n = "the answer is not valid JSON; shown as text";
         return { markdown: withLead([n], tidyText(text)), images: [], notes: [n], cacheable: true };
@@ -266,7 +304,7 @@ Promise<{ got: Omit<Got, "visited"> } | { early: ReadResult }> {
   const loginHost = c.loginHost(raw);
   let body: Body;
   try {
-    body = await toMarkdown(raw, format, mime, args, rule, steps, canRefresh, rendered, loginHost, frames,
+    body = await toMarkdown(core, raw, format, mime, args, rule, steps, canRefresh, rendered, loginHost, frames,
       (bytes) => hwp5ToMarkdown(core, bytes, c.onProgress ? { onProgress: c.onProgress } : {}));
   } catch (e) {
     const se = asSonbal(e);
@@ -314,6 +352,8 @@ export function assembleResult(args: ReadArgs, steps: Step[], g: Got, lead: stri
     else if (Math.max(body.meaningfulImages ?? 0, g.meaningfulImages ?? 0) > 0) extraNotes.push(IMAGES_NO_TEXT);
     else throw new SonbalError("upstream_error", `${NO_TEXT}${causes.length ? ` (likely: ${causes.join(", ")})` : ""}`, { steps, ...(o2.next_steps?.length || o2.failAdvice?.length ? { next_steps: [...new Set([...(o2.next_steps ?? []), ...(o2.failAdvice ?? [])])] } : {}) });
   }
+  const attached = format === "html" ? attachedText(body.markdown) : undefined;
+  if (attached !== undefined) extraNotes.push(attached);
   const top = [...(shortNote !== undefined ? [shortNote] : []), ...(g.mismatch ? [g.mismatch] : []), ...lead, ...(g.lead ?? [])];
   let markdown = withLead(top, body.markdown);
   let images = body.images;

@@ -14,7 +14,7 @@ import { SAME_SITE_BUSY } from "../../src/web/extension/wire.js";
 import { NO_PC_ONLINE } from "../../src/web/pc-renderer.js";
 import { warningPassFor } from "../../src/web/read.js";
 import { PhaseRecorder, withPhases } from "../../src/core/phases.js";
-import { YOUTUBE_NOTE, certNote, dialogNote, EMPTY_RENDER, HTTP_AUTH, IMAGES_NO_TEXT, NO_TEXT, NOT_FOUND_ADVICE, NOT_FOUND_KEEP, NOT_FOUND_NOTE, passCheckAdvice, popupsNote, readUrl, RENDER_TIMEOUT_MS, NO_CONNECT_RENDER_MS, signInAdvice, SITE_REFUSED, SITE_REFUSED_ADVICE, type ReadArgs } from "../../src/web/read.js";
+import { YOUTUBE_NOTE, YOUTUBE_PLAIN, certNote, dialogNote, EMPTY_RENDER, HTTP_AUTH, IMAGES_NO_TEXT, NO_TEXT, NOT_FOUND_ADVICE, NOT_FOUND_KEEP, NOT_FOUND_NOTE, passCheckAdvice, popupsNote, readUrl, RENDER_TIMEOUT_MS, NO_CONNECT_RENDER_MS, signInAdvice, SITE_REFUSED, SITE_REFUSED_ADVICE, type ReadArgs } from "../../src/web/read.js";
 import type { Renderer, RenderRequest, RenderResult } from "../../src/web/render-types.js";
 import { HOLD_DEFERRED } from "../../src/web/browser/session.js";
 import type { LookupFn } from "../../src/core/netaddr.js";
@@ -103,10 +103,9 @@ const failure = async (p: Promise<unknown>): Promise<SonbalError> => {
 
 /** A renderer that answers from `answer` and records each request. */
 class FakeRenderer implements Renderer {
-  readonly id = "local";
   readonly label = "this computer's browser";
   readonly calls: RenderRequest[] = [];
-  constructor(public answer: (req: RenderRequest) => RenderResult | Promise<RenderResult>) {}
+  constructor(public answer: (req: RenderRequest) => RenderResult | Promise<RenderResult>, readonly id = "local") {}
   async render(req: RenderRequest): Promise<RenderResult> {
     this.calls.push(req);
     req.onProgress?.("preparing the browser module (3 MB to download)");
@@ -808,12 +807,24 @@ describe("readUrl: failed direct reads go to the browser (W6 spec 2.4)", () => {
     await core.close();
   });
 
-  it("a read's phases say how long it fetched and rendered", async () => {
+  it("a read's phases say how long it fetched, rendered and converted", async () => {
     const { core } = await setup(page(RENDERED));
     const rec = new PhaseRecorder();
     await withPhases(rec, () => readUrl(core, args(`${base}/spa`), TEST_SESSION));
-    expect(Object.keys(rec.snapshot()!)).toEqual(expect.arrayContaining(["fetch", "render"]));
+    expect(Object.keys(rec.snapshot()!)).toEqual(expect.arrayContaining(["fetch", "render", "convert"]));
     await core.close();
+  });
+
+  it("a table sent as an Excel file is whole: no browser, even where the site's rule asks for one; a page there still goes to it", async () => {
+    const table = `<html><body><table><tr><th>회사명</th><th>상장일</th></tr>${Array.from({ length: 40 }, (_, i) => `<tr><td>예시회사${i}</td><td>2026-01-${10 + (i % 20)}</td></tr>`).join("")}</table></body></html>`;
+    const url = "https://kind.krx.co.kr/corpgeneral/corpList.do?method=download";
+    for (const [type, body, calls] of [["application/vnd.ms-excel; charset=utf-8", table, 0], ["text/html; charset=utf-8", table, 1], ["application/vnd.ms-excel", "<html><body>x</body></html>", 1]] as const) {
+      const { core, r } = await setup(page(RENDERED), { fetch: async () => new Response(body, { headers: { "content-type": type } }), lookup: publicLookup });
+      const res = await readUrl(core, args(url), TEST_SESSION);
+      expect(r.calls, type).toHaveLength(calls);
+      if (calls === 0) expect(res.markdown).toContain("예시회사39");
+      await core.close();
+    }
   });
 
   it("a YouTube video is read from the server's page, with no browser unless one is asked for", async () => {
@@ -825,8 +836,24 @@ describe("readUrl: failed direct reads go to the browser (W6 spec 2.4)", () => {
     expect(res.markdown).toContain("## Description\n\nAbout it");
     expect(res.notes).toEqual([YOUTUBE_NOTE]);
     expect(r.calls).toHaveLength(0);
-    expect((await readUrl(core, args("https://www.youtube.com/watch?v=a", { render: "always" }), TEST_SESSION)).via).toBe("local");
+    // The whole page is no other content here: its menus and the player's words are all it adds.
+    expect((await readUrl(core, args("https://www.youtube.com/watch?v=a", { mode: "full" }), TEST_SESSION)).markdown).toBe(res.markdown);
+    expect(r.calls).toHaveLength(0);
+    const shown = await readUrl(core, args("https://www.youtube.com/watch?v=a", { render: "always" }), TEST_SESSION);
+    expect(shown.via).toBe("local");
+    expect(shown.notes[0]).toBe(YOUTUBE_PLAIN);
     await core.close();
+  });
+
+  it("a YouTube search is read from the server's page too, and goes to a browser when it holds no list", async () => {
+    const html = (data: string) => `<html><head><title>x</title></head><body><script>var ytInitialData = ${data};</script></body></html>`;
+    for (const [data, via] of [['{"contents":[{"videoRenderer":{"videoId":"v1","title":{"simpleText":"Found"}}}]}', "direct"], ['{"contents":[]}', "local"]] as const) {
+      const { core, r } = await setup(page(RENDERED), { fetch: async () => new Response(html(data), { headers: { "content-type": "text/html; charset=utf-8" } }), lookup: publicLookup });
+      const res = await readUrl(core, args("https://www.youtube.com/results?search_query=x"), TEST_SESSION);
+      expect(res.via).toBe(via);
+      if (via === "direct") { expect(res.markdown).toContain("1. [Found](https://www.youtube.com/watch?v=v1)"); expect(res.notes[0]).toContain("the first 1 entries"); expect(r.calls).toHaveLength(0); }
+      await core.close();
+    }
   });
 
   it("ECONNRESET and a connect timeout go to the browser", async () => {
@@ -934,6 +961,19 @@ describe("readUrl: failed direct reads go to the browser (W6 spec 2.4)", () => {
     const again = await readUrl(core, args("http://bot.example.test/protected", { fresh: true }), TEST_SESSION);
     expect(count("/protected")).toBe(before);
     expect(again.steps[0]).toMatchObject({ step: "fetch", via: "direct", ok: false, cause: "skipped" });
+    await core.close();
+  });
+
+  it("a name one browser cannot resolve: this network's other browsers are not asked, a plugin elsewhere is, and a direct read that only timed out is Host not found too", async () => {
+    const fetch = failingFetch({ "nowhere.example.test": "UND_ERR_CONNECT_TIMEOUT", "filtered.example.test": "ENOTFOUND" });
+    const pc = new FakeRenderer(notResolved, "extension"), own = new FakeRenderer(page(RENDERED), "local"), plugin = new FakeRenderer(() => { throw new SonbalError("unreachable", "HTTP 422"); }, "plugin:far");
+    const core = await testCore({ fetch, renderers: [pc, own, plugin] });
+    const e = await failure(readUrl(core, args("http://nowhere.example.test/x"), TEST_SESSION));
+    expect(e.message).toBe(hostNotFound("nowhere.example.test"));
+    expect(e.extra.next_steps).toEqual([expect.stringContaining("check its spelling")]);
+    expect([pc.calls.length, own.calls.length, plugin.calls.length]).toEqual([1, 0, 1]);
+    plugin.answer = page(RENDERED);
+    expect((await readUrl(core, args("http://filtered.example.test/spa"), TEST_SESSION)).via).toBe("plugin:far");
     await core.close();
   });
 

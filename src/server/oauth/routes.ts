@@ -28,6 +28,8 @@ import { serverText, setupNeededPage, unencryptedBanner } from "../login-pages.j
 import { isHttps, loginPath, safeNext, type OwnerAccount } from "../owner.js";
 import { OAuthError, fetchCimd, loopbackCallback, newCimdCache, redirectAllowed, validateRegistration } from "./clients.js";
 import { authorizeErrorPage, consentPage } from "./pages.js";
+import { scopeNote } from "./personal.js";
+import { limitsFromBody, type ScopeKnown } from "./scope.js";
 import { CIMD_CACHE_MS, clientLabel, type CodeRequest, type Grant, type OAuthClient, type OAuthStore } from "./store.js";
 import { errorText, isRecord } from "../../core/util.js";
 
@@ -72,6 +74,8 @@ export interface OAuthRouteOptions {
   extraRedirects: () => string[];
   /** The trade setting chat_approval at this moment; undefined when it cannot be read. Shown on the consent page. */
   chatApproval?: () => "any_session" | "local_only" | undefined;
+  /** The hub's tools and connectors, which the rules of an app's limits are read against. */
+  scopeKnown(): ScopeKnown;
   isOwner(req: IncomingMessage): boolean;
   /** For CIMD documents; it should keep the body stream so the 64 KB cap stops the read (globalFetch does). */
   fetch: FetchLike;
@@ -367,9 +371,10 @@ export function createOAuthRoutes(o: OAuthRouteOptions): OAuthRoutes {
     });
     const target = new URL(redirect_uri);
     const chatApproval = o.chatApproval?.();
+    const kept = store.keptLimits(client);
     page(res, 200, (n) => consentPage(lang, n, {
       request, client_id, scope, redirect_host: target.host, loopback: LOOPBACK_HOSTS.has(target.hostname), banner,
-      ...(chatApproval === undefined ? {} : { chat_approval: chatApproval }),
+      ...(chatApproval === undefined ? {} : { chat_approval: chatApproval }), ...(kept === undefined ? {} : { limits: kept }),
       ...(client!.client_name === undefined ? {} : { client_name: client!.client_name }),
     }));
   }
@@ -389,6 +394,9 @@ export function createOAuthRoutes(o: OAuthRouteOptions): OAuthRoutes {
       throw new Refused(400, "invalid_request", 'The body must be {"request": "<id>", "decision": "approve" | "deny"}.');
     }
     const r = pending.get(id);
+    // A rule that cannot be read is said on the page, and the request stays to be answered.
+    const read = choice === "approve" ? limitsFromBody(body as Record<string, unknown>, o.scopeKnown()) : undefined;
+    if (r && r.expires > o.clock.now() && read && !read.ok) throw new Refused(400, "invalid_request", `${read.message} Nothing was approved yet.`);
     pending.delete(id);
     if (!r || r.expires <= o.clock.now()) {
       throw new Refused(400, "invalid_request", "This connection request expired or was already answered. Start the connection again from the app.");
@@ -400,8 +408,11 @@ export function createOAuthRoutes(o: OAuthRouteOptions): OAuthRoutes {
       await record("oauth_grant", OWNER_SESSION, false, `owner denied ${who} (answer to ${host})`);
       return json(res, 200, { ok: true, next: withParams(r.redirect_uri, { error: "access_denied", error_description: "The owner denied the request.", state: r.state }) });
     }
-    const code = store.newCode({ client_id: r.client_id, redirect_uri: r.redirect_uri, code_challenge: r.code_challenge, scope: r.scope, resource: r.resource });
-    await record("oauth_grant", OWNER_SESSION, true, `owner approved ${who} (answer to ${host}, scope ${r.scope})`);
+    // A page that says nothing of limits does not widen what the owner chose before.
+    const limits = read?.ok && read.limits !== undefined ? read.limits : store.keptLimits(r) ?? null;
+    store.keepLimits(r, limits);
+    const code = store.newCode({ ...(limits === null ? {} : { limits }), client_id: r.client_id, redirect_uri: r.redirect_uri, code_challenge: r.code_challenge, scope: r.scope, resource: r.resource });
+    await record("oauth_grant", OWNER_SESSION, true, `owner approved ${who} (answer to ${host}, scope ${r.scope}${limits === null ? "" : scopeNote(limits)})`);
     json(res, 200, { ok: true, next: withParams(r.redirect_uri, { code, state: r.state }) });
   }
 
@@ -463,7 +474,7 @@ export function createOAuthRoutes(o: OAuthRouteOptions): OAuthRoutes {
         throw invalid("redirect_uri differs from the one in the authorization request.");
       }
       if (!sameString(s256(verifier), c.code_challenge)) throw invalid("The PKCE code_verifier does not match the code_challenge.");
-      const pair = s.issue(client_id, c.scope);
+      const pair = s.issue(client_id, c.scope, undefined, c.limits);
       await record("oauth_grant", APP_SESSION, true, `connected ${clientLabel(client)}: tokens issued (scope ${pair.scope})`);
       return sendTokens(pair);
     }

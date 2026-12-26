@@ -47,7 +47,7 @@ export interface OAuthClient { client_id: string; client_name?: string; redirect
  * A connection. `personal` marks a personal token: one access token the owner issued by hand for an app that cannot
  * sign in with OAuth (client_id "personal", no refresh token); `expires` is when it stops working.
  */
-/** `limits`: a personal token's scope (design 2026-12-20-token-scope); none means no limit. */
+/** `limits`: what the connection may use (designs 2026-12-20-token-scope, 2026-12-26-app-limits); none means no limit. */
 export interface Grant { id: string; client_id: string; client_name?: string; scope: string; created: number; last_used: number; personal?: true; expires?: number; limits?: TokenLimits }
 /** The client_id every personal token carries. */
 export const PERSONAL_CLIENT = "personal";
@@ -57,7 +57,7 @@ const PERSONAL_NAME_MAX = 60;
 /** How a connected app is named in audit records, the admin page and `server tokens`: "<name> (<client_id>)". */
 export const clientLabel = (c: { client_id: string; client_name?: string }): string => `${c.client_name ?? "unnamed client"} (${c.client_id})`;
 export interface TokenPair { access_token: string; refresh_token: string; token_type: "Bearer"; expires_in: number; scope: string }
-export interface CodeRequest { client_id: string; redirect_uri: string; code_challenge: string; scope: string; resource: string }
+export interface CodeRequest { client_id: string; redirect_uri: string; code_challenge: string; scope: string; resource: string; /** What the owner chose on the approval page; none is everything. */ limits?: TokenLimits }
 
 interface HashedToken { hash: string; expires: number }
 /** `prev_refresh` is the refresh token rotated out last and when, for the 60 s grace; it is also in `old_refresh`. */
@@ -69,6 +69,9 @@ interface StoredGrant extends Grant {
 }
 /** `fetched` is when a CIMD document was last read; the cache entry ends 24 h after it. */
 interface StoredClient extends OAuthClient { fetched?: number }
+/** What the owner chose for an app, kept apart from its connection: signing in again makes a new one (design 2026-12-26-app-limits). */
+interface AppLimits { client_id: string; client_name?: string; limits: TokenLimits }
+const APP_LIMITS_MAX = 100;
 type TokenKind = "access" | "refresh" | "old_refresh";
 
 /**
@@ -129,6 +132,9 @@ function asGrant(v: unknown): StoredGrant | undefined {
   return v as unknown as StoredGrant;
 }
 
+const sameApp = (a: { client_id: string; client_name?: string }, b: { client_id: string; client_name?: string }): boolean =>
+  a.client_id === b.client_id || (a.client_name !== undefined && a.client_name === b.client_name);
+
 /** A grant without any hash material. */
 function publicGrant(g: StoredGrant): Grant {
   return {
@@ -152,6 +158,9 @@ export class OAuthStore {
   private readonly dir: string;
   private readonly clientsFile: string;
   private readonly grantsFile: string;
+  private readonly limitsFile: string;
+  /** Oldest first. */
+  private appLimits: AppLimits[] = [];
   private readonly clients = new Map<string, StoredClient>();
   private readonly grantMap = new Map<string, StoredGrant>();
   /** Token hash -> the grant it belongs to, rebuilt after every change to the grants. */
@@ -174,6 +183,7 @@ export class OAuthStore {
     this.dir = join(p.state, "server");
     this.clientsFile = join(this.dir, "clients.json");
     this.grantsFile = join(this.dir, "grants.json");
+    this.limitsFile = join(this.dir, "app-limits.json");
     this.grantsSavedAt = clock.now();
   }
 
@@ -312,9 +322,9 @@ export class OAuthStore {
   /**
    * A new token pair. Without `grantId` it starts a new grant; with one it replaces that grant's tokens (the old
    * refresh token joins the rotated-out list, the old access token stops working) and the grant keeps its own client
-   * and scope.
+   * and scope. `limits` is what a new grant may use; a renewed one keeps its own.
    */
-  issue(client_id: string, scope: string, grantId?: string): TokenPair {
+  issue(client_id: string, scope: string, grantId?: string, limits?: TokenLimits): TokenPair {
     const now = this.clock.now();
     const access_token = newValue();
     const refresh_token = newValue();
@@ -336,7 +346,7 @@ export class OAuthStore {
       let id: string;
       do id = randomBytes(12).toString("base64url"); while (this.grantMap.has(id));
       const name = this.clients.get(client_id)?.client_name;
-      g = { id, client_id, ...(name === undefined ? {} : { client_name: name }), scope, created: now, last_used: now, access, refresh, old_refresh: [] };
+      g = { id, client_id, ...(name === undefined ? {} : { client_name: name }), scope, created: now, last_used: now, access, refresh, old_refresh: [], ...(limits ? { limits } : {}) };
     }
     this.grantMap.set(g.id, g);
     this.reindex();
@@ -402,6 +412,36 @@ export class OAuthStore {
     this.grantMap.set(id, next);
     try { this.saveGrants(); } catch (e) { this.grantMap.set(id, g); throw e; }
     return publicGrant(next);
+  }
+
+  /**
+   * Sets what an app that signed in may use (null: everything), from its next call on, and keeps it for when the app
+   * signs in again. Throws for an unknown id or a personal token; nothing changes when it cannot be saved.
+   */
+  setLimits(id: string, limits: TokenLimits | null): Grant {
+    const g = this.grantMap.get(id);
+    if (!g || g.personal || this.grantExpired(g, this.clock.now())) throw new Error(`No connected app has the id ${JSON.stringify(String(id).slice(0, 100))}.`);
+    const next: StoredGrant = { ...g };
+    if (limits === null) delete next.limits; else next.limits = limits;
+    this.grantMap.set(id, next);
+    try { this.saveGrants(); } catch (e) { this.grantMap.set(id, g); throw e; }
+    this.keepLimits(g, limits);
+    return publicGrant(next);
+  }
+
+  /** Remembers the owner's latest choice for an app, by its client_id and its name; null forgets it. */
+  keepLimits(app: { client_id: string; client_name?: string }, limits: TokenLimits | null): void {
+    const rest = this.appLimits.filter((x) => !sameApp(x, app));
+    if (limits === null && rest.length === this.appLimits.length) return;
+    this.appLimits = limits === null ? rest
+      : [...rest, { client_id: app.client_id, ...(app.client_name === undefined ? {} : { client_name: app.client_name }), limits }].slice(-APP_LIMITS_MAX);
+    // The connection itself is saved already: only the next sign-in would miss this.
+    try { this.write(this.limitsFile, { version: 1, apps: this.appLimits }); } catch (e) { this.warn(`Could not keep what ${clientLabel(app)} may use for its next sign-in: ${errorText(e)}`); }
+  }
+
+  /** What the owner last chose for this app: the same client_id first, else the same name (many apps register anew each time). */
+  keptLimits(app: { client_id: string; client_name?: string }): TokenLimits | undefined {
+    return (this.appLimits.find((x) => x.client_id === app.client_id) ?? this.appLimits.findLast((x) => sameApp(x, app)))?.limits;
   }
 
   /**
@@ -571,6 +611,10 @@ export class OAuthStore {
       const c = asClient(raw);
       if (c) this.clients.set(c.client_id, { ...c, redirect_uris: [...c.redirect_uris] });
       else this.warn(`Skipped a malformed client in ${this.clientsFile}`);
+    }
+    for (const raw of this.read(this.limitsFile, (v) => (isRecord(v) && Array.isArray(v.apps) ? v.apps : undefined)) ?? []) {
+      if (isRecord(raw) && isStr(raw.client_id) && optStr(raw.client_name) && isLimits(raw.limits)) this.appLimits.push(raw as unknown as AppLimits);
+      else this.warn(`Skipped a malformed entry in ${this.limitsFile}`);
     }
     let keyMismatch = false;
     const grants = this.read(this.grantsFile, (v) => {

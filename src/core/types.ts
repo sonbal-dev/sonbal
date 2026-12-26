@@ -183,6 +183,8 @@ export interface SessionInfo {
   client: string;
   route: "local" | "remote" | "admin" | "cli" | "attached";
   capabilities: { elicitation?: boolean };
+  /** The connection the owner approved (route remote): what a member of the rooms is known by. */
+  app?: { grant: string; client_id: string; name?: string; personal?: true };
   /** The attached PC whose relayed client this session is (route attached): its node id. */
   node?: string;
   /** Set on a session an attached PC makes for a call its hub sent (B5 `browser.control`): the call came from the hub. */
@@ -217,6 +219,10 @@ export interface SessionInfo {
 }
 
 export type Envelope = { ok: boolean; [key: string]: unknown };
+
+/** On an answer holding only some of the provider's rows: how many, of how many, and how to get the others. A symbol key: never shown. */
+export const PART_OF: unique symbol = Symbol("sonbal.partOf");
+export interface PartOf { here: number; total?: number; rest: string }
 
 /**
  * The raw bytes of a binary answer, on its data placeholder ({binary: true, ...}) for connector code in the same

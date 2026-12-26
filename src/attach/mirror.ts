@@ -15,6 +15,7 @@ import { LOCKABLE } from "../core/locks.js";
 import type { Paths } from "../core/paths.js";
 import { parseTradeSettings, type TradeSettings } from "../core/trade-settings.js";
 import { SonbalError } from "../core/types.js";
+import { ownSettings } from "./own-settings.js";
 
 export interface Mirror {
   /** The hub's config.yaml; absent when the hub's file does not parse (this PC then keeps its own). */
@@ -32,11 +33,13 @@ export const MIRROR_MARKER = "# mirrored from hub";
 /**
  * Sections of config.yaml that describe this PC, not the hub: they stay as the PC has them. The browser's path and the
  * downloads folder are paths on this machine (a hub's Linux path would leave a Windows PC without a browser); so are the
- * folders uploads may come from (a hub's would drop the PC user's own limit).
+ * folders uploads may come from (a hub's would drop the PC user's own limit), and what only the user chooses, on that PC's
+ * own Allowed page, about its browser and files (the hub's copy would undo the choice at the next connection).
  */
 export const LOCAL_PATHS: string[][] = [
   ["server"], ["hub"], ["admin"], ["daemon"], ["timezone"], ["files", "dirs"], ["web", "browser", "path"], ["web", "browser", "downloads_dir"],
-  ["browser", "upload_dirs"],
+  ["browser", "upload_dirs"], ["browser", "sign_in"], ["browser", "secrets"], ["browser", "block_admin"], ["browser", "file_urls"], ["browser", "network_files"],
+  ["browser", "cert_pass"], ["browser", "run"], ["browser", "engines"], ["web", "browser", "use"], ["web", "browser", "exclude"],
 ];
 export const MIRROR_MAX_BYTES = 4 * 1024 * 1024;
 const MAX_ID = 64;
@@ -52,8 +55,11 @@ export const mirrorApplied = (p: Paths): boolean => existsSync(mirrorFile(p));
 
 const bad = (msg: string): SonbalError => new SonbalError("bad_request", `The hub's settings copy is not usable: ${msg}`);
 
-/** The hub's config text with this PC's machine-local sections kept from its own file. */
-export function mergeConfigText(hubText: string, pcText: string): string {
+/**
+ * The hub's config text with this PC's machine-local sections kept from its own file, and with `own` (settings the user
+ * chose on this PC's Allowed page) as the PC has them; one the PC's file no longer has follows the hub.
+ */
+export function mergeConfigText(hubText: string, pcText: string, own: readonly string[] = []): string {
   const hub = parseDocument(hubText.replace(/^\uFEFF/, ""));
   if (hub.errors.length) throw bad(`config.yaml: ${hub.errors[0]!.message.split("\n")[0]}`);
   const pc = parseDocument(pcText.replace(/^\uFEFF/, ""));
@@ -76,6 +82,10 @@ export function mergeConfigText(hubText: string, pcText: string): string {
     // deleteIn throws when a parent is missing (a hub config without `files`): there is nothing to delete then.
     if (mine === undefined || mine === null) { if (out.hasIn(path)) out.deleteIn(path); }
     else out.setIn(path, mine);
+  }
+  for (const key of own) {
+    const mine = pc.getIn(key.split("."), true);
+    if (mine !== undefined && mine !== null) out.setIn(key.split("."), mine);
   }
   // An emptied parent ("files: {}") is harmless; the schema accepts it.
   const text = String(out);
@@ -210,7 +220,7 @@ ${text}`;
   // config.yaml (a copy without it keeps this PC's own).
   try {
     if (m.config_text !== undefined) {
-      const merged = mergeConfigText(m.config_text, read(p.config) ?? "");
+      const merged = mergeConfigText(m.config_text, read(p.config) ?? "", ownSettings(p));
       if (read(p.config) !== merged) { writeAtomic(p.config, merged); changed.push("config"); core.config.reload(); }
     }
   } catch (e) { await fail("config.yaml", e); }

@@ -9,6 +9,7 @@ import { DANGER, NO_DIALOG, PASS_WHY, WORK_NONCE_PARAM, workWindowTitle, type As
 import { passableCert, type WarningKind } from "../../src/web/render-types.js";
 import { BLOCK_TITLE_WAIT_MS } from "../../src/web/warning-kind.js";
 import type { DaemonRequest } from "./connection.js";
+import { lastFocusedWindow, newWindowBounds } from "./window-bounds.js";
 
 /** A warning pass is asked for only with this much of the subject's time left (the daemon's UI Automation and the load after it). */
 export const PASS_MIN_LEFT_MS = 8_000;
@@ -422,7 +423,7 @@ export class PassFlow {
     const url = `${chrome.runtime.getURL(WORK_PAGE)}?${WORK_NONCE_PARAM}=${nonce}`;
     this.passCreating++;
     try {
-      const w = await chrome.windows.create({ url, focused: false, state: "normal", type: "normal" }).catch(() => undefined);
+      const w = await chrome.windows.create({ url, focused: false, state: "normal", type: "normal", ...newWindowBounds(await lastFocusedWindow()) }).catch(() => undefined);
       if (w?.id === undefined) return undefined;
       this.passWindows.set(w.id, w.id);
       await this.savePassWindows();

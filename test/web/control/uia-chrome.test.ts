@@ -160,6 +160,13 @@ Show @('Password for a b') 'a'
     expect(out.split(/\r?\n/)).toEqual(["Password for user1", "Password for pass", "", "Password for TEST-User", "user1의 비밀번호", "", "Password for user1"]);
   });
 
+  it("the saved logins of a list are told from its other entries", () => {
+    const out = ps(`
+((Get-LoginNames ([string[]]@('Password for a', 'Manage passwords', 'Use a passkey', 'Password for ', ('b' + (-join [char[]](0xc758, 0x20, 0xbe44, 0xbc00, 0xbc88, 0xd638)))))) -join '|')
+`);
+    expect(out).toBe("Password for a|b\uc758 \ube44\ubc00\ubc88\ud638");
+  });
+
   it("only a widget with a Never button is the save-password bubble", () => {
     const out = ps(`
 Test-BubbleNames ([string[]]@('Close', 'Never', 'Save', 'No thanks'))

@@ -293,6 +293,12 @@ describe("hwpxToMarkdown tables and text", () => {
   const para = (t: string) => `<hp:p><hp:run><hp:t>${t}</hp:t></hp:run></hp:p>`;
   const wrap = (inner: string) => zip({ "Contents/section0.xml": `<hs:sec ${NS}>${inner}</hs:sec>` });
 
+  it("gives every row of a long table, and says so when a table has more columns than are shown", () => {
+    const long = `<hp:p><hp:run><hp:tbl rowCnt="2600" colCnt="2">${Array.from({ length: 2600 }, (_, r) => `<hp:tr>${tc(0, r, para(`name ${r}`))}${tc(1, r, para(String(r)))}</hp:tr>`).join("")}</hp:tbl></hp:run></hp:p>`;
+    expect(hwpxToMarkdown(wrap(long)).markdown).toContain("| name 2599 | 2599 |");
+    const wide = `<hp:p><hp:run><hp:tbl rowCnt="1" colCnt="230"><hp:tr>${Array.from({ length: 230 }, (_, c) => tc(c, 0, para(`c${c}`))).join("")}</hp:tr></hp:tbl></hp:run></hp:p>`;
+    expect(hwpxToMarkdown(wrap(wide)).notes.join()).toMatch(/30 cells .*not shown/);
+  });
   it("places cells by address with rowSpan and colSpan", () => {
     const tbl = `<hp:p><hp:run><hp:tbl rowCnt="3" colCnt="3">
       <hp:tr>${tc(0, 0, para("Title"), `colSpan="2" rowSpan="1"`)}${tc(2, 0, para("Z"))}</hp:tr>

@@ -473,8 +473,8 @@ describe("browser: the tool", () => {
       await call({ url }, mcp(tool), tool);   // the same address again: the tab it is open in
       expect(backend.tabList.length, tool).toBe(before + 1);
       const both = await call({ url, tab: 1 }, mcp(tool), tool);
-      expect(both, tool).toMatchObject({ ok: false, cause: "bad_request" });
-      expect(String(both.error)).toMatch(/url or tab/);
+      expect(both, `${tool}: the address wins over the tab`).not.toMatchObject({ cause: "bad_request" });
+      expect(backend.tabList.length, tool).toBe(before + 1);
     }
   });
 

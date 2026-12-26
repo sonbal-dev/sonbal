@@ -26,6 +26,17 @@ describe("notices", () => {
     expect(again.list()[0]).toMatchObject({ connector: "x", kind: "connector_added" });
     expect(new Notices(tmpHome(), fakeClock(), async () => {}).list()).toEqual([]);
   });
+  it("recent gives the last week's, without their ids", async () => {
+    const clock = fakeClock(), n = new Notices(tmpHome(), clock, async () => {});
+    await n.add({ kind: "connector_added", message: "old", connector: "x" });
+    clock.advance(6 * 86_400_000);
+    await n.add({ kind: "connector_added", message: "new", connector: "y" });
+    expect(n.recent(10).map((x) => x.message)).toEqual(["new", "old"]);
+    expect(n.recent(10)[0]).not.toHaveProperty("id");
+    clock.advance(2 * 86_400_000);
+    expect(n.recent(10).map((x) => x.message)).toEqual(["new"]);
+    expect(n.list()).toHaveLength(2);
+  });
   it("passes a short title and the message to the notifier", async () => {
     const seen: string[][] = [];
     const n = new Notices(tmpHome(), fakeClock(), async (t, b) => { seen.push([t, b]); });

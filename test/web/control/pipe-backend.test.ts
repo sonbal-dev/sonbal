@@ -176,15 +176,15 @@ describe("PipeBackend", () => {
     expect(late).toBe(0);
   });
 
-  it("arming stalls (Page.enable silent, the browser answers its heartbeat at the confirm bound, G3): the tab is blocked, its session let go, and it is still sent to the address", async () => {
+  it("arming stalls (Page.enable silent, the browser answers its heartbeat, G3): the tab is unanswered at the give-up bound, its session let go, and it is still sent to the address", async () => {
     const { b, fb } = await open();
     fb.on("Page.enable", () => SILENT);
     const t0 = Date.now();
     const tab = await b.createTab({ url: "https://example.com/" });
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(ARM_CONFIRM_MS - 20);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(ARM_GIVE_UP_MS - 20);
     // The heartbeat is browser-level: no renderer answers it.
     expect(fb.trail()).toContain("Browser.getVersion@-");
-    expect(tab.armed).toEqual({ targetId: "T1", blocked: {} });
+    expect(tab.armed).toEqual({ targetId: "T1", blocked: { unanswered: true } });
     expect(fb.trail()).not.toContain("Target.setAutoAttach@S-T1");
     expect(fb.cmds.some((c) => c.method === "Target.detachFromTarget" && c.params?.sessionId === "S-T1")).toBe(true);
     expect(fb.cmds.some((c) => c.method === "Page.navigate" && c.params?.url === "https://example.com/")).toBe(true);

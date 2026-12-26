@@ -1,0 +1,180 @@
+// The Rooms page's addresses: /rooms, /api/rooms and its parts, and the one-time file addresses AIs are given (/room-file/).
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { readFileSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { editConfigText } from "../../core/config.js";
+import { writeDurable } from "../../core/durable.js";
+import { errorText, isRecord } from "../../core/util.js";
+import { FILE_LINK_PATH } from "../../rooms/links.js";
+import { WATCH_PATH } from "../../rooms/wake.js";
+import { OWNER, RoomError, type FileRef, type NewPost, type Room } from "../../rooms/store.js";
+import { mimeOf } from "../../mcp/tools/room.js";
+import { ADMIN_SESSION, HttpError, needJson, PASS, type AdminContext, type Screen } from "../context.js";
+import { roomsPage } from "../rooms.js";
+
+const PAGE = 60;
+const JSON_MAX = 1024 * 1024;
+
+/** The request's body, refused past `max`. */
+function readBytes(req: IncomingMessage, max: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []; let size = 0, over = false;
+    req.on("data", (c: Buffer) => { if (over) return; size += c.length; if (size > max) { over = true; chunks.length = 0; reject(new HttpError(413, `At most ${Math.floor(max / 1048576)} MB at once.`)); return; } chunks.push(c); });
+    req.on("end", () => { if (!over) resolve(Buffer.concat(chunks)); });
+    req.on("error", reject);
+  });
+}
+
+/** A file always goes out as a download: what an AI wrote must never run as a page of this address. */
+function sendFile(res: ServerResponse, f: { ref: FileRef; bytes: Buffer }): void {
+  res.writeHead(200, {
+    "content-type": "application/octet-stream", "content-length": f.bytes.length, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.ref.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
+    "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'", "cache-control": "no-store", "referrer-policy": "no-referrer",
+  });
+  res.end(f.bytes);
+}
+
+const wrong = (e: unknown): never => { throw e instanceof RoomError ? new HttpError(400, [e.message, e.next].filter(Boolean).join(". ")) : e; };
+
+/** /room-watch/<token>?wait=<s>: how many posts wait for one AI, a number only (rooms/wake.ts). */
+export function roomWatchRoute(cx: AdminContext): (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void> | void {
+  const { core, json } = cx;
+  return async (req, res, url) => {
+    const gone = new AbortController();
+    res.once("close", () => gone.abort());
+    const wait = Number(url.searchParams.get("wait") ?? 0);
+    const r = req.method === "GET" ? await core.rooms.waking?.watch(url.pathname.slice(WATCH_PATH.length), Number.isFinite(wait) ? wait : 0, gone.signal) : undefined;
+    if (!res.destroyed) json(res, r === undefined ? 404 : 200, r ?? { ok: false, error: "There is no such address (any more). Ask for it with room({watch: true})." });
+  };
+}
+
+/** /room-file/<token>: before the owner's sign-in, the token in the address is the permission. */
+export function roomFileRoute(cx: AdminContext): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<void> | void {
+  const { core, json } = cx, { rooms } = core;
+  return (req, res, path) => {
+    const token = path.slice(FILE_LINK_PATH.length), put = req.method === "PUT" || req.method === "POST";
+    const link = rooms.enabled() && (put || req.method === "GET") ? rooms.links.use(token, put ? "put" : "get") : undefined;
+    if (link === undefined) return json(res, 404, { ok: false, error: "This address was used already, is older than 15 minutes, or takes another method. Ask for a new one with room_post or room." });
+    try {
+      if ("get" in link) return sendFile(res, rooms.store.getFile(link.get, link.who));
+      return readBytes(req, core.config.get().rooms.file_mb * 1048576).then((bytes) => {
+        const { room: id, name, post } = link.put, room = rooms.store.rooms.get(id);
+        if (room === undefined || !rooms.store.member(link.who)?.on) throw new HttpError(404, "That room is gone.");
+        const out = rooms.store.post(room, link.who, { ...post, files: [rooms.store.putFile(room, name, bytes, mimeOf(name))] });
+        rooms.wake(out);
+        json(res, 200, { ok: true, posted: out.post.id, bytes: bytes.length });
+      }).catch(wrong);
+    } catch (e) { return wrong(e); }
+  };
+}
+
+export function roomsScreen(cx: AdminContext): Screen {
+  const { core, o, json, html } = cx, { rooms } = core, { store } = rooms;
+
+  function view(): unknown {
+    // An app that signed in before the rooms were there is not a member yet: the owner sees every connection to choose from.
+    for (const g of o.server?.oauth?.store?.grants() ?? []) {
+      rooms.memberOf({ id: "", client: "", route: "remote", capabilities: {}, app: { grant: g.id, client_id: g.client_id, ...(g.client_name !== undefined ? { name: g.client_name } : {}), ...(g.personal ? { personal: true as const } : {}) } }, true);
+    }
+    const last = (r: Room): number => store.list(r.id, OWNER).at(-1)?.at ?? r.created;
+    return {
+      enabled: rooms.enabled(), rev: rev(),
+      rooms: store.roomsOf(OWNER).sort((a, b) => last(b) - last(a)).map((r) => ({
+        id: r.id, name: r.name, members: r.members, ...(r.paused ? { paused: true } : {}), unread: store.unread(OWNER, r.id).length,
+        open_tasks: store.tasks(r.id, OWNER).filter((p) => p.task!.state === "open" || p.task!.state === "doing" || p.task!.state === "stuck").length,
+      })),
+      members: [...store.members.values()].sort((a, b) => Number(b.on) - Number(a.on) || (b.seen ?? 0) - (a.seen ?? 0)).map((m) => ({ id: m.id, name: m.name, on: m.on, ...(m.seen !== undefined ? { seen: m.seen } : {}), hears: rooms.waking!.hears(m), ...(m.wake ? { wake: m.wake.host } : {}), ...(rooms.waking!.last.has(m.id) ? { last: rooms.waking!.last.get(m.id) } : {}) })),
+    };
+  }
+  const rev = (): string => `${core.started}.${store.rev}`;
+
+  function newPost(b: Record<string, unknown>): { room: Room; x: NewPost } {
+    const room = store.rooms.get(String(b.room));
+    if (room === undefined) throw new RoomError("that room is gone");
+    const to = Array.isArray(b.to) ? b.to.filter((w): w is string => typeof w === "string" && store.member(w) !== undefined) : [];
+    return { room, x: { text: core.redactor.redact(typeof b.text === "string" ? b.text : ""), to, ...(b.private === true ? { private: true } : {}), ...(b.task === true ? { task: true } : {}), ...(typeof b.reply === "string" ? { reply: b.reply } : {}) } };
+  }
+  const send = ({ room, x }: { room: Room; x: NewPost }): { ok: true; id: string } => { const out = store.post(room, OWNER, x); rooms.wake(out); return { ok: true, id: out.post.id }; };
+
+  function enable(): void {
+    const file = core.paths.config; let text = "";
+    try { text = readFileSync(file, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+    const r = editConfigText(text, ["rooms", "enabled"], true);
+    if ("errors" in r) throw new HttpError(400, r.errors.map((e) => e.message).join("; "));
+    mkdirSync(dirname(file), { recursive: true }); writeDurable(file, r.text); core.config.reload();
+  }
+
+  const DO: Record<string, (b: Record<string, unknown>) => unknown> = {
+    post: (b) => send(newPost(b)),
+    make: (b) => ({ ok: true, id: store.makeRoom(String(b.name ?? ""), OWNER, on(b.members)).id }),
+    change: (b) => {
+      const name = String(b.name ?? "").trim().slice(0, 80), same = [...store.rooms.values()].find((r) => r.id !== b.room && r.name.toLowerCase() === name.toLowerCase());
+      if (name === "" || same !== undefined) throw new RoomError(name === "" ? "a room needs a name" : `a room called ${JSON.stringify(name)} is there already`);
+      store.editRoom(String(b.room), { name, members: on(b.members) }); return { ok: true };
+    },
+    pause: (b) => { store.editRoom(String(b.room), { paused: true }); return { ok: true }; },
+    go_on: (b) => { store.editRoom(String(b.room), { paused: false, wakes: 0 }); return { ok: true }; },
+    delete_room: (b) => { store.removeRoom(String(b.room)); return { ok: true }; },
+    delete_post: (b) => { store.removePost(String(b.post)); return { ok: true }; },
+    cancel: (b) => { rooms.wake(store.finish(String(b.post), OWNER, "cancelled", { text: String(b.text ?? "") || "Cancelled." })); return { ok: true }; },
+    let_in: (b) => { rooms.switchMember(String(b.member), b.on === true); return { ok: true }; },
+    wake_set: async (b) => { await rooms.waking!.setTarget(String(b.member), String(b.address ?? ""), String(b.token ?? "")); return { ok: true }; },
+    wake_clear: async (b) => { await rooms.waking!.clearTarget(String(b.member)); return { ok: true }; },
+    wake_try: async (b) => {
+      const m = store.member(String(b.member));
+      if (m === undefined) throw new RoomError("there is no such member");
+      const r = await rooms.waking!.tryTarget(m);
+      return { ok: true, woken: r.ok, ...(r.ok ? {} : { why: r.status !== undefined ? `HTTP ${r.status}` : r.error }) };
+    },
+    enable: () => { enable(); return { ok: true }; },
+  };
+  const on = (l: unknown): string[] => (Array.isArray(l) ? l.map(String).filter((w) => store.member(w)?.on) : []);
+  const audited = (what: string, note: string): void => { void core.audit.write({ session: ADMIN_SESSION, tool: "admin_rooms", effect: "admin", note: `${what} ${note}`.trim() }).catch((e: unknown) => core.log.error(`audit write for admin_rooms failed: ${errorText(e)}`)); };
+
+  return (v) => {
+    const { req, res, url, path, method, lang, needFull } = v;
+    if (path !== "/rooms" && !path.startsWith("/api/rooms")) return PASS;
+    if (method === "GET" && path === "/rooms") return html(res, 200, (n) => roomsPage(lang, n, { pending: core.approvals.pending().length, hub: o.server !== undefined }));
+    // What the AIs said is the owner's alone: a link handed to a client for a key does not open it.
+    needFull();
+    if (method === "GET" && path === "/api/rooms") return json(res, 200, view());
+    if (method === "GET" && path === "/api/rooms/rev") return json(res, 200, { rev: rev() });
+    if (method === "GET" && path === "/api/rooms/posts") {
+      const id = url.searchParams.get("room") ?? "", before = url.searchParams.get("before");
+      let list = store.list(id, OWNER);
+      if (before !== null) list = list.slice(0, Math.max(0, list.findIndex((p) => p.id === before)));
+      const posts = list.slice(-PAGE);
+      if (before === null) store.markRead(OWNER, store.unread(OWNER, id));
+      return json(res, 200, { posts: posts.map(({ n: _, ...p }) => p), more: list.length > posts.length });
+    }
+    if (method === "GET" && path === "/api/rooms/file") {
+      try { return sendFile(res, store.getFile(url.searchParams.get("id") ?? "", OWNER)); } catch (e) { return wrong(e); }
+    }
+    if (method === "POST" && path === "/api/rooms") {
+      needJson(req);
+      return readBytes(req, JSON_MAX).then(async (bytes) => {
+        let b: unknown;
+        try { b = JSON.parse(bytes.toString("utf8")); } catch { throw new HttpError(400, "The body must be JSON."); }
+        const f = isRecord(b) && typeof b.do === "string" && Object.hasOwn(DO, b.do) ? DO[b.do] : undefined;
+        if (f === undefined) throw new HttpError(400, `The body must be {"do": one of ${Object.keys(DO).join(", ")}}.`);
+        const body = b as Record<string, unknown>, out = await f(body);
+        if (body.do !== "post") audited(String(body.do), [body.room, body.member, body.post, body.on].filter((x) => x !== undefined).join(" "));
+        json(res, 200, out);
+      }).catch(wrong);
+    }
+    // The files of one post in one request: a line of JSON (the post, and each file's name and size), then their bytes.
+    if (method === "POST" && path === "/api/rooms/files") {
+      const { file_mb } = core.config.get().rooms;
+      return readBytes(req, file_mb * 1048576 * 4).then((bytes) => {
+        const end = bytes.indexOf(10);
+        let head: { x: Record<string, unknown>; names: [string, number][] };
+        try { head = JSON.parse(bytes.subarray(0, end).toString("utf8")) as typeof head; } catch { throw new HttpError(400, "The files did not arrive whole."); }
+        const { room, x } = newPost(head.x);
+        let at = end + 1;
+        const files = head.names.map(([name, size]) => { const part = bytes.subarray(at, at += size); if (part.length !== size) throw new HttpError(400, "The files did not arrive whole."); return store.putFile(room, name, part, mimeOf(name)); });
+        json(res, 200, send({ room, x: { ...x, files } }));
+      }).catch(wrong);
+    }
+    return PASS;
+  };
+}

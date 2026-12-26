@@ -193,8 +193,14 @@ function decoded(res: IncomingMessage): Readable {
   return stream;
 }
 
+/**
+ * Node's own cipher list without the finite-field Diffie-Hellman exchange. Some old servers prefer it with a key of 1024
+ * bits, which OpenSSL refuses; Chrome never offers it, so such a server then takes another exchange, and the page opens.
+ */
+export const noDheCiphers = (): string => `${tls.DEFAULT_CIPHERS}:!kDHE`;
+
 /** A FetchLike over node:https whose trust store is the bundled roots plus `extraCa` (P1). http: goes over node:http. */
-export function caFetch(extraCa: string[]): FetchLike {
+export function caFetch(extraCa: string[], o: { ciphers?: string } = {}): FetchLike {
   return (url, init) => new Promise((resolve, reject) => {
     const u = new URL(url);
     const secure = u.protocol === "https:";
@@ -208,7 +214,7 @@ export function caFetch(extraCa: string[]): FetchLike {
       if (!has("content-type")) headers["content-type"] = "text/plain;charset=UTF-8";
       if (!has("content-length") && !has("transfer-encoding")) headers["content-length"] = String(Buffer.byteLength(init.body));
     }
-    const opts = { method: init.method, headers, agent: false as const, ...(init.signal ? { signal: init.signal } : {}), ...(secure ? { ca: [...baseCa(), ...testRoots(), ...extraCa] } : {}) };
+    const opts = { method: init.method, headers, agent: false as const, ...(init.signal ? { signal: init.signal } : {}), ...(secure ? { ca: [...baseCa(), ...testRoots(), ...extraCa], ...(o.ciphers !== undefined ? { ciphers: o.ciphers } : {}) } : {}) };
     const req = (secure ? httpsRequest : httpRequest)(u, opts, (res) => {
       clearTimeout(connectTimer);
       const body = Readable.toWeb(decoded(res)) as ReadableStream<Uint8Array>;

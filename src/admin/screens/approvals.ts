@@ -6,6 +6,8 @@ import { SonbalError, type Envelope } from "../../core/types.js";
 import { approvalsPage, messagePage, text, tradeSettingsPage, type ApprovalRow, type Lang } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { errorText, isRecord } from "../../core/util.js";
+import { alwaysFor } from "../../web/control/sign-in-rule.js";
+import { AllowError, saveAllow } from "../allow.js";
 
 /** Past approvals the page lists. */
 const HISTORY_MAX = 50;
@@ -54,12 +56,22 @@ export function approvalsScreen(cx: AdminContext): Screen {
   /** POST /api/approvals/<id>: the one way a person decides a trade outside the chat. */
   async function decide(id: string, body: string): Promise<{ id: string; status: string; result?: NonNullable<ApprovalRow["result"]> }> {
     const parsed = parseJson(body);
-    const decision = isRecord(parsed) && Object.keys(parsed).length === 1 ? parsed.decision : undefined;
+    // "always" goes with a sign-in question only: its site is signed in to without asking from then on.
+    const always = isRecord(parsed) && parsed.always === true && parsed.decision === "approve";
+    const decision = isRecord(parsed) && Object.keys(parsed).length === (always ? 2 : 1) ? parsed.decision : undefined;
     if (decision !== "approve" && decision !== "reject") {
       throw new HttpError(400, `The body must be {"decision": "approve"} or {"decision": "reject"}; nothing was decided.`);
     }
     const before = core.approvals.get(id);
     if (!before) throw new HttpError(404, `Unknown approval "${id}"; nothing was decided.`);
+    if (always) {
+      const site = before.tool === "browser_login" ? before.description.details?.find((d) => d.name === "site")?.value : undefined;
+      if (site === undefined || before.status !== "pending") throw new HttpError(409, "Only a waiting sign-in question can be answered with always; nothing was decided.", { status: before.status });
+      try { saveAllow(core, o.server !== undefined, { set: alwaysFor(core, String(site)) }, o.attached?.()?.hub); } catch (e) {
+        if (e instanceof AllowError) throw new HttpError(e.status, `${e.message} Nothing was decided.`);
+        throw e;
+      }
+    }
     let after: Approval | undefined;
     let refused: SonbalError | undefined;
     let broke: unknown;
@@ -77,7 +89,7 @@ export function approvalsScreen(cx: AdminContext): Screen {
         await core.audit.write({
           session: ADMIN_SESSION, tool: "admin_approvals", connector: before.connector, effect: "admin",
           result: failed ? { ok: false, ...(refused ? { cause: "bad_request" as const } : {}), error: why } : { ok: true },
-          note: failed ? `${decision} ${id} ${refused ? "refused" : "failed"}: ${why}` : `${decision} ${id}: ${now?.status ?? "unknown"}`,
+          note: failed ? `${decision} ${id}${always ? " (always for this site)" : ""} ${refused ? "refused" : "failed"}: ${why}` : `${decision} ${id}${always ? " (always for this site)" : ""}: ${now?.status ?? "unknown"}`,
           approval: failed
             ? { id, ...(now ? { status: now.status } : {}) }
             : { id, method: "admin", decision, ...(now ? { status: now.status } : {}), ...(now?.decided ? { decided_at: new Date(now.decided.at).toISOString() } : {}) },

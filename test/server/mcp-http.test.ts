@@ -256,12 +256,14 @@ describe("remote MCP endpoint: bearer tokens", () => {
 
   it("a scoped personal token over /mcp: allowed get runs, a path outside its scope is token_scope, tools/list is filtered, an edit applies at once", async () => {
     const h = await hub();
-    const { token, grant } = h.store.issuePersonal("intraday-trend-app", 30, { allow: ["get echo2 /quotes/", "describe"], per_minute: 100 });
+    const { token, grant } = h.store.issuePersonal("my-web-app", 30, { allow: ["get echo2 /quotes/", "describe"], per_minute: 100 });
     const { client } = await sdkClient(h, token);
     expect(await callText(client, "get", { connector: "echo2", path: "/quotes/daily" })).toMatchObject({ ok: true });
     expect(await callText(client, "get", { connector: "echo2", path: "/account/balance" })).toMatchObject({ ok: false, cause: "token_scope" });
     expect(await callText(client, "send", { connector: "echo2", path: "/quotes/x", method: "POST" })).toMatchObject({ ok: false, cause: "token_scope" });
-    expect((await client.listTools()).tools.map((x) => x.name).sort()).toEqual(["batch", "describe", "get", "sequence", "use"]);
+    expect((await client.listTools()).tools.map((x) => x.name).sort()).toEqual(["align", "batch", "describe", "get", "sequence", "use"]);
+    // A tool that runs others holds each of them to the same scope.
+    expect(JSON.stringify(await callText(client, "align", { series: [{ name: "a", tool: "get", args: { connector: "echo2", path: "/account/balance" } }, { name: "b", tool: "get", args: { connector: "echo2", path: "/account/x" } }] }))).toContain("token_scope");
     expect(client.getInstructions()).toContain("get echo2 /quotes/");
     expect(client.getInstructions()).toContain("100 calls a minute");
     h.store.editPersonal(grant.id, { limits: null });
@@ -281,6 +283,22 @@ describe("remote MCP endpoint: bearer tokens", () => {
     expect(await callText(client, "get", { connector: "echo2", path: "/quotes/daily" })).toMatchObject({ ok: false, cause: "token_scope" });
     h.store.editPersonal(grant.id, { limits: null });
     expect(await callText(client, "get", { connector: "echo2", path: "/account/balance" })).toMatchObject({ ok: true });
+    await client.close();
+  });
+
+  it("an app that signed in is held to what the owner chose for it, from its next call on", async () => {
+    const h = await hub();
+    const c = h.store.registerClient({ client_name: "Claude", redirect_uris: [CALLBACK], kind: "dcr" });
+    const { client } = await sdkClient(h, h.store.issue(c.client_id, "sonbal", undefined, { allow: [], deny: ["get echo2 /account/"] }).access_token);
+    const balance = () => callText(client, "get", { connector: "echo2", path: "/account/balance" });
+    expect(await callText(client, "get", { connector: "echo2", path: "/quotes/daily" })).toMatchObject({ ok: true });
+    expect(await balance()).toMatchObject({ ok: false, cause: "token_scope", next_steps: [expect.stringContaining("Connections, Edit beside this app")] });
+    const id = h.store.grants()[0]!.id;
+    h.store.setLimits(id, null);
+    expect(await balance()).toMatchObject({ ok: true });
+    h.store.setLimits(id, { allow: ["get echo2 /quotes/"] });
+    expect(await balance()).toMatchObject({ ok: false, cause: "token_scope" });
+    expect((await client.listTools()).tools.map((x) => x.name)).not.toContain("send");
     await client.close();
   });
 

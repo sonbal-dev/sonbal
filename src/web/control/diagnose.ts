@@ -70,6 +70,13 @@ async function tabVerdict(s: ControlSession, tab: number, o: { connected: boolea
         steps: [`browser_tabs reload ${b.tab} ends the loop (the page's state is lost), or close the tab.`],
       };
     }
+    if (b.unanswered) {
+      return {
+        state: "unresponsive",
+        cause: `${head}: its page did not answer while it was being attached; it is slow (a busy computer or site), or a dialog no one saw stands open in it`,
+        steps: [`Try again shortly: the tab is checked again on its own. If it stays silent, browser_tabs show ${b.tab} brings it up for the user, or browser_tabs reload ${b.tab} (the page's state is lost).`],
+      };
+    }
     const how = s.dialogs.blockSource(b.tab) === "pre-attach" ? "a dialog that opened before the attach" : "a JavaScript dialog the debugger cannot answer";
     return {
       state: "blocked_by_dialog",
@@ -98,7 +105,7 @@ async function tabVerdict(s: ControlSession, tab: number, o: { connected: boolea
   if (gave.state === "hidden") {
     return {
       state: "hidden", cause: "visibilityState: hidden (the window is covered or minimized)",
-      steps: [`browser_tabs show ${tab} brings the tab to the front; a hidden tab paints no frames, so a screenshot or a wait may stall.`],
+      steps: [`Send the call again first: a hidden tab paints no frames, so a screenshot or a wait may stall once. Only if it stalls again: browser_tabs show ${tab} brings the tab to the front of what the user is doing.`],
     };
   }
   return { state: "ok", steps: [] };

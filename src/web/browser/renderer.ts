@@ -14,7 +14,7 @@ import { isBotCheckText, isStaticDenyText } from "../bot-check.js";
 import { HIDDEN_ATTR, snapshot } from "../page-snapshot.js";
 import { FRAME_MIN, frameProbe, waitForFrames } from "../frame-wait.js";
 import { scrollThrough } from "../page-scroll.js";
-import { AFTER_LOAD_MS, SCROLL_STEP_MS, SCROLL_STEPS, THIN_WAIT_MS, grewSince, textSettled, waitForText } from "../thin-page.js";
+import { AFTER_LOAD_MS, SCROLL_STEP_MS, SCROLL_STEPS, THIN_WAIT_MS, Asking, grewSince, textSettled, waitForText } from "../thin-page.js";
 import { BLOCKED_BY_CHROME, DIALOGS_MAX, FRAME_CONTENT_MS, IMAGE_MIN_PX, LOAD_GRACE_MS, PASSABLE_CERT_ERRORS, passableCert, StageLog, stageLabel, MIN_RENDER_MS, type CertKind, type PageDialog, type Renderer, type RenderRequest, type RenderResult } from "../render-types.js";
 import { SAME_SITE_BUSY } from "../extension/wire.js";
 import { HSTS_ADVICE, HSTS_REFUSAL, hstsHost } from "./cert-pass.js";
@@ -534,7 +534,10 @@ export class LocalRenderer implements Renderer {
       const isMainNav = (q: PwRequest): boolean => {
         try { return q.isNavigationRequest() && q.frame() === p.mainFrame(); } catch { return false; }
       };
+      const asking = new Asking(() => { try { return new URL(main.url).hostname; } catch { return ""; } });
+      const ofPage = (q: PwRequest): boolean => { try { return /^(?:xhr|fetch)$/.test(q.resourceType()) && q.frame() === p.mainFrame(); } catch { return false; } };
       p.on("request", (q) => {
+        if (ofPage(q)) asking.begin(q, q.url());
         if (q.isNavigationRequest()) checkAdmin(q.url());
         if (isMainNav(q)) { main.pending.add(q); main.navigations++; main.url = q.url(); }
       });
@@ -549,7 +552,7 @@ export class LocalRenderer implements Renderer {
         const type = r.headers()["content-type"];
         answers.set(r.url(), { status: r.status(), ...(type ? { mime: type.split(";")[0]!.trim().toLowerCase() } : {}) });
       });
-      p.on("requestfinished", (q) => { main.pending.delete(q); });
+      p.on("requestfinished", (q) => { main.pending.delete(q); asking.end(q); });
       // Dialogs are answered as a person reading the page would (confirm OK, prompt its default) and reported; playwright
       // would otherwise dismiss them, and a page that asks "continue?" first would send the read away.
       p.on("dialog", (d) => {
@@ -559,6 +562,7 @@ export class LocalRenderer implements Renderer {
       });
       p.on("requestfailed", (q) => {
         main.pending.delete(q);
+        asking.end(q);
         // HTTPS-First is off in this window, so the browser blocking ANY main-frame navigation of the read (the first one, a
         // script's redirect after the load, the second go after a certificate pass) is Safe Browsing or a policy: final.
         // This process's own filter refusal for the address comes first.
@@ -592,7 +596,7 @@ export class LocalRenderer implements Renderer {
         const loaded = p.waitForLoadState(until, { timeout: Math.max(1, Math.min(LOAD_GRACE_MS, navDeadline - Date.now())) }).catch(() => {}).then(() => { done = true; });
         // A read that asks for no wait of its own goes on as soon as the page's text is there.
         if (req.wait === undefined) {
-          await race(textSettled(() => this.snapshot(p, 1).catch(() => undefined), (ms) => Promise.race([loaded, sleep(ms)]), () => done || failure !== undefined));
+          await race(textSettled(() => this.snapshot(p, 1, true).catch(() => undefined), (ms) => Promise.race([loaded, sleep(ms)]), () => done || failure !== undefined));
         } else {
           await race(loaded);
         }
@@ -673,7 +677,7 @@ export class LocalRenderer implements Renderer {
         const end = Date.now() + (refused ? 0 : this.challengeMs);
         while (Date.now() < end && !dl.started()) {
           await race(sleep(Math.min(POLL_MS, Math.max(0, end - Date.now()))));
-          const s = await race(this.snapshot(p, 1)).catch(() => { if (failure) throw failure; return undefined; });   // mid-navigation
+          const s = await race(this.snapshot(p, 1, true)).catch(() => { if (failure) throw failure; return undefined; });   // mid-navigation
           if (!s) continue;
           snap = s;
           if (!isBotCheckText(s.text, s.title, p.url())) { challenge = "waited"; break; }
@@ -693,22 +697,23 @@ export class LocalRenderer implements Renderer {
           stages.begin("scroll");
           const scrolled = Number(await race(p.evaluate(scrollThrough, { steps: SCROLL_STEPS, stepMs: SCROLL_STEP_MS }).catch(() => 0))) || 0;
           if (dl.started()) return await race(this.takeFile(await race(dl.first), dl, answers, req, h.deferred));
-          if (scrolled > 0) snap = (await race(this.snapshot(p, 1).catch(() => { if (failure) throw failure; return undefined; }))) ?? snap;
+          if (scrolled > 0) snap = (await race(this.snapshot(p, 1, true).catch(() => { if (failure) throw failure; return undefined; }))) ?? snap;
           const first = snap;
           stages.begin("wait_text");
           snap = (await race(waitForText(snap,
-            () => this.snapshot(p, 1).catch(() => { if (failure) throw failure; return undefined; }),
-            (ms) => race(sleep(ms)), { stop: () => dl.started(), said: () => dialogs.length > 0, ...(this.o.textWaitMs !== undefined ? { waitMs: this.o.textWaitMs } : pass > 0 ? { waitMs: THIN_WAIT_MS } : {}) }))).snap;
+            () => this.snapshot(p, 1, true).catch(() => { if (failure) throw failure; return undefined; }),
+            (ms) => race(sleep(ms)), { stop: () => dl.started(), said: () => dialogs.length > 0, asking: () => asking.any, ...(this.o.textWaitMs !== undefined ? { waitMs: this.o.textWaitMs } : pass > 0 ? { waitMs: THIN_WAIT_MS } : {}) }))).snap;
           stages.chars(snap.text.length);
           if (dl.started()) return await race(this.takeFile(await race(dl.first), dl, answers, req, h.deferred));
           if (!grewSince(first, snap)) break;
         }
-        await race(waitForFrames(() => Promise.all(p.frames().map((f) => boundedBy(() => f.evaluate(frameProbe, FRAME_MIN), FRAME_CONTENT_MS))), (ms) => race(sleep(ms)), () => dl.started()));
+        await race(waitForFrames(() => Promise.all(p.frames().map((f) => boundedBy(() => f.evaluate(frameProbe, { ...FRAME_MIN, asked: req.url }), FRAME_CONTENT_MS))), (ms) => race(sleep(ms)), () => dl.started()));
       }
 
       // Every child frame's HTML, inside the window where a passed certificate warning is still in force (the outer
       // finally takes it back). Parallel, each bounded, so one slow frame never stalls the read.
       stages.begin("collect");
+      if (snap.html === "") snap = await race(this.snapshot(p));   // the looks in between took no HTML
       const isAdmin = (u: string): boolean => this.adminError(u, filtered) !== undefined;
       const [frames, meaningfulImages] = await race(Promise.all([
         collectFrames(p, isAdmin, () => deadlineAt - Date.now()),
@@ -758,18 +763,18 @@ export class LocalRenderer implements Renderer {
     return (await hstsHost(url, { isPrivateHost: (h) => this.core.isPrivateHost(h), adminError: (u) => this.adminError(u, "before"), denyPrivate }, signal)).hsts;
   }
 
-  /** The page's HTML, title and visible text; retried while a navigation replaces the document. */
-  private async snapshot(p: Page, tries = READ_TRIES): Promise<{ html: string; title: string; text: string; quietMs: number; loading: boolean; fetched?: number }> {
+  /** The page's HTML (none with `look`), title and visible text; retried while a navigation replaces the document. */
+  private async snapshot(p: Page, tries = READ_TRIES, look = false): Promise<{ html: string; title: string; text: string; quietMs: number; loading: boolean; fetched?: number; framed?: number; signIn?: boolean }> {
     for (let i = 1; ; i++) {
       try {
         // The extension runs the same function. Its HTML, not Playwright's content(): it carries the marks of the
         // elements the browser did not render (HIDDEN_ATTR) and the open shadow roots.
-        const page = await p.evaluate(snapshot, HIDDEN_ATTR);
+        const page = await p.evaluate(snapshot, look ? null : HIDDEN_ATTR);
         const html = page.html;
         const title = page.title;
         const text = page.text;
         const quietMs = page.quietMs ?? 0;
-        return { html, title, text, quietMs, loading: page.loading === true, fetched: page.fetched };
+        return { html, title, text, quietMs, loading: page.loading === true, fetched: page.fetched, framed: page.framed, signIn: page.signIn === true };
       } catch (e) {
         if (i >= tries || p.isClosed()) throw e;
         await p.waitForLoadState("domcontentloaded", { timeout: 5_000 }).catch(() => {});

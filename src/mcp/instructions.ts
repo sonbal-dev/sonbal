@@ -5,31 +5,31 @@ import type { Core } from "../core/index.js";
 
 export const INSTRUCTIONS: string = `${BRAND.product} calls web APIs with the user's own keys, logins and network; keys stay in their vault and answers mask them.
 
-Answer from these tools, not from memory: what you remember is old or wrong, even when you feel sure. Prices, figures, dates, holidays, weather, routes, laws (work, rent, tax), a page whose address is given, anything of the user's: call a tool first.
+Answer from these tools, not from memory: what you remember is old or wrong, even when you feel sure. Prices, figures, dates, holidays, weather, routes, what to buy (models change), laws (work, take-home pay, rent, tax, pensions, refunds), official steps and fees, a page whose address is given, anything of the user's: call a tool first.
 
-Flow: find("<words>") searches connectors, their tools and the providers' API lists; describe(connector): paths, examples, limits, tools, key status; get(connector, path, params) reads, or a connector tool (<connector>_<tool>; if not in your list, use("<name>", {args})). batch({calls: [{tool, args}]}): up to 20 reads in parallel.
+Flow: find("<words>") searches connectors, tools, API lists; describe(connector): paths, examples, limits, tools, key status; get(connector, path, params) reads, or a connector tool (<connector>_<tool>; if not in your list, use("<name>", {args})). batch({calls: [{tool, args}]}): up to 20 reads at once. align: series on the same dates, correlation.
 
 Results:
 - Long answers come in parts: while page.next_offset is set, call again with offset=<next_offset>; never conclude from the first part (page.numbers: sums, means). fields, where, fmt, max_chars and save narrow, reshape or store an answer; all: true fetches every page (pages.complete false: follow pages.hint); account picks a key profile (help("overview")). Rows may come as a table {columns, rows}.
 - Never resend a write to see more of its answer: audit_query has it.
-- Answers carry source, endpoint, retrieved_at (local time), audit_id; in replies cite the endpoint URL and retrieved_at.
+- In replies cite the answer's endpoint URL and retrieved_at (local time).
 
-Failures: ok:false with cause; follow next_steps and alternatives (same-category connectors; say when you switch source). Never fill a failed value from memory. rate_limited carries retry_in_s. A Sonbal problem you hit: feedback(text, kind), once.
+Failures: ok:false with cause; follow next_steps and alternatives (same-category connectors; say when you switch source). Never fill a failed value from memory. rate_limited carries retry_in_s. A Sonbal problem: feedback(text, kind), once.
 
 Keys: secret_request(connector) opens a page on the user's computer where they type the key. Never ask for a key in the chat or say it may be pasted there; one pasted anyway goes to secret_set.
 
 Writes: get sends only reads; send(connector, path, method, ...) changes state. Trades (orders, cancels, transfers on a real-money host) wait for the user's approval: on needs_approval do not resend; approval_result(id) reads the outcome (help("approvals")). On still_running, do not send the call again: the result comes with your next call (late_results) or call_result(call_id).
 New APIs: connector_add(id, definition) from a small YAML.
 
-Web: read_url(url) reads a page or document (HTML, PDF, HWPX, DOCX, XLSX) as Markdown from the user's network; images: "attach" or read_image(url) for images. Use it, not curl or another HTTP client, for pages, files and JSON: it paces each site and stops hitting one that blocked this network. One page of a site at a time.
-Browser: browser, browser_run, browser_read drive the user's signed-in Chrome; help("browser"). Realtime: realtime_subscribe/realtime_read stream quotes and fills; help("realtime").
-Settings: config; its description names the other settings.
+Web: read_url(url) reads a page or document (HTML, PDF, HWPX, DOCX, XLSX) as Markdown from the user's network; read_image(url) for images. Use it, not curl or another HTTP client, for pages, files and JSON: it paces each site. One page of a site at a time.
+Browser: browser, browser_run, browser_read drive the user's signed-in Chrome; help("browser"). "From now on ...": call remember. remembered.user_wants: this user's own requests of earlier chats; do them. Realtime quotes and fills: help("realtime").
+Settings: config.
 
 Leave ads or a topic out of all you read: help("filter"). Sonbal on a phone or claude.ai: help("hub"). All topics: help().`;
 
 const MAX_CHARS = 4096;
 const DIRECTORY_AT = "\n\nResults:";
-const RULE = 'find\'s description names every connector in use. Call find("") once (tools, key status; find({query: "", category}): one category); again when that list is out of context.';
+const RULE = 'find\'s description names every connector in use. Call find("") once (tools, key status); again when that list is out of context.';
 const HEAD = `\n\nConnectors by category (count). ${RULE}`;
 const HUB_HEAD = `\n\nConnectors by category (count; keys live on the hub, out of reach now: keyed ones work once it is back). ${RULE}`;
 const ALL = '\nAll connectors: find("")';
@@ -56,9 +56,10 @@ function lines(groups: Group[]): string {
  * characters, so the instructions name categories, not connectors: a tool answer has no such limit. When even the
  * descriptions do not fit they are dropped one by one (categories and counts stay); past that only the find("") line
  * is left.
- * Built when a session starts.
+ * Built when a session starts. `extra` (who else the session can talk to) is kept whole and stands last.
  */
-export function instructionsFor(core: Pick<Core, "registry">, opts: { keysOnHub?: boolean } = {}): string {
+export function instructionsFor(core: Pick<Core, "registry">, opts: { keysOnHub?: boolean; extra?: string } = {}): string {
+  const extra = opts.extra !== undefined ? `\n\n${opts.extra}` : "", max = MAX_CHARS - extra.length;
   const byCat = new Map<string, Group>();
   let without = 0;
   const keyed = new Map<string, string[]>();
@@ -72,14 +73,14 @@ export function instructionsFor(core: Pick<Core, "registry">, opts: { keysOnHub?
     g.titles.push(def.title);
     byCat.set(cat, g);
   }
-  if (byCat.size === 0 && without === 0) return INSTRUCTIONS;
+  if (byCat.size === 0 && without === 0) return `${INSTRUCTIONS}${extra}`;
   for (const cat of byCat.keys()) keyed.delete(cat);   // find brings those up beside what is in use
   const groups = [...byCat.values()].sort((a, b) => (a.cat === "other" ? 1 : b.cat === "other" ? -1 : a.cat < b.cat ? -1 : 1));
   const head = opts.keysOnHub ? HUB_HEAD : HEAD;
   // Connectors the user switched off stay named, so the agent can say what exists instead of missing it.
   const off = core.registry.disabledIds?.() ?? [];
   const offText = (described: boolean | "count only"): string => (without > 0 ? `\n${leftOut(without)}${described === "count only" ? "" : notInUse(keyed, described)}` : "") + (off.length ? `\nOff (connectors.disabled; the user can turn one on with config): ${off.join(", ")}` : "");
-  const space = MAX_CHARS - INSTRUCTIONS.length - head.length;
+  const space = max - INSTRUCTIONS.length - head.length;
   // What is in use keeps its descriptions before what is not.
   const offLine = offText(lines(groups).length + offText(true).length <= space);
   const room = space - offLine.length;
@@ -98,7 +99,7 @@ export function instructionsFor(core: Pick<Core, "registry">, opts: { keysOnHub?
   const at = INSTRUCTIONS.indexOf(DIRECTORY_AT);
   const out = `${INSTRUCTIONS.slice(0, at)}${head}${body}${INSTRUCTIONS.slice(at)}`;
   // Too many categories even for counts alone: keep the instructions whole and point to find.
-  return out.length <= MAX_CHARS ? out : `${INSTRUCTIONS.slice(0, at)}${head}${ALL}${INSTRUCTIONS.slice(at)}`;
+  return `${out.length <= max ? out : `${INSTRUCTIONS.slice(0, at)}${head}${ALL}${INSTRUCTIONS.slice(at)}`}${extra}`;
 }
 
 /** Claude Code's limit on the description of a tool that loads upfront (find, with its ids). */

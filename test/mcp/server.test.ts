@@ -205,8 +205,9 @@ describe("mcp server (more)", () => {
 
   it("instructions and help topics cover the basics", () => {
     expect(INSTRUCTIONS.length).toBeLessThanOrEqual(4096);
+    expect(INSTRUCTIONS).toMatch(/laws \([^)]*take-home pay[^)]*pensions/);
     for (const w of ["find", "describe", "get", "next_offset", "alternatives", "next_steps", "secret_request", "secret_set", "send", "help"]) expect(INSTRUCTIONS).toContain(w);
-    expect(Object.keys(HELP_TOPICS).sort()).toEqual(["accounts", "approvals", "browser", "browser-commands", "calls", "connector-format", "failures", "filter", "hub", "install", "mcp", "overview", "realtime", "secrets", "web", "web-browsers", "writes"]);
+    expect(Object.keys(HELP_TOPICS).sort()).toEqual(["accounts", "approvals", "browser", "browser-commands", "calls", "connector-format", "failures", "filter", "hub", "install", "mcp", "overview", "realtime", "rooms", "secrets", "web", "web-browsers", "writes"]);
     expect(HELP_TOPICS["connector-format"]).toContain(`${BRAND.formatKey}: 1`);
     for (const k of ["sign", "token", "paginate"]) expect(HELP_TOPICS["connector-format"]).toContain(k);
     for (const c of ["not_configured", "vault_locked", "secret_scope", "rate_limited", "upstream_error", "unreachable", "blocked_by_policy",
@@ -291,6 +292,16 @@ describe("mcp server (fix round 1)", () => {
     s.session.resent = { has: (id: unknown) => { asked.push(id); return true; }, delete: (id: unknown) => { dropped.push(id); return true; } } as unknown as Set<string | number>;
     expect(JSON.parse(text(await s.call("echo_post")))).toMatchObject({ ok: false, cause: "outcome_unknown" });
     expect(s.core.requests).toHaveLength(0); expect(asked).toHaveLength(1); expect(dropped).toEqual(asked);
+  });
+
+  it("a conversation that ends gives up its turn on a phone", async () => {
+    const core = await testCore({ user: { "echo.yaml": ECHO } }), ended: string[] = [];
+    core.mcpTurns.end = (key) => { ended.push(key); };
+    const server = createMcpServer(core, new Toolset(core), new Session({ id: "conv-1", client: "", route: "remote", capabilities: {} }));
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    await clientSide.close();
+    expect(ended).toEqual(["conv-1"]);
   });
 
   it("a session closed before initialize stops listening, even with onclose replaced", async () => {

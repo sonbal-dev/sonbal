@@ -3,7 +3,7 @@
 // the commands the flow sends: the snapshot, DOM.querySelector / DOM.getBoxModel, mouse presses (focus, buttons),
 // Input.insertText, the Enter key, and the constant probes (focus, read-back, autofill). Test values only.
 import { AUTOFILL_PROBE } from "../../src/web/control/autofill.js";
-import { AUTOFILL_STATE_PROBE, BASE_PROBE_HEAD, fieldValueProbe } from "../../src/web/control/login.js";
+import { AUTOFILL_STATE_PROBE, BASE_PROBE_HEAD, fieldFilledProbe, fieldValueProbe } from "../../src/web/control/login.js";
 import { FOCUS_CLEAR_PROBE, FOCUS_PROBE, VERIFY_PROBE } from "../../src/web/control/secret-input.js";
 import { parsePage, visibleText } from "../../src/web/detect.js";
 import type { FakeBackend } from "../helpers/fake-backend.js";
@@ -158,6 +158,7 @@ export class LoginSite {
       if (expr === AUTOFILL_PROBE) return { result: { value: a?.revealed && this.page.fields?.[a.passwordField] !== undefined ? [a.password] : [] } };
       if (expr === AUTOFILL_STATE_PROBE) return { result: { value: a && this.page.fields?.[a.passwordField] !== undefined ? 1 : 0 } };
       for (const sel of Object.keys(this.page.fields ?? {})) {
+        if (expr === fieldFilledProbe(sel)) return { result: { value: a !== undefined && sel === a.userField } };
         if (expr !== fieldValueProbe(sel)) continue;
         if (a?.revealed && sel === a.userField) return { result: { value: a.user } };
         return { result: { value: this.values[sel] ?? "" } };
@@ -229,6 +230,19 @@ export function loginPages(origin: string, o: {
     [`${origin}/home`]: {
       url: `${origin}/home`, title: "Home",
       body: `<h1>Welcome back</h1><p>Your dashboard.</p><a href="/logout">Sign out</a><form class="newsletter"><input type="email" name="email" placeholder="Your e-mail"><button>Subscribe</button></form>`,
+    },
+    [`${origin}/front-ways`]: { url: `${origin}/front-ways`, title: "Portal", body: `<a href="/ways">Log in</a>` },
+    [`${origin}/ways`]: { url: `${origin}/ways`, title: "Choose", body: `<button id="by-phone">Sign in with your phone</button><button id="by-id">Sign in with email</button>`, buttons: ["#by-phone", "#by-id"], submit: (s, via) => { if (via === "#by-id") s.go(`${origin}/login`); } },
+    // A front page with a small form of its own, and a link to the sign-in page.
+    [`${origin}/front-form`]: {
+      url: `${origin}/front-form`, title: "Board", body: `<header><a href="/login" hidden>Log in to go on</a></header>${form(`${user("fu")}${password("fp")}${button("fgo", "Log in")}`)}`,
+      fields: { "#fu": "text", "#fp": "password" }, buttons: ["#fgo"],
+    },
+    // A front page whose header has the way in: a link, or a button that shows the form as a layer.
+    [`${origin}/front`]: { url: `${origin}/front`, title: "Shop", body: `<header><a href="/login"><span>\ub85c\uadf8\uc778</span></a><a href="/join">Join</a></header><h1>Shop</h1>`, buttons: [] },
+    [`${origin}/front-layer`]: {
+      url: `${origin}/front-layer`, title: "Shop", body: `<header><button id="open">Log in</button></header><h1>Shop</h1>`, buttons: ["#open"],
+      submit: (s) => s.go(`${origin}/login`),
     },
     [`${origin}/noisy-text`]: noisy("/noisy-text", `<p class="hint">Invalid characters are not allowed in the user name.</p>`),
     [`${origin}/noisy-captcha`]: noisy("/noisy-captcha", `<div class="captcha-holder"></div>`),

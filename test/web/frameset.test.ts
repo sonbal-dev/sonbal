@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SonbalError } from "../../src/core/types.js";
 import type { RawResponse } from "../../src/web/fetch.js";
-import { FRAMES_FAILED, FRAMES_NONE, FRAMES_NOT_HTML, FRAMES_REFUSED, FRAMESET_MAX_FRAMES, fetchFrames, framesetSources } from "../../src/web/frameset.js";
+import { FRAMES_FAILED, FRAMES_NONE, FRAMES_NOT_HTML, FRAMES_REFUSED, FRAMESET_MAX_FRAMES, contentFrames, fetchFrames, framesetSources } from "../../src/web/frameset.js";
 import { PC_SIDE_REFUSAL } from "../../src/web/read.js";
 import { testCore } from "../helpers/test-core.js";
 
@@ -24,6 +24,20 @@ describe("framesetSources", () => {
     const html = `<frameset><!-- <frame src="/hidden.html"> --><frame src="https://other.example.org/a"><frame src="about:blank">
       <frame src="javascript:void(0)"><frame src="data:text/html,x"><frame src="http://site.example.com/plain"><frame src="https://other.example.org/a#z"></frameset>`;
     expect(framesetSources(html, BASE)).toEqual({ same: [], other: 2 });   // another scheme is another origin
+  });
+});
+
+describe("contentFrames", () => {
+  const of = (html: string) => contentFrames(html, BASE);
+  it("names the page's own frames that hold its text: named so, or as tall as a document", () => {
+    expect(of('<p>Around</p><iframe class="law_static_content_frame" src="/law/5-2.html?v=1&amp;w=2" title="생활법령 본문: 신청"></iframe>')).toEqual(["https://site.example.com/law/5-2.html?v=1&w=2"]);
+    expect(of('<iframe src="notice.html" style="width:100%;height:900px"></iframe><iframe src="b.html" height="700"></iframe>')).toEqual(["https://site.example.com/dir/notice.html", "https://site.example.com/dir/b.html"]);
+  });
+  it("leaves out other sites, hidden and small ones, helpers, comments, sign-in, scripts' text, and the page itself", () => {
+    for (const tag of ['src="https://other.example.org/x" title="본문"', 'src="/a" title="본문" style="display:none"', 'src="/a" class="content" width="0"', 'src="/a" class="content" height="1"', 'hidden src="/a" class="content"',
+      'src="/a" height="80"', 'src="/a" id="hiddenFrame" height="400"', 'src="/comment/list" height="800"', 'src="/a" title="로그인 내용" height="500"', 'title="본문"', 'src="index.html#top" title="본문"']) expect(of(`<iframe ${tag}></iframe>`), tag).toEqual([]);
+    expect(of(`<script>var a = '<iframe src="/a" title="본문"></iframe>';</script><!-- <iframe src="/b" title="본문"></iframe> -->`)).toEqual([]);
+    expect(of(Array.from({ length: 6 }, (_, i) => `<iframe src="/d${i}" class="content"></iframe>`).join(""))).toHaveLength(3);
   });
 });
 

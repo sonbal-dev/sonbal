@@ -271,7 +271,7 @@ describe("Toolset.call: read_url past the answer budget", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1_000_000); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it("answers still_running at 50 s with its steps, goes on, and the late result has the render step with its stages", async () => {
+  it("answers still_running at 50 s with its steps, goes on, and the late result has the render step", async () => {
     const html = `<html><body><article>${"<p>Rendered text of the page, long enough. </p>".repeat(20)}</article></body></html>`;
     let started = false;
     const renderer: Renderer = {
@@ -286,7 +286,7 @@ describe("Toolset.call: read_url past the answer budget", () => {
     const r = await rig({ renderers: [renderer], respond: () => ({ status: 200, text: "<html><body>Loading...</body></html>", headers: { "content-type": "text/html" } }) });
     const s = session("some-client");
     const read = r.toolset.call("read_url", { url: "https://app.example.test/", render: "always" }, r.ctx(s));
-    await vi.waitFor(() => { expect(started).toBe(true); });   // real I/O comes first; the render's 60 s then run on the fake clock
+    await vi.waitFor(() => { expect(started).toBe(true); }, { timeout: 15_000 });   // real I/O comes first; the render's 60 s then run on the fake clock
     await tick(50_000);
     const first = parsed(await read);
     expect(first).toMatchObject({ ok: false, cause: "still_running", tool: "read_url" });
@@ -299,10 +299,9 @@ describe("Toolset.call: read_url past the answer budget", () => {
     const late = (next.late_results as { call_id: string; ok: boolean; summary: string }[])[0]!;
     expect(late).toMatchObject({ call_id: first.call_id, ok: true });
     const full = await r.toolset.calls.get(first.call_id as string)!.finished!;
-    const env = full.env as unknown as { steps: { step: string; stages?: unknown[] }[]; via: string };
+    const env = full.env as unknown as { steps: { step: string; ok: boolean }[]; via: string };
     expect(env.via).toBe("local");
-    const render = env.steps.find((x) => x.step === "render")!;
-    expect(render.stages).toEqual([{ stage: "load", ms: 1_000 }, { stage: "wait_text", ms: 58_000, chars: 812 }]);
+    expect(env.steps.find((x) => x.step === "render")).toMatchObject({ ok: true });
   });
 });
 

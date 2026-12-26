@@ -41,7 +41,7 @@ const NAVER_POST = `<html><body><div class="se-main-container">${Array.from({ le
 
 const INSTALL = `install the ${BRAND.product} extension in your everyday browser: \`${BRAND.cli} browser extension install\``;
 const ACCEPT = `accept the extension connection on the admin page or with ${BRAND.cli} browser status`;
-const ownSignIn = (url: string) => `sign in with \`browser_open(${JSON.stringify(url)})\` in your own browser, then read again`;
+const ownSignIn = (url: string) => `call browser_login({url: ${JSON.stringify(url)}}): it signs in with the login saved in the user's browser (do not ask the user to sign in first), then read again; if it has none, the user signs in with \`browser_open(${JSON.stringify(url)})\``;
 const ownPassCheck = (url: string) => `pass the check with \`browser_open(${JSON.stringify(url)})\` in your own browser, then read again`;
 
 const hits: string[] = [];
@@ -209,6 +209,20 @@ describe("the user's own browser is authoritative", () => {
     // No cooldown was started: the next fresh read goes to the extension again.
     expect((await readUrl(core, args(`${base}/spa`, { fresh: true }), TEST_SESSION)).via).toBe("extension");
     await core.close();
+  });
+
+  it("the page asked for is read out of the frame another page opened around it", async () => {
+    const map = `<html><head><title>Map</title></head><body><h1>Map</h1>${"<p>Search the map, find a way, save a place to your list.</p>".repeat(20)}<iframe></iframe></body></html>`;
+    const place = `<html><head><title>Station Pharmacy</title></head><body><h2>Station Pharmacy</h2><p>Opens at 09:00</p><p>${PARA}</p><p>${PARA}</p></body></html>`;
+    const { core } = await setup({ paired: true, ext: page(map, { final_url: `${base}/map/7`, frames: [{ url: "https://ads.example.net/x", html: "<p>AD TEXT</p>" }, { url: `${base}/spa`, html: place }] }) });
+    const r = await readUrl(core, args(`${base}/spa`), TEST_SESSION);
+    expect(r.markdown).toContain("Opens at 09:00");
+    expect(r.markdown).not.toMatch(/Search the map|AD TEXT/);
+    // A frame of another address stays a part of the page.
+    const { core: other } = await setup({ paired: true, ext: page(map, { final_url: `${base}/map/7`, frames: [{ url: `${base}/other`, html: place }] }) });
+    expect((await readUrl(other, args(`${base}/spa`), TEST_SESSION)).markdown).toContain("Search the map");
+    await core.close();
+    await other.close();
   });
 
   it("a renderer that is not authoritative keeps the W3 behaviour: the next one is tried", async () => {

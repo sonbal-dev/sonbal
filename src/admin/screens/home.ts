@@ -14,8 +14,10 @@ export function homeScreen(cx: AdminContext): Screen {
   /** An external MCP server's row on the keys page: its process state, tool count, last error, confirmation. */
   function mcpRow(id: string): NonNullable<ConnectorRow["mcp"]> {
     const entry = core.mcpCatalog.get(id), st = core.mcp.state(id);
-    const error = entry?.error ?? st.last_error;
-    return { state: st.status, tools: entry?.tools.length ?? 0, ...(error !== undefined ? { error } : {}), waits: core.mcpCatalog.needsConfirm(id) };
+    const signIn = core.registry.needsSignIn(id), error = signIn ? undefined : entry?.error ?? st.last_error;
+    // A remote server that is down for now is nothing the user can mend; a program that does not start or a refused key is.
+    const away = error !== undefined && core.registry.get(id)?.def.transport === "http" && !/key was refused|sign-in/.test(error);
+    return { ...(signIn ? { signIn } : {}), ...(away ? { away } : {}), state: st.status, tools: entry?.tools.length ?? 0, ...(error !== undefined ? { error } : {}), waits: core.mcpCatalog.needsConfirm(id) };
   }
 
   return (v) => {
@@ -27,7 +29,8 @@ export function homeScreen(cx: AdminContext): Screen {
         id: c.def.id, title: c.def.title ?? c.def.id, ...(c.def.category ? { category: c.def.category } : {}), usable: core.registry.usable(c.def.id), hasKeys: core.vault.has(c.def.id),
         needsKeys: Object.keys(c.def.credentials ?? {}).length > 0,
         ...(keyExpiries(core, c.def.id).length ? { expiry: keyExpiries(core, c.def.id) } : {}),
-        ...(c.def.kind === "mcp" ? { mcp: mcpRow(c.def.id) } : {}),
+        // One whose key or address was never entered has no server to speak of.
+        ...(c.def.kind === "mcp" && (core.registry.usable(c.def.id) || core.registry.needsSignIn(c.def.id) || core.vault.has(c.def.id)) ? { mcp: mcpRow(c.def.id) } : {}),
       }));
       const warning = o.server && o.server.publicBase === undefined ? serverText(lang).publicUrlMissing : undefined;
       const sites = new Map<string, string[]>();
@@ -39,8 +42,8 @@ export function homeScreen(cx: AdminContext): Screen {
         ...(Object.keys(p.manifest.keys).length ? { keyId: keyIdOf(p.manifest.id) } : {}),
       }));
       const grants = core.vault.state === "locked" ? [] : core.vault.kvEntries(GRANT_NS).filter(([, v]) => v === "waiting").map(([key]) => {
-        const [id, connector, origin] = key.split("|");
-        return { key, text: origin === "raw" ? `${id} read in raw form by ${connector}` : `${id} used by ${connector} for ${origin}` };
+        const [id = "", connector = "", origin = ""] = key.split("|");
+        return { key, id, connector, origin };
       });
       return html(res, 200, (n) => indexPage(lang, rows, core.notices.list(20), n, core.approvals.pending().length, warning, o.server !== undefined, siteRows, pluginRows, grants));
     }

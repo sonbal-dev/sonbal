@@ -30,7 +30,7 @@ describe("server instructions: the connector directory", () => {
     expect(text).toMatch(/\n\d+ more need a key or a sign-in the user has not added: find\("<words>"\) names one when it fits best/);
     // A kind of service with nothing in use is still told, or the agent would never think of searching for it.
     const only = text.split("\n").find((l) => l.includes("Only with a key:")) ?? "";
-    for (const [cat, said] of [["equity_kr", "DART filings"], ["korea-portal", "transit routes"], ["korea-public", "subway arrivals"], ["korea-stats", "official statistics"], ["ai", "other AI models"]] as const) {
+    for (const [cat, said] of [["equity_kr", "DART filings"], ["korea-portal", "transit routes"], ["korea-stats", "official statistics"], ["ai", "other AI models"]] as const) {
       expect(inUse(core)(cat), cat).toBe(false);
       expect(only, cat).toContain(said);
     }

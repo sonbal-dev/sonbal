@@ -17,8 +17,8 @@ Your AI is smart, but it has no hands. It cannot see your brokerage account or o
 
 <table align="center">
   <tr>
-    <td align="center" width="130"><b>63</b><br>services</td>
-    <td align="center" width="130"><b>27</b><br>keyless</td>
+    <td align="center" width="130"><b>70</b><br>services</td>
+    <td align="center" width="130"><b>33</b><br>keyless</td>
     <td align="center" width="130"><b>10</b><br>accounts</td>
     <td align="center" width="130"><b>$0</b><br>price</td>
   </tr>
@@ -70,6 +70,8 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 | You say | Sonbal |
 |---|---|
 | "Compare Bitcoin funding rates across exchanges" | asks Binance, Bybit, OKX and Hyperliquid at once |
+| "How do the S&P 500, gold and Bitcoin move together, month by month?" | puts them on the same dates in one table and works out the correlations |
+| "Are apples in Korea dearer than last year?" | compares shop prices of food with yesterday, last week and last year |
 | "Read this PDF and list the deadlines" | turns PDF, DOCX, XLSX, HWP and HWPX into text |
 | "Pull the tables from this page" | opens pages that only fill in with scripts in a browser |
 | "What is the going price of this Seoul apartment?" | reads KB and Naver real estate together |
@@ -81,8 +83,9 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 | "Add up all my accounts and show the allocation" | reads the balances of every broker and exchange you registered at once |
 | "Find flights and hotels for Tokyo next month" | searches the flight and hotel services you signed in to together |
 | "Any parcel notifications on my phone?" | reads an Android phone's notifications and screen, and uses its apps |
+| "Have Muse book a restaurant and tell me how it went" | your AIs hand each other work and files in shared [rooms](docs/rooms.md) |
 | "Read it to me without spoilers" | gives the AI only the text without what you do not want |
-| "Sign in and download last month's statement" | works in the Chrome you already use; the AI never sees the password |
+| "Sign in and download last month's statement" | signs in with the login your browser saved, without asking, and downloads it; the AI never sees the password |
 | "Buy ₩100,000 of bitcoin at ₩60 million" | prepares a limit order that goes out **only when you approve it** |
 
 Not on the list? Say "connect this API too": the AI reads its documentation and adds it.
@@ -97,7 +100,9 @@ Not on the list? Say "connect this API too": the AI reads its documentation and 
 - **You can leave things out.** Say in your own words what you do not want, and it is gone from web pages, screenshots and phone screens. [The context filter](docs/web-reading.md#the-context-filter)
 - **Everything is recorded.** You can look up what the AI called, and when.
 - **It works from your phone.** Leave one PC on, set up [remote access](docs/remote.md), and claude.ai has the same hands.
-- **It drives an Android phone too.** With one app on the phone, the AI reads its screen and uses its apps. [How to connect it](docs/ko/ANDROID.md) (in Korean)
+- **Your AIs share the work.** Assistants of different companies, such as Claude, Muse and Pickle, talk in one room and pass work and files on. [Rooms](docs/rooms.md)
+- **You choose what each app may do.** Let one only read prices, or keep another from placing orders. [What a connected app may use](docs/remote.md#6-add-the-connector)
+- **It drives an Android phone too.** With one app on the phone, the AI reads its screen and uses its apps. [How to connect it](docs/android.md)
 
 ## What it connects to
 
@@ -109,7 +114,8 @@ Not on the list? Say "connect this API too": the AI reads its documentation and 
 | **Prices** | Yahoo, Finnhub, Tiingo, Twelve Data, CoinGecko, CoinMarketCap |
 | **Korean data** | data.go.kr, KOSIS, Bank of Korea ECOS, OpenDART, KSD SEIBro, statutes, Seoul and Gyeonggi |
 | **Real estate** | KB, Naver, Korea Real Estate Board (R-ONE) |
-| **Everyday** | Kakao, Naver Calendar, TMAP, flight and hotel search, weather |
+| **Everyday** | Kakao, Naver Calendar, TMAP, flight and hotel search, express buses, flights at Korean airports, weather and air, petrol stations, pharmacies open now, food prices |
+| **AI models** | Claude API, OpenRouter |
 | **Your devices** | the Chrome or Edge you already use, an Android phone |
 | **Everything else** | web pages and files, other MCP servers, any API you add |
 
@@ -126,7 +132,7 @@ You need not use them all: add a key only for those you want. [Connectors](docs/
 
 Something off? Ask your AI to run `sonbal doctor`: each line says how to fix it. Still stuck, [open an issue](https://github.com/sonbal-dev/sonbal/issues/new?template=bug.yml).
 
-[Connectors](docs/connectors.md) · [Web reading](docs/web-reading.md) · [Browser control](docs/browser-control.md) · [Remote access and security](docs/remote.md) · [MCP servers](docs/mcp-servers.md) · [Plugins](docs/plugins.md) · [Instructions for your AI](docs/agent-instructions.md) · [Skills](skills/)
+[Connectors](docs/connectors.md) · [Web reading](docs/web-reading.md) · [Browser control](docs/browser-control.md) · [Remote access and security](docs/remote.md) · [MCP servers](docs/mcp-servers.md) · [Rooms](docs/rooms.md) · [Plugins](docs/plugins.md) · [Settings](docs/settings.md) · [Instructions for your AI](docs/agent-instructions.md) · [Skills](skills/)
 
 ## License
 

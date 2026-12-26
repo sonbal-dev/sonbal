@@ -258,14 +258,24 @@ describe("batch", () => {
     expect(r.data[0].cause).toBe("bad_request");
   });
 
-  it("batch with 21 calls is a bad_request", async () => {
+  it("a few calls over 20 are run too, twenty at a time; more than 40 are refused", async () => {
     const o = await tc();
-    const call = { tool: "get", args: { connector: "echo2", path: "/x" } };
-    const r = parse(await o.call("batch", { calls: Array.from({ length: 21 }, () => call) }));
-    expect(r).toMatchObject({ ok: false, cause: "bad_request" });
-    expect(r.error).toMatch(/1 to 20/);
+    const calls = (n: number) => Array.from({ length: n }, (_, i) => ({ tool: "get", args: { connector: "echo2", path: `/x${i}` } }));
+    const r = parse(await o.call("batch", { calls: calls(23) }));
+    expect(r.data.map((x: any) => [x.i, x.ok])).toEqual(Array.from({ length: 23 }, (_, i) => [i, true]));
+    o.core.requests.length = 0;
+    expect(parse(await o.call("batch", { calls: calls(41) }))).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("got 41") });
     expect(parse(await o.call("batch", { calls: [] }))).toMatchObject({ ok: false, cause: "bad_request" });
     expect(o.core.requests).toEqual([]);
+  });
+
+  it("a tool's name as an MCP client writes it (mcp__<server>__<tool>) is that tool, and no way around what a batch refuses", async () => {
+    const o = await tc();
+    const get = { connector: "echo2", path: "/x" };
+    const r = parse(await o.call("batch", { calls: [{ tool: "mcp__sonbal__get", args: get }, { tool: "mcp__sonbal__batch", args: { calls: [] } }, { tool: "mcp__sonbal__send", args: {} }, { tool: "mcp__sonbal__secret_request", args: { connector: "echo2" } }] }));
+    expect(r.data.map((x: any) => [x.tool, x.ok])).toEqual([["get", true], ["batch", false], ["send", false], ["secret_request", false]]);
+    expect(parse(await o.call("use", { tool: "mcp__claude_ai_Sonbal__get", args: get })).ok).toBe(true);
+    expect(parse(await o.call("use", { tool: "mcp__sonbal__nothing_here", args: {} })).error).toContain("Unknown tool");
   });
 
   it("batch items keep their annotations (tried, adjusted, provider_note) and drop only transport noise", async () => {
@@ -357,7 +367,7 @@ describe("status all", () => {
       const r = parse(await pending);
       const timed = Object.values(r.data.results as Record<string, { ok: boolean; cause?: string; error?: string }>);
       expect(timed.length).toBeGreaterThan(0);
-      for (const x of timed) expect(x).toMatchObject({ ok: false, cause: "unreachable", error: "timed out after 30 s" });
+      for (const x of timed) expect(x).toMatchObject({ ok: false, cause: "unreachable", error: expect.stringMatching(/^timed out after 30 s/) });
       expect(signals.every((s) => s.aborted)).toBe(true);     // nothing is left in flight
       expect(Math.max(...abortedAt)).toBeGreaterThanOrEqual(30_000);   // a request in flight at 30 s was cancelled by the caller
       const sent = signals.length;

@@ -51,6 +51,14 @@ describe("core tools (brief)", () => {
     expect(both.error).toContain('unknown argument "observation_start"');
   });
 
+  it("a choice in other letter case is taken by a tool that reads, never by an order", async () => {
+    const read = parse(await call("upbit_candles", { market: "KRW-BTC", interval: "DAYS" }));
+    expect(read.error ?? "").not.toContain("must be one of");
+    const order = parse(await call("kis_order", { symbol: "005930", side: "BUY", quantity: 1, price: 1000 }));
+    expect(order).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(order.error).toMatch(/side/);
+  });
+
   it("find ranks the matching connector first", async () => {
     expect(data(await call("find", { query: "fred series" }))[0].id).toBe("fred");
   });
@@ -317,7 +325,7 @@ describe("core tools (details)", () => {
     expect(all.categories["travel-info"]).toContain("weather");
     expect(all.list.map((x: { category: string }) => x.category)).toEqual([...all.list.map((x: { category: string }) => x.category)].sort());
     const one = data(await call("find", { query: "", category: "travel-info" }));
-    expect(one.list.map((x: { id: string }) => x.id)).toEqual(["nagerdate", "openmeteo", "wikivoyage"]);
+    expect(one.list.map((x: { id: string }) => x.id)).toEqual(["kobus", "krairport", "nagerdate", "openmeteo", "opinet", "seoulair", "wikivoyage"]);
     expect(Object.keys(one.categories)).toEqual(["travel-info"]);
     expect(one.list.find((x: { id: string }) => x.id === "openmeteo").tools).toContain("openmeteo_forecast");
     const words = data(await call("find", { query: "holidays", category: "travel-info" }));
@@ -402,6 +410,99 @@ describe("core tools (details)", () => {
     expect(data(await call("secret_request", { connector: "echo" })).url).toContain("http://127.0.0.1");
   });
 
+  it("a where on some of the provider's rows says it did not look at the others, and how to", async () => {
+    const list = Array.from({ length: 100 }, (_, i) => ({ report_nm: `report ${i}` }));
+    const o = await tc({ secrets: { "opendart.default.api_key": "fakeDartKey123456" }, respond: () => ({ status: 200, json: { status: "000", total_count: 4026, list } }) });
+    const ask = async (args: Record<string, unknown>) => parse(await o.call("opendart_filings", { corp_code: "00126380", start: "20240101", fmt: "json", ...args }));
+    const none = await ask({ where: { report_nm: "~annual" } });
+    expect(none.data).toEqual([]);
+    expect(none.page.where_note).toMatch(/100 rows of this one call only, NOT at the other 3926 .*does not mean "none".*all: true/);
+    expect((await ask({ where: { report_nm: "~report 7" } })).page.where_note).toMatch(/NOT at the other 3926/);
+    expect((await ask({})).page.where_note).toBeUndefined();
+    const batch = parse(await o.call("batch", { calls: [{ tool: "opendart_filings", args: { corp_code: "00126380", start: "20240101", where: { report_nm: "~annual" } } }] }));
+    expect(JSON.stringify(batch)).toContain("NOT at the other 3926");
+    const whole = await tc({ secrets: { "opendart.default.api_key": "fakeDartKey123456" }, respond: () => ({ status: 200, json: { status: "000", total_count: 100, list } }) });
+    expect(parse(await whole.call("opendart_filings", { corp_code: "00126380", start: "20240101", where: { report_nm: "~annual" } })).page.where_note).toBeUndefined();
+  });
+
+  it("a where on a few pages of rows looks at all of them without being asked, in a batch too; a page asked for stays that page", async () => {
+    // R-ONE: 14 months of 215 regions are 3,010 rows and one call brings 1,000; the region is 14 rows across all four pages.
+    const all = Array.from({ length: 3010 }, (_, i) => ({ WRTTIME_IDTFR_ID: `m${Math.floor(i / 215)}`, CLS_NM: `r${i % 215}`, DTA_VAL: i, GRP_NM: null }));
+    const pages: string[] = [];
+    const o = await tc({ secrets: { "rone.default.api_key": "fakeRoneKey123456" }, respond: (r) => {
+      const at = Number(r.url.searchParams.get("pIndex")), size = Number(r.url.searchParams.get("pSize"));
+      pages.push(String(at));
+      return { status: 200, json: { SttsApiTblData: [{ head: [{ list_total_count: all.length }] }, { row: all.slice((at - 1) * size, at * size) }] } };
+    } });
+    const args = { table: "T", cycle: "MM", start: "202511", end: "202612" };
+    const r = parse(await o.call("rone_data", { ...args, where: { CLS_NM: "r7" }, fmt: "json" }));
+    expect(r.data.map((x: { WRTTIME_IDTFR_ID: string }) => x.WRTTIME_IDTFR_ID)).toEqual(Array.from({ length: 14 }, (_, i) => `m${i}`));
+    expect(r.pages).toMatchObject({ fetched: 4, complete: true, total: 3010 });
+    expect(r.page.where_note).toBeUndefined();
+    expect(pages).toEqual(["1", "2", "3", "4"]);   // the first page comes from the cache
+    const b = parse(await o.call("batch", { calls: [{ tool: "rone_data", args: { ...args, start: "202512", where: { CLS_NM: "r8" } } }] }));
+    expect(JSON.stringify(b.data[0].data).match(/"m\d+"/g)).toHaveLength(14);
+    const second = parse(await o.call("rone_data", { ...args, page: 2, where: { CLS_NM: "r7" }, fmt: "json" }));
+    expect(second.data.length).toBeLessThan(14);
+    expect(second.page.where_note).toMatch(/NOT at the other 2010/);
+    // Without a where the answer is the one page, and says that there is more.
+    expect(JSON.stringify(parse(await o.call("rone_data", args)))).toContain("1000 of the 3010 rows");
+  });
+
+  it("totals by name are of all the provider's rows: fetched in pages of the connector's own size, which one call leaves at a hundred", async () => {
+    // 60 days of 300 funds; the whole is 18,000 rows.
+    const all = Array.from({ length: 18_000 }, (_, i) => ({ basDt: `d${Math.floor(i / 300)}`, itmsNm: `ETF${i % 300}`, trPrc: String(i % 300) })), sizes: string[] = [];
+    const o = await tc({ secrets: { "datagokr.default.service_key": "fakeServiceKey123456" }, respond: (r) => {
+      const page = Number(r.url.searchParams.get("pageNo") ?? 1), size = Number(r.url.searchParams.get("numOfRows") ?? 100);
+      sizes.push(`${page}x${size}`);
+      return { status: 200, json: { response: { header: { resultCode: "00", resultMsg: "NORMAL SERVICE." }, body: { numOfRows: size, pageNo: page, totalCount: all.length, items: { item: all.slice((page - 1) * size, page * size) } } } } };
+    } });
+    const r = parse(await o.call("datagokr_product_price", { kind: "ETF", start: "20261001", end: "20261224", where: { group_by: "itmsNm sum trPrc", order_by: "trPrc desc 2" }, fmt: "json" }));
+    expect(r.pages, JSON.stringify(sizes)).toMatchObject({ complete: true, total: 18_000 });
+    expect(r.data.response.body.items.item).toEqual([{ itmsNm: "ETF299", rows: 60, sum_trPrc: 17_940 }, { itmsNm: "ETF298", rows: 60, sum_trPrc: 17_880 }]);
+    expect(sizes.length).toBeLessThan(8);
+  });
+
+  it("an answer that counts its rows itself is warned about too, where no connector declares the count", async () => {
+    const row = [{ GU: "a", total_count: 9999 }, { GU: "b", total_count: 9999 }];
+    const o = await tc({ respond: () => ({ status: 200, json: { service: { list_total_count: 25, RESULT: { CODE: "INFO-000" }, row } } }) });
+    expect(parse(await o.call("get", { connector: "echo2", path: "/x", where: { GU: "c" } })).page.where_note).toMatch(/NOT at the other 23 .*does not mean "none"/);
+    const own = await tc({ respond: () => ({ status: 200, json: { row } }) });   // a count of the row's own says nothing of the list
+    expect(parse(await own.call("get", { connector: "echo2", path: "/x", where: { GU: "c" } })).page.where_note).toBeUndefined();
+  });
+
+  it("use takes the inner arguments as JSON text, and refuses text that is not an object", async () => {
+    const o = await tc({ respond: many(3), secrets: KEY });
+    expect(parse(await o.call("use", { tool: "get", args: '{"connector": "echo", "path": "/x", "fmt": "json"}' })).data).toHaveLength(3);
+    const inBatch = parse(await o.call("batch", { calls: [{ tool: "use", args: { tool: "get", args: '{"connector": "echo", "path": "/x"}' } }] }));
+    expect(inBatch.data[0]).toMatchObject({ tool: "get", ok: true });
+    for (const args of ["{broken", "[1]", "5"]) expect(parse(await o.call("use", { tool: "get", args })), args).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining('"args" must be object') });
+  });
+
+  it("audit_query takes the short names of its columns: ok, error, client, in where, in fields and by themselves", async () => {
+    await call("find", { query: "bitcoin" });
+    await call("describe", { connector: "no-such-connector" });
+    const of = async (args: Record<string, unknown>) => { const r = parse(await call("audit_query", args)); if (!r.ok) throw new Error(String(r.error)); return r.data; };
+    const failed = await of({ where: { ok: false }, fields: ["tool", "ok", "client"] });
+    expect(failed).toMatchObject([{ tool: "describe", "result.ok": false, "session.client": expect.any(String) }]);
+    expect(await of({ ok: false, fields: ["tool", "error"] })).toMatchObject([{ tool: "describe", "result.error": expect.stringContaining("no-such-connector") }]);
+    expect((await of({ where: { ok: true, order_by: "elapsed_ms desc 1" }, fields: ["tool"] }))).toHaveLength(1);
+    expect(await of({ where: { client: "nobody" } })).toEqual([]);
+    expect(String(parse(await call("audit_query", { where: { failed: true } })).hints)).toContain('no part called "failed"');
+  });
+
+  it("audit_query looks for where in the whole period, not in the newest records only, and says when older ones are left", async () => {
+    await call("describe", { connector: "echo" });
+    for (let i = 0; i < 6; i++) await call("find", { query: `words ${i}` });
+    const one = parse(await call("audit_query", { where: { tool: "describe" }, limit: 2 }));
+    expect(one.data.map((r: { tool: string }) => r.tool)).toEqual(["describe"]);
+    expect(one.note).toBeUndefined();
+    const some = parse(await call("audit_query", { where: { tool: "find" }, limit: 2 }));
+    expect(some.data).toHaveLength(2);
+    expect(some.note).toMatch(/newest 2 .*older.*limit/);
+    expect(parse(await call("audit_query", { where: { tool: "nothing" }, limit: 2 })).data).toEqual([]);
+  });
+
   it("audit_query filters by effect and text; help rejects unknown topics", async () => {
     await call("get", { connector: "echo2", path: "/v1/items" });
     expect(data(await call("audit_query", { effect: "write" }))).toEqual([]);
@@ -471,6 +572,8 @@ describe("save", () => {
   it("masks a key echoed in the data inside the saved file", async () => {
     const o = await tc({ secrets: KEY, respond: many(6) });
     expect(parse(await o.call("get", { connector: "echo", path: "/x", save: "k.json" })).data.saved).toBe(wsFile(o, "k.json"));
+    expect(parse(await o.call("get", { connector: "echo", path: "/x", save: "bare" })).data.saved).toBe(wsFile(o, "bare.json"));
+    expect(parse(await o.call("batch", { calls: [{ tool: "get", args: { connector: "echo", path: "/x", save: "bare2" } }] })).data[0].data.saved).toBe(wsFile(o, "bare2.json"));
     const file = readFileSync(wsFile(o, "k.json"), "utf8");
     expect(file).not.toContain(TOKEN);
     expect(file).toContain("***");

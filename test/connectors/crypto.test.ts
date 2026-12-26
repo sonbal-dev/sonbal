@@ -21,20 +21,21 @@ const FAKE: Record<string, FakeReply> = {
   "api.bybit.com/v5/market/tickers": { status: 200, json: { retCode: 0, result: { list: [{ symbol: "BTCUSDT", fundingRate: "0.00005", markPrice: "60002", nextFundingTime: String(NEXT), openInterest: "777" }] } } },
   "api.bybit.com/v5/market/instruments-info": { status: 200, json: { retCode: 0, result: { list: [{ symbol: "BTCUSDT", fundingInterval: 240 }] } } },
   "www.okx.com/api/v5/public/funding-rate": { status: 200, json: { code: "0", data: [{ instId: "BTC-USDT-SWAP", fundingRate: "0.0002", fundingTime: String(NEXT), nextFundingTime: String(NEXT + 8 * 3_600_000) }] } },
+  "api.gateio.ws/api/v4/futures/usdt/contracts/BTC_USDT": { status: 200, json: { name: "BTC_USDT", funding_rate: "0.0000205", funding_interval: 14400, funding_next_apply: NEXT / 1000, mark_price: "60003" } },
   "api.hyperliquid.xyz/info": { status: 200, json: HYPE },
 };
 const respondWith = (over: Record<string, FakeReply> = {}) => (r: Recorded): FakeReply | undefined =>
   ({ ...FAKE, ...over })[`${r.url.hostname}${r.url.pathname}`];
 
 describe("crypto_funding_compare", () => {
-  it("compares four venues and computes 8h-equivalent and annualized rates", async () => {
+  it("compares five venues and computes 8h-equivalent and annualized rates", async () => {
     const core = await crypto({ respond: respondWith() });
     const env = await run(core, { base: "btc" });
     expect(env).toMatchObject({
-      ok: true, source: "Binance, Bybit, OKX, Hyperliquid", base: "BTC", frequency: "snapshot", unit: expect.stringContaining("fraction per interval"),
+      ok: true, source: "Binance, Bybit, OKX, Gate.io, Hyperliquid", base: "BTC", frequency: "snapshot", unit: expect.stringContaining("fraction per interval"),
     });
     const by = Object.fromEntries(env.data.map((r: { exchange: string }) => [r.exchange, r]));
-    expect(Object.keys(by)).toEqual(["binance", "bybit", "okx", "hyperliquid"]);
+    expect(Object.keys(by)).toEqual(["binance", "bybit", "okx", "gateio", "hyperliquid"]);
     expect(by.binance).toMatchObject({
       ok: true, symbol: "BTCUSDT", funding_rate: 0.0001, interval_hours: 8, mark_price: 60000.1,
       next_funding_time: { utc: "2026-11-18T16:00:00Z" }, computed: { rate_8h_equiv: 0.0001, annualized_pct: 10.95 },
@@ -42,6 +43,7 @@ describe("crypto_funding_compare", () => {
     expect(by.binance.semantics).toMatch(/lastFundingRate/);
     expect(by.bybit).toMatchObject({ ok: true, interval_hours: 4, open_interest: "777", computed: { rate_8h_equiv: 0.0001, annualized_pct: 10.95 } });
     expect(by.okx).toMatchObject({ ok: true, symbol: "BTC-USDT-SWAP", interval_hours: 8, funding_rate: 0.0002, computed: { rate_8h_equiv: 0.0002, annualized_pct: 21.9 } });
+    expect(by.gateio).toMatchObject({ ok: true, symbol: "BTC_USDT", interval_hours: 4, mark_price: 60003, next_funding_time: { utc: "2026-11-18T16:00:00Z" }, computed: { rate_8h_equiv: 0.000041 } });
     expect(by.hyperliquid).toMatchObject({
       ok: true, symbol: "BTC-PERP (USDC)", interval_hours: 1, mark_price: 60001.5, open_interest: "321.5", computed: { rate_8h_equiv: 0.0001, annualized_pct: 10.95 },
     });
@@ -80,7 +82,7 @@ describe("crypto_funding_compare", () => {
     expect(env.ok).toBe(true);
     const okx = env.data.find((r: { exchange: string }) => r.exchange === "okx");
     expect(okx).toMatchObject({ exchange: "okx", ok: false, cause: "upstream_error", error: expect.stringContaining("51001") });
-    expect(env.data.filter((r: { ok: boolean }) => r.ok).map((r: { exchange: string }) => r.exchange)).toEqual(["binance", "bybit", "hyperliquid"]);
+    expect(env.data.filter((r: { ok: boolean }) => r.ok).map((r: { exchange: string }) => r.exchange)).toEqual(["binance", "bybit", "gateio", "hyperliquid"]);
   });
 
   it("a disabled venue is a not_configured row and sends nothing to it", async () => {
@@ -89,7 +91,7 @@ describe("crypto_funding_compare", () => {
     const row = env.data.find((r: { exchange: string }) => r.exchange === "bybit");
     expect(row).toMatchObject({ ok: false, cause: "not_configured", error: expect.stringMatching(/disabled/) });
     expect(core.requests.filter((r) => r.url.hostname === "api.bybit.com")).toHaveLength(0);
-    expect(env.data).toHaveLength(4);
+    expect(env.data).toHaveLength(5);
   });
 
   it("a base not listed on hyperliquid is a per-row failure", async () => {
@@ -105,7 +107,7 @@ describe("crypto_funding_compare", () => {
     const core = await crypto({ respond: () => down });
     const env = await run(core);
     expect(env.ok).toBe(false);
-    expect(env.data.map((r: { exchange: string; ok: boolean }) => [r.exchange, r.ok])).toEqual([["binance", false], ["bybit", false], ["okx", false], ["hyperliquid", false]]);
+    expect(env.data.map((r: { exchange: string; ok: boolean }) => [r.exchange, r.ok])).toEqual([["binance", false], ["bybit", false], ["okx", false], ["gateio", false], ["hyperliquid", false]]);
     for (const r of env.data) expect(r.cause).toBeTruthy();
   });
 

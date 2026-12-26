@@ -100,6 +100,13 @@ describe("shapes real sites use", () => {
     expect(at(none + ask, "https://film.test/list.do?q=abc")).toBeUndefined();   // a search that found nothing
     expect(read(blank("") + ask).toFill).toBeDefined();
     expect(read(blank("영화") + ask).toFill).toBeUndefined();
+    // Waiting times of an airport's six halls, two sides: the script fills them in.
+    const halls = (cell: string) => `<h1>Waiting times</h1>${text}<table><tr><th>Hall</th>${[1, 2, 3, 4, 5, 6].map((n) => `<th>${n}</th>`).join("")}</tr>${["East", "West"].map((s) => `<tr><td>${s}</td>${`<td>${cell}</td>`.repeat(6)}</tr>`).join("")}</table>`;
+    expect(read(`${halls("-")}<script src="/a.js"></script>`).toFill).toBeDefined();
+    expect(read(`${halls("")}<script src="/a.js"></script>`).toFill).toBeDefined();
+    expect(read(`${halls("<img src=x.png>")}<script src="/a.js"></script>`).toFill).toBeUndefined();
+    expect(read(halls("-")).toFill).toBeUndefined();
+    expect(read(`${halls("5")}<script src="/a.js"></script>`).toFill).toBeUndefined();
     expect(read(`<h1>Yields</h1>${text}<p>10 years: -.---%, spread ---.-- bp, bank rate ----%</p><script>x()</script>`).toFill).toBeDefined();
     expect(read(`<h1>Yields</h1>${text}<p>10 years: 2.5%, spread - bp, code A-----B, a line ---------- and -- so on</p><script>x()</script>`).toFill).toBeUndefined();
     // The ECB's lists: a box with settings and nothing in it is all the page has under its title.
@@ -122,6 +129,14 @@ describe("shapes real sites use", () => {
     const row = (role: string, ...cells: string[]) => `<div role="row">${cells.map((c) => `<div role="${role}">${c}</div>`).join("")}</div>`;
     const { markdown } = read(`<h1>History</h1><p>The dividends paid by the company since it was listed, newest first.</p><div role="table"><div role="rowgroup">${row("columnheader", "Date", "Type", "Amount")}</div><div role="rowgroup">${row("cell", "11/12/2026", "Cash", "$0.27")}${row("cell", "08/10/2026", "Cash", "$0.27")}</div></div>`);
     expect(markdown).toContain("| Date | Type | Amount |\n| --- | --- | --- |\n| 11/12/2026 | Cash | $0.27 |\n| 08/10/2026 | Cash | $0.27 |");
+  });
+
+  it("a grid that names groups over its columns has one name for each column (AG Grid)", () => {
+    const head = (i: number, name: string, span = 1) => `<div role="columnheader" aria-colindex="${i}"${span > 1 ? ` aria-colspan="${span}"` : ""}>${name}</div>`;
+    const grid = (names: string[]) => `<h1>Subsidies</h1><p>How many cars each city still has a subsidy for this year.</p><div role="grid"><div role="row" aria-rowindex="1">${head(2, "Cars", 2)}${head(4, "Trucks", 2)}</div>`
+      + `<div role="row" aria-rowindex="2">${head(1, "City")}${names.map((n, i) => head(i + 2, n)).join("")}</div><div role="row" aria-rowindex="3">${["Seoul", "10", "2", "5", "1"].map((c, i) => `<div role="gridcell" aria-colindex="${i + 1}">${c}</div>`).join("")}</div></div>`;
+    expect(read(grid(["announced", "left", "sold", "waiting"])).markdown).toContain("| City | announced | left | sold | waiting |\n| --- | --- | --- | --- | --- |\n| Seoul | 10 | 2 | 5 | 1 |");
+    expect(read(grid(["all", "left", "all", "left"])).markdown).toContain("| City | Cars all | Cars left | Trucks all | Trucks left |");
   });
 
   it("a grid in separate boxes and out of order is put together by its indexes, and says how many rows it has", () => {
@@ -226,6 +241,26 @@ describe("shapes real sites use", () => {
     expect(at("<p>0 results</p>", "https://bank.example/news?q=abc")).toBeUndefined();   // a search that found nothing
     expect(at("<p>3,923 results</p><p>The team had 0 results to show for it.</p>")).toBeUndefined();
     expect(at(`<p>${"An article of its own, with the site's search beside it. ".repeat(40)}</p><div id="search-results"></div>`)).toBeUndefined();
+  });
+
+  it("a search whose every kind counts none is still to be asked (정부24); one with a hit, or two kinds, is not", () => {
+    const at = (...n: string[]) => htmlToMarkdown(`<html><body><nav>${"메뉴 이름 ".repeat(900)}</nav><main><h1>통합검색</h1>${n.map((x, i) => `<div><input type="checkbox"><label>분류${i} (${x})</label></div>`).join("")}</main><script src="/a.js"></script></body></html>`, { mode: "article", baseUrl: "https://portal.example/search/?q=a" }).toFill;
+    expect(at("0", "0", "0", "0", "0")).toBe("a search that counts nothing of any kind yet");
+    expect(at("0", "0", "3", "0", "0")).toBeUndefined();
+    expect(at("0", "0")).toBeUndefined();
+    expect(htmlToMarkdown(`<html><body>${'<div>Goods <a href="/r">리뷰 (0)</a></div>'.repeat(6)}<script src="/a.js"></script></body></html>`, { mode: "article", baseUrl: "https://shop.example/list?c=1" }).toFill).toBeUndefined();
+  });
+
+  it("a whole page in a hidden text box reads as its text where the frame beside it stands (Q-net), once; a shown box is left", () => {
+    const inner = "&lt;!DOCTYPE html&gt;&lt;html&gt;&lt;head&gt;&lt;style&gt;P { MARGIN: 0px }&lt;/style&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Two parts: written and practical. &lt;a href='/fee'&gt;Fees&lt;/a&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;";
+    const page = (style: string) => `<html><body><h1>Exam</h1><h2>How to pass</h2><iframe id="f0" title="How to pass" frameborder="0"></iframe><textarea id="t0" style="${style}">${inner}</textarea><h2>After it</h2><p>Work.</p></body></html>`;
+    const got = htmlToMarkdown(page("width:100%;display:none;"), { mode: "article", baseUrl: "https://exam.example/a" });
+    expect(got.toFill).toBeUndefined();
+    expect(got.markdown).toMatch(/How to pass[\s\S]*Two parts: written and practical\. \[Fees\]\(https:\/\/exam\.example\/fee\)[\s\S]*After it/);
+    expect(got.markdown).not.toContain("DOCTYPE");
+    expect(got.markdown).not.toContain("MARGIN");
+    const twice = htmlToMarkdown(page("display:none"), { mode: "article", baseUrl: "https://exam.example/a", frames: [{ url: "https://exam.example/a#f", html: "<p>Two parts: written and practical. <a href='/fee'>Fees</a></p>" }] }).markdown;
+    expect(twice.split("Two parts").length - 1).toBeLessThanOrEqual(1);
   });
 
   it("a list of identical pattern rows is still to be filled in by scripts (Bank of Korea)", () => {

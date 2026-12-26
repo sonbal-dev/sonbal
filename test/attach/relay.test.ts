@@ -78,6 +78,24 @@ describe("relay", () => {
     await waitFor(() => h.sessions.size === 0);
   });
 
+  it("a client's question whether the server speaks the newer protocol (server/discover) is answered here, without a request to the hub", async () => {
+    const h = await hub();
+    const got: JSONRPCMessage[] = [], logs: string[] = [];
+    let sent = 0;
+    const relay = startRelay({
+      hubBase: h.base, token: () => h.pair().device_token, deliverToShim: (m) => got.push(m), onDown: () => {}, log: (m) => logs.push(m),
+      fetch: (...a: Parameters<typeof fetch>) => { sent++; return fetch(...a); },
+    });
+    cleanup.push(() => relay.close());
+    await relay.send({ jsonrpc: "2.0", id: "probe-1", method: "server/discover", params: {} });
+    expect(got).toEqual([{ jsonrpc: "2.0", id: "probe-1", error: { code: -32601, message: "Method not found" } }]);
+    expect(sent).toBe(0);
+    expect(logs).toEqual([]);
+    await relay.send({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "claude-code", version: "1" } } });
+    await waitFor(() => got.length === 2);
+    expect(got[1]).toMatchObject({ id: 0, result: { serverInfo: expect.anything() } });
+  });
+
   it("a relayed session carries the hub address its PC gave at pairing (links for it are built on that)", async () => {
     const h = await hub();
     const pc = h.nodes.pair(h.pairCode(), { name: "Laptop", version: VERSION, capabilities: ["notify"], hub_url: "http://hub.example.test:7662" });

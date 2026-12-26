@@ -42,6 +42,15 @@ describe.skipIf(!findBrowser())("LocalRenderer with the installed browser (5)", 
     expect(r.html?.startsWith('<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">')).toBe(true);
   }, 45_000);
 
+  it("a page that is waited for is only looked at: its elements are marked and its HTML is taken at the start and at the end", async () => {
+    const { renderer } = await setup();
+    const s = await site();
+    const r = await renderer.render(req(`${s.base}/watched`));
+    expect(r.html!.match(/more words/g)!.length).toBeGreaterThan(4);   // it was waited for
+    expect(r.html).toContain(`id="x" style="display:none" ${HIDDEN_ATTR}=""`);
+    expect(/data-touched="(\d+)"/.exec(r.html!)?.[1]).toBe("1");   // by the first; the last is taken before the count goes up
+  }, 45_000);
+
   it("same host: one tab at a time, the rest wait in line and none is refused; another host runs in parallel", async () => {
     const { renderer } = await setup();
     const s = await site();

@@ -37,6 +37,8 @@ function switched(f: InputField, v: unknown): unknown {
 
 function coerce(name: string, f: InputField, v: unknown): unknown {
   if (typeof v === "number" && f.type === "string" && DATE_NAME.test(name) && /^(?:19|20)\d{2}(?:\d{2}){0,2}$/.test(String(v))) return String(v);
+  // A list of one where one is asked for (ids: ["a_1"]).
+  if (f.type === "string" && Array.isArray(v) && v.length === 1 && typeof v[0] === "string") return v[0];
   if (typeof v !== "string" || Array.isArray(f.type)) return v;
   const t = typesOf(f)[0]!;
   const s = v.trim();
@@ -107,9 +109,44 @@ function asRange(given: Record<string, unknown>, input: Record<string, InputFiel
 }
 
 /** Words the tools use for one thing: a security, what to search for, and an API's table. */
-const SAME_THING = [["endpoint", "path", "dataset"], ["flow", "dataflow"], ["symbol", "ticker", "code", "stock_code", "srtn_cd"], ["query", "q", "keyword", "keywords", "search", "text", "name"], ["items", "item", "item_code", "item_code1"]];
+const SAME_THING = [["endpoint", "path", "dataset"], ["flow", "dataflow", "dataset"], ["symbol", "ticker", "code", "stock_code", "srtn_cd"], ["company", "corp_code", "corp_name", "company_name", "symbol", "ticker", "stock_code", "code"], ["query", "q", "keyword", "keywords", "search", "text", "name"], ["items", "item", "item_code", "item_code1"]];
 /** The same for arguments that may be left out: fewer, since nothing is missing that says one was meant. */
-const SAME_OPTION = [["symbol", "base", "coin"], ["kind", "type", "category"], ["country", "nation"], ["place", "city", "location"]];
+const SAME_OPTION = [["symbol", "base", "coin"], ["kind", "type", "category", "target"], ["country", "nation"], ["place", "city", "location"],
+  ["company", "corp_code", "corp_name", "company_name", "symbol", "ticker", "stock_code"], ["interval", "unit", "timeframe", "granularity", "resolution"], ["provider", "source", "connector"], ["body", "json", "payload"],
+  ["query", "q", "keyword", "keywords", "search", "name"]];
+/** The spans an argument may be meant by its unit (days): the tool's one span in that unit (forecast_days). */
+const spansNamed = (unit: string, input: Record<string, InputField>): string[] => (/^(?:hours|days|weeks|months|years)$/i.test(unit)
+  ? Object.entries(input).filter(([k, f]) => /^(?:integer|number)$/.test(String(f.type)) && k.toLowerCase().endsWith(`_${unit.toLowerCase()}`)).map(([k]) => k) : []);
+/** One name is the other's plural, or both are SAME_OPTION. */
+const isOption = (a: string, b: string): boolean => a === `${b}s` || a.replace(/ies$/, "y") === b || b === `${a}s` || SAME_OPTION.some((g) => g.includes(a) && g.includes(b));
+
+/**
+ * Several names not the tool's own, each taken for the one argument it can mean and that is not given ({ city, days } for
+ * place and forecast_days). All or none of them by itself: a name that could be two arguments, or two names for one, stay.
+ */
+function eachUnderNearName(given: Record<string, unknown>, unknown: string[], input: Record<string, InputField>): Record<string, unknown> {
+  const free = Object.entries(input).filter(([k]) => given[k] === undefined || given[k] === null);
+  const to = new Map<string, string>();
+  for (const name of unknown) {
+    const a = name.toLowerCase(), spans = spansNamed(name, input).filter((k) => free.some(([f]) => f === k));
+    const meant = spans.length === 1 ? spans : free.filter(([k, f]) => { const b = k.toLowerCase(); return isOption(a, b) || (f.required === true && f.default === undefined && SAME_THING.some((g) => g.includes(a) && g.includes(b))); }).map(([k]) => k);
+    if (meant.length === 1) to.set(name, meant[0]!);
+  }
+  const taken = [...to.values()];
+  for (const [k, v] of [...to]) if (taken.filter((x) => x === v).length > 1) to.delete(k);
+  return to.size === 0 ? given : Object.fromEntries(Object.entries(given).filter(([k]) => !([...to.values()].includes(k) && Object.hasOwn(input, k))).map(([k, v]) => [to.get(k) ?? k, v]));
+}
+
+/** The parts of an argument written as one path ("provider/dataset/series, e.g. ECB/EXR/M.USD.EUR") given each by its name. */
+function joined(given: Record<string, unknown>, input: Record<string, InputField>): Record<string, unknown> {
+  for (const [name, f] of Object.entries(input)) {
+    const parts = given[name] === undefined && f.required === true ? /^[a-z_]+(?:\/[a-z_]+)+(?=[,. ])/.exec(f.description ?? "")?.[0].split("/") : undefined;
+    if (!parts?.every((p) => typeof given[p] === "string" && !Object.hasOwn(input, p))) continue;
+    return { ...Object.fromEntries(Object.entries(given).filter(([k]) => !parts.includes(k))), [name]: parts.map((p) => given[p]).join("/") };
+  }
+  return given;
+}
+
 /**
  * A name that is almost the one asked for (series for series_id, symbols for symbol) is taken as it: only when it is the
  * one unknown argument, and either one optional argument is its singular, plural or SAME_OPTION, or exactly one required argument is missing, and one name is the other's first or last word or plural, or both are
@@ -117,17 +154,18 @@ const SAME_OPTION = [["symbol", "base", "coin"], ["kind", "type", "category"], [
  */
 export function underNearName(args: unknown, input: Record<string, InputField>): unknown {
   if (typeof args !== "object" || args === null || Array.isArray(args)) return args;
-  const given = underUsualNames(args as Record<string, unknown>, input);
+  const given = joined(underUsualNames(args as Record<string, unknown>, input), input);
   const unknown = Object.keys(given).filter((k) => !Object.hasOwn(input, k));
   const missing = Object.entries(input).filter(([k, f]) => f.required && f.default === undefined && (given[k] === undefined || given[k] === null)).map(([k]) => k);
   // A span of time by its unit (days) is the tool's one span in that unit (forecast_days).
-  if (unknown.length === 1 && missing.length === 0 && /^(?:hours|days|weeks|months|years)$/i.test(unknown[0]!)) {
-    const spans = Object.entries(input).filter(([k, f]) => /^(?:integer|number)$/.test(String(f.type)) && k.toLowerCase().endsWith(`_${unknown[0]!.toLowerCase()}`)).map(([k]) => k);
+  if (unknown.length > 1) return eachUnderNearName(given, unknown, input);
+  if (unknown.length === 1 && missing.length === 0) {
+    const spans = spansNamed(unknown[0]!, input);
     if (spans.length === 1 && given[spans[0]!] === undefined) { const { [unknown[0]!]: v, ...rest } = given; return { ...rest, [spans[0]!]: v }; }
   }
   if (unknown.length === 1 && missing.length === 0) {
     const a = unknown[0]!.toLowerCase();
-    const meant = Object.keys(input).filter((k) => { const b = k.toLowerCase(); return a === `${b}s` || a.replace(/ies$/, "y") === b || b === `${a}s` || SAME_OPTION.some((g) => g.includes(a) && g.includes(b)); });
+    const meant = Object.keys(input).filter((k) => isOption(a, k.toLowerCase()));
     if (meant.length === 1 && given[meant[0]!] === undefined) return Object.fromEntries(Object.entries(given).map(([k, v]) => [k === unknown[0] ? meant[0]! : k, v]));
   }
   if (unknown.length !== 1 || missing.length !== 1) return given;
@@ -136,6 +174,80 @@ export function underNearName(args: unknown, input: Record<string, InputField>):
   const alike = SAME_THING.some((g) => g.includes(a) && g.includes(b)) || (isCountryCode(input[missing[0]!]!) && /^(?:name|nation|country(?:_?(?:name|code))?|code)$/.test(a));
   if (a !== b && !alike && !within(a, b) && !within(b, a)) return given;
   return Object.fromEntries(Object.entries(given).filter(([k]) => k !== missing[0]).map(([k, v]) => [k === unknown[0] ? missing[0]! : k, v]));
+}
+
+/** Text that is a list with commas between, by its own description. */
+const COMMA_LIST = /joined with ['"`]?,|comma[- ]separated|separated by commas/i;
+/** Words for one length of time: what an AI writes where a provider wants its own letter. */
+const PERIODS = [["year", "yearly", "annual", "annually"], ["half", "half year", "half-year", "semiannual"], ["quarter", "quarterly"], ["month", "monthly"], ["week", "weekly"], ["day", "daily"]];
+const samePeriod = (a: string, b: string): boolean => PERIODS.some((g) => g.includes(a) && g.includes(b));
+
+const UNITS: Array<[RegExp, string]> = [[/^(?:m|min|mins|minutes?)$/, "min"], [/^(?:h|hr|hrs|hours?|hourly)$/, "h"], [/^(?:d|days?|daily|date)$/, "d"], [/^(?:w|wk|weeks?|weekly)$/, "w"], [/^(?:mo|mon|months?|monthly)$/, "mo"], [/^(?:y|yr|years?|yearly|annual(?:ly)?)$/, "y"]];
+/** One length of time however it is written: 1h, 60min, minutes/60 and hour are 60 minutes; 1M is a month and 1m a minute. */
+function lengthOf(text: string): string | undefined {
+  const s = text.trim(), p = /^(\d+)?[\s_-]?([A-Za-z]+)$/.exec(s) ?? undefined, q = /^([A-Za-z]+)\/(\d+)$/.exec(s);
+  const n = q ? q[2] : p?.[1], word = q ? q[1]! : p?.[2];
+  if (word === undefined || (word.length === 1 && n === undefined)) return undefined;
+  const unit = word === "M" ? "mo" : UNITS.find(([re]) => re.test(word.toLowerCase()))?.[1];
+  if (unit === undefined) return undefined;
+  const count = Number(n ?? 1);
+  return unit === "h" ? `${count * 60}min` : `${count}${unit}`;
+}
+/** The one choice of the same length of time; a bare number is minutes where the choices are lengths. */
+function choiceOfLength(f: InputField, v: string): unknown {
+  const lengths = f.enum!.map((e) => (typeof e === "string" ? lengthOf(e) : undefined));
+  if (lengths.filter((x) => x !== undefined).length < 2) return undefined;
+  const asked = lengthOf(/^\d+$/.test(v.trim()) ? `${v.trim()}min` : v);
+  const same = f.enum!.filter((_, i) => lengths[i] !== undefined && lengths[i] === asked);
+  return same.length === 1 ? same[0] : undefined;
+}
+
+/** The one choice whose name in the field's own description is this word: "stk KOSPI, ksq KOSDAQ" makes kospi stk; "M month" makes monthly M. */
+function choiceNamed(f: InputField, v: string): unknown {
+  const asked = v.trim().toLowerCase();
+  const named = f.enum!.filter((e) => {
+    const code = String(e).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const label = new RegExp(`(?:^|[,.;:]\\s*)${code}(?:\\s+|:\\s*)(?:\\(([^()]+)\\)|([^,.;:()]+))`, "u").exec(f.description ?? "");
+    const name = (label?.[1] ?? label?.[2])?.trim().toLowerCase();
+    return name !== undefined && (name === asked || samePeriod(name, asked));
+  });
+  return named.length === 1 ? named[0] : undefined;
+}
+
+/**
+ * A choice in other letter case: KOSDAQ where kosdaq is wanted; and a list where the provider takes text with commas. For tools that only read: an order takes its side and
+ * type exactly as declared. Whole words only: 1M is a month and 1m a minute.
+ */
+export function inTheirCase(args: unknown, input: Record<string, InputField>): unknown {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return args;
+  return Object.fromEntries(Object.entries(args).map(([k, v]) => {
+    const f = Object.hasOwn(input, k) ? input[k]! : undefined, choices = f?.enum;
+    if (f?.type === "string" && Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" || typeof x === "number") && COMMA_LIST.test(f.description ?? "")) return [k, v.join(",")];
+    if (!choices || choices.includes(v) || (typeof v !== "string" && typeof v !== "number")) return [k, v];
+    if (typeof v === "number") return [k, f!.type === "string" ? (choices.includes(String(v)) ? String(v) : choiceOfLength(f!, String(v))) ?? v : v];
+    const word = Object.entries(f!.words ?? {}).find(([w]) => w.toLowerCase() === v.trim().toLowerCase());
+    if (word) return [k, word[1]];
+    const same = /^[a-z_]{3,}$/i.test(v) ? choices.filter((e) => String(e).toLowerCase() === v.toLowerCase()) : [];
+    return [k, same.length === 1 ? same[0] : choiceNamed(f!, v) ?? choiceOfLength(f!, v) ?? v];
+  }));
+}
+
+/**
+ * What the names and words above were taken as, for the answer: a wrong guess is seen only when it is told ("days as
+ * forecast_days", 'market "kospi" as "stk"'). Letter case, a number written as text and a list with commas change nothing.
+ */
+export function takenAs(given: unknown, used: unknown): string | undefined {
+  if (typeof given !== "object" || given === null || typeof used !== "object" || used === null || Array.isArray(given) || Array.isArray(used)) return undefined;
+  const a = given as Record<string, unknown>, b = used as Record<string, unknown>;
+  const text = (v: unknown): string => String(v).trim().toLowerCase(), said: string[] = [];
+  const gone = Object.keys(a).filter((k) => !Object.hasOwn(b, k)), come = Object.keys(b).filter((k) => !Object.hasOwn(a, k));
+  for (const k of [...gone]) {
+    const as = come.findIndex((c) => b[c] === a[k]);
+    if (as >= 0) { said.push(`${k} as ${come.splice(as, 1)[0]!}`); gone.splice(gone.indexOf(k), 1); }
+  }
+  if (gone.length > 0 && come.length > 0) said.push(`${gone.join(", ")} as ${come.map((c) => `${c} ${JSON.stringify(b[c])}`).join(", ")}`);
+  for (const k of Object.keys(a)) if (Object.hasOwn(b, k) && a[k] !== b[k] && text(a[k]) !== text(b[k])) said.push(`${k} ${JSON.stringify(a[k])} as ${JSON.stringify(b[k])}`);
+  return said.length > 0 ? said.join(", ") : undefined;
 }
 
 /** The start of an argument's description, enough to fill it in. */
@@ -214,4 +326,15 @@ export function toJsonSchema(schema: Record<string, InputField> | undefined):
     if (f.required) required.push(name);
   }
   return required.length ? { type: "object", properties, required } : { type: "object", properties };
+}
+
+const ROWS_NAMES = SAME_PLACE[2]!;
+/** A number of rows asked of a tool that has no such argument: taken out, since every row (or its pages) comes anyway. */
+export function withoutRowCount(args: unknown, input: Record<string, InputField>): { args: unknown; dropped?: string } {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return { args };
+  const own = Object.keys(input).some((k) => ROWS_NAMES.includes(k.toLowerCase()));
+  const asked = Object.entries(args).filter(([k, v]) => /^(?:limit|rows|top|max_results|page_size)$/i.test(k) && !Object.hasOwn(input, k) && /^\d+$/.test(String(v)));
+  if (own || asked.length !== 1) return { args };
+  const name = asked[0]![0];
+  return { args: Object.fromEntries(Object.entries(args).filter(([k]) => k !== name)), dropped: name };
 }

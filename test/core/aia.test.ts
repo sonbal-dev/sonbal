@@ -1,5 +1,6 @@
 import { createServer as createHttpsServer } from "node:https";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { getDiffieHellman } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -57,6 +58,23 @@ const text = (r: { body: { kind: string; text?: string } }): string | undefined 
 let root: Ca;
 beforeEach(() => { clearAiaCache(); root = makeCa("AIA Test Root"); AIA_TEST_ROOTS.push(root.certPem); });
 afterEach(async () => { AIA_TEST_ROOTS.length = 0; clearAiaCache(); for (const c of closers.splice(0)) await c(); });
+
+describe("a server with an old key exchange", () => {
+  it("one that offers a Diffie-Hellman key too small is read without that exchange, as Chrome does", async () => {
+    const leaf = makeLeaf({ names: ["127.0.0.1"], ca: root, ...valid });
+    const p = getDiffieHellman("modp2").getPrime();   // 1024 bits
+    const int = Buffer.concat([Buffer.from([0x02, 0x81, p.length + 1, 0]), p]), g = Buffer.from([0x02, 0x01, 0x02]);
+    const der = Buffer.concat([Buffer.from([0x30, 0x81, int.length + g.length]), int, g]);
+    const dhparam = `-----BEGIN DH PARAMETERS-----\n${der.toString("base64").replace(/(.{64})/g, "$1\n")}\n-----END DH PARAMETERS-----\n`;
+    let hits = 0;
+    const srv = createHttpsServer({ key: leaf.keyPem, cert: leaf.certPem, dhparam, maxVersion: "TLSv1.2", honorCipherOrder: true, ciphers: "DHE-RSA-AES128-GCM-SHA256:AES128-GCM-SHA256:@SECLEVEL=0" }, (_q, res) => { hits++; res.writeHead(200, { "content-type": "text/plain" }); res.end("old but read"); });
+    const url = `https://127.0.0.1:${await listen(srv)}/`;
+    const raw = await caFetch([])(url, { method: "GET", headers: {}, redirect: "manual" }).catch((x: Error) => (x.cause as Error).message);
+    expect(raw).toMatch(/dh key too small/i);
+    expect(text(await sender().send(url, init, "none"))).toBe("old but read");
+    expect(hits).toBe(1);
+  });
+});
 
 describe("AIA: the missing intermediate", () => {
   it("has the brief's values", () => {

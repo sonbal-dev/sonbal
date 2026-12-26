@@ -8,7 +8,7 @@ import type { Core } from "../core/index.js";
 import { SonbalError } from "../core/types.js";
 import { configTool } from "../mcp/tools/config.js";
 import type { BackendRef } from "../server/browser-route.js";
-import { esc, layout, nav, type Lang } from "./pages.js";
+import { esc, layout, nav, single, type Lang } from "./pages.js";
 import { isRecord } from "../core/util.js";
 
 /** A refusal with the HTTP status the admin server answers it with. */
@@ -137,23 +137,23 @@ const T = {
     popupsReset: "Take back",
     reload: "Reload the extension", again: "Reload", reloadHint: "Refused while a session is at work. To force it: ",
     quiet: "Quiet sites", quietHint: "For sites that notice automation and refuse it: nothing is attached to their pages. One per line, such as example.com or *.example.com.",
-    save: "Save", limits: "Limits you set on the Allowed tab", toAllow: "Open Allowed", limitsHint: "The config tool and the chat cannot change these. A browser control tool that opens this page can, through your admin sign-in, unless browser.block_admin is on.",
+    save: "Save", limits: "Limits you set on the Allowed tab", toAllow: "Open Allowed", limitsHint: "The config tool and the chat cannot change these. A browser control tool that opens this page can, through your admin sign-in, unless \"Drive Sonbal's settings pages\" is set to Block there.",
     keysOnly: `This page was opened from a link an assistant was given, so it cannot change browser control. Run \`${BRAND.cli} open\` to change it.`,
     working: "Working...", failed: "Not done", unreachable: "no answer",
   },
   ko: {
     title: "브라우저 제어",
     intro: `이 컴퓨터에서 ${BRAND.product} 브라우저 제어가 연 작업과, 따로 다루는 사이트입니다.`,
-    introHub: "연결한 앱이 지금 쓰는 브라우저입니다. 붙은 PC의 브라우저이거나 허브 자신의 브라우저이고, 30분 동안 쓰지 않으면 저절로 풀립니다.",
+    introHub: "연결한 앱이 지금 쓰는 브라우저입니다. 붙은 PC의 브라우저이거나 홈서버 자신의 브라우저이고, 30분 동안 쓰지 않으면 저절로 풀립니다.",
     off: `이 ${BRAND.product}에서는 브라우저 제어가 돌고 있지 않습니다(CDP 문이 시작되지 않음).`,
-    offHub: "이 허브는 브라우저 세션을 보내지 않습니다.",
-    sessions: "지금 하는 작업", noSessions: "브라우저를 쓰는 작업이 없습니다.", own: "내 브라우저", tabs: "탭", idle: "마지막 사용", now: "방금", min: "분 전", h: "시간 전", hubOwn: "허브 자신의 브라우저", pc: "PC", end: "끝내기", release: "풀기",
+    offHub: "이 홈서버는 브라우저 세션을 보내지 않습니다.",
+    sessions: "지금 하는 작업", noSessions: "브라우저를 쓰는 작업이 없습니다.", own: "내 브라우저", tabs: "탭", idle: "마지막 사용", now: "방금", min: "분 전", h: "시간 전", hubOwn: "홈서버 자신의 브라우저", pc: "PC", end: "끝내기", release: "풀기",
     usable: "앱이 고를 수 있는 브라우저", noneUsable: "지금은 없음",
     popups: "브라우저 제어가 허용한 팝업", popupsHint: "내가 그 사이트를 직접 볼 때도 팝업이 열립니다. 되돌리면 Chrome의 원래 설정을 따릅니다.", noPopups: "없음.",
     popupsReset: "되돌리기",
     reload: "확장 다시 불러오기", again: "다시 불러오기", reloadHint: "작업이 도는 동안에는 되지 않습니다. 강제로 하려면: ",
     quiet: "조용히 다룰 사이트", quietHint: "자동 조작을 알아채고 막는 사이트를 적으세요. 그 페이지에는 조작 도구를 붙이지 않습니다. 한 줄에 하나씩 example.com이나 *.example.com처럼 적습니다.",
-    save: "저장", limits: "허용 탭에서 정한 제한", toAllow: "허용 탭 열기", limitsHint: "config 도구와 대화로는 바꿀 수 없습니다. 이 페이지를 연 브라우저 제어 도구는 관리 화면 로그인으로 바꿀 수 있습니다. 막으려면 browser.block_admin을 켜세요.",
+    save: "저장", limits: "허용 탭에서 정한 제한", toAllow: "허용 탭 열기", limitsHint: "config 도구와 대화로는 바꿀 수 없습니다. 이 페이지를 연 브라우저 제어 도구는 관리 화면 로그인으로 바꿀 수 있습니다. 막으려면 허용 화면에서 \"Sonbal 설정 페이지 조작\"을 \"막기\"로 바꾸세요.",
     keysOnly: `이 페이지는 어시스턴트에게 준 링크로 열려 브라우저 제어를 바꿀 수 없습니다. \`${BRAND.cli} open\`을 실행해 여세요.`,
     working: "처리 중...", failed: "하지 못함", unreachable: "응답 없음",
   },
@@ -206,9 +206,9 @@ export function browserControlSection(lang: Lang, v: BrowserControlView, full: b
   out += `<${H}>${esc(t.sessions)}</${H}><div class="card list">`;
   out += v.sessions.length === 0 ? `<div class="line"><p class="mut">${esc(t.noSessions)}</p></div>` : v.sessions.map((s) => row(
     `<strong>${esc(s.name)}</strong> <span class="mut">${esc(clientText(s.client))}</span>`
-    + `<div class="hint">${esc(browserText(t, s.backend))}${s.tabs !== undefined ? ` · ${esc(lang === "ko" ? `${t.tabs} ${s.tabs}개` : `${s.tabs} ${t.tabs}`)}` : ""}${s.idle_s !== undefined ? ` · ${esc(t.idle)} ${esc(ago(t, s.idle_s))}` : ""}</div>`,
+    + `<div class="hint">${esc(browserText(t, s.backend))}${s.tabs !== undefined ? ` · ${esc(lang === "ko" ? `${t.tabs} ${s.tabs}개` : single(`${s.tabs} ${t.tabs}`))}` : ""}${s.idle_s !== undefined ? ` · ${esc(t.idle)} ${esc(ago(t, s.idle_s))}` : ""}</div>`,
     `<button type="button" class="sec" data-act="${hub ? "release" : "end"}"${off}>${esc(hub ? t.release : t.end)}</button>`, s.id)).join("");
-  if (hub) out += `<div class="line"><div class="hint">${esc(t.usable)}: ${esc((v.usable ?? []).join(", ") || t.noneUsable)}</div></div>`;
+  if (hub) out += `<div class="line"><div class="hint">${esc(t.usable)}: ${esc((v.usable ?? []).map((x) => (x === "hub" ? t.hubOwn : x)).join(", ") || t.noneUsable)}</div></div>`;
   out += `</div>`;
   if (v.own) {
     const sites = Object.entries(v.popups).filter(([, l]) => l.length > 0);

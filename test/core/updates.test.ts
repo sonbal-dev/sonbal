@@ -52,16 +52,16 @@ describe("UpdateCheck", () => {
   });
 
   it("hints once a day about a newer release and older PCs; nothing when up to date", async () => {
-    const t = make({ older: [{ name: "Boram2", version: "0.1.9" }] });
+    const t = make({ older: [{ name: "Desk2", version: "0.1.9" }] });
     const u = t.mk();
     await u.touch();
     const h = u.hint();
     expect(h).toContain("0.1.13");
     expect(h).toContain("0.1.12");
-    expect(h).toContain("Boram2 0.1.9");
+    expect(h).toContain("Desk2 0.1.9");
     expect(u.hint()).toBeUndefined();
     expect(t.mk().hint()).toBeUndefined();   // the day's hint is on disk too
-    expect(u.info()).toMatchObject({ current: "0.1.12", latest: "0.1.13", newer: true, older_pcs: [{ name: "Boram2", version: "0.1.9" }] });
+    expect(u.info()).toMatchObject({ current: "0.1.12", latest: "0.1.13", newer: true, older_pcs: [{ name: "Desk2", version: "0.1.9" }] });
     const same = make({ latest: "0.1.12" });
     const s = same.mk();
     await s.touch();

@@ -116,6 +116,12 @@ Then connect each app the way that fits it:
 Do not issue a personal token for an app that can sign in. One token does work in several apps; recommend one per app, so
 the user can end one without the others.
 
+## 10. Optional: let the user's AIs talk to each other
+
+Only when the user asks for it, and only when two or more AIs are connected to this Sonbal. The user switches them on in
+Sonbal's settings (`sonbal open`), under **Rooms**. In a new conversation each then has the tools `room` and `room_post`;
+`help("rooms")` explains them ([docs/rooms.md](docs/rooms.md)).
+
 ## Common failures
 
 | Line | What to do |

@@ -26,11 +26,18 @@ export function linkVersion(env: NodeJS.ProcessEnv = process.env): string {
   return env[FAKE_VERSION_ENV] || VERSION;
 }
 
-/** Whether two program versions may be attached: the same minor while on 0.x, otherwise the same major. */
+/** The oldest 0.x minor whose PCs still work with this hub. Raise it (and NODE_PROTOCOL) when a release changes the link so that they do not. */
+const LINK_SINCE_MINOR = 1;
+
+/**
+ * Whether two program versions may be attached: on 0.x the same minor, or minors from LINK_SINCE_MINOR up to this
+ * program's own; otherwise the same major.
+ */
 export function compatibleVersions(a: string, b: string): boolean {
   const parse = (v: string) => v.split(/[-+]/)[0]!.split(".").map((n) => Number(n));
   const [aMaj, aMin] = parse(a), [bMaj, bMin] = parse(b);
   if ([aMaj, aMin, bMaj, bMin].some((n) => n === undefined || !Number.isInteger(n))) return false;
   if (aMaj !== bMaj) return false;
-  return aMaj === 0 ? aMin === bMin : true;
+  if (aMaj !== 0 || aMin === bMin) return true;
+  return Math.min(aMin!, bMin!) >= LINK_SINCE_MINOR && Math.max(aMin!, bMin!) <= Number(VERSION.split(".")[1]);
 }

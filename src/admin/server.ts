@@ -47,6 +47,10 @@ import { locksScreen } from "./screens/locks.js";
 import { nodesScreen } from "./screens/nodes.js";
 import { ownerScreen } from "./screens/owner.js";
 import { remoteScreen } from "./screens/remote.js";
+import { roomFileRoute, roomsScreen, roomWatchRoute } from "./screens/rooms.js";
+import { FILE_LINK_PATH } from "../rooms/links.js";
+import { WATCH_PATH } from "../rooms/wake.js";
+import { stepScreen } from "./screens/step.js";
 import { secretsScreen, CONNECT_CALLBACK } from "./screens/secrets.js";
 import { createContext, HttpError, readBody, needJson, cookieOf, PASS, type Screen, type Visit, type AdminOptions } from "./context.js";
 import { errorText } from "../core/util.js";
@@ -77,13 +81,15 @@ export function createAdmin(
   const secrets = secretsScreen(cx);
   // Each address belongs to one screen, so their order says nothing.
   const screens: Screen[] = [
-    homeScreen(cx), secrets.route, approvalsScreen(cx), locksScreen(cx), backupScreen(cx), browserScreen(cx), allowScreen(cx), filterScreen(cx), remoteScreen(cx), nodesScreen(cx),
+    homeScreen(cx), secrets.route, approvalsScreen(cx), locksScreen(cx), backupScreen(cx), browserScreen(cx), allowScreen(cx), filterScreen(cx), remoteScreen(cx), nodesScreen(cx), stepScreen(cx), roomsScreen(cx),
   ];
+  const roomFile = roomFileRoute(cx), roomWatch = roomWatchRoute(cx);
+  core.rooms.links.base = base;
   // A new owner password (setup code or `server set-password`) signs every browser out, sessions from local mode too.
   o.server?.owner.onPasswordChange(() => auth.clear());
   const srv = o.server;
   const oauth = srv?.oauth === undefined ? undefined : createOAuthRoutes({
-    ...srv.oauth, owner: srv.owner, base: () => srv.publicBase, isOwner, clock: core.clock, audit: core.audit, log: core.log,
+    ...srv.oauth, scopeKnown: () => toolset.scopeKnown(), owner: srv.owner, base: () => srv.publicBase, isOwner, clock: core.clock, audit: core.audit, log: core.log,
     extraRedirects: () => core.config.get().server.oauth.extra_redirects,
     // A locked or unreadable store gives no answer: the consent page then words it so that it is true either way.
     chatApproval: () => { try { return core.tradeSettings.get().chat_approval; } catch { return undefined; } },
@@ -171,6 +177,8 @@ export function createAdmin(
     // lead nowhere, so the page is served here with a banner. APIs, key entry (/secrets) and approvals stay local.
     const pcLink = o.server === undefined ? o.attached?.() : undefined;
     if (pcLink !== undefined && pcLink.up && pcLink.standalone === undefined && method === "GET" && HUB_PAGES.includes(path)) return redirect(res, `${pcLink.hub}/`);
+    // The rooms are on the hub alone: a copy here would be another, empty one.
+    if (pcLink !== undefined && path === "/rooms" && method === "GET") return redirect(res, `${pcLink.hub}${path}`);
     if (pcLink?.standalone !== undefined) banners.set(res, standaloneBanner(lang, pcLink.standalone, pcLink.fallback));
 
     const visit: Visit = { req, res, url, path, method, lang, full, needFull };
@@ -209,9 +217,13 @@ export function createAdmin(
       try { path = new URL(req.url ?? "/", "http://admin.invalid").pathname; } catch { path = "/"; }
       if (o.server && path === MCP_PATH) return remoteMcp(req, res, o.server);
       if (o.server?.node && path.startsWith(NODE_PREFIX)) { void o.server.node(req, res, path); return; }
+      // A watcher waits for a minute with nothing under way: it is not work that a stop waits for.
+      if (path.startsWith(WATCH_PATH)) { void Promise.resolve(roomWatch(req, res, new URL(req.url ?? "/", "http://admin.invalid"))).catch(fail); return; }
       // Counted as work until the response is done, so the daemon neither idles out nor drains past it.
       o.track?.(new Promise<void>((done) => { res.once("close", done); })).catch(() => {});
       if (o.server && !isHttps(req, o.server.publicBase)) banners.set(res, unencryptedBanner(lang));
+      // The token in the address is the permission; the caller is a program without an Origin.
+      if (path.startsWith(FILE_LINK_PATH)) { void Promise.resolve().then(() => roomFile(req, res, path)).catch(fail); return; }
       const toOAuth = oauth !== undefined && isOAuthPath(path);
       if (req.method === "POST" && !(toOAuth && path !== DECISION_PATH)) {
         const origin = req.headers.origin;

@@ -125,12 +125,12 @@ describe("clipboard.write: the offscreen document", () => {
 });
 
 describe("ControlOps: tabs", () => {
-  it("tabsCreate in a new window: an unfocused window at the last focused one's bounds +40/+40, made blank, attached and armed, then sent to the address; no placeholder is left", async () => {
+  it("tabsCreate in a new window: an unfocused window inside the last focused one, made blank, attached and armed, then sent to the address; no placeholder is left", async () => {
     const userWin = b.userWindow();
     Object.assign(b.windows.get(userWin)!, { left: 100, top: 50, width: 1200, height: 800 });
     b.web.set(PAGE, { html: HTML });
     const r = await control.tabsCreate({ url: PAGE, newWindow: { focused: false } });
-    expect(b.chrome.windows.create).toHaveBeenCalledWith({ url: "about:blank", focused: false, left: 140, top: 90, width: 1200, height: 800 });
+    expect(b.chrome.windows.create).toHaveBeenCalledWith({ url: "about:blank", focused: false, left: 140, top: 90, width: 1120, height: 720 });
     // window, then attach, then Page.enable (armed), then the navigation
     const enable = b.debugger.sendCommand.mock.invocationCallOrder[b.debugger.sendCommand.mock.calls.findIndex((c) => c[1] === "Page.enable")]!;
     const [created, attached, navigated] = order(b.chrome.windows.create, b.debugger.attach, b.chrome.tabs.update);
@@ -168,6 +168,46 @@ describe("ControlOps: tabs", () => {
     expect(b.windows.get(userWin)!.focused).toBe(true);
   });
 
+  it("a window that comes after the daemon gave the request up is closed again, whenever the cancel arrives; a tab too, and nothing else", async () => {
+    const userWin = b.userWindow();
+    const create = (id: string, more: object = {}): Promise<void> => answerControlRequest(control, link, { id, op: "tabs.create", url: PAGE, ...more } as never);
+    const mine = (): number[] => [...b.windows.keys()].filter((w) => w !== userWin);
+    // The window takes longer than the daemon waits.
+    const real = b.chrome.windows.create.getMockImplementation()!;
+    let go!: () => void;
+    b.chrome.windows.create.mockImplementationOnce(async (o) => { await new Promise<void>((r) => { go = r; }); return real(o); });
+    const slow = create("r1", { newWindow: { focused: false } });
+    await settle();
+    control.cancel("r1");
+    go();
+    await slow;
+    expect(mine()).toEqual([]);
+    expect(b.debugger.attach).not.toHaveBeenCalled();
+    // The cancel and the answer cross on their way.
+    await create("r2", { newWindow: { focused: false } });
+    expect(mine()).toHaveLength(1);
+    control.cancel("r2");
+    await settle();
+    expect(mine()).toEqual([]);
+    // Another request's window stays, and of a tab in a window only the tab goes.
+    await create("r3", { newWindow: { focused: false } });
+    const kept = mine();
+    await create("r4", { windowId: kept[0] });
+    control.cancel("r4");
+    control.cancel("r9");
+    await settle();
+    expect(mine()).toEqual(kept);
+    expect([...b.tabs.values()].filter((t) => t.windowId === kept[0])).toHaveLength(1);
+    // The link to the daemon is gone while a window is being made: nobody will ever own it.
+    b.chrome.windows.create.mockImplementationOnce(async (o) => { await new Promise<void>((r) => { go = r; }); return real(o); });
+    const lost = create("r5", { newWindow: { focused: false } });
+    await settle();
+    control.stopPasses();
+    go();
+    await lost;
+    expect(mine()).toEqual(kept);
+  });
+
   it("tabsCreate with attach false (the quiet-mode comparison): no debugger at any point, the page opens at once, the tab is a control tab so tab.snapshot may read it", async () => {
     const userWin = b.userWindow();
     const r = await control.tabsCreate({ url: PAGE, attach: false });
@@ -182,12 +222,12 @@ describe("ControlOps: tabs", () => {
 
   it("a tabs.create request with attach false reaches tabsCreate as attach false; without it the tab is attached", async () => {
     b.userWindow();
-    const ops = { tabsCreate: vi.fn(async () => ({ tabId: 1 })) } as unknown as ControlOps;
+    const ops = { tabsCreateFor: vi.fn(async () => ({ tabId: 1 })) } as unknown as ControlOps;
     const out: Msg[] = [];
     const l = { sendLarge: (m: unknown) => { out.push(m as Msg); return true; } };
     await answerControlRequest(ops, l, { id: 1, op: "tabs.create", url: PAGE, attach: false } as never);
     await answerControlRequest(ops, l, { id: 2, op: "tabs.create", url: PAGE } as never);
-    expect((ops.tabsCreate as unknown as ReturnType<typeof vi.fn>).mock.calls).toEqual([[{ url: PAGE, attach: false }], [{ url: PAGE }]]);
+    expect((ops.tabsCreateFor as unknown as ReturnType<typeof vi.fn>).mock.calls).toEqual([[1, { url: PAGE, attach: false }], [2, { url: PAGE }]]);
   });
 
   it("tabsCreate whose attach fails closes its window again and fails with the attach's cause", async () => {
@@ -348,7 +388,7 @@ describe("ControlOps: windows", () => {
   it("windowsGet gives bounds and state, undefined for a window that is gone; windowsUpdate focuses only when asked", async () => {
     const userWin = b.userWindow();
     const r = await control.tabsCreate({ url: PAGE });
-    expect(await control.windowsGet(r.windowId)).toMatchObject({ windowId: r.windowId, focused: false, width: 1280, height: 800 });
+    expect(await control.windowsGet(r.windowId)).toMatchObject({ windowId: r.windowId, focused: false, width: 1200, height: 720 });
     expect(await control.windowsGet(99_999)).toBeUndefined();
     const moved = await control.windowsUpdate(r.windowId, { left: 10, top: 20, width: 900, height: 700, state: "normal" });
     expect(moved).toMatchObject({ left: 10, top: 20, width: 900, height: 700, state: "normal", focused: false });
@@ -364,8 +404,21 @@ describe("ControlOps: windows", () => {
       const h = Math.max(0, Math.min(a.top + a.height, nb.top + nb.height) - Math.max(a.top, nb.top));
       return (w * h) / (nb.width * nb.height);
     };
-    it("is the last focused window's bounds moved by +40/+40", () => {
-      expect(newWindowBounds(win({}))).toEqual({ left: 140, top: 90, width: 1200, height: 800 });
+    it("lies inside the last focused window, 40 px from each edge", () => {
+      expect(newWindowBounds(win({}))).toEqual({ left: 140, top: 90, width: 1120, height: 720 });
+    });
+    it("never covers the whole of that window, a maximized one included, so nothing in it (a video) stops as if hidden", () => {
+      // The browser moves a window that leaves the screen back onto it: what counts is what it covers after that.
+      const screen = { left: 0, top: 0, width: 2560, height: 1392 };
+      const onScreen = (n: { left: number; top: number; width: number; height: number }) => {
+        const width = Math.min(n.width, screen.width), height = Math.min(n.height, screen.height);
+        return { width, height, left: Math.max(screen.left, Math.min(n.left, screen.width - width)), top: Math.max(screen.top, Math.min(n.top, screen.height - height)) };
+      };
+      for (const w of [win({ state: "maximized", left: -7, top: -7, width: 2575, height: 1407 }), win({ left: 1280, top: 0, width: 1280, height: 1392 }), win({ left: 1960, top: 892, width: 600, height: 500 })]) {
+        const n = onScreen(newWindowBounds(w)), seen = { left: Math.max(w.left, 0), top: Math.max(w.top, 0), right: Math.min(w.left + w.width, 2560), bottom: Math.min(w.top + w.height, 1392) };
+        const covers = n.left <= seen.left && n.top <= seen.top && n.left + n.width >= seen.right && n.top + n.height >= seen.bottom;
+        expect(covers).toBe(false);
+      }
     });
     it("never moves off that window's area by more than half (a small window moves less)", () => {
       for (const [width, height] of [[60, 60], [10, 10], [80, 2000], [1, 1], [79, 81]] as const) {
@@ -402,6 +455,19 @@ describe("ControlOps: site settings", () => {
     expect(b.chrome.contentSettings.popups.clear).toHaveBeenCalledTimes(1);
     expect(b.chrome.contentSettings.popups.set.mock.calls.map((c) => c[0])).toEqual([{ primaryPattern: B, setting: "allow" }]);
     expect(b.contentRules.get("popups")).toEqual([{ primaryPattern: B, setting: "allow" }]);
+  });
+
+  it("a list sent again writes only the rules Chrome does not have: each one written keeps every open tab busy", async () => {
+    const list = ["*://example.org/*", "*://*.example.org/*", "http://127.0.0.1:8731/*"];
+    await control.popupsAllow(list);
+    b.chrome.contentSettings.popups.set.mockClear();
+    setup();   // the daemon started again: the whole list comes once more
+    await control.popupsAllow([...list, "*://new.example/*"]);
+    expect(b.chrome.contentSettings.popups.set.mock.calls.map((c) => c[0])).toEqual([{ primaryPattern: "*://new.example/*", setting: "allow" }]);
+    // Rules Chrome lost are written again.
+    b.contentRules.delete("popups");
+    await control.popupsAllow(list);
+    expect(b.contentRules.get("popups")!.map((r) => r.primaryPattern)).toEqual(list);
   });
 
   it("popupsClear with all clears every pattern the extension set (also ones the daemon does not name) and its record", async () => {

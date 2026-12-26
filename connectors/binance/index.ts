@@ -219,6 +219,8 @@ const FUT: Record<string, string> = { um: "/fapi/v1", cm: "/dapi/v1" };
 const PM_SECTIONS: Record<string, string> = {
   account: "/papi/v1/account", balance: "/papi/v1/balance", um_positions: "/papi/v1/um/positionRisk",
   cm_positions: "/papi/v1/cm/positionRisk", um_account: "/papi/v2/um/account", cm_account: "/papi/v1/cm/account",
+  um_open_orders: "/papi/v1/um/openOrders", um_conditional_orders: "/papi/v1/um/algo/openAlgoOrders",
+  cm_open_orders: "/papi/v1/cm/openOrders", cm_conditional_orders: "/papi/v1/cm/algo/openAlgoOrders",
 };
 /** Requests of one funding_history call: some nine years of 8-hour rates. */
 const FUNDING_PAGES = 10;
@@ -382,17 +384,19 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
   ),
   pm_account: tool(
     {
-      section: { type: "string", enum: Object.keys(PM_SECTIONS), default: "account", description: "account (uniMMR, equity), balance, um_positions, cm_positions, um_account or cm_account" },
+      section: { type: "string", enum: Object.keys(PM_SECTIONS), default: "account", description: "account (uniMMR, equity), balance, um_positions, cm_positions, um_account, cm_account, um_open_orders and cm_open_orders (waiting limit orders), um_conditional_orders and cm_conditional_orders (waiting stop-loss, take-profit and trailing stop orders; open_orders does not show them)" },
       asset: { type: "string", description: "balance only, e.g. USDT" },
-      symbol: { type: "string", description: "um_positions and cm_positions only, e.g. BTCUSDT" },
+      symbol: { type: "string", description: "positions and orders only, e.g. BTCUSDT" },
     },
-    "Portfolio Margin account state: account, balance, um/cm positions, um/cm account detail.",
+    "Portfolio Margin account state: account, balance, um/cm positions, um/cm account detail, open orders, waiting stop-loss and take-profit orders.",
     async (a, ctx) => {
       const section = String(a.section);
       const params: Record<string, unknown> = {};
       if (a.asset !== undefined && section === "balance") params.asset = upper(a.asset);
-      if (a.symbol !== undefined && section.endsWith("positions")) params.symbol = upper(a.symbol);
-      const env = await ctx.get("binance", PM_SECTIONS[section]!, { params });
+      if (a.symbol !== undefined && /(?:positions|orders)$/.test(section)) params.symbol = upper(a.symbol);
+      let env = await ctx.get("binance", PM_SECTIONS[section]!, { params });
+      // Announced for 2026-12-16 and not open yet: until then the orders are at the old address.
+      if (section === "cm_conditional_orders" && !env.ok && /-4084\b/.test(String(env.error))) env = await ctx.get("binance", "/papi/v1/cm/conditional/openOrders", { params });
       return annotate(env, ctx, {
         asOf: { note: "account state at retrieved_at (updateTime fields where present)" }, frequency: "snapshot",
         unit: "amounts in each asset; uniMMR ratio; USD-valued fields in USD",

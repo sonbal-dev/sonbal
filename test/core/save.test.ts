@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type Config } from "../../src/core/config.js";
 import { Redactor } from "../../src/core/redact.js";
-import { ORIGINAL_EXTENSIONS, safeFileName, saveAnswer, saveData, saveOriginal } from "../../src/core/save.js";
+import { ORIGINAL_EXTENSIONS, safeFileName, saveAnswer, saveData, saveOriginal, withFormat } from "../../src/core/save.js";
 import { SonbalError } from "../../src/core/types.js";
 import { tmpHome } from "../helpers/tmp-home.js";
 import { tmpDir } from "../helpers/tmp-dir.js";
@@ -23,11 +23,25 @@ const failure = (f: () => unknown): SonbalError => {
   throw new Error("expected a SonbalError");
 };
 
+describe("a name without a format", () => {
+  it("gets one that holds the answer; a name with any other ending stays, to be refused", () => {
+    expect(withFormat("ndx_5y_daily", false)).toBe("ndx_5y_daily.json");
+    expect(withFormat("notes/page ", true)).toBe("notes/page.md");
+    for (const n of ["rates.csv", "rates.xml", "folder/", "", "a."]) expect(withFormat(n, false)).toBe(n);
+  });
+});
+
 describe("saveData", () => {
   it("a text cell that a spreadsheet would run as a formula is written as text; numbers stay numbers", () => {
     const { save } = setup();
     const r = save("f.csv", [{ a: "=HYPERLINK(\"x\")", b: "+1+1", c: "@SUM(A1)", d: "-1.5", e: -2, f: "-", g: "plain" }]);
     expect(readFileSync(r.saved, "utf8")).toBe('a,b,c,d,e,f,g\r\n"\'=HYPERLINK(""x"")",\'+1+1,\'@SUM(A1),-1.5,-2,\'-,plain\r\n');
+  });
+
+  it("a number written with commas or a percent sign stays one; a sum of numbers does not", () => {
+    const { save } = setup();
+    const r = save("n.csv", ["-32,611", "+6.7%", "-0.3 %", "-1,234.5", "+1e-5", "-5.", "-1,23", "-1,000+1", "+1-1%", "-2%x", "-"].map((v) => ({ v })));
+    expect(readFileSync(r.saved, "utf8").trim().split("\r\n").slice(1)).toEqual(['"-32,611"', "+6.7%", "-0.3 %", '"-1,234.5"', "+1e-5", "-5.", '"\'-1,23"', '"\'-1,000+1"', "'+1-1%", "'-2%x", "'-"]);
   });
 
   it("saves csv, json and ndjson with a row count, columns and five head rows", () => {
@@ -273,4 +287,15 @@ describe("the saved answer's head stays small", () => {
     expect(JSON.stringify(boundedHead(Array.from({ length: 5 }, (_, i) => ({ i, note: "x".repeat(600) })))).length).toBeLessThanOrEqual(1500);
     expect(boundedHead([{ a: 1 }, { a: 2 }])).toEqual([{ a: 1 }, { a: 2 }]);
   });
+});
+
+it("a page that is JSON, shown as a fenced block, is saved as the JSON it is; a page with text around a block, as its text", () => {
+  const paths = tmpHome(), redactor = new Redactor(), o = { paths, config: DEFAULT_CONFIG, redactor, route: "local" as const };
+  const page = "```json\n" + JSON.stringify({ events: [{ date: "2026-11-29", score: 4 }, { date: "2026-12-05", score: 1 }] }, null, 2) + "\n```";
+  const a = saveAnswer({ ...o, data: page, name: "page.json" });
+  expect(JSON.parse(readFileSync(a.saved, "utf8"))).toEqual({ events: [{ date: "2026-11-29", score: 4 }, { date: "2026-12-05", score: 1 }] });
+  expect(readFileSync(saveAnswer({ ...o, data: page, name: "page.csv" }).saved, "utf8")).toContain("2026-12-05,1");
+  expect(readFileSync(saveAnswer({ ...o, data: page, name: "page.md" }).saved, "utf8")).toBe(page);
+  const mixed = `# Notes\n\n${page}\n\nmore`;
+  expect(JSON.parse(readFileSync(saveAnswer({ ...o, data: mixed, name: "mixed.json" }).saved, "utf8"))).toBe(mixed);
 });

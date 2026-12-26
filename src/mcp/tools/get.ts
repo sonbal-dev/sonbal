@@ -18,13 +18,14 @@ export function getTool(core: Core): ToolSpec {
       account: ACCOUNT_FIELD,
       method: { type: "string", description: "GET (default). POST only for requests that are reads (queries)." },
       from: FROM_FIELD,
+      fresh: { type: "boolean", description: "true: ask the provider again now, not the answer kept from a moment ago." },
     },
     readOnly: true,
     view: true,
     pages: true,
-    auditArgs: ["connector", "path", "method", "account", "from"],
+    auditArgs: ["connector", "path", "method", "account", "from", "fresh"],
     handler: (a, t) => {
-      const req = requestOf(a, typeof a.method === "string" ? a.method : "GET");
+      const req = { ...requestOf(a, typeof a.method === "string" ? a.method : "GET"), ...(a.fresh === true ? { cacheTtl: 0 } : {}) };
       const o = { tool: "get", session: t.session.info, mode: "get" as const, resent: t.resent, ...(t.via !== undefined ? { via: t.via } : {}), ...fromSession(core, a), ...callOption(t) };
       // all: true follows the connector's declared paging, one pipeline call per page.
       return t.pages ? core.pipeline.callAll(req, { ...o, pages: t.pages }) : core.pipeline.call(req, o);

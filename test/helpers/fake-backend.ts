@@ -107,7 +107,7 @@ export class FakeBackend implements Backend {
   async closeTab(tabId: number): Promise<void> { this.calls.push(`closeTab(${tabId})`); this.tabList = this.tabList.filter((t) => t.tabId !== tabId); this.attached.delete(tabId); }
   async reloadTab(tabId: number): Promise<void> { this.calls.push(`reloadTab(${tabId})`); }
   async window(windowId: number): Promise<WindowInfo | undefined> { this.calls.push(`window(${windowId})`); return this.windows.get(windowId); }
-  async updateWindow(windowId: number, o: Partial<Pick<WindowInfo, "left" | "top" | "width" | "height">> & { focused?: boolean; state?: "normal" }): Promise<WindowInfo> {
+  async updateWindow(windowId: number, o: Partial<Pick<WindowInfo, "left" | "top" | "width" | "height">> & { focused?: boolean; attention?: boolean; state?: "normal" }): Promise<WindowInfo> {
     this.calls.push(`updateWindow(${windowId}, ${JSON.stringify(o)})`);
     const w = { ...(this.windows.get(windowId) ?? { windowId, left: 0, top: 0, width: 800, height: 600, state: "normal", focused: false }), ...o };
     this.windows.set(windowId, w);

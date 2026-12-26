@@ -68,10 +68,17 @@ describe("the weather tools take a place's name", () => {
     }
   });
 
+  it("a forecast in Korea says where the official warnings are; elsewhere it does not", async () => {
+    expect((await call("forecast", { place: "부산" })).env.note).toContain("weather/warning.do");
+    expect((await call("climate", { place: "부산", ...period })).env.note).not.toContain("weather.go.kr");
+    expect((await call("forecast", { place: "도쿄" })).env.note ?? "").not.toContain("weather.go.kr");
+  });
+
   it("coordinates are used as given, without a search", async () => {
     const r = await call("forecast", { latitude: 37.5, longitude: 127 });
     expect(r.asked).toBe(1);
     expect(r.env.data.daily.weather).toEqual(["비 (rain)", null]);
+    expect(r.env.data.daily.weekday).toEqual(["목 (Thu)", "금 (Fri)"]);
     expect(Object.fromEntries(r.last!.searchParams)).toMatchObject({ latitude: "37.5", longitude: "127", forecast_days: "7", timezone: "auto" });
     const dates = await call("forecast", { latitude: 37.5, longitude: 127, ...period });
     expect(dates.last!.searchParams.get("start_date")).toBe("2025-12-24");
@@ -87,6 +94,7 @@ describe("the weather tools take a place's name", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const env: any = await core.registry.get("openmeteo")!.module.tools!.climate!.handler({ latitude: 1, longitude: 2, start_date: "2025-01-01", end_date: "2025-01-08" }, core.pipeline.context("openmeteo", undefined, GET));
     expect(env.summary).toMatchObject({ days: 7, average_high: 16, average_low: 3, warmest: { v: 22, at: "2025-01-07" }, coldest: { v: -4, at: "2025-01-04" }, precipitation_mm: 4.5, wet_days: 2 });
+    expect(env.note).toContain("not measured at a station");
   });
 
   it("without a place, or with one nobody knows, it says what to give", async () => {

@@ -1,6 +1,6 @@
 // A DART filing is read as its list of parts, each with the address of its text.
 import { describe, expect, it } from "vitest";
-import { dartFiling, isDartFiling } from "../../src/web/convert/dart.js";
+import { dartDocument, dartFiling, isDartFiling } from "../../src/web/convert/dart.js";
 
 const node = (n: number, text: string, ele: number, length: number): string => `var node${n} = {};
   node${n}['text'] = "${text}";
@@ -31,6 +31,12 @@ describe("a DART filing", () => {
   it("a page without the list, or with one it does not know, is read as before", () => {
     expect(dartFiling(page(""), url)).toBeUndefined();
     expect(dartFiling(page(`node1['text'] = "x";`), url)).toBeUndefined();
+  });
+  it("a filing of one document gives the address of its text, not the calls that carry variables", () => {
+    const call = `if (t) { viewDoc(original.rcpNo, original.dcmNo, original.eleId); }\n viewDoc("20261029800101", "11632157", "0", "0", "0", "HTML", "");\n function viewDoc(rcpNo, dcmNo) {}`;
+    expect(dartFiling(page(call), url)).toBeUndefined();
+    expect(dartDocument(page(call))).toBe("https://dart.fss.or.kr/report/viewer.do?rcpNo=20261029800101&dcmNo=11632157&eleId=0&offset=0&length=0&dtd=HTML");
+    expect(dartDocument(page("viewDoc(a, b, c);"))).toBeUndefined();
   });
   it("only the filing's viewer page", () => {
     expect(isDartFiling(url)).toBe(true);

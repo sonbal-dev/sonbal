@@ -19,7 +19,7 @@ import { writeDurable } from "../../core/durable.js";
  * so a session cannot edit them. Trade approval and vault state are never in config.yaml; refused as defence in depth.
  * `get` still reads all of them.
  */
-/** Never changed through this tool. Trade approval settings are edited on the admin page's Trade settings page. */
+/** Never changed through this tool. Trade approval settings are edited on the admin page (Settings, Trade approvals). */
 const ADMIN_ONLY = new Set(["server", "hub", "audit", "trades", "trade", "approvals", "vault", "secrets", "_internal"]);
 const TRADE_KEYS = new Set(["trades", "trade", "approvals"]);
 /**
@@ -48,7 +48,7 @@ const userOnlyValue = (text: string, key: readonly string[]): string => {
   for (const k of key) cur = typeof cur === "object" && cur !== null ? (cur as Record<string, unknown>)[k] : undefined;
   return JSON.stringify(cur ?? null);
 };
-/** Whether the admin page's Allowed tab has the setting (a parent key: any of it). */
+/** Whether the admin page's What an AI may do has the setting (a parent key: any of it). */
 const onPage = (name: string): boolean => GROUPS.some((g) => g.items.some((i) => i.key === name || i.key.startsWith(`${name}.`)));
 /** Settings read at start-up: a change is saved and takes effect after the daemon restarts. */
 const RESTART_KEYS = ["admin.port"];
@@ -69,7 +69,7 @@ export function configTool(core: Core): ToolSpec {
       + "filters.rules: what the user does not want in the pages you read, or pressed in the browser, in their own words (help(\"filter\")); filters.locked true hides them, and only the user opens that lock. "
       + "server.*, audit.*, hub.* and trade approval settings are read-only here (get still reads them): server.* and audit.* are changed only in config.yaml on the hub, "
       + "hub.* only in config.yaml on the attached PC (hub.url with the attach and detach commands), "
-      + "trade approval settings only on the admin page's Trade settings, web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml, admin.block_requests, browser.file_urls, browser.network_files, browser.block_admin, browser.engines.agent_browser, browser.upload_dirs, browser.cert_pass, browser.run.permissions, browser.secrets.check_origin and browser.sign_in too. A key the owner locked on the admin page cannot be changed here; get lists them in locked.",
+      + "trade approval settings only on the admin page (Settings, Trade approvals), web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml, admin.block_requests, browser.file_urls, browser.network_files, browser.block_admin, browser.engines.agent_browser, browser.upload_dirs, browser.cert_pass, browser.run.permissions, browser.secrets.check_origin and browser.sign_in too. A key the owner locked on the admin page cannot be changed here; get lists them in locked.",
     input: {
       action: { type: "string", enum: ["get", "set"], required: true },
       key: { type: "string", description: "Dotted key such as policy.writes or tools.exposure. Required for set." },
@@ -100,8 +100,8 @@ export function configTool(core: Core): ToolSpec {
       if (remove === ("value" in a)) return fail("set needs either value or remove: true.", "bad_request");
       const top = path![0]!.toLowerCase();
       if (TRADE_KEYS.has(top)) {
-        return fail(`${key} cannot be changed through this tool: trade approval settings are changed on the admin page's Trade settings only.`, "blocked_by_policy", {
-          setting: "admin_page", next_steps: [`Ask the user to change it on the admin page's Trade settings (${BRAND.cli} open).`],
+        return fail(`${key} cannot be changed through this tool: trade approval settings are changed on the admin page (Settings, Trade approvals) only.`, "blocked_by_policy", {
+          setting: "admin_page", next_steps: [`Ask the user to change it on the admin page (Settings, Trade approvals; ${BRAND.cli} open).`],
         });
       }
       const lockedKeys = Object.keys(core.locks.get());
@@ -130,7 +130,7 @@ export function configTool(core: Core): ToolSpec {
         });
       }
       if (ADMIN_ONLY.has(top)) {
-        // The admin page shows server.* (its Connections page) but does not change them; nothing but the file does.
+        // The admin page shows server.* (its Apps and PCs page) but does not change them; nothing but the file does.
         return fail(`${key} cannot be changed through this tool (it decides who may connect, or what is audited); change it in config.yaml on the hub.`, "blocked_by_policy", {
           setting: "config.yaml", next_steps: ["Ask the user to change it in config.yaml on the hub (then restart the hub if the key is read at start)."],
         });

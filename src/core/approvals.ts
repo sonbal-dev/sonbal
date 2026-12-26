@@ -44,7 +44,7 @@ const DECIDERS = new Set<string>(["chat", "admin", "auto"]);
 export const APPROVAL_ID_PATTERN = /^[A-Za-z0-9_-]{1,30}$/;
 export const RESTART_PENDING_NOTE = "daemon restarted; nothing was sent";
 export const RESTART_SENDING_NOTE = "daemon restarted while sending; outcome unknown";
-const EXPIRED_NOTE = "not decided before it expired; nothing was sent";
+export const EXPIRED_NOTE = "not decided before it expired; nothing was sent";
 /** An approval whose approved status could not be written down is never run (design 6.7 step 5). */
 export const UNRECORDED_NOTE = "could not record the approval; nothing was sent";
 const RESTART_SENDING_RESULT: Envelope = {

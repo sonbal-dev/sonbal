@@ -106,7 +106,7 @@ async function hub(withPassword: boolean): Promise<Hub> {
     q.on("error", reject);
     q.end(body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body));
   });
-  const login: Hub["login"] = (password = OWNER_PASSWORD, headers = {}) => req("POST", "/login", headers, { password, next: "/approvals" });
+  const login: Hub["login"] = (password = OWNER_PASSWORD, headers = {}) => req("POST", "/login", headers, { password, next: "/inbox" });
   return { srv, owner, port: () => bound, req, login };
 }
 const cookieOf = (r: { headers: Record<string, any> }): string => String(r.headers["set-cookie"]).split(";")[0]!;
@@ -169,7 +169,7 @@ describe("server mode", () => {
     expect(page.status).toBe(302);
     expect(page.headers.location).toBe(`/login?next=${encodeURIComponent("/settings/trades")}`);
     expect((await h.req("GET", "/api/notices")).status).toBe(401);
-    expect((await h.req("GET", "/", { cookie: `sb_admin=${keysCookie}` })).status).toBe(302);
+    expect((await h.req("GET", "/services", { cookie: `sb_admin=${keysCookie}` })).status).toBe(302);
     expect(h.srv.isOwner({ headers: { cookie: `sb_admin=${keysCookie}` } } as never)).toBe(false);
 
     const url = new URL(h.srv.links.secretUrl("echo"));
@@ -198,14 +198,14 @@ describe("server mode", () => {
     expect((await h.req("GET", linkPath, { cookie })).status).toBe(410);
     expect((await h.req("GET", "/settings/trades", { cookie })).status).toBe(200);
     // signed in, /login goes on to next
-    expect((await h.req("GET", "/login?next=%2Fapprovals", { cookie })).headers.location).toBe("/approvals");
+    expect((await h.req("GET", "/login?next=%2Finbox", { cookie })).headers.location).toBe("/inbox");
     // next never leaves the site
     expect(JSON.parse((await h.req("POST", "/login", {}, { password: OWNER_PASSWORD, next: "//evil.example.net" })).body).next).toBe("/");
     // sessions written for the owner are full and last 30 days
     clock.advance(29 * 86_400_000);
-    expect((await h.req("GET", "/", { cookie })).status).toBe(200);
+    expect((await h.req("GET", "/services", { cookie })).status).toBe(200);
     clock.advance(2 * 86_400_000);
-    expect((await h.req("GET", "/", { cookie })).status).toBe(302);
+    expect((await h.req("GET", "/services", { cookie })).status).toBe(302);
   });
 
   it("server mode: five wrong passwords lock sign-in with a wait", async () => {
@@ -238,15 +238,15 @@ describe("server mode", () => {
     expect((await h.req("POST", "/setup", {}, { code: "AAAAAAAA", password: "a code chosen password" })).status).toBe(400);
     const viaCode = await h.req("POST", "/setup", {}, { code, password: "a code chosen password" });
     expect(viaCode.status).toBe(200);
-    expect((await h.req("GET", "/", { cookie: old })).status).toBe(302);
+    expect((await h.req("GET", "/services", { cookie: old })).status).toBe(302);
     const fromCode = cookieOf(viaCode);
-    expect((await h.req("GET", "/", { cookie: fromCode })).status).toBe(200);
+    expect((await h.req("GET", "/services", { cookie: fromCode })).status).toBe(200);
 
     for (let i = 0; i < 5; i++) await h.login("wrong password!");
     expect((await h.login("a code chosen password")).status).toBe(429);
     const ctx = { core, links: {} as never, session: { info: { id: "cli-1" } } as never };
     await serverCommands(h.owner)["server-set-password"]!({ password: "set over the daemon pipe" }, ctx);
-    expect((await h.req("GET", "/", { cookie: fromCode })).status).toBe(302);   // every session ended
+    expect((await h.req("GET", "/services", { cookie: fromCode })).status).toBe(302);   // every session ended
     expect((await h.login("set over the daemon pipe")).status).toBe(200);   // and the lock is gone
   });
 
@@ -254,20 +254,20 @@ describe("server mode", () => {
     const h = await hub(true);
     const mine = cookieOf(await h.login());
     const other = cookieOf(await h.login());
-    // Every page in the nav carries the control.
-    for (const path of ["/", "/approvals", "/settings/trades", "/remote"]) {
+    // Every settings page carries the control.
+    for (const path of ["/settings", "/allow", "/settings/trades", "/remote"]) {
       const page = await h.req("GET", path, { cookie: mine });
       expect(page.status, path).toBe(200);
-      expect(page.body, path).toMatch(/<button type="button" id="signout"[^>]*>Sign out<\/button>/);
+      expect(page.body, path).toMatch(/<button type="button"[^>]* id="signout"[^>]*>Sign out<\/button>/);
     }
-    expect((await h.req("GET", "/", { cookie: mine, "accept-language": "ko" })).body).toContain(">로그아웃</button>");
+    expect((await h.req("GET", "/settings", { cookie: mine, "accept-language": "ko" })).body).toContain(">로그아웃</button>");
 
     // Refused without the hub's Origin, or without JSON: the session still works.
     const foreign = await h.req("POST", "/logout", { cookie: mine, origin: "https://evil.example.net" }, {});
     expect(foreign.status).toBe(403);
     expect(foreign.headers["set-cookie"]).toBeUndefined();
     expect((await h.req("POST", "/logout", { cookie: mine, origin: PUBLIC, "content-type": "text/plain" }, "{}")).status).toBe(415);
-    expect((await h.req("GET", "/", { cookie: mine })).status).toBe(200);
+    expect((await h.req("GET", "/services", { cookie: mine })).status).toBe(200);
     // Not signed in: nothing to end.
     expect((await h.req("POST", "/logout", {}, {})).status).toBe(401);
 
@@ -280,10 +280,10 @@ describe("server mode", () => {
     expect(expired).toMatch(/HttpOnly/);
     expect(expired).toMatch(/; Secure/);
     // The old cookie no longer opens pages (the server forgot it, not only the browser); the other browser stays in.
-    expect((await h.req("GET", "/", { cookie: mine })).status).toBe(302);
+    expect((await h.req("GET", "/services", { cookie: mine })).status).toBe(302);
     expect((await h.req("GET", "/api/notices", { cookie: mine })).status).toBe(401);
     expect(h.srv.isOwner({ headers: { cookie: mine } } as never)).toBe(false);
-    expect((await h.req("GET", "/", { cookie: other })).status).toBe(200);
+    expect((await h.req("GET", "/services", { cookie: other })).status).toBe(200);
     // A new AdminAuth reading the file agrees (the session is gone on disk too).
     const reread = new AdminAuth(core.paths, clock);
     expect(reread.valid(mine.slice("sb_admin=".length))).toBe(false);
@@ -292,13 +292,13 @@ describe("server mode", () => {
     expect(records.some((r) => r.tool === "admin_logout" && r.result?.ok === true)).toBe(true);
   });
 
-  it("local mode has no Sign out: no control in the nav, and POST /logout is not a route", async () => {
+  it("local mode has no Sign out: no control in the settings, and POST /logout is not a route", async () => {
     const cookie = await login();
-    const page = await raw("GET", "/", { host, cookie });
+    const page = await raw("GET", "/settings", { host, cookie });
     expect(page.status).toBe(200);
     expect(page.body).not.toContain('id="signout"');
     expect((await raw("POST", "/logout", { host, origin: `http://${host}`, cookie, "content-type": "application/json" }, "{}")).status).toBe(404);
-    expect((await raw("GET", "/", { host, cookie })).status).toBe(200);
+    expect((await raw("GET", "/services", { host, cookie })).status).toBe(200);
   });
 
   it("server mode: the login cookie is Secure only over HTTPS (public host with x-forwarded-proto https)", async () => {
@@ -441,18 +441,18 @@ describe("server mode", () => {
     const wrong = await h.req("POST", "/setup", {}, { code: "AAAAAAAA", password: OWNER_PASSWORD });
     expect(wrong.status).toBe(400);
     expect(wrong.body).toContain("sonbal server setup-code");
-    const done = await h.req("POST", "/setup", {}, { code, password: OWNER_PASSWORD, next: "/approvals" });
+    const done = await h.req("POST", "/setup", {}, { code, password: OWNER_PASSWORD, next: "/inbox" });
     expect(done.status).toBe(200);
-    expect(JSON.parse(done.body)).toEqual({ ok: true, next: "/approvals" });
+    expect(JSON.parse(done.body)).toEqual({ ok: true, next: "/inbox" });
     const cookie = cookieOf(done);
-    expect((await h.req("GET", "/approvals", { cookie })).status).toBe(200);
+    expect((await h.req("GET", "/inbox", { cookie })).status).toBe(200);
     expect((await h.req("GET", "/login")).body).toContain('autocomplete="current-password"');
 
     // a new code replaces the password and signs every browser out
     const reset = await h.req("POST", "/setup", {}, { code: h.owner.newSetupCode(), password: "another long password" });
     expect(reset.status).toBe(200);
-    expect((await h.req("GET", "/approvals", { cookie })).status).toBe(302);
-    expect((await h.req("GET", "/approvals", { cookie: cookieOf(reset) })).status).toBe(200);
+    expect((await h.req("GET", "/inbox", { cookie })).status).toBe(302);
+    expect((await h.req("GET", "/inbox", { cookie: cookieOf(reset) })).status).toBe(200);
     const records = JSON.stringify(await core.audit.query({ effect: "admin" }));
     expect(records).toContain("admin_setup");
     expect(records).not.toContain(OWNER_PASSWORD);
@@ -463,8 +463,8 @@ describe("server mode", () => {
     expect((await h.req("GET", "/login", { host: LAN })).body).toContain(BANNER);
     expect((await h.req("GET", "/login")).body).not.toContain(BANNER);
     const cookie = cookieOf(await h.login());
-    expect((await h.req("GET", "/", { host: LAN, cookie })).body).toContain(BANNER);
-    expect((await h.req("GET", "/", { cookie })).body).not.toContain(BANNER);
+    expect((await h.req("GET", "/services", { host: LAN, cookie })).body).toContain(BANNER);
+    expect((await h.req("GET", "/services", { cookie })).body).not.toContain(BANNER);
     expect((await h.req("GET", "/login", { host: LAN, "accept-language": "ko" })).body).toContain("암호화되지 않은 연결입니다");
   });
 });
@@ -481,17 +481,17 @@ describe("admin page", () => {
     expect((await fetch(url, { redirect: "manual" })).status).toBe(401);
   });
 
-  it("approval links are one-time links to the approvals page, with the approval id as the fragment", async () => {
+  it("approval links are one-time links to the To do page, with the approval id as the fragment", async () => {
     const url = admin.links.approvalUrl("abc_1-2");
     const r1 = await fetch(url, { redirect: "manual" });
     expect(r1.status).toBe(302);
-    expect(r1.headers.get("location")).toBe("/approvals#abc_1-2");
+    expect(r1.headers.get("location")).toBe("/inbox#abc_1-2");
     expect((await fetch(url, { redirect: "manual" })).status).toBe(401);
     const r2 = await fetch(admin.links.approvalUrl(), { redirect: "manual" });
-    expect(r2.headers.get("location")).toBe("/approvals");
+    expect(r2.headers.get("location")).toBe("/inbox");
     // the page needs the session cookie like every other page
-    expect((await raw("GET", "/approvals", { host })).status).toBe(401);
-    const page = await raw("GET", "/approvals", { host, cookie: String(r2.headers.get("set-cookie")).split(";")[0]! });
+    expect((await raw("GET", "/inbox", { host })).status).toBe(401);
+    const page = await raw("GET", "/inbox", { host, cookie: String(r2.headers.get("set-cookie")).split(";")[0]! });
     expect(page.status).toBe(200);
     expect(page.headers["content-type"]).toMatch(/text\/html/);
   });
@@ -503,15 +503,15 @@ describe("admin page", () => {
   });
 
   it("pages need the cookie and say what to do", async () => {
-    const r = await raw("GET", "/", { host });
+    const r = await raw("GET", "/services", { host });
     expect(r.status).toBe(401);
     expect(r.body).toContain("sonbal open");
     expect((await raw("GET", "/api/notices", { host })).status).toBe(401);
-    expect((await raw("GET", "/", { host, cookie: "sb_admin=nope" })).status).toBe(401);
+    expect((await raw("GET", "/services", { host, cookie: "sb_admin=nope" })).status).toBe(401);
   });
 
   it("wrong Host and cross-origin POST are refused", async () => {
-    expect((await raw("GET", "/", { host: "evil.example" })).status).toBe(403);
+    expect((await raw("GET", "/services", { host: "evil.example" })).status).toBe(403);
     expect((await raw("GET", "/health", { host: `evil.example:${port}` })).status).toBe(403);
     const cookie = await login();
     const body = { connector: "echo", profile: "default", values: { token: FAKE } };
@@ -543,7 +543,7 @@ describe("admin page", () => {
     expect(changed).toBe(1);
     const page = await raw("GET", "/secrets/echo", { host, cookie });
     expect(page.body).not.toContain(FAKE);
-    expect(page.body).toContain("Registered");
+    expect(page.body).toContain("Stored (type only to change it)");
     const records = await core.audit.query({ effect: "admin" });
     expect(records.length).toBeGreaterThan(0);
     expect(JSON.stringify(records)).not.toContain(FAKE);
@@ -579,7 +579,6 @@ describe("admin page", () => {
     expect(form).toContain("button[type=\"submit\"]");
     const ko = (await raw("GET", "/secrets/echo", { host, cookie, "accept-language": "ko" })).body;
     expect(ko).toContain(">보기</button>");
-    expect(ko).toContain("앞뒤 공백과 줄바꿈은 저장할 때 지웁니다.");
   });
 
   it("unknown connector or undeclared field is a 400 with the list", async () => {
@@ -602,16 +601,16 @@ describe("admin page", () => {
     const form = (await raw("GET", "/secrets/echo?profile=work", { host, cookie })).body;
     expect(form).toContain('type="password"');
     expect(form).toContain('value="work"');
-    const list = (await raw("GET", "/", { host, cookie })).body;
+    const list = (await raw("GET", "/services", { host, cookie })).body;
     expect(list).toContain("echo");
     expect((await raw("GET", "/secrets/missing", { host, cookie })).status).toBe(404);
-    expect((await raw("GET", "/", { host, cookie, "accept-language": "ko-KR,ko" })).body).toContain("키");
+    expect((await raw("GET", "/services", { host, cookie, "accept-language": "ko-KR,ko" })).body).toContain("<h1>서비스</h1>");
   });
 
   it("the key list leaves out bundles: their keys belong to their members", async () => {
     const cookie = await login();
     expect(core.registry.add("pack", "sonbal: 1\nid: pack\nkind: bundle\ntitle: Pack of echoes\nmembers: [echo]\n")).toMatchObject({ ok: true });
-    const list = (await raw("GET", "/", { host, cookie })).body;
+    const list = (await raw("GET", "/services", { host, cookie })).body;
     expect(list).toContain("echo");
     expect(list).not.toContain("Pack of echoes");
   });
@@ -619,7 +618,7 @@ describe("admin page", () => {
   it("escapes notices, connector titles, labels and help in every page", async () => {
     const cookie = await login();
     await core.notices.add({ kind: "secret_raw", message: "<img src=x onerror=1>" });
-    const index = (await raw("GET", "/", { host, cookie })).body;
+    const index = (await raw("GET", "/inbox", { host, cookie })).body + (await raw("GET", "/services", { host, cookie })).body;
     expect(index).toContain("&lt;img src=x onerror=1&gt;");
     expect(index).not.toContain("<img src=x");
     expect(index).toContain("&lt;b&gt;Evil&lt;/b&gt;");
@@ -679,7 +678,7 @@ describe("admin page", () => {
   it("lists notices", async () => {
     await core.notices.add({ kind: "secret_raw", message: "hello notice" });
     expect((await raw("GET", "/api/notices", { host, cookie: await login() })).body).toContain("hello notice");
-    expect((await raw("GET", "/", { host, cookie: await login() })).body).toContain("hello notice");
+    expect((await raw("GET", "/inbox", { host, cookie: await login() })).body).toContain("hello notice");
   });
 
   it("builds links with the current port and opens through the injected opener", async () => {
@@ -840,10 +839,10 @@ describe("admin: locks page", () => {
     const page = await raw("GET", "/locks", { host, cookie });
     expect(page.status).toBe(200);
     for (const k of Object.keys(LOCKABLE)) expect(page.body).toContain(`data-key="${k}"`);
-    expect(page.body).toContain("only this page can");
+    expect(page.body).toContain("only here");
     expect(page.body).toContain('href="/locks"');
-    expect(page.body).toMatch(/<input type="checkbox" data-lock="files\.save"[^>]*>/);
-    expect(page.body).not.toMatch(/<input type="checkbox" data-lock="[^"]*"[^>]*\bdisabled\b/);
+    expect(page.body).toMatch(/<input type="checkbox" class="sw" data-lock="files\.save"[^>]*>/);
+    expect(page.body).not.toMatch(/<input type="checkbox" class="sw" data-lock="[^"]*"[^>]*\bdisabled\b/);
     const ko = await raw("GET", "/locks", { host, cookie, "accept-language": "ko" });
     expect(ko.body).toContain("이 화면에서만 풀 수 있습니다");
     for (const strict of new Set(Object.values(LOCKABLE))) expect(ko.body, `a word for ${strict}`).not.toContain(`잠그면: ${strict}<`);
@@ -859,7 +858,7 @@ describe("admin: locks page", () => {
     expect(ko).toContain("스스로 조회라고 적어 둔 요청");
   });
 
-  it("renderer plugins: listed on the keys page; under a locked policy.extensions confirm one waits until a full session confirms it", async () => {
+  it("renderer plugins: listed under Services; under a locked policy.extensions confirm one waits until a full session confirms it", async () => {
     const src = mkdtempSync(join(tmpdir(), "admin-plugin-"));
     writeFileSync(join(src, "plugin.yaml"), "id: demo-r\nkind: web_renderer\nlabel: Demo R\nentry: index.mjs\nkeys:\n  token: { label: Token }\n");
     writeFileSync(join(src, "index.mjs"), "export async function render() { return null; }");
@@ -867,15 +866,15 @@ describe("admin: locks page", () => {
     const cookie = await login();
     try {
       expect((await jsonPost(cookie, { key: "policy.extensions", locked: true })).status).toBe(200);
-      const page = (await raw("GET", "/", { host, cookie })).body;
+      const page = (await raw("GET", "/services", { host, cookie })).body;
       expect(page).toContain("Page reading plugins");
-      expect(page).toContain('data-plugin="demo-r"');
-      expect(page).toContain('href="/secrets/plugin-demo-r"');
+      expect((await raw("GET", "/inbox", { host, cookie })).body).toContain('data-plugin="demo-r"');
       const post = (body: unknown) => raw("POST", "/api/plugins/confirm", { host, origin: `http://${host}`, cookie, "content-type": "application/json" }, JSON.stringify(body));
       expect((await post({ id: "nope" })).status).toBe(404);
       expect((await post({ id: "demo-r" })).status).toBe(200);
       expect(core.plugins.store.get("demo-r")?.confirmed_at).toBeDefined();
-      expect((await raw("GET", "/", { host, cookie })).body).not.toContain('data-plugin="demo-r"');
+      expect((await raw("GET", "/inbox", { host, cookie })).body).not.toContain('data-plugin="demo-r"');
+      expect((await raw("GET", "/services", { host, cookie })).body).toContain('href="/secrets/plugin-demo-r"');
       expect((await raw("GET", "/secrets/plugin-demo-r", { host, cookie })).status).toBe(200);
     } finally {
       await jsonPost(cookie, { key: "policy.extensions", locked: false });
@@ -889,15 +888,15 @@ describe("admin: locks page", () => {
     expect(core.registry.add("fxm", fixtureDef("fxm")).ok).toBe(true);
     try {
       await waitFor(() => core.mcpCatalog.get("fxm") !== undefined);
-      const page = (await raw("GET", "/", { host, cookie })).body;
-      expect(page).toContain("MCP server · ");
-      expect(page).toContain('data-mcp="fxm"');
+      const page = (await raw("GET", "/services", { host, cookie })).body;
+      expect(page).toContain("MCP server, ");
+      expect((await raw("GET", "/inbox", { host, cookie })).body).toContain('data-mcp="fxm"');
       const post = (body: unknown) => raw("POST", "/api/mcp/confirm", { host, origin: `http://${host}`, cookie, "content-type": "application/json" }, JSON.stringify(body));
       expect((await post({ id: "nope" })).status).toBe(404);
       expect((await post({ id: "echo" })).status).toBe(404);
       expect((await post({ id: "fxm" })).status).toBe(200);
       await waitFor(() => (core.mcpCatalog.get("fxm")?.tools.length ?? 0) > 0, 20_000);
-      expect((await raw("GET", "/", { host, cookie })).body).not.toContain('data-mcp="fxm"');
+      expect((await raw("GET", "/inbox", { host, cookie })).body).not.toContain('data-mcp="fxm"');
       expect((await core.audit.query({})).some((r) => r.tool === "admin_mcp_confirm" && r.connector === "fxm")).toBe(true);
     } finally {
       await jsonPost(cookie, { key: "policy.extensions", locked: false });
@@ -916,7 +915,7 @@ describe("admin: locks page", () => {
       const page = await raw("GET", "/locks", { host, cookie });
       expect(page.status).toBe(200);
       expect(page.body).toContain("The vault is locked");
-      expect(page.body.match(/<input type="checkbox" data-lock="[^"]*"[^>]*disabled/g)).toHaveLength(Object.keys(LOCKABLE).length);
+      expect(page.body.match(/<input type="checkbox" class="sw" data-lock="[^"]*"[^>]*disabled/g)).toHaveLength(Object.keys(LOCKABLE).length);
       const ko = await raw("GET", "/locks", { host, cookie, "accept-language": "ko" });
       expect(ko.body).toContain("금고가 잠겨 있어");
       const post = await jsonPost(cookie, { key: "files.save", locked: true });
@@ -933,7 +932,7 @@ describe("admin: locks page", () => {
     const p = await jsonPost(keys, { key: "files.save", locked: true });
     expect(p.status).toBe(403);
     expect(core.locks.get()).toEqual({});
-    expect((await raw("GET", "/locks", { host, cookie: keys })).body).toMatch(/<input type="checkbox" data-lock="files\.save"[^>]*\bdisabled\b/);
+    expect((await raw("GET", "/locks", { host, cookie: keys })).body).toMatch(/<input type="checkbox" class="sw" data-lock="files\.save"[^>]*\bdisabled\b/);
   });
 
   it("a full session locks files.save: the effective config changes, the page shows it, the change is audited", async () => {
@@ -967,15 +966,15 @@ describe("key expiry on the key entry page (design 8 section 7)", () => {
   it("takes a date with the keys, refuses a bad one, shows it on the main page, and drops it when new keys come without one", async () => {
     const cookie = await login();
     const page = await raw("GET", "/secrets/echo", { host, cookie });
-    expect(page.body).toMatch(/data-field="key_expires" type="date"/);
+    expect(page.body).toMatch(/data-field="key_expires"[^>]* type="date"/);
     // A four-digit year: Chrome moves on to the month after four digits only when max limits the year.
-    expect(page.body).toMatch(/data-field="key_expires" type="date" min="2000-01-01" max="9999-12-31"/);
+    expect(page.body).toMatch(/data-field="key_expires"[^>]* type="date" min="2000-01-01" max="9999-12-31"/);
     expect((await post(cookie, { connector: "echo", values: { token: FAKE, key_expires: "2026-13-40" } })).status).toBe(400);
     expect(core.vault.has("echo")).toBe(false);
     expect((await post(cookie, { connector: "echo", values: { token: FAKE, key_expires: "2000-01-31" } })).status).toBe(200);
     expect(core.vault.resolveField("echo", "default", "key_expires")?.value).toBe("2000-01-31");
-    const main = await raw("GET", "/", { host, cookie });
-    expect(main.body).toMatch(/keys expired (<span class="nw">)?2000-01-31/);
+    const main = await raw("GET", "/services", { host, cookie });
+    expect(main.body).toMatch(/key expired on 2000-01-31/);
     // A date alone changes the date and keeps the keys.
     expect((await post(cookie, { connector: "echo", values: { key_expires: "2000-02-01" } })).status).toBe(200);
     expect(core.vault.resolveField("echo", "default", "token")?.value).toBe(FAKE);

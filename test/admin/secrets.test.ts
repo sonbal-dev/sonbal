@@ -1,5 +1,6 @@
 import { request, type Server } from "node:http";
-import { indexPage } from "../../src/admin/pages.js";
+import { servicesPage } from "../../src/admin/ui/services.js";
+import { frameOf } from "../helpers/frame.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OwnerAccount } from "../../src/server/owner.js";
 import { createAdmin } from "../../src/admin/server.js";
@@ -113,7 +114,7 @@ describe("site sign-in entry page", () => {
 
   it("the index lists the site under Site sign-ins with its field names and no values", async () => {
     await post({ connector: "site", profile: "demo", values: { username: "fakeUser", password: PASSWORD } });
-    const r = await get("/");
+    const r = await get("/services");
     expect(r.body).toContain("Site sign-ins");
     expect(r.body).toContain("<b>demo</b>");
     expect(r.body).toContain("username, password");
@@ -122,6 +123,8 @@ describe("site sign-in entry page", () => {
     expect(r.body).not.toContain("fakeUser");
   });
 });
+
+const list = (rows: object[]): string => servicesPage(frameOf("ko"), { rows: rows as never, sites: [], plugins: [] }, null);
 
 describe("page entry for connector keys", () => {
   it("the connector page has the box, off by default; saving it writes and clears _page_entry", async () => {
@@ -184,35 +187,35 @@ describe("page entry for connector keys", () => {
     await post({ connector: "echo", profile: "second", values: { token: "fakeEchoToken654321" } });
     const page = (await get("/secrets/echo")).body;
     expect(page).toContain('href="/secrets/echo?profile=second"');
-    expect(page).toMatch(/<form method="get" action="\/secrets\/echo">/);
+    expect(page).toContain('data-open="addacc"');
   });
 
-  it("the key list tells a connector usable without its optional key from one whose key is registered, and can filter", async () => {
-    const page = (await get("/")).body;
-    expect(page).toContain('name="kf"');
-    expect(page).toMatch(/<tr data-state="(registered|optional|half|missing|none)" class="k[^"]*">/);
+  it("the key list tells a connector usable without its optional key from one whose key is registered, and has a search", async () => {
+    const page = (await get("/services")).body;
+    expect(page).toContain('type="search" id="q"');
+    expect(page).not.toContain("Key stored");
+    await post({ connector: "echo", values: { token: "fakeEchoToken123456" } });
+    expect((await get("/services")).body).toMatch(/href="\/secrets\/echo"[^]*?Key stored/);
   });
 
   it("a service without keys is one to choose, not one that needs a look: only a half-entered or expiring key does", () => {
     const row = (id: string, more: object) => ({ id, title: id, category: "macro", usable: true, hasKeys: true, needsKeys: true, ...more });
-    const page = indexPage("ko", [row("used", {}), row("unused", { usable: false, hasKeys: false }), row("half", { usable: false }), row("free", { needsKeys: false, hasKeys: false })], [], "n");
-    const part = (heading: string): string => page.slice(page.indexOf(heading), page.indexOf("</tbody>", page.indexOf(heading)));
+    const page = list([row("used", {}), row("unused", { usable: false, hasKeys: false }), row("half", { usable: false }), row("free", { needsKeys: false, hasKeys: false })]);
+    const part = (mark: string): string => page.slice(page.indexOf(mark), page.indexOf("</section>", page.indexOf(mark))), more = 'data-in="more"';
     expect(part("확인이 필요한 것")).toContain("/secrets/half");
     expect(part("확인이 필요한 것")).not.toContain("unused");
-    expect(part("더 쓸 수 있는 서비스")).toContain("/secrets/unused");
-    expect(part("더 쓸 수 있는 서비스")).not.toMatch(/class="[^"]*\b(?:bad|now)\b/);
-    expect(page.indexOf("더 쓸 수 있는 서비스")).toBeGreaterThan(page.indexOf("/secrets/used"));
-    expect(indexPage("ko", [row("used", {}), row("unused", { usable: false, hasKeys: false })], [], "n")).not.toContain("확인이 필요한 것");
+    expect(part(more)).toContain("/secrets/unused");
+    expect(part(more)).not.toContain('class="bad"');
+    expect(page.indexOf(more)).toBeGreaterThan(page.indexOf("/secrets/used"));
+    expect(list([row("used", {}), row("unused", { usable: false, hasKeys: false })])).not.toContain("확인이 필요한 것");
   });
 
   it("an outside server waiting for a sign-in is one to choose; one that is down for now is no task for the user; one that will not start is", () => {
     const row = (id: string, mcp: object) => ({ id, title: id, category: "travel", usable: true, hasKeys: false, needsKeys: false, mcp: { state: "stopped", tools: 0, waits: false, ...mcp } });
-    const page = indexPage("ko", [row("fly", { signIn: true }), row("kite", { error: "kite did not start: HTTP 403: <x>", away: true }), row("local", { error: "command not found: abc" })], [], "n");
-    const part = (heading: string): string => page.slice(page.indexOf(heading), page.indexOf("</tbody>", page.indexOf(heading)));
-    expect(part("더 쓸 수 있는 서비스")).toContain("fly에 로그인할게");
-    expect(part("더 쓸 수 있는 서비스")).not.toContain("키 필요 없음");
-    expect(part("항공·숙박")).toContain("지금 응답하지 않습니다");
-    expect(part("항공·숙박")).toContain('title="kite did not start: HTTP 403: &lt;x&gt;"');
+    const page = list([row("fly", { signIn: true }), row("kite", { error: "kite did not start: HTTP 403: <x>", away: true }), row("local", { error: "command not found: abc" })]);
+    const part = (mark: string): string => page.slice(page.indexOf(mark), page.indexOf("</section>", page.indexOf(mark))), more = 'data-in="more"';
+    expect(part(more)).toContain("fly에 로그인할게");
+    expect(part("<h2>항공·숙박")).toContain("서버가 지금 응답하지 않아");
     expect(part("확인이 필요한 것")).toContain("command not found");
     expect(part("확인이 필요한 것")).not.toMatch(/fly|kite/);
   });

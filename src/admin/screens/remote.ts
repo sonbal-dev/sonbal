@@ -1,4 +1,4 @@
-// A hub's connected apps, attached PCs and personal tokens, the Connections page: /remote (design 6.4).
+// A hub's connected apps, attached PCs and personal tokens, the Apps and PCs page: /remote (design 6.4).
 import { MCP_PATH } from "../../server/mcp-http.js";
 import { publicBase } from "../../server/mode.js";
 import { validExtraRedirect } from "../../server/oauth/clients.js";
@@ -6,7 +6,9 @@ import { disconnect as endConnections } from "../../server/oauth/disconnect.js";
 import { editPersonalToken, issuePersonalToken } from "../../server/oauth/personal.js";
 import { limitsFromBody, type TokenLimits } from "../../server/oauth/scope.js";
 import { clientLabel } from "../../server/oauth/store.js";
-import { remotePage, text, type Lang, type RemoteView } from "../pages.js";
+import { connectPage, connectionsPage } from "../ui/connections.js";
+import { menuStates } from "../ui/settings.js";
+import { text, type Lang, type RemoteView } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { isRecord } from "../../core/util.js";
 import { nodesView } from "./nodes.js";
@@ -15,7 +17,7 @@ export function remoteScreen(cx: AdminContext): Screen {
   const { core, toolset, o, json, safeJson, safeHtml, local } = cx;
 
   /**
-   * The Connections page's data. public_url, lan_hosts and the token lifetimes are the ones the hub runs with (read at
+   * The Apps and PCs page's data. public_url, lan_hosts and the token lifetimes are the ones the hub runs with (read at
    * start); when config.yaml now says otherwise, restart_to_apply names them. Grants carry no token or hash material.
    */
   function remoteView(srv: NonNullable<typeof o.server>): RemoteView {
@@ -115,9 +117,9 @@ export function remoteScreen(cx: AdminContext): Screen {
   return (v) => {
     const { req, res, path, method, lang, needFull } = v;
 
-    if (o.server && method === "GET" && path === "/remote") {
-      const srv = o.server;
-      return safeHtml(res, 200, (n) => remotePage(lang, remoteView(srv), nodesView(srv, local), n, core.approvals.pending().length));
+    if (o.server && method === "GET" && (path === "/remote" || path === "/remote/add" || path === "/settings")) {
+      const srv = o.server, shell = { states: menuStates(cx, lang), index: path === "/settings" };
+      return safeHtml(res, 200, (n) => path === "/remote/add" ? connectPage(cx.frame(v, n, "settings"), shell, remoteView(srv)) : connectionsPage(cx.frame(v, n, "settings"), shell, remoteView(srv), nodesView(srv, local)));
     }
 
     if (o.server && method === "GET" && path === "/api/remote") return safeJson(res, 200, remoteView(o.server));

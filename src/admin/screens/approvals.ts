@@ -1,10 +1,11 @@
-// The trades that wait for the user's decision, and how trades are approved: /approvals and /settings/trades.
-import type { ServerResponse } from "node:http";
+// The trades that wait for the user's decision, and how trades are approved: /inbox (ui/screen.ts) and /settings/trades.
 import { APPROVAL_ID_PATTERN, type Approval } from "../../core/approvals.js";
 import { DEFAULT_TRADE_SETTINGS, parseTradeSettings, type TradeSettings } from "../../core/trade-settings.js";
 import { SonbalError, type Envelope } from "../../core/types.js";
-import { approvalsPage, messagePage, text, tradeSettingsPage, type ApprovalRow, type Lang } from "../pages.js";
-import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
+import { menuStates, tradesPage } from "../ui/settings.js";
+import { text, type ApprovalRow, type Lang } from "../pages.js";
+import { messagePage } from "../ui/message.js";
+import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen, type Visit } from "../context.js";
 import { errorText, isRecord } from "../../core/util.js";
 import { alwaysFor } from "../../web/control/sign-in-rule.js";
 import { AllowError, saveAllow } from "../allow.js";
@@ -13,45 +14,46 @@ import { AllowError, saveAllow } from "../allow.js";
 const HISTORY_MAX = 50;
 const ERROR_SHOWN_MAX = 300;
 
+/** What the page and GET /api/approvals show of an approval: no request, no hash, the result's outcome only. */
+function row({ core, local }: Pick<AdminContext, "core" | "local">, a: Approval): ApprovalRow {
+  const d = a.description;
+  const r = a.result;
+  return {
+    id: a.id, summary: String(d.summary), kind: String(d.kind),
+    ...(Array.isArray(d.details) && d.details.length > 0 ? { details: d.details.map((x) => ({ name: String(x.name), value: String(x.value) })) } : {}),
+    ...(d.amount ? { amount: { currency: d.amount.currency, value: d.amount.value, ...(d.amount.estimated ? { estimated: true } : {}) } } : {}),
+    connector: a.connector, tool: a.tool, session: { client: a.session.client, route: a.session.route }, status: a.status,
+    created: local(a.created), expires: local(a.expires),
+    ...(a.status === "pending" ? { left_s: Math.max(0, Math.ceil((a.expires - core.clock.now()) / 1000)) } : {}),
+    ...(a.decided ? { decided: { by: a.decided.by, decision: a.decided.decision, at: local(a.decided.at), ...(a.decided.note !== undefined ? { note: a.decided.note } : {}) } } : {}),
+    ...(a.note !== undefined ? { note: a.note } : {}),
+    ...(r ? { result: outcome(r, true) } : {}),
+  };
+}
+
+/** A result's outcome: ok, cause and where the full answer is audited (the error text too, for the page). */
+function outcome(r: Envelope, withError: boolean): NonNullable<ApprovalRow["result"]> {
+  return {
+    ok: r.ok === true,
+    ...(typeof r.cause === "string" ? { cause: r.cause } : {}),
+    ...(withError && typeof r.error === "string" ? { error: r.error.slice(0, ERROR_SHOWN_MAX) } : {}),
+    ...(typeof r.audit_id === "string" ? { audit_id: r.audit_id } : {}),
+  };
+}
+
+/** The approvals that wait, and the ones decided lately. */
+export function queue({ core, local }: AdminContext): { pending: ApprovalRow[]; history: ApprovalRow[] } {
+  const pending = core.approvals.pending();
+  const history = core.approvals.recent(HISTORY_MAX + pending.length).filter((a) => a.status !== "pending").slice(0, HISTORY_MAX);
+  // A trade asked for twice (e.g. a client that timed out and retried) shows as two waiting cards: both are marked.
+  const twin = (a: Approval, b: Approval): boolean => a.id !== b.id && a.connector === b.connector
+    && (a.description.summary === b.description.summary || a.hash === b.hash);
+  const rows = pending.map((a) => ({ ...row({ core, local }, a), ...(pending.some((b) => twin(a, b)) ? { possible_duplicate: true as const } : {}) }));
+  return { pending: rows, history: history.map((a) => row({ core, local }, a)) };
+}
+
 export function approvalsScreen(cx: AdminContext): Screen {
-  const { core, o, safeJson, safeHtml, local, lockedText } = cx;
-
-  /** What the page and GET /api/approvals show of an approval: no request, no hash, the result's outcome only. */
-  function row(a: Approval): ApprovalRow {
-    const d = a.description;
-    const r = a.result;
-    return {
-      id: a.id, summary: String(d.summary), kind: String(d.kind),
-      ...(Array.isArray(d.details) && d.details.length > 0 ? { details: d.details.map((x) => ({ name: String(x.name), value: String(x.value) })) } : {}),
-      ...(d.amount ? { amount: { currency: d.amount.currency, value: d.amount.value, ...(d.amount.estimated ? { estimated: true } : {}) } } : {}),
-      connector: a.connector, tool: a.tool, session: { client: a.session.client, route: a.session.route }, status: a.status,
-      created: local(a.created), expires: local(a.expires),
-      ...(a.status === "pending" ? { left_s: Math.max(0, Math.ceil((a.expires - core.clock.now()) / 1000)) } : {}),
-      ...(a.decided ? { decided: { by: a.decided.by, decision: a.decided.decision, at: local(a.decided.at), ...(a.decided.note !== undefined ? { note: a.decided.note } : {}) } } : {}),
-      ...(a.note !== undefined ? { note: a.note } : {}),
-      ...(r ? { result: outcome(r, true) } : {}),
-    };
-  }
-
-  /** A result's outcome: ok, cause and where the full answer is audited (the error text too, for the page). */
-  function outcome(r: Envelope, withError: boolean): NonNullable<ApprovalRow["result"]> {
-    return {
-      ok: r.ok === true,
-      ...(typeof r.cause === "string" ? { cause: r.cause } : {}),
-      ...(withError && typeof r.error === "string" ? { error: r.error.slice(0, ERROR_SHOWN_MAX) } : {}),
-      ...(typeof r.audit_id === "string" ? { audit_id: r.audit_id } : {}),
-    };
-  }
-
-  function queue(): { pending: ApprovalRow[]; history: ApprovalRow[] } {
-    const pending = core.approvals.pending();
-    const history = core.approvals.recent(HISTORY_MAX + pending.length).filter((a) => a.status !== "pending").slice(0, HISTORY_MAX);
-    // A trade asked for twice (e.g. a client that timed out and retried) shows as two waiting cards: both are marked.
-    const twin = (a: Approval, b: Approval): boolean => a.id !== b.id && a.connector === b.connector
-      && (a.description.summary === b.description.summary || a.hash === b.hash);
-    const rows = pending.map((a) => ({ ...row(a), ...(pending.some((b) => twin(a, b)) ? { possible_duplicate: true as const } : {}) }));
-    return { pending: rows, history: history.map(row) };
-  }
+  const { core, o, safeJson, safeHtml, lockedText } = cx;
 
   /** POST /api/approvals/<id>: the one way a person decides a trade outside the chat. */
   async function decide(id: string, body: string): Promise<{ id: string; status: string; result?: NonNullable<ApprovalRow["result"]> }> {
@@ -141,8 +143,8 @@ export function approvalsScreen(cx: AdminContext): Screen {
   }
 
   /** GET /settings/trades: the stored values, or the defaults with a warning when the stored ones are unreadable. */
-  function settingsPage(res: ServerResponse, lang: Lang, full: boolean): void {
-    const t = text(lang);
+  function settingsPage(v: Visit): void {
+    const { res, lang, full } = v, t = text(lang);
     let s: TradeSettings;
     let warning: string | undefined;
     try {
@@ -153,16 +155,14 @@ export function approvalsScreen(cx: AdminContext): Screen {
       s = structuredClone(DEFAULT_TRADE_SETTINGS);
       warning = t.unreadable;
     }
-    return safeHtml(res, 200, (n) => tradeSettingsPage(lang, s, n, { warning, pending: core.approvals.pending().length, full, hub: o.server !== undefined }));
+    return safeHtml(res, 200, (n) => tradesPage(cx.frame(v, n, "settings"), { states: menuStates(cx, lang) }, s, warning));
   }
 
   return (v) => {
     const { req, res, path, method, lang, full, needFull } = v;
 
-    if (method === "GET" && path === "/approvals") return safeHtml(res, 200, (n) => approvalsPage(lang, queue(), n, full, o.server !== undefined));
-
     if (method === "GET" && path === "/api/approvals") {
-      const q = queue();
+      const q = queue(cx);
       return safeJson(res, 200, { pending: q.pending, recent: q.history });
     }
 
@@ -177,7 +177,7 @@ export function approvalsScreen(cx: AdminContext): Screen {
       return readBody(req).then((b) => decide(id, b)).then((r) => safeJson(res, 200, r));
     }
 
-    if (method === "GET" && path === "/settings/trades") return settingsPage(res, lang, full);
+    if (method === "GET" && path === "/settings/trades") return settingsPage(v);
 
     if (method === "POST" && path === "/api/settings/trades") {
       needFull();

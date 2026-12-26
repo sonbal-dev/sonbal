@@ -19,15 +19,15 @@
 // global token bucket answering 429 with Retry-After), and a CIMD URL that failed is not fetched again for 60 s.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { authorizeErrorPage, consentPage, setupNeededPage } from "../../admin/ui/doors.js";
 import { langOf, type Lang } from "../../admin/pages.js";
 import type { AuditInput, AuditLog } from "../../core/audit.js";
 import type { Logger } from "../../core/log.js";
 import type { LookupFn } from "../../core/netaddr.js";
 import { SonbalError, type Clock, type FetchLike } from "../../core/types.js";
-import { serverText, setupNeededPage, unencryptedBanner } from "../login-pages.js";
+import { serverText, unencryptedBanner } from "../login-pages.js";
 import { isHttps, loginPath, safeNext, type OwnerAccount } from "../owner.js";
 import { OAuthError, fetchCimd, loopbackCallback, newCimdCache, redirectAllowed, validateRegistration } from "./clients.js";
-import { authorizeErrorPage, consentPage } from "./pages.js";
 import { scopeNote } from "./personal.js";
 import { limitsFromBody, type ScopeKnown } from "./scope.js";
 import { CIMD_CACHE_MS, clientLabel, type CodeRequest, type Grant, type OAuthClient, type OAuthStore } from "./store.js";

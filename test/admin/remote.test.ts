@@ -130,17 +130,17 @@ describe("admin /remote page", () => {
 
     const page = await h.req("GET", "/remote", { headers: { cookie } });
     expect(page.status).toBe(200);
-    expect(page.body).toContain(`value="${PUBLIC}/mcp"`);
-    expect(page.body).toContain(`<strong title="${a.client_id}">Claude</strong>`);
-    expect(page.body).toContain(`data-grant="${a.id}"`);
+    expect((await h.req("GET", "/remote/add", { headers: { cookie } })).body).toContain(`value="${PUBLIC}/mcp"`);
+    expect(page.body).toContain("<b>Claude</b>");
+    expect(page.body).toContain(`<code>${a.client_id}</code>`);
+    expect(page.body).toContain(`data-app="${a.id}"`);
     expect(page.body).toContain("Disconnect all");
     expect(page.body).toContain("https://app.example.com/cb");
-    expect(page.body).toContain("lan_only");
     expect(page.body).toContain("1800 s");
-    expect(page.body).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Connections/);
+    expect(page.body).toMatch(/href="\/remote" aria-current="page"/);
     for (const t of [a.access, a.refresh]) expect(page.body).not.toContain(t);
-    // Every admin page links to it in server mode.
-    expect((await h.req("GET", "/", { headers: { cookie } })).body).toContain('href="/remote"');
+    // The settings lead to it in server mode.
+    expect((await h.req("GET", "/settings", { headers: { cookie } })).body).toContain('href="/remote"');
   });
 
   it("without server.public_url it says to set it first and how; nothing to paste", async () => {
@@ -221,7 +221,7 @@ describe("admin /remote page", () => {
     expect(v.apps).toEqual([expect.objectContaining({ id: j.id, client: "Pickle (personal)", personal: true, expires: j.expires })]);
     expect(JSON.stringify(v)).not.toContain(j.token);
     const page = (await h.req("GET", "/remote", { headers: { cookie } })).body;
-    expect(page).toContain('id="newtoken"');
+    expect((await h.req("GET", "/remote/add", { headers: { cookie } })).body).toContain('id="newtoken"');
     expect(page).not.toContain(j.token);
 
     const records = (await core.audit.query({ effect: "admin" })).filter((x) => x.tool === "oauth_token_issue");
@@ -237,7 +237,7 @@ describe("admin /remote page", () => {
     for (const json of [{ grant: j.id }, { grant: j.id, days: 0 }, { grant: "nope", name: "x" }, { name: "x" }]) {
       expect((await h.req("POST", "/api/remote/token/edit", { headers: { cookie }, json })).status, JSON.stringify(json)).toBeGreaterThanOrEqual(400);
     }
-    expect(page.includes('data-edit=') || (await h.req("GET", "/remote", { headers: { cookie } })).body.includes(`data-edit="${j.id}"`)).toBe(true);
+    expect(page).toContain(`data-app="${j.id}"`);
 
     expect((await h.req("POST", "/api/remote/revoke", { headers: { cookie }, json: { grant: j.id } })).status).toBe(200);
     expect(h.store.access(j.token)).toBeUndefined();
@@ -261,8 +261,8 @@ describe("admin /remote page", () => {
     const v = JSON.parse((await h.req("GET", "/api/remote", { headers: { cookie } })).body);
     expect(v.apps[0].limits.per_minute).toBe(60);
     const page = (await h.req("GET", "/remote", { headers: { cookie } })).body;
-    expect(page).toContain('id="lallow_new"');
-    expect(page).toContain(`data-form="${j.id}"`);
+    expect((await h.req("GET", "/remote/add", { headers: { cookie } })).body).toContain('id="lallow_new"');
+    expect(page).toContain("only 3 allowed");
     const note = (await core.audit.query({ effect: "admin" })).find((x) => x.tool === "oauth_token_issue")!.note;
     expect(note).toContain("scope 3 rules, 60 calls a minute");
 
@@ -290,7 +290,7 @@ describe("admin /remote page", () => {
     const id = JSON.parse(r.body).id as string;
     expect(h.store.grants()[0]!.limits).toEqual({ allow: [], deny: ["trades", "connector echo2", "browser*"] });
     const page = (await h.req("GET", "/remote", { headers: { cookie } })).body;
-    expect(page).toContain("everything except 3 blocked");
+    expect(page).toContain("3 blocked");
     expect(page).toMatch(/value="deny" checked/);
     expect((await core.audit.query({ effect: "admin" })).find((x) => x.tool === "oauth_token_issue")!.note).toContain("3 deny rules");
     expect((await post("/api/remote/token/edit", { grant: id, deny: "", per_minute: 9 })).status).toBe(200);
@@ -308,7 +308,7 @@ describe("admin /remote page", () => {
     expect(core.registry.add("echo2", ECHO2).ok).toBe(true);
     const cookie = await h.cookie(), app = connect(h.store, "Claude");
     const post = (json: unknown) => h.req("POST", "/api/remote/token/edit", { headers: { cookie }, json: { grant: app.id, ...(json as object) } });
-    const form = /<form class="ef"[^]*?<\/form>/.exec((await h.req("GET", "/remote", { headers: { cookie } })).body)![0];
+    const form = /<form data-app=[^]*?<\/form>/.exec((await h.req("GET", "/remote", { headers: { cookie } })).body)![0];
     expect(form).toContain('name="mode"');
     expect(form).not.toContain('name="days"');
     const r = await post({ deny: "trades\nconnector echo2", per_minute: 30 });
@@ -316,7 +316,7 @@ describe("admin /remote page", () => {
     expect(JSON.parse(r.body).expires).toBeUndefined();
     expect(h.store.grants()[0]!.limits).toEqual({ allow: [], deny: ["trades", "connector echo2"], per_minute: 30 });
     expect(h.store.keptLimits({ client_id: "new-id", client_name: "Claude" })).toEqual(h.store.grants()[0]!.limits);
-    expect((await h.req("GET", "/remote", { headers: { cookie } })).body).toContain("everything except 2 blocked");
+    expect((await h.req("GET", "/remote", { headers: { cookie } })).body).toContain("2 blocked");
     expect((await post({ name: "x" })).status).toBe(400);
     expect((await post({ days: 5 })).status).toBe(400);
     expect((await post({ deny: "", per_minute: null })).status).toBe(200);
@@ -342,7 +342,7 @@ describe("admin /remote page", () => {
     connect(h.store, "Claude");
     const cookie = await h.cookie();
     const page = await h.req("GET", "/remote", { headers: { cookie, "accept-language": "ko-KR" } });
-    expect(page.body).toContain("앱 새로 연결하기");
+    expect(page.body).toContain("앱 연결하기");
     expect(page.body).toContain("모두 끊기");
   });
 
@@ -351,10 +351,10 @@ describe("admin /remote page", () => {
     const link = new URL(h.adminUrl());
     const signedIn = await h.req("GET", `${link.pathname}${link.search}`);
     const cookie = String(signedIn.headers["set-cookie"]).split(";")[0]!;
-    expect((await h.req("GET", "/", { headers: { cookie } })).status).toBe(200);
+    expect((await h.req("GET", "/services", { headers: { cookie } })).status).toBe(200);
     expect((await h.req("GET", "/remote", { headers: { cookie } })).status).toBe(404);
     expect((await h.req("GET", "/api/remote", { headers: { cookie } })).status).toBe(404);
-    expect((await h.req("GET", "/", { headers: { cookie } })).body).not.toContain('href="/remote"');
+    expect((await h.req("GET", "/settings", { headers: { cookie } })).body).not.toContain('href="/remote"');
   });
 });
 

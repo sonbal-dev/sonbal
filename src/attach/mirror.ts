@@ -34,7 +34,7 @@ export const MIRROR_MARKER = "# mirrored from hub";
  * Sections of config.yaml that describe this PC, not the hub: they stay as the PC has them. The browser's path and the
  * downloads folder are paths on this machine (a hub's Linux path would leave a Windows PC without a browser); so are the
  * folders uploads may come from (a hub's would drop the PC user's own limit), and what only the user chooses, on that PC's
- * own Allowed page, about its browser and files (the hub's copy would undo the choice at the next connection).
+ * own What an AI may do page, about its browser and files (the hub's copy would undo the choice at the next connection).
  */
 export const LOCAL_PATHS: string[][] = [
   ["server"], ["hub"], ["admin"], ["daemon"], ["timezone"], ["files", "dirs"], ["web", "browser", "path"], ["web", "browser", "downloads_dir"],
@@ -57,7 +57,7 @@ const bad = (msg: string): SonbalError => new SonbalError("bad_request", `The hu
 
 /**
  * The hub's config text with this PC's machine-local sections kept from its own file, and with `own` (settings the user
- * chose on this PC's Allowed page) as the PC has them; one the PC's file no longer has follows the hub.
+ * chose on this PC's What an AI may do page) as the PC has them; one the PC's file no longer has follows the hub.
  */
 export function mergeConfigText(hubText: string, pcText: string, own: readonly string[] = []): string {
   const hub = parseDocument(hubText.replace(/^\uFEFF/, ""));

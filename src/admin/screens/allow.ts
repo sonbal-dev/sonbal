@@ -1,5 +1,6 @@
 // What the user allows: /allow.
-import { AllowError, allowPage, allowView, saveAllow } from "../allow.js";
+import { menuStates, allowPage } from "../ui/settings.js";
+import { AllowError, allowView, saveAllow } from "../allow.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { errorText } from "../../core/util.js";
 
@@ -21,8 +22,8 @@ export function allowScreen(cx: AdminContext): Screen {
   return (v) => {
     const { req, res, path, method, lang, full, needFull } = v;
 
-    if (method === "GET" && path === "/allow") {
-      return safeHtml(res, 200, (n) => allowPage(lang, allowView(core, o.server !== undefined, o.attached?.()?.hub), n, { pending: core.approvals.pending().length, full }));
+    if (method === "GET" && (path === "/allow" || path === "/settings" && !o.server)) {
+      return safeHtml(res, 200, (n) => allowPage(cx.frame(v, n, "settings"), { states: menuStates(cx, lang), index: path === "/settings" }, allowView(core, o.server !== undefined, o.attached?.()?.hub)));
     }
 
     if (method === "POST" && path === "/api/allow") {

@@ -152,7 +152,7 @@ export class ActionGate {
     return { verdict: "pass" };
   }
 
-  /** The user is asked on the approvals page; approving lets the same press through once. */
+  /** The user is asked on the To do page; approving lets the same press through once. */
   private ask(key: string, p: Press, v: Verdict & { verdict: "ask" }, session: SessionInfo): Verdict {
     const open = this.asked.get(key);
     if (open !== undefined && this.core.approvals.get(open)?.status === "pending") return { ...v, approval: open };
@@ -181,6 +181,6 @@ export class ActionGate {
 export function refusalText(v: Exclude<Verdict, { verdict: "pass" }>): string {
   if (v.verdict === "deny") return `${v.message}. Do not try another way to press it; tell the user, who can press it themselves or change the rule (filters.rules).`;
   return v.approval !== undefined
-    ? `${v.message}. The user is asked on the approvals page (approval ${v.approval}); once approval_result("${v.approval}") says executed, press the same button again within 10 minutes. Do not try another way to press it.`
+    ? `${v.message}. The user is asked on the To do page (approval ${v.approval}); once approval_result("${v.approval}") says executed, press the same button again within 10 minutes. Do not try another way to press it.`
     : `${v.message}. Tell the user, who can press it themselves. Do not try another way to press it.`;
 }

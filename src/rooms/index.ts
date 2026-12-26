@@ -2,6 +2,7 @@
 // something waits, and waking. The rules themselves are in store.ts.
 import { join } from "node:path";
 import type { Clock, SessionInfo } from "../core/types.js";
+import { BRAND } from "../brand.js";
 import { errorText } from "../core/util.js";
 import type { Waker } from "./wake.js";
 import { FileLinks } from "./links.js";
@@ -18,6 +19,20 @@ export interface RoomsOptions {
 const SAY_AGAIN_MS = 10 * 60_000;
 const TICK_MS = 60_000;
 
+/** A program's own name as a person reads it: "claude-code" is "Claude Code". A name with capitals or spaces stays. */
+export function readable(client: string): string {
+  if (!/^[a-z0-9]+([-_][a-z0-9]+)*$/.test(client)) return client;
+  const words = client.split(/[-_]/);
+  if (words.length > 1 && words.at(-1) === BRAND.serverName) words.pop();   // some programs add the name of the server they connect to
+  return words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ");
+}
+/** "<client> via <PC>" (mcp/server.ts) in its parts; undefined when it names no client: the PC's own connection is no AI. */
+function onPc(name: string): { client: string; pc: string } | undefined {
+  const at = name.lastIndexOf(" via ");
+  return at > 0 ? { client: name.slice(0, at).trim(), pc: name.slice(at + 5).trim() } : undefined;
+}
+const pcName = (x: { client: string; pc: string }): string => `${readable(x.client)} (${x.pc})`;
+
 /** What tells a connection apart: one member for each app that signed in, each token, and each app on a PC. */
 export function identityOf(s: SessionInfo): { name: string; keys: string[] } | undefined {
   if (s.app !== undefined) {
@@ -25,9 +40,11 @@ export function identityOf(s: SessionInfo): { name: string; keys: string[] } | u
     // Signing in again makes a new connection, often under a new client id: the name the owner approved carries over.
     return { name: shown, keys: personal ? [`grant:${grant}`, `token:${shown}`] : [`grant:${grant}`, `client:${client_id}`, `app:${shown}`] };
   }
-  const client = (s.client ?? "").replace(/ via .*$/, "").trim();
+  const client = (s.client ?? "").trim();
   if (client === "" || s.route === "admin" || s.route === "cli" || s.via !== undefined) return undefined;
-  return s.route === "attached" ? { name: s.client, keys: [`pc:${s.node ?? ""}:${client}`] } : { name: client, keys: [`local:${client}`] };
+  if (s.route !== "attached") return { name: readable(client), keys: [`local:${client}`] };
+  const x = onPc(client);
+  return x === undefined ? undefined : { name: pcName(x), keys: [`pc:${s.node ?? ""}:${x.client}`] };
 }
 
 export class Rooms {
@@ -47,7 +64,18 @@ export class Rooms {
   }
 
   enabled(): boolean { return this.o.config().enabled; }
+  /** Members written down before names were made readable, and the PCs' own connections that were taken for AIs. */
+  private tidy(): void {
+    const { members, rooms } = this.store;
+    for (const m of [...members.values()]) {
+      const local = m.keys.find((k) => k.startsWith("local:"))?.slice(6), pc = m.keys.some((k) => k.startsWith("pc:")), x = onPc(m.name);
+      if (pc && x === undefined && !m.on && m.keys.some((k) => k.startsWith("pc:") && k.endsWith(`:${m.name}`)) && ![...rooms.values()].some((r) => r.members.includes(m.id))) { this.store.removeMember(m.id); continue; }
+      const name = pc && x !== undefined ? pcName(x) : local === m.name ? readable(local) : m.name;
+      if (name !== m.name) try { this.store.renameMember(m.id, name); } catch { /* another one has it: this one keeps its own */ }
+    }
+  }
   start(): void {
+    this.tidy();
     this.timer ??= setInterval(() => { try { for (const p of this.store.tick()) this.wake(p); this.waking?.tick(); } catch (e) { this.o.warn(`rooms: ${errorText(e)}`); } }, TICK_MS);
     this.timer.unref();
   }
@@ -68,11 +96,11 @@ export class Rooms {
   }
   /** Whether this session may use the rooms now. */
   uses(s: SessionInfo): boolean {
-    // A client that lists its tools is known from then on, so the owner finds it on the Rooms page and can switch it on.
+    // A client that lists its tools is known from then on, so the owner finds it on the Chat page and can switch it on.
     return this.enabled() && s.standalone === undefined && this.memberOf(s, true)?.on === true;
   }
 
-  switchMember(id: string, on: boolean): Member { const m = this.store.editMember(id, { on }); this.o.changed(); return m; }
+  switchMember(id: string, on: boolean): Member { const m = this.store.editMember(id, { on, ...(on ? { hidden: undefined } : {}) }); this.o.changed(); return m; }
 
   /** Wakes who a post is for, unless the AIs have talked among themselves long enough. */
   wake(posted: Posted): void {

@@ -1,0 +1,34 @@
+// The browser page (design 2026-12-27-new-web): the user's browser, what works in it now, and the sites handled apart. The
+// extension's rows and the control rows keep the marks that EXTENSION_SCRIPT and BROWSER_CONTROL_SCRIPT read.
+import { BRAND } from "../../brand.js";
+import { BROWSER_CONTROL_SCRIPT, BROWSER_TEXT, browserRowText, type BrowserControlView } from "../browser-control.js";
+import { esc, EXTENSION_SCRIPT, text, timeTag, type ExtensionPageView } from "../pages.js";
+import { face, words, type Frame } from "./frame.js";
+import { settingsPage, type Shell } from "./settings.js";
+
+const CSS = `[data-row]>.st{flex:1 0 100%;order:9}.row>details{flex:1 1 100%}.row.open{flex-wrap:wrap}`;
+
+export function browserPage(f: Frame, s: Shell, c: BrowserControlView, x?: ExtensionPageView): string {
+  const w = words(f.lang), t = text(f.lang), b = BROWSER_TEXT[f.lang], off = f.full ? "" : " disabled", title = w("브라우저", "Browser");
+  const kind = (n: string): string => ({ chrome: "Chrome", edge: "Edge", chromium: "Chromium" } as Record<string, string>)[n] ?? n;
+  const st = `<p class="st" role="status"></p>`, act = (a: string, name: string, cls = "", more = ""): string => `<button type="button"${cls ? ` class="${cls}"` : ""} data-act="${a}"${off || more}>${esc(name)}</button>`;
+  const fold = (name: string, inner: string): string => `<details><summary>${esc(name)}</summary><div class="in2">${inner}</div></details>`;
+  let mine = "", setup = "";
+  if (x !== undefined) {
+    const data = { working: t.sending, failed: t.notDone, unreachable: t.unreachable, confirmremove: t.extRemoveConfirm, sig: JSON.stringify([x.pending.map((p) => p.key), x.pairings.map((p) => [p.id, p.connected])]) };
+    const install = `<p>${esc(w("이 PC에서 실행하세요.", "Run this on this PC."))}</p><pre>${esc(`${BRAND.cli} browser extension install`)}</pre>`;
+    mine = `<div id="x" style="display:grid;gap:2.5rem"${Object.entries(data).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")}>${x.outcome === undefined ? "" : `<p class="warn" role="alert">${esc(x.outcome)}</p>`}`
+      + (x.pending.length ? `<section><h2>${esc(w("새로 연결하려는 브라우저", "A browser asks to connect"))}</h2><p class="mut">${esc(w("내가 방금 설치한 것만 수락하세요.", "Accept only one you have just installed."))}</p><div class="rows">${x.pending.map((p) => `<div class="row stack" data-row data-key="${esc(p.key)}">${face(kind(p.browser), true)}<div><b>${esc(kind(p.browser))}</b><span class="hint">${timeTag(p.at)}</span></div><div class="end">${act("reject", t.reject, "no")}${act("accept", t.accept, "main")}</div>${st}</div>`).join("")}</div></section>` : "")
+      + `<section><h2>${esc(w("내 브라우저", "My browser"))}</h2>${x.pairings.length === 0 ? `<div class="panel"><p>${esc(w("확장을 설치하면 AI가 내 로그인 그대로 웹페이지를 봅니다.", "With the extension an AI sees pages as you do, signed in."))}</p>${install}</div>` : `<div class="rows">${x.pairings.map((p) => `<div class="row stack" data-row data-id="${esc(p.id)}">${face(kind(p.browser), true)}<div><b>${esc(p.name)}</b><span class="hint">${p.connected ? esc(t.extOn) : `${esc(t.extSeen)} ${timeTag(p.last_seen)}`}${p.pinned && x.pairings.length > 1 ? `, ${esc(t.extDefault)}` : ""}</span></div>`
+        + `<details><summary>${esc(w("설정", "Settings"))}</summary><div class="in2"><label class="f"><span>${esc(w("프로필 폴더", "Profile folder"))}</span><span class="in"><input name="profile" value="${esc(p.profile ?? "")}" placeholder="Default" spellcheck="false"${off}>${act("profile", t.save)}</span><span class="hint">${esc(w("꺼져 있는 브라우저를 켤 때 쓸 프로필입니다.", "The profile to start when the browser is closed."))}</span></label><div class="acts">${x.pairings.length > 1 || p.pinned ? act(p.pinned ? "unpin" : "pin", p.pinned ? t.extUnpin : t.extPin) : ""}${act("remove", w("연결 삭제", "Remove"), "no")}</div></div></details>${st}</div>`).join("")}</div>`}</section></div>`;
+    setup = (x.pairings.length ? fold(w("설치와 업데이트", "Install and update"), `${install}${x.guide.update !== undefined ? `<p class="mut">${esc(x.guide.update)}</p>` : ""}`) : "") + fold(w("직접 설치하기", "Install it by hand"), `<p>${esc(x.guide.profile)}</p><ol class="dots">${x.guide.steps.map((l) => `<li>${esc(l)}</li>`).join("")}</ol>`)
+      + fold(w("확장이 할 수 있는 일", "What the extension may do"), `<ul class="dots">${x.guide.permissions.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>${x.guide.fileAccess !== undefined ? `<p class="mut">${esc(x.guide.fileAccess)}</p>` : ""}<p class="hint">${esc(t.extFolder)}: <code>${esc(x.dir)}</code>${x.installed_build ? `, ${esc(t.extBuild)} ${esc(x.installed_build)}` : ""}, ${esc(w("포트", "port"))} ${x.port}</p>`);
+  }
+  const hub = c.mode === "hub", popups = Object.values(c.popups).flat(), said = browserRowText(f.lang);
+  const control = `<div id="bc" style="display:grid;gap:2.5rem" data-working="${esc(b.working)}" data-failed="${esc(b.failed)}" data-unreachable="${esc(b.unreachable)}">${c.running ? "" : `<p class="warn">${esc(hub ? b.offHub : b.off)}</p>`}`
+    + `<section><h2>${esc(w("지금 하는 일", "At work now"))}</h2>${c.sessions.length ? `<div class="rows">${c.sessions.map((r) => { const l = said(r); return `<div class="row stack" data-row data-id="${esc(r.id)}">${face(l.client)}<div><b>${esc(r.name)}</b><span class="hint">${esc([l.client, l.backend, l.tabs, l.idle].filter(Boolean).join(", "))}</span></div><div class="end">${act(hub ? "release" : "end", hub ? b.release : b.end)}</div>${st}</div>`; }).join("")}</div>` : `<p class="mut">${esc(b.noSessions)}</p>`}${hub ? `<p class="hint">${esc(b.usable)}: ${esc((c.usable ?? []).map((n) => (n === "hub" ? b.hubOwn : n)).join(", ") || b.noneUsable)}</p>` : ""}</section>`
+    + `<div class="folds">${fold(`${b.quiet}${c.quiet_sites.length ? ` (${c.quiet_sites.length})` : ""}`, `<div data-row style="display:grid;gap:.8rem"><p class="mut">${esc(b.quietHint)}</p><textarea name="quiet_sites" rows="${Math.max(2, c.quiet_sites.length)}" spellcheck="false" aria-label="${esc(b.quiet)}"${off}>${esc(c.quiet_sites.join("\n"))}</textarea><div class="acts">${act("quiet_sites", b.save)}</div>${st}</div>`)}`
+    + (c.own && popups.length ? fold(b.popups, `<div data-row style="display:grid;gap:.8rem"><p>${esc(popups.join(", "))}</p><p class="mut">${esc(b.popupsHint)}</p><div class="acts">${act("popups_reset", b.popupsReset)}</div>${st}</div>`) : "")
+    + (c.own ? fold(b.reload, `<div data-row style="display:grid;gap:.8rem"><p class="mut">${esc(b.reloadHint)}<code>${esc(`${BRAND.cli} browser restart --extension --force`)}</code></p><div class="acts">${act("reload_extension", b.again)}</div>${st}</div>`) : "") + `${setup}</div></div>`;
+  return settingsPage(f, s, "browser", title, `<header class="top"><h1>${esc(title)}</h1></header>${f.full ? "" : `<p class="warn" role="alert">${esc(b.keysOnly)}</p>`}${mine}${control}`, { css: CSS, script: (x === undefined ? "" : `{${EXTENSION_SCRIPT}}`) + BROWSER_CONTROL_SCRIPT, plain: true });
+}

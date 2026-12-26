@@ -260,7 +260,7 @@ function table(): CliCommandTable {
      * NODE_CLI_ALLOWED); an attached PC keeps its keys on the hub and is pointed at the hub's admin page.
      */
     async "secret-backup"(a, c) {
-      if (keysOnHub(c.core)) throw new CliError(`This PC keeps its keys on the hub: make the backup on the hub's admin page (Backup), or with "${BRAND.cli} secret backup" on the hub itself.`);
+      if (keysOnHub(c.core)) throw new CliError(`This PC keeps its keys on the hub: make the backup on the hub's admin page (Settings, Key backup), or with "${BRAND.cli} secret backup" on the hub itself.`);
       const passphrase = checkPassphrase(a.passphrase);
       let entries: ReturnType<typeof vaultEntries>;
       try { entries = vaultEntries(c.core.vault); } catch (e) { vaultError(e); }
@@ -271,7 +271,7 @@ function table(): CliCommandTable {
 
     /** Stores the keys of a backup file's text; keys already here stay unless `replace`. */
     async "secret-restore"(a, c) {
-      if (keysOnHub(c.core)) throw new CliError(`This PC keeps its keys on the hub: restore the backup on the hub's admin page (Backup), or with "${BRAND.cli} secret restore" on the hub itself.`);
+      if (keysOnHub(c.core)) throw new CliError(`This PC keeps its keys on the hub: restore the backup on the hub's admin page (Settings, Key backup), or with "${BRAND.cli} secret restore" on the hub itself.`);
       const opened = openBackup(text(a, "file_text", true), checkPassphrase(a.passphrase));
       let r: Awaited<ReturnType<typeof restoreBackup>>;
       try { r = await restoreBackup(c.core.vault, opened.entries, a.replace === true, "import"); } catch (e) { vaultError(e); }
@@ -308,7 +308,7 @@ function table(): CliCommandTable {
 
     "admin-link"(a, { links, core }) {
       const id = text(a, "connector");
-      // The CLI is the user's own: full sessions. With trades waiting, `open` lands on the approvals page.
+      // The CLI is the user's own: full sessions. With trades waiting, `open` lands on the To do page.
       if (id === undefined) return { url: core.approvals.pending().length > 0 ? links.approvalUrl() : links.adminUrl() };
       if (id === "allow" && links.allowUrl !== undefined) return { url: links.allowUrl() };
       connectorOf(core, id);
@@ -1196,7 +1196,7 @@ export function pcCommands(o: PcCommandOptions): CliCommandTable {
           return own(a, c);
         }
         if (a.new !== undefined || a.edit !== undefined || a.revoke !== undefined || a.all === true) {
-          throw new CliError(`Issuing, editing and ending connections is done on the hub's admin page (Connections) or with the hub's own CLI, not from an attached PC.`, [`${link.base}/remote`]);
+          throw new CliError(`Issuing, editing and ending connections is done on the hub's admin page (Settings, Apps and PCs) or with the hub's own CLI, not from an attached PC.`, [`${link.base}/remote`]);
         }
         try {
           const r = await hubCli(link, "server-tokens", a);

@@ -101,7 +101,7 @@ describe("originAllowed", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error.cause).toBe("origin_mismatch");
-      expect(r.error.extra.next_steps).toEqual(["add the origin on the admin page (Keys → site → demo)"]);
+      expect(r.error.extra.next_steps).toEqual(["add the origin on the admin page (Services → site sign-ins → demo)"]);
     }
     expect(originAllowed("https://www.example.com", site, { ...base, checkOrigin: true }).ok).toBe(true);
   });

@@ -1,4 +1,4 @@
-// The Rooms page's addresses: /rooms, /api/rooms and its parts, and the one-time file addresses AIs are given (/room-file/).
+// The Chat page's addresses: /rooms, /api/rooms and its parts, and the one-time file addresses AIs are given (/room-file/).
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -9,8 +9,9 @@ import { FILE_LINK_PATH } from "../../rooms/links.js";
 import { WATCH_PATH } from "../../rooms/wake.js";
 import { OWNER, RoomError, type FileRef, type NewPost, type Room } from "../../rooms/store.js";
 import { mimeOf } from "../../mcp/tools/room.js";
+import { mayTalk } from "../../server/oauth/scope.js";
 import { ADMIN_SESSION, HttpError, needJson, PASS, type AdminContext, type Screen } from "../context.js";
-import { roomsPage } from "../rooms.js";
+import { roomsPage } from "../ui/rooms.js";
 
 const PAGE = 60;
 const JSON_MAX = 1024 * 1024;
@@ -71,20 +72,30 @@ export function roomFileRoute(cx: AdminContext): (req: IncomingMessage, res: Ser
 export function roomsScreen(cx: AdminContext): Screen {
   const { core, o, json, html } = cx, { rooms } = core, { store } = rooms;
 
-  function view(): unknown {
+  function view(): { rooms: { id: string }[]; [k: string]: unknown } {
     // An app that signed in before the rooms were there is not a member yet: the owner sees every connection to choose from.
-    for (const g of o.server?.oauth?.store?.grants() ?? []) {
-      rooms.memberOf({ id: "", client: "", route: "remote", capabilities: {}, app: { grant: g.id, client_id: g.client_id, ...(g.client_name !== undefined ? { name: g.client_name } : {}), ...(g.personal ? { personal: true as const } : {}) } }, true);
+    const mute = new Set<string>(), grants = o.server?.oauth?.store?.grants() ?? [];
+    for (const g of grants) {
+      const m = rooms.memberOf({ id: "", client: "", route: "remote", capabilities: {}, app: { grant: g.id, client_id: g.client_id, ...(g.client_name !== undefined ? { name: g.client_name } : {}), ...(g.personal ? { personal: true as const } : {}) } }, true);
+      if (m !== undefined) { if (mayTalk(g.limits)) mute.delete(m.id); else mute.add(m.id); }
     }
     const last = (r: Room): number => store.list(r.id, OWNER).at(-1)?.at ?? r.created;
+    const lastPost = (r: Room): object => { const p = store.list(r.id, OWNER).at(-1); return p === undefined ? {} : { last: { at: p.at, by: p.by, text: p.text.slice(0, 200) } }; };
     return {
       enabled: rooms.enabled(), rev: rev(),
       rooms: store.roomsOf(OWNER).sort((a, b) => last(b) - last(a)).map((r) => ({
-        id: r.id, name: r.name, members: r.members, ...(r.paused ? { paused: true } : {}), unread: store.unread(OWNER, r.id).length,
+        id: r.id, name: r.name, members: r.members, ...(r.paused ? { paused: true } : {}), ...(r.note !== undefined ? { note: r.note } : {}), unread: store.unread(OWNER, r.id).length, ...lastPost(r),
         open_tasks: store.tasks(r.id, OWNER).filter((p) => p.task!.state === "open" || p.task!.state === "doing" || p.task!.state === "stuck").length,
       })),
-      members: [...store.members.values()].sort((a, b) => Number(b.on) - Number(a.on) || (b.seen ?? 0) - (a.seen ?? 0)).map((m) => ({ id: m.id, name: m.name, on: m.on, ...(m.seen !== undefined ? { seen: m.seen } : {}), hears: rooms.waking!.hears(m), ...(m.wake ? { wake: m.wake.host } : {}), ...(rooms.waking!.last.has(m.id) ? { last: rooms.waking!.last.get(m.id) } : {}) })),
+      members: [...store.members.values()].sort((a, b) => Number(b.on) - Number(a.on) || (b.seen ?? 0) - (a.seen ?? 0)).map((m) => ({ id: m.id, name: m.name, on: m.on, ...(mute.has(m.id) ? { mute: true } : {}), ...(m.hidden ? { hidden: true } : {}), ...(m.seen !== undefined ? { seen: m.seen } : {}), hears: rooms.waking!.hears(m), ...(m.wake ? { wake: m.wake.host } : {}), ...(rooms.waking!.last.has(m.id) ? { last: rooms.waking!.last.get(m.id) } : {}) })),
     };
+  }
+  /** The latest posts of a room, or those before one of them, as the page draws them. */
+  function postsOf(id: string, before: string | null): { posts: object[]; more: boolean } {
+    let list = store.list(id, OWNER);
+    if (before !== null) list = list.slice(0, Math.max(0, list.findIndex((p) => p.id === before)));
+    const posts = list.slice(-PAGE);
+    return { posts: posts.map(({ n: _, ...p }) => ({ ...p, ...(p.to !== undefined || p.by === OWNER ? { read: store.readBy(store.get(p.id, OWNER)) } : {}) })), more: list.length > posts.length };
   }
   const rev = (): string => `${core.started}.${store.rev}`;
 
@@ -92,7 +103,7 @@ export function roomsScreen(cx: AdminContext): Screen {
     const room = store.rooms.get(String(b.room));
     if (room === undefined) throw new RoomError("that room is gone");
     const to = Array.isArray(b.to) ? b.to.filter((w): w is string => typeof w === "string" && store.member(w) !== undefined) : [];
-    return { room, x: { text: core.redactor.redact(typeof b.text === "string" ? b.text : ""), to, ...(b.private === true ? { private: true } : {}), ...(b.task === true ? { task: true } : {}), ...(typeof b.reply === "string" ? { reply: b.reply } : {}) } };
+    return { room, x: { text: core.redactor.redact(typeof b.text === "string" ? b.text : ""), to, ...(b.private === true ? { private: true } : {}), ...(b.task === true ? { task: true } : {}), ...(b.all === true ? { all: true } : {}), ...(typeof b.reply === "string" ? { reply: b.reply } : {}) } };
   }
   const send = ({ room, x }: { room: Room; x: NewPost }): { ok: true; id: string } => { const out = store.post(room, OWNER, x); rooms.wake(out); return { ok: true, id: out.post.id }; };
 
@@ -110,14 +121,20 @@ export function roomsScreen(cx: AdminContext): Screen {
     change: (b) => {
       const name = String(b.name ?? "").trim().slice(0, 80), same = [...store.rooms.values()].find((r) => r.id !== b.room && r.name.toLowerCase() === name.toLowerCase());
       if (name === "" || same !== undefined) throw new RoomError(name === "" ? "a room needs a name" : `a room called ${JSON.stringify(name)} is there already`);
-      store.editRoom(String(b.room), { name, members: on(b.members) }); return { ok: true };
+      store.editRoom(String(b.room), { name, members: on(b.members) });
+      if (typeof b.note === "string") store.setNote(String(b.room), OWNER, core.redactor.redact(b.note));
+      return { ok: true };
     },
     pause: (b) => { store.editRoom(String(b.room), { paused: true }); return { ok: true }; },
     go_on: (b) => { store.editRoom(String(b.room), { paused: false, wakes: 0 }); return { ok: true }; },
     delete_room: (b) => { store.removeRoom(String(b.room)); return { ok: true }; },
+    ack: (b) => { store.ack(String(b.post), OWNER); return { ok: true }; },
+    edit_post: (b) => { store.editPost(String(b.post), OWNER, core.redactor.redact(String(b.text ?? ""))); return { ok: true }; },
     delete_post: (b) => { store.removePost(String(b.post)); return { ok: true }; },
     cancel: (b) => { rooms.wake(store.finish(String(b.post), OWNER, "cancelled", { text: String(b.text ?? "") || "Cancelled." })); return { ok: true }; },
     let_in: (b) => { rooms.switchMember(String(b.member), b.on === true); return { ok: true }; },
+    name_ai: (b) => { store.renameMember(String(b.member), String(b.name ?? "")); return { ok: true }; },
+    hide_ai: (b) => { rooms.switchMember(String(b.member), false); store.editMember(String(b.member), { hidden: true }); return { ok: true }; },
     wake_set: async (b) => { await rooms.waking!.setTarget(String(b.member), String(b.address ?? ""), String(b.token ?? "")); return { ok: true }; },
     wake_clear: async (b) => { await rooms.waking!.clearTarget(String(b.member)); return { ok: true }; },
     wake_try: async (b) => {
@@ -134,18 +151,27 @@ export function roomsScreen(cx: AdminContext): Screen {
   return (v) => {
     const { req, res, url, path, method, lang, needFull } = v;
     if (path !== "/rooms" && !path.startsWith("/api/rooms")) return PASS;
-    if (method === "GET" && path === "/rooms") return html(res, 200, (n) => roomsPage(lang, n, { pending: core.approvals.pending().length, hub: o.server !== undefined }));
+    if (method === "GET" && path === "/rooms") {
+      // The page brings the rooms and the open room's posts along, so nothing empty is drawn while they are fetched. Not for a link that opens the keys alone.
+      let now: object | undefined;
+      if (v.full) {
+        const all = view(), r = url.searchParams.get("r"), id = (all.rooms.find((x) => x.id === r) ?? all.rooms[0])?.id;
+        now = { all, ...(id !== undefined ? { id, posts: postsOf(id, null) } : {}) };
+      }
+      return html(res, 200, (n) => roomsPage(cx.frame(v, n, "rooms"), now));
+    }
     // What the AIs said is the owner's alone: a link handed to a client for a key does not open it.
     needFull();
     if (method === "GET" && path === "/api/rooms") return json(res, 200, view());
     if (method === "GET" && path === "/api/rooms/rev") return json(res, 200, { rev: rev() });
     if (method === "GET" && path === "/api/rooms/posts") {
       const id = url.searchParams.get("room") ?? "", before = url.searchParams.get("before");
-      let list = store.list(id, OWNER);
-      if (before !== null) list = list.slice(0, Math.max(0, list.findIndex((p) => p.id === before)));
-      const posts = list.slice(-PAGE);
       if (before === null) store.markRead(OWNER, store.unread(OWNER, id));
-      return json(res, 200, { posts: posts.map(({ n: _, ...p }) => p), more: list.length > posts.length });
+      return json(res, 200, postsOf(id, before));
+    }
+    if (method === "GET" && path === "/api/rooms/search") {
+      const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
+      return json(res, 200, { posts: q === "" ? [] : store.search(q, OWNER).slice(-40).reverse().map(({ id, room, by, at, text, files }) => ({ id, room, by, at, text: text.slice(0, 300), ...(files !== undefined ? { files: files.map((f) => ({ name: f.name })) } : {}) })) });
     }
     if (method === "GET" && path === "/api/rooms/file") {
       try { return sendFile(res, store.getFile(url.searchParams.get("id") ?? "", OWNER)); } catch (e) { return wrong(e); }

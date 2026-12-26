@@ -588,7 +588,7 @@ export class Pipeline {
     if (why === undefined) return;
     throw new Stop({
       ok: false, cause: "token_scope", error: `${why}; nothing was sent`, blocked: { tool: f.o.tool, connector, path },
-      next_steps: ["The owner can change what this app may use on the hub's admin page: Connections, Edit beside this app."],
+      next_steps: ["The owner can change what this app may use on the hub's admin page: Settings, Apps and PCs, this app."],
     });
   }
 

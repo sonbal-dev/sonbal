@@ -225,7 +225,7 @@ const AS_IT_IS = Symbol("as it is");
 
 const fail = (error: string, cause: Cause, extra: Record<string, unknown> = {}): Envelope => ({ ok: false, error, cause, ...extra });
 /** What a token_scope refusal tells the caller to do. */
-const SCOPE_STEP = "Only the owner can change what this app may use: on the hub's admin page, Connections, Edit beside this app (or server tokens --edit on the hub). Tell the user this; do not look for another way.";
+const SCOPE_STEP = "Only the owner can change what this app may use: on the hub's admin page, Settings, Apps and PCs, this app (or server tokens --edit on the hub). Tell the user this; do not look for another way.";
 
 function pick(args: unknown, names: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};

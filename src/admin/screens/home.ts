@@ -4,13 +4,14 @@ import { GRANT_NS } from "../../core/secrets.js";
 import { SITE_NS } from "../../core/site.js";
 import { keyIdOf, PLUGIN_ID_PATTERN } from "../../plugins/manifest.js";
 import { serverText } from "../../server/login-pages.js";
-import { indexPage, type ConnectorRow } from "../pages.js";
+import { waitingGrants } from "../ui/waiting.js";
+import { type ConnectorRow, type Lang } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { errorText } from "../../core/util.js";
 
-export function homeScreen(cx: AdminContext): Screen {
-  const { core, o, json, html, safeJson } = cx;
-
+/** What the first page shows: the services with their keys and state, the sites' sign-ins, the plugins, the key uses that wait. */
+export function homeData(cx: AdminContext, lang: Lang) {
+  const { core, o } = cx;
   /** An external MCP server's row on the keys page: its process state, tool count, last error, confirmation. */
   function mcpRow(id: string): NonNullable<ConnectorRow["mcp"]> {
     const entry = core.mcpCatalog.get(id), st = core.mcp.state(id);
@@ -20,33 +21,31 @@ export function homeScreen(cx: AdminContext): Screen {
     return { ...(signIn ? { signIn } : {}), ...(away ? { away } : {}), state: st.status, tools: entry?.tools.length ?? 0, ...(error !== undefined ? { error } : {}), waits: core.mcpCatalog.needsConfirm(id) };
   }
 
+  // A bundle has no keys of its own (its members do), so it has no row on the key page.
+  const rows = core.registry.list().filter((c) => c.def.kind !== "bundle").map((c) => ({
+    id: c.def.id, title: c.def.title ?? c.def.id, ...(c.def.category ? { category: c.def.category } : {}), usable: core.registry.usable(c.def.id), hasKeys: core.vault.has(c.def.id),
+    needsKeys: Object.keys(c.def.credentials ?? {}).length > 0,
+    ...(keyExpiries(core, c.def.id).length ? { expiry: keyExpiries(core, c.def.id) } : {}),
+    // One whose key or address was never entered has no server to speak of.
+    ...(c.def.kind === "mcp" && (core.registry.usable(c.def.id) || core.registry.needsSignIn(c.def.id) || core.vault.has(c.def.id)) ? { mcp: mcpRow(c.def.id) } : {}),
+  }));
+  const warning = o.server && o.server.publicBase === undefined ? serverText(lang).publicUrlMissing : undefined;
+  const sites = new Map<string, string[]>();
+  for (const e of core.vault.list(SITE_NS)) sites.set(e.profile, [...(sites.get(e.profile) ?? []), e.field]);
+  const siteRows = [...sites].map(([name, fields]) => ({ name, fields }));
+  const confirm = core.config.get().policy.extensions === "confirm";
+  const pluginRows = core.plugins.store.scan().plugins.map((p) => ({
+    id: p.manifest.id, label: p.manifest.label, waits: confirm && p.confirmed_at === undefined,
+    ...(Object.keys(p.manifest.keys).length ? { keyId: keyIdOf(p.manifest.id) } : {}),
+  }));
+  return { rows, ...(warning !== undefined ? { warning } : {}), sites: siteRows, plugins: pluginRows, grants: waitingGrants(core) };
+}
+
+export function homeScreen(cx: AdminContext): Screen {
+  const { core, o, json, html, safeJson } = cx;
+
   return (v) => {
     const { req, res, path, method, lang, needFull } = v;
-
-    if (method === "GET" && path === "/") {
-      // A bundle has no keys of its own (its members do), so it has no row on the key page.
-      const rows = core.registry.list().filter((c) => c.def.kind !== "bundle").map((c) => ({
-        id: c.def.id, title: c.def.title ?? c.def.id, ...(c.def.category ? { category: c.def.category } : {}), usable: core.registry.usable(c.def.id), hasKeys: core.vault.has(c.def.id),
-        needsKeys: Object.keys(c.def.credentials ?? {}).length > 0,
-        ...(keyExpiries(core, c.def.id).length ? { expiry: keyExpiries(core, c.def.id) } : {}),
-        // One whose key or address was never entered has no server to speak of.
-        ...(c.def.kind === "mcp" && (core.registry.usable(c.def.id) || core.registry.needsSignIn(c.def.id) || core.vault.has(c.def.id)) ? { mcp: mcpRow(c.def.id) } : {}),
-      }));
-      const warning = o.server && o.server.publicBase === undefined ? serverText(lang).publicUrlMissing : undefined;
-      const sites = new Map<string, string[]>();
-      for (const e of core.vault.list(SITE_NS)) sites.set(e.profile, [...(sites.get(e.profile) ?? []), e.field]);
-      const siteRows = [...sites].map(([name, fields]) => ({ name, fields }));
-      const confirm = core.config.get().policy.extensions === "confirm";
-      const pluginRows = core.plugins.store.scan().plugins.map((p) => ({
-        id: p.manifest.id, label: p.manifest.label, waits: confirm && p.confirmed_at === undefined,
-        ...(Object.keys(p.manifest.keys).length ? { keyId: keyIdOf(p.manifest.id) } : {}),
-      }));
-      const grants = core.vault.state === "locked" ? [] : core.vault.kvEntries(GRANT_NS).filter(([, v]) => v === "waiting").map(([key]) => {
-        const [id = "", connector = "", origin = ""] = key.split("|");
-        return { key, id, connector, origin };
-      });
-      return html(res, 200, (n) => indexPage(lang, rows, core.notices.list(20), n, core.approvals.pending().length, warning, o.server !== undefined, siteRows, pluginRows, grants));
-    }
 
     if (method === "GET" && path === "/api/notices") return json(res, 200, { notices: core.notices.list(50) });
 

@@ -160,7 +160,7 @@ export function createMcpServer(core: Core, toolset: Toolset, session: Session, 
     const events = (method: string, f: (m: Member, params: unknown) => unknown): void => server.setRequestHandler(z.object({ method: z.literal(method), params: z.unknown().optional() }), async (req): Promise<Record<string, unknown>> => {
       const m = core.rooms.memberOf(session.info, true);
       try {
-        if (m?.on !== true || !core.rooms.enabled()) throw new EventsError(-32600, `the user has not let this app into the rooms: they switch it on in ${BRAND.product}'s settings, Rooms`);
+        if (m?.on !== true || !core.rooms.enabled()) throw new EventsError(-32600, `the user has not let this app into the rooms: they switch it on on ${BRAND.product}'s admin page, Chat, AI settings`);
         return await f(m, (req as { params?: unknown }).params) as Record<string, unknown>;
       } catch (e) {
         if (e instanceof EventsError) throw new McpError(e.code, e.message, e.data);

@@ -87,7 +87,7 @@ describe("approval flow in the pipeline", () => {
     expect(approval.expires_at.utc).toBe(new Date(core.clock.now() + 300_000).toISOString().replace(/\.\d{3}Z$/, "Z"));
     expect(env.next_steps).toEqual([
       "The user approves or rejects it in the admin page; the order is then sent once.",
-      "If the approvals page is not open, run `sonbal open` and approve there.",
+      "If the To do page is not open, run `sonbal open` and approve there.",
       `Read the outcome with approval_result("${approval.id}"). Do not send the order again.`,
     ]);
     expect(core.requests).toHaveLength(0);
@@ -730,7 +730,7 @@ describe("approval flow: the chat question and the admin queue", () => {
     const env = await t.core.pipeline.call(order, asking(async () => { throw new Error("transport closed"); }));
     expect(env).toMatchObject({ ok: false, cause: "needs_approval", approval: { status: "pending" } });
     expect(t.notices()).toHaveLength(1);
-    expect(t.toasts).toEqual(["BUY 1 BTCUSDT — approve or reject in the admin page"]);
+    expect(t.toasts).toEqual(["BUY 1 BTCUSDT — approve or reject it on the admin page (To do)"]);
   });
 
   it("a remote session that carries elicit is asked in the chat (design 2 decision 20)", async () => {

@@ -8,7 +8,7 @@ import type { Core } from "../core/index.js";
 import { SonbalError } from "../core/types.js";
 import { configTool } from "../mcp/tools/config.js";
 import type { BackendRef } from "../server/browser-route.js";
-import { esc, layout, nav, single, type Lang } from "./pages.js";
+import { single, type Lang } from "./pages.js";
 import { isRecord } from "../core/util.js";
 
 /** A refusal with the HTTP status the admin server answers it with. */
@@ -124,36 +124,32 @@ async function saveQuietSites(core: Core, sites: unknown): Promise<string> {
 
 // ---- the page --------------------------------------------------------------------------------------------------------
 
-const T = {
+export const BROWSER_TEXT = {
   en: {
     title: "Browser control",
-    intro: `The sessions of ${BRAND.product}'s browser control tools on this computer, and how it treats some sites.`,
-    introHub: "The browsers your apps use now: an attached PC's, or the hub's own. One is let go after 30 minutes without use.",
     off: `Browser control is not running on this ${BRAND.product} (the CDP gate did not start).`,
     offHub: "This hub routes no browser sessions.",
     own: "Your browser", sessions: "Sessions", noSessions: "No browser session is open.", tabs: "tabs", idle: "last used", now: "just now", min: " min ago", h: " h ago", hubOwn: "the hub's own browser", pc: "PC", end: "End", release: "Release",
     usable: "Browsers an app can choose", noneUsable: "none now",
-    popups: "Pop-ups allowed by browser control", popupsHint: "You see these pop-ups too when you visit the site yourself. Taking it back leaves it to Chrome's own setting.", noPopups: "None.",
+    popups: "Pop-ups allowed by browser control", popupsHint: "You see these pop-ups too when you visit the site yourself. Taking it back leaves it to Chrome's own setting.",
     popupsReset: "Take back",
     reload: "Reload the extension", again: "Reload", reloadHint: "Refused while a session is at work. To force it: ",
     quiet: "Quiet sites", quietHint: "For sites that notice automation and refuse it: nothing is attached to their pages. One per line, such as example.com or *.example.com.",
-    save: "Save", limits: "Limits you set on the Allowed tab", toAllow: "Open Allowed", limitsHint: "The config tool and the chat cannot change these. A browser control tool that opens this page can, through your admin sign-in, unless \"Drive Sonbal's settings pages\" is set to Block there.",
+    save: "Save", limits: "Limits you set under What an AI may do", limitsHint: "The config tool and the chat cannot change these. A browser control tool that opens this page can, through your admin sign-in, unless \"Drive Sonbal's settings pages\" is set to Block there.",
     keysOnly: `This page was opened from a link an assistant was given, so it cannot change browser control. Run \`${BRAND.cli} open\` to change it.`,
     working: "Working...", failed: "Not done", unreachable: "no answer",
   },
   ko: {
     title: "브라우저 제어",
-    intro: `이 컴퓨터에서 ${BRAND.product} 브라우저 제어가 연 작업과, 따로 다루는 사이트입니다.`,
-    introHub: "연결한 앱이 지금 쓰는 브라우저입니다. 붙은 PC의 브라우저이거나 홈서버 자신의 브라우저이고, 30분 동안 쓰지 않으면 저절로 풀립니다.",
     off: `이 ${BRAND.product}에서는 브라우저 제어가 돌고 있지 않습니다(CDP 문이 시작되지 않음).`,
     offHub: "이 홈서버는 브라우저 세션을 보내지 않습니다.",
     sessions: "지금 하는 작업", noSessions: "브라우저를 쓰는 작업이 없습니다.", own: "내 브라우저", tabs: "탭", idle: "마지막 사용", now: "방금", min: "분 전", h: "시간 전", hubOwn: "홈서버 자신의 브라우저", pc: "PC", end: "끝내기", release: "풀기",
     usable: "앱이 고를 수 있는 브라우저", noneUsable: "지금은 없음",
-    popups: "브라우저 제어가 허용한 팝업", popupsHint: "내가 그 사이트를 직접 볼 때도 팝업이 열립니다. 되돌리면 Chrome의 원래 설정을 따릅니다.", noPopups: "없음.",
+    popups: "브라우저 제어가 허용한 팝업", popupsHint: "내가 그 사이트를 직접 볼 때도 팝업이 열립니다. 되돌리면 Chrome의 원래 설정을 따릅니다.",
     popupsReset: "되돌리기",
     reload: "확장 다시 불러오기", again: "다시 불러오기", reloadHint: "작업이 도는 동안에는 되지 않습니다. 강제로 하려면: ",
     quiet: "조용히 다룰 사이트", quietHint: "자동 조작을 알아채고 막는 사이트를 적으세요. 그 페이지에는 조작 도구를 붙이지 않습니다. 한 줄에 하나씩 example.com이나 *.example.com처럼 적습니다.",
-    save: "저장", limits: "허용 탭에서 정한 제한", toAllow: "허용 탭 열기", limitsHint: "config 도구와 대화로는 바꿀 수 없습니다. 이 페이지를 연 브라우저 제어 도구는 관리 화면 로그인으로 바꿀 수 있습니다. 막으려면 허용 화면에서 \"Sonbal 설정 페이지 조작\"을 \"막기\"로 바꾸세요.",
+    save: "저장", limits: "AI에게 허용할 일에서 정한 제한", limitsHint: "config 도구와 대화로는 바꿀 수 없습니다. 이 페이지를 연 브라우저 제어 도구는 관리 화면 로그인으로 바꿀 수 있습니다. 막으려면 허용 화면에서 \"Sonbal 설정 페이지 조작\"을 \"막기\"로 바꾸세요.",
     keysOnly: `이 페이지는 어시스턴트에게 준 링크로 열려 브라우저 제어를 바꿀 수 없습니다. \`${BRAND.cli} open\`을 실행해 여세요.`,
     working: "처리 중...", failed: "하지 못함", unreachable: "응답 없음",
   },
@@ -185,57 +181,17 @@ const SCRIPT = `
 `;
 
 const HUB_BROWSER = "the hub's own browser", ATTACHED = / \(attached PC\)$/;
-type Text = (typeof T)[Lang];
+type Text = (typeof BROWSER_TEXT)[Lang];
 const browserText = (t: Text, backend: string): string => (backend === HUB_BROWSER ? t.hubOwn : ATTACHED.test(backend) ? `${t.pc} ${backend.replace(ATTACHED, "")}` : backend);
 /** "attached|claude-code via Main": the app; the PC is said beside it. */
 const clientText = (client: string): string => client.replace(/^[\w-]+\|/, "").replace(/ via [^|]+$/, "");
 const ago = (t: Text, s: number): string => (s < 60 ? t.now : s < 3_600 ? `${Math.floor(s / 60)}${t.min}` : `${Math.floor(s / 3_600)}${t.h}`);
 
-/** The panel's HTML (no layout): a section of the PC's /browser page, or the body of a hub's. */
-export function browserControlSection(lang: Lang, v: BrowserControlView, full: boolean, heading = true): string {
-  const t = T[lang];
-  const off = full ? "" : " disabled";
-  const hub = v.mode === "hub";
-  const dict = { working: t.working, failed: t.failed, unreachable: t.unreachable };
-  const data = Object.entries(dict).map(([k, x]) => ` data-${k}="${esc(x)}"`).join("");
-  const H = heading ? "h3" : "h2";
-  const row = (main: string, act: string, id?: string): string => `<div class="line" data-row${id !== undefined ? ` data-id="${esc(id)}"` : ""}><div>${main}<p class="st" role="status"></p></div>${act}</div>`;
-  let out = `<div id="bc"${data}>` + (heading ? `<h2>${esc(t.title)}</h2>` : "") + `<p class="${heading ? "mut" : "sub"}">${esc(hub ? t.introHub : t.intro)}</p>`;
-  if (!full) out += `<p class="warn" role="alert">${esc(t.keysOnly)}</p>`;
-  if (!v.running) out += `<p class="warn">${esc(hub ? t.offHub : t.off)}</p>`;
-  out += `<${H}>${esc(t.sessions)}</${H}><div class="card list">`;
-  out += v.sessions.length === 0 ? `<div class="line"><p class="mut">${esc(t.noSessions)}</p></div>` : v.sessions.map((s) => row(
-    `<strong>${esc(s.name)}</strong> <span class="mut">${esc(clientText(s.client))}</span>`
-    + `<div class="hint">${esc(browserText(t, s.backend))}${s.tabs !== undefined ? ` · ${esc(lang === "ko" ? `${t.tabs} ${s.tabs}개` : single(`${s.tabs} ${t.tabs}`))}` : ""}${s.idle_s !== undefined ? ` · ${esc(t.idle)} ${esc(ago(t, s.idle_s))}` : ""}</div>`,
-    `<button type="button" class="sec" data-act="${hub ? "release" : "end"}"${off}>${esc(hub ? t.release : t.end)}</button>`, s.id)).join("");
-  if (hub) out += `<div class="line"><div class="hint">${esc(t.usable)}: ${esc((v.usable ?? []).map((x) => (x === "hub" ? t.hubOwn : x)).join(", ") || t.noneUsable)}</div></div>`;
-  out += `</div>`;
-  if (v.own) {
-    const sites = Object.entries(v.popups).filter(([, l]) => l.length > 0);
-    out += `<${H}>${esc(t.own)}</${H}><div class="card list">`
-      + row(`<b>${esc(t.popups)}</b><span class="hint">${esc(t.popupsHint)}</span>` + (sites.length === 0 ? `<span class="hint">${esc(t.noPopups)}</span>` : `<ul class="det">${sites.map(([id, l]) => `<li><code>${esc(id)}</code>: ${l.map((x) => esc(x)).join(", ")}</li>`).join("")}</ul>`),
-        `<button type="button" class="sec" data-act="popups_reset"${off || (sites.length === 0 ? " disabled" : "")}>${esc(t.popupsReset)}</button>`)
-      + row(`<b>${esc(t.reload)}</b><span class="hint">${esc(t.reloadHint)}<code>${esc(`${BRAND.cli} browser restart --extension --force`)}</code></span>`, `<button type="button" class="sec" data-act="reload_extension"${off}>${esc(t.again)}</button>`) + `</div>`;
-  }
-  out += `<${H}>${esc(t.quiet)}</${H}><div class="card" data-row><p class="hint">${esc(t.quietHint)}</p>`
-    + `<textarea name="quiet_sites" rows="${Math.max(2, v.quiet_sites.length)}" spellcheck="false" aria-label="${esc(t.quiet)}"${off}>${esc(v.quiet_sites.join("\n"))}</textarea>`
-    + `<div class="row"><button type="button" data-act="quiet_sites"${off}>${esc(t.save)}</button></div><p class="st" role="status"></p></div>`;
-  const l = v.limits;
-  const lim: Array<[string, string]> = [
-    ["browser.block_admin", String(l.block_admin)], ["browser.run.permissions", l.run_permissions],
-    ["browser.upload_dirs", l.upload_dirs.length > 0 ? l.upload_dirs.join(", ") : "[]"], ["browser.secrets.check_origin", String(l.check_origin)],
-    ["browser.file_urls", l.file_urls], ["browser.cert_pass", l.cert_pass], ["browser.popups", l.popups],
-  ];
-  out += `<details class="more"><summary>${esc(t.limits)}</summary><div><p class="mut">${esc(t.limitsHint)} <a href="/allow">${esc(t.toAllow)}</a></p><ul class="det">${lim.map(([k, x]) => `<li><code>${esc(k)}</code>: ${esc(x)}</li>`).join("")}</ul></div></details>`;
-  return `${out}</div>`;
-}
+/** A session's app, browser, tabs and last use in words. */
+export const browserRowText = (lang: Lang) => (s: BrowserControlView["sessions"][number]): { client: string; backend: string; tabs: string; idle: string } => {
+  const t = BROWSER_TEXT[lang];
+  return { client: clientText(s.client), backend: browserText(t, s.backend), tabs: s.tabs === undefined ? "" : lang === "ko" ? `${t.tabs} ${s.tabs}개` : single(`${s.tabs} ${t.tabs}`), idle: s.idle_s === undefined ? "" : `${t.idle} ${ago(t, s.idle_s)}` };
+};
 
 /** The script the section needs (the page that holds it adds it once). */
 export const BROWSER_CONTROL_SCRIPT = SCRIPT;
-
-/** The /browser page of a hub without a screen (elsewhere the panel is a section of the extension page). */
-export function browserControlPage(lang: Lang, v: BrowserControlView, nonce: string, o: { pending?: number; full?: boolean } = {}): string {
-  const t = T[lang];
-  const body = `<h1>${esc(t.title)}</h1>${nav(lang, "/browser", o.pending, true)}${browserControlSection(lang, v, o.full ?? true, false)}`;
-  return layout(lang, t.title, body, nonce, SCRIPT);
-}

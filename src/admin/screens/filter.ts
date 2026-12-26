@@ -1,6 +1,8 @@
 // The context filter: /filter.
 import { UNLOCK_PATH } from "../../filter/lock.js";
-import { FilterError, filterPage, filterView, saveFilter, unlockFilter, type KnownApp } from "../filter.js";
+import { filterPage } from "../ui/filter.js";
+import { menuStates } from "../ui/settings.js";
+import { FilterError, filterView, saveFilter, unlockFilter, type KnownApp } from "../filter.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { errorText } from "../../core/util.js";
 
@@ -38,7 +40,7 @@ export function filterScreen(cx: AdminContext): Screen {
       const named = core.config.get().filters.locked ? Promise.resolve() : core.filter.nameRecent(20).catch(() => undefined);
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<void>((done) => { timer = setTimeout(done, NAMES_MS); });
-      return Promise.race([named, late]).finally(() => { clearTimeout(timer); }).then(() => safeHtml(res, 200, (n) => filterPage(lang, filterView(core, connectedApps()), n, { pending: core.approvals.pending().length, full, hub: o.server !== undefined })));
+      return Promise.race([named, late]).finally(() => { clearTimeout(timer); }).then(() => safeHtml(res, 200, (n) => filterPage(cx.frame(v, n, "settings"), { states: menuStates(cx, lang) }, filterView(core, connectedApps()))));
     }
 
     // The decision models there are, with their prices, for the page's lists.

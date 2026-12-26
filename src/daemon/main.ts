@@ -188,7 +188,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   let stopping = false;
   const owner = hubMode ? new OwnerAccount(p, core.clock, core.log) : undefined;
   // The public base is read once: discovery, the Host allow-list, links and /mcp all use this start-time value, so an
-  // edit of server.public_url applies everywhere at the next start (the Connections page says a restart is needed).
+  // edit of server.public_url applies everywhere at the next start (the Apps and PCs page says a restart is needed).
   const hubBase = hubMode ? publicBase(core.config.get()) : undefined;
   // Hub mode: the OAuth token store. A locked vault cannot hold its key, so apps cannot sign in until it opens and the
   // daemon restarts; the OAuth endpoints then say so (503) while the rest of the hub runs.
@@ -305,7 +305,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   const deviceToken = (): string => core.vault.kvGet(HUB_NS, "device_token")?.value ?? "";
   // Internal kv values are not redaction patterns by themselves; the device token must never reach a log or an answer.
   if (attached) core.redactor.register(deviceToken());
-  // A press in this PC's browser is judged on the hub: it has the models' key, and its approvals page is the one the user sees.
+  // A press in this PC's browser is judged on the hub: it has the models' key, and its To do page is the one the user sees.
   /** The encrypted way over the home network; its fetch falls back to hub.url (design 2026-12-22-home-link). */
   const home = attachedHub === undefined ? undefined : new HomeLink({
     base: attachedHub, token: deviceToken, nodeId: () => core.vault.kvGet(HUB_NS, "node_id")?.value,

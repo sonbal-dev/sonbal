@@ -7,7 +7,7 @@ import type { Paths } from "../../src/core/paths.js";
 import { Redactor } from "../../src/core/redact.js";
 import { CliError, serverCommands } from "../../src/daemon/cli-commands.js";
 import { isHttps, loginPath, OwnerAccount, safeNext, setupCodeLine } from "../../src/server/owner.js";
-import { setupNeededPage } from "../../src/server/login-pages.js";
+import { setupNeededPage } from "../../src/admin/ui/doors.js";
 import { fakeClock } from "../helpers/clock.js";
 import { testCore } from "../helpers/test-core.js";
 import { tmpHome } from "../helpers/tmp-home.js";

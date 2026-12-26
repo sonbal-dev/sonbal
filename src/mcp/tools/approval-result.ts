@@ -45,7 +45,7 @@ function nextSteps(ap: Approval): string[] {
   const steps: string[] = [];
   switch (ap.status) {
     case "pending":
-      steps.push(`Waiting for the user. If the approvals page is not open, tell them to run \`${BRAND.cli} open\`. Ask again with approval_result("${ap.id}"); do not send the trade again.`);
+      steps.push(`Waiting for the user. If the To do page is not open, tell them to run \`${BRAND.cli} open\`. Ask again with approval_result("${ap.id}"); do not send the trade again.`);
       break;
     case "approved":
       steps.push(`Approved and being sent now. Ask again with approval_result("${ap.id}") in a moment; do not send the trade again.`);

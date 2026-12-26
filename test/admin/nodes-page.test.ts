@@ -38,7 +38,7 @@ async function signedIn(): Promise<{ hub: NodeHub; cookie: string; api(method: s
   return { hub: h, cookie, api };
 }
 
-describe("the PCs on the Connections page", () => {
+describe("the PCs on the Apps and PCs page", () => {
   it("is for the owner only", async () => {
     const h = await nodeHub();
     hub = h;
@@ -68,9 +68,9 @@ describe("the PCs on the Connections page", () => {
     expect(page).toContain("Desk PC");
     expect(page).toContain(`data-node="${n.node_id}"`);
     expect(page).toContain("not connected");
-    expect(page).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Connections<\/span>/);
+    expect(page).toMatch(/href="\/remote" aria-current="page"/);
     expect(page).not.toContain(n.device_token);
-    expect(page.indexOf("Connected apps")).toBeLessThan(page.indexOf("Attached PCs"));
+    expect(page.indexOf("<h2>Apps</h2>")).toBeLessThan(page.indexOf("<h2>PC</h2>"));
     expect(page).not.toContain('href="/nodes"');
     const old = await s.api("GET", "/nodes");
     expect([old.status, old.headers.get("location")]).toEqual([302, "/remote#pcs"]);
@@ -173,20 +173,20 @@ describe("a PC's own admin page while attached", () => {
   it("answers 302 to the hub's admin address while the job stream is up, but keeps APIs, key entry and approvals local", async () => {
     const pc = await pcAdmin(() => ({ hub: "https://hub.example.test", up: true }));
     const get = (path: string): Promise<Response> => fetch(`${pc.base}${path}`, { redirect: "manual", headers: { cookie: pc.cookie } });
-    for (const path of ["/", "/locks", "/settings/trades"]) {
+    for (const path of ["/", "/services", "/locks", "/settings/trades", "/backup"]) {
       const r = await get(path);
       expect(r.status).toBe(302);
-      expect(r.headers.get("location")).toBe("https://hub.example.test/");
+      expect(r.headers.get("location")).toBe(`https://hub.example.test${path}`);
     }
     expect((await get("/rooms")).headers.get("location")).toBe("https://hub.example.test/rooms");
     expect((await get("/api/notices")).status).toBe(200);
-    expect((await get("/approvals")).status).toBe(200);
+    expect((await get("/inbox")).status).toBe(200);
     expect((await get("/secrets/echo")).status).not.toBe(302);
   });
 
   it("serves the local page with a one-line banner while standalone", async () => {
     const pc = await pcAdmin(() => ({ hub: "https://hub.example.test", up: false, standalone: "ECONNREFUSED" }));
-    const r = await fetch(`${pc.base}/`, { redirect: "manual", headers: { cookie: pc.cookie } });
+    const r = await fetch(`${pc.base}/services`, { redirect: "manual", headers: { cookie: pc.cookie } });
     expect(r.status).toBe(200);
     const html = await r.text();
     expect(html).toContain("hub unreachable (ECONNREFUSED); this PC is answering on its own");
@@ -196,21 +196,21 @@ describe("a PC's own admin page while attached", () => {
 
   it("is the local page without a redirect while the job stream is not up yet (R19), and says fail mode honestly", async () => {
     const starting = await pcAdmin(() => ({ hub: "https://hub.example.test", up: false }));
-    const r = await fetch(`${starting.base}/`, { redirect: "manual", headers: { cookie: starting.cookie } });
+    const r = await fetch(`${starting.base}/services`, { redirect: "manual", headers: { cookie: starting.cookie } });
     expect(r.status).toBe(200);
     expect(await r.text()).not.toContain("hub unreachable");
     const failing = await pcAdmin(() => ({ hub: "https://hub.example.test", up: false, standalone: "ECONNREFUSED", fallback: "fail" }));
-    const html = await (await fetch(`${failing.base}/`, { headers: { cookie: failing.cookie } })).text();
+    const html = await (await fetch(`${failing.base}/services`, { headers: { cookie: failing.cookie } })).text();
     expect(html).toContain("hub unreachable (ECONNREFUSED); hub.fallback is fail, so tool calls fail until it is back");
     expect(html).not.toContain("answering on its own");
-    const ko = await (await fetch(`${failing.base}/`, { headers: { cookie: failing.cookie, "accept-language": "ko" } })).text();
+    const ko = await (await fetch(`${failing.base}/services`, { headers: { cookie: failing.cookie, "accept-language": "ko" } })).text();
     expect(ko).toContain("홈서버에 닿지 않습니다(ECONNREFUSED)");
     expect(ko).not.toContain("허브");
   });
 
   it("is the normal local page when not attached", async () => {
     const pc = await pcAdmin(() => undefined);
-    const r = await fetch(`${pc.base}/`, { redirect: "manual", headers: { cookie: pc.cookie } });
+    const r = await fetch(`${pc.base}/services`, { redirect: "manual", headers: { cookie: pc.cookie } });
     expect(r.status).toBe(200);
     expect(await r.text()).not.toContain("answering on its own");
   });

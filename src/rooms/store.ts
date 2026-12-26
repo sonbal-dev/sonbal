@@ -16,29 +16,34 @@ export const OWNER = "owner";
 export const SYSTEM = "sonbal";
 
 /** `keys` say which connection is this member (members.ts). `on`: the owner lets it use the rooms. */
-export interface Member { id: string; name: string; keys: string[]; on: boolean; created: number; seen?: number; wake?: Wake; watch?: string; looks?: number[]; asked?: number }
-/** `looks`: when it last asked what is new, for how often it does; `asked`: when it asked how it can be woken. */
+export interface Member { id: string; name: string; keys: string[]; on: boolean; created: number; seen?: number; wake?: Wake; watch?: string; looks?: number[]; asked?: number; hidden?: true }
+/** `looks`: when it last asked what is new, for how often it does; `asked`: when it asked how it can be woken. `hidden`: the owner took it off the list. */
 /** The member is woken by a request to an address its app gave the user: its host, for show. The address and its token live in the vault. */
 export interface Wake { host: string }
+/** What holds for the whole room (its purpose, its rules, what was decided): every AI gets it with the posts. `was`: the words before the last change. */
+export interface RoomNote { text: string; by: Who; at: number; was?: string }
 /** `wakes`: how often AIs were woken since the owner last spoke; at `limit` it stops until the owner says go on. */
-export interface Room { id: string; name: string; members: Who[]; created: number; by: Who; wakes: number; paused?: boolean }
+export interface Room { id: string; name: string; members: Who[]; created: number; by: Who; wakes: number; paused?: boolean; note?: RoomNote }
 export interface FileRef { id: string; name: string; size: number; mime: string }
 export type TaskState = "open" | "doing" | "done" | "stuck" | "cancelled";
 export type Stage = "answers" | "rebuttal" | "conclusion";
-/** `contact`: the AI that tells the user how it went (the one that posted it). `review`: asked of several, each on its own first. */
+/** `progress`: how far the holder is, in a line; it wakes nobody. `contact`: the AI that tells the user how it went (the one that posted it). `review`: asked of several, each on its own first. */
 export interface Task {
-  state: TaskState; since: number; holder?: Who; contact?: Who; note?: string; quiet?: true;
+  state: TaskState; since: number; holder?: Who; contact?: Who; note?: string; quiet?: true; progress?: { text: string; at: number };
   review?: { stage: Stage; asked: Who[]; lead: Who; until: number; answers: Who[]; rebuttals: Who[] };
 }
-/** `n` orders posts and is never shown. `to`: who is called. `only`: who may see it (the writer included). `sealed`: an answer nobody else sees yet. */
+/** `acks`: who confirmed it without a post, and when. `choices`: the answers the user can press, `chosen` the one they gave. `n` orders posts and is never shown. `to`: who is called; `all`: that was everyone who may see it. `only`: who may see it (the writer included). `sealed`: an answer nobody else sees yet. */
 export interface Post {
   id: string; n: number; room: string; at: number; by: Who; text: string; summary?: string; to?: Who[]; only?: Who[];
-  reply?: string; files?: FileRef[]; relayed?: true; task?: Task; sealed?: true;
+  reply?: string; files?: FileRef[]; relayed?: true; task?: Task; sealed?: true; all?: true;
+  acks?: Record<Who, number>; choices?: string[]; chosen?: string;
+  /** Its words were changed: when, by whom when it was not its writer, and who has read the new ones. */
+  edited?: { at: number; by?: Who; seen: Record<Who, number> };
 }
 
 export interface NewPost {
-  text: string; summary?: string; to?: Who[]; private?: boolean; reply?: string; files?: FileRef[]; relayed?: boolean;
-  task?: boolean; review?: { lead?: Who; minutes?: number };
+  text: string; summary?: string; to?: Who[]; all?: boolean; private?: boolean; reply?: string; files?: FileRef[]; relayed?: boolean;
+  task?: boolean; review?: { lead?: Who; minutes?: number }; choices?: string[];
 }
 /** A finished change: the post and who should be woken for it. */
 export interface Posted { post: Post; wake: Who[]; again?: true }
@@ -50,6 +55,7 @@ export class RoomError extends Error {
 
 export const TEXT_MAX = 100_000;
 const ROOMS_MAX = 200;
+const NOTE_MAX = 4000, PROGRESS_MAX = 200, CHOICE_MAX = 60, MARKS_KEPT = 60;
 /** The same words from the same member within this long are the same post sent again. */
 const AGAIN_MS = 120_000;
 export const REVIEW_MINUTES = 120;
@@ -69,6 +75,8 @@ export class RoomStore {
   /** Each room's posts in order. */
   private readonly lists = new Map<string, Post[]>();
   private reads: Record<Who, Record<string, number>> = {};
+  /** When a member had read how far, the last ones: what "read at" is told from. */
+  private marks: Record<Who, Record<string, [n: number, at: number][]>> = {};
   /** Posts given to a member while an older one was still new to it. */
   private readonly given = new Map<Who, Set<number>>();
   private next = 1;
@@ -93,7 +101,8 @@ export class RoomStore {
       for (const r of (index.rooms ?? []) as Room[]) this.rooms.set(r.id, r);
     }
     const reads = json("reads.json");
-    if (isRecord(reads)) this.reads = reads as typeof this.reads;
+    if (isRecord(reads) && isRecord(reads.reads)) { this.reads = reads.reads as typeof this.reads; this.marks = (isRecord(reads.marks) ? reads.marks : {}) as typeof this.marks; }
+    else if (isRecord(reads)) this.reads = reads as typeof this.reads;   // as 0.2.0 wrote it
     for (const r of this.rooms.values()) this.loadRoom(r.id);
   }
 
@@ -127,7 +136,7 @@ export class RoomStore {
   }
   private saveReads(): void {
     mkdirSync(this.dir, { recursive: true });
-    writeFileSync(this.file("reads.json"), JSON.stringify(this.reads), { mode: 0o600 });
+    writeFileSync(this.file("reads.json"), JSON.stringify({ version: 2, reads: this.reads, marks: this.marks }), { mode: 0o600 });
   }
 
   /** Writes a post as it stands now: its last line in the file is the one that counts. */
@@ -152,19 +161,26 @@ export class RoomStore {
     this.saveIndex();
     return m;
   }
-  editMember(id: string, change: Partial<Pick<Member, "name" | "keys" | "on" | "wake" | "watch" | "seen" | "looks" | "asked">>): Member {
+  editMember(id: string, change: Partial<Pick<Member, "name" | "keys" | "on" | "wake" | "watch" | "seen" | "looks" | "asked" | "hidden">>): Member {
     const m = this.members.get(id);
     if (m === undefined) throw new RoomError("there is no such member");
     const only = Object.keys(change).join() === "seen";
     Object.assign(m, change);
-    for (const k of ["wake", "watch"] as const) if (m[k] === undefined) delete m[k];
+    for (const k of ["wake", "watch", "hidden"] as const) if (m[k] === undefined) delete m[k];
     if (!only) this.saveIndex();   // when it was last here goes along with the next change
     return m;
+  }
+  /** The owner's own name for a member. */
+  renameMember(id: string, name: string): Member {
+    const shown = name.trim().replace(/\s+/g, " ").slice(0, 60), want = shown.toLowerCase();
+    if (shown === "") throw new RoomError("an AI needs a name");
+    if (want === OWNER || want === SYSTEM || [...this.members.values()].some((m) => m.id !== id && m.name.toLowerCase() === want)) throw new RoomError(`there is already one called ${JSON.stringify(shown)}`);
+    return this.editMember(id, { name: shown });
   }
   removeMember(id: string): void {
     if (!this.members.delete(id)) return;
     for (const r of this.rooms.values()) r.members = r.members.filter((x) => x !== id);
-    delete this.reads[id];
+    delete this.reads[id]; delete this.marks[id];
     this.saveIndex(); this.saveReads();
   }
   nameOf(who: Who): string { return who === OWNER || who === SYSTEM ? who : this.members.get(who)?.name ?? "someone who left"; }
@@ -196,7 +212,7 @@ export class RoomStore {
   makeRoom(name: string, by: Who, members: Who[]): Room {
     const shown = name.trim().slice(0, 80);
     if (shown === "") throw new RoomError("a room needs a name");
-    if (this.rooms.size >= ROOMS_MAX) throw new RoomError(`there are ${ROOMS_MAX} rooms already`, "Ask the user to delete some on the Rooms page.");
+    if (this.rooms.size >= ROOMS_MAX) throw new RoomError(`there are ${ROOMS_MAX} rooms already`, "Ask the user to delete some on the Chat page.");
     if ([...this.rooms.values()].some((r) => r.name.toLowerCase() === shown.toLowerCase())) {
       const own = this.roomsOf(by).some((r) => r.name.toLowerCase() === shown.toLowerCase());
       throw new RoomError(`a room called ${JSON.stringify(shown)} is there already`, own ? `Post into it: room: ${JSON.stringify(shown)}.` : "Choose another name.");
@@ -214,12 +230,23 @@ export class RoomStore {
     this.saveIndex();
     return r;
   }
+  /** Sets the room's note; empty words take it away. */
+  setNote(id: string, by: Who, text: string): Room {
+    const r = this.rooms.get(id), t = text.trim();
+    if (r === undefined) throw new RoomError("there is no such room");
+    if (t.length > NOTE_MAX) throw new RoomError(`the note has ${t.length} characters; it holds ${NOTE_MAX}`, "Keep what every reader needs; share the rest as a file.");
+    if (t === (r.note?.text ?? "")) return r;
+    const was = r.note?.text || r.note?.was;
+    r.note = { text: t, by, at: this.o.now(), ...(was ? { was } : {}) };
+    this.saveIndex();
+    return r;
+  }
   /** The room, its posts and the files nothing else holds are gone from the disk. */
   removeRoom(id: string): void {
     if (!this.rooms.delete(id)) return;
     for (const p of this.lists.get(id) ?? []) this.posts.delete(p.id);
     this.lists.delete(id);
-    for (const r of Object.values(this.reads)) delete r[id];
+    for (const r of [...Object.values(this.reads), ...Object.values(this.marks)]) delete r[id];
     this.saveIndex(); this.saveReads();
     try { unlinkSync(this.file(`${id}.jsonl`)); } catch { /* it had no posts */ }
     this.dropFiles();
@@ -253,8 +280,10 @@ export class RoomStore {
   list(room: string, who: Who): Post[] { return (this.lists.get(room) ?? []).filter((p) => this.canSee(who, p)); }
   unread(who: Who, room?: string): Post[] {
     return this.roomsOf(who).filter((r) => room === undefined || r.id === room)
-      .flatMap((r) => this.list(r.id, who).filter((p) => p.by !== who && p.n > (this.reads[who]?.[r.id] ?? 0) && this.given.get(who)?.has(p.n) !== true));
+      .flatMap((r) => this.list(r.id, who).filter((p) => this.stale(p, who) || p.by !== who && (p.n > (this.reads[who]?.[r.id] ?? 0) && this.given.get(who)?.has(p.n) !== true)));
   }
+  /** Its words were changed by someone else and `who` has not read the new ones; so for its writer when the owner changed them. */
+  private stale(p: Post, who: Who): boolean { return p.edited !== undefined && (p.edited.by ?? p.by) !== who && p.edited.seen[who] === undefined; }
   /**
    * `posts` have reached `who`: they are not new to them any more. How far a member has read only moves past posts it was
    * given, so an older one it was not shown yet stays new.
@@ -263,15 +292,39 @@ export class RoomStore {
     if (posts.length === 0) return;
     const at = this.reads[who] ??= {}, given = this.given.get(who) ?? new Set<number>();
     this.given.set(who, given);
-    for (const p of posts) given.add(p.n);
+    for (const p of posts) {
+      given.add(p.n);
+      if (this.stale(p, who)) { p.edited!.seen[who] = this.o.now(); this.write(p); }
+    }
     for (const room of new Set(posts.map((p) => p.room))) {
+      const before = at[room] ?? 0;
       for (const p of this.list(room, who)) {
         if (p.n <= (at[room] ?? 0)) continue;
         if (p.by !== who && !given.has(p.n)) break;
         at[room] = p.n; given.delete(p.n);
       }
+      const l = (this.marks[who] ??= {})[room] ??= [];
+      if (l.length === 0 && before > 0) l.push([before, 0]);   // read before times were kept
+      if ((l.at(-1)?.[0] ?? 0) < (at[room] ?? 0)) { l.push([at[room]!, this.o.now()]); l.splice(0, l.length - MARKS_KEPT); }
     }
+    if (who !== OWNER) this.rev++;   // the page shows who has read what
     this.saveReads();
+  }
+  /** Which AIs have read a post, and when; 0 when that is not known any more. */
+  readBy(p: Post): Record<Who, number> {
+    const out: Record<Who, number> = {};
+    for (const w of this.rooms.get(p.room)?.members ?? []) {
+      if (w === p.by || !this.canSee(w, p) || (this.reads[w]?.[p.room] ?? 0) < p.n && this.given.get(w)?.has(p.n) !== true) continue;
+      if (p.edited !== undefined) { const at = p.edited.seen[w]; if (at !== undefined) out[w] = at; continue; }
+      const l = this.marks[w]?.[p.room] ?? [], i = l.findIndex(([n]) => n >= p.n);
+      out[w] = i > 0 || i === 0 && l.length < MARKS_KEPT ? l[i]![1] : 0;
+    }
+    return out;
+  }
+  /** Posts with all of these words, in their text or a file's name, oldest first. */
+  search(words: string, who: Who, posts = this.roomsOf(who).flatMap((r) => this.list(r.id, who)).sort((a, b) => a.n - b.n)): Post[] {
+    const l = words.toLowerCase().split(/\s+/).filter(Boolean);
+    return posts.filter((p) => { const t = `${p.text} ${p.summary ?? ""} ${(p.files ?? []).map((f) => f.name).join(" ")}`.toLowerCase(); return l.every((w) => t.includes(w)); });
   }
   /** Tasks waiting for `who`: theirs to take, being done by them, or a review that needs their word. */
   waiting(who: Who): Post[] {
@@ -305,10 +358,21 @@ export class RoomStore {
       const outside = to.filter((w) => w !== OWNER && !only!.includes(w));
       if (outside.length > 0) throw new RoomError(`${outside.map((w) => this.nameOf(w)).join(", ")} is not in that private talk`, "Start a new one: to: [...], private: true, without reply_to.");
       if (to.length === 0) to = [parent.by].filter((w) => w !== by && w !== SYSTEM);
-    } else if (x.private) {
+    } else if (x.private && !x.all) {
       if (to.length === 0) throw new RoomError("a private post needs to: who may see it");
       only = uniq([by, ...to]).sort();
     } else if (parent !== undefined && to.length === 0 && parent.by !== by && parent.by !== SYSTEM) to = [parent.by];
+    // Everyone is woken only when called, by the owner too: a post that calls nobody is there for whoever reads. Work for
+    // everyone is work for whoever takes it: it is offered to one at a time.
+    const all = x.review === undefined && x.all === true;
+    if (all) to = x.task ? [] : (only ?? room.members).filter((w) => w !== OWNER && w !== by);
+    const choices = x.choices === undefined ? undefined : uniq(x.choices.map((c) => c.trim()).filter(Boolean));
+    if (choices !== undefined) {
+      if (choices.length < 2 || choices.length > 6) throw new RoomError("choices are 2 to 6 different answers");
+      const long = choices.find((c) => c.length > CHOICE_MAX);
+      if (long !== undefined) throw new RoomError(`the choice ${JSON.stringify(long.slice(0, 40))}... is longer than ${CHOICE_MAX} characters`, "Explain them in text; a choice is a button.");
+      to = uniq([...to, OWNER]);   // the user is the one who presses
+    }
     const strangers = to.filter((w) => w !== OWNER && !room.members.includes(w));
     // Being called brings someone into the room, where they can read back; a private word must not open the room to them.
     if (strangers.length > 0 && only !== undefined) throw new RoomError(`${strangers.map((w) => this.nameOf(w)).join(", ")} is not in this room`, "Leave room out to talk to them alone.");
@@ -319,8 +383,9 @@ export class RoomStore {
 
     const p: Post = {
       id: this.freshId(), n: this.next++, room: room.id, at: now, by, text,
-      ...(x.summary?.trim() ? { summary: x.summary.trim().slice(0, 500) } : {}), ...(to.length > 0 ? { to } : {}), ...(only !== undefined ? { only } : {}),
+      ...(x.summary?.trim() ? { summary: x.summary.trim().slice(0, 500) } : {}), ...(to.length > 0 ? { to } : {}), ...(all && to.length > 0 ? { all: true } : {}), ...(only !== undefined ? { only } : {}),
       ...(parent !== undefined ? { reply: parent.id } : {}), ...(x.files?.length ? { files: x.files } : {}), ...(x.relayed ? { relayed: true } : {}),
+      ...(choices !== undefined ? { choices } : {}),
     };
     const contact = by === OWNER ? undefined : by;
     if (x.review !== undefined) {
@@ -338,11 +403,41 @@ export class RoomStore {
     if (rootTask !== undefined) this.answer(rootTask, p);
     this.lists.get(room.id)!.push(p); this.posts.set(p.id, p);
     this.write(p);
+    // The user's answer, pressed on the page or passed on by an AI.
+    if (parent?.choices?.includes(text) && parent.chosen === undefined && (by === OWNER || x.relayed)) { parent.chosen = text; this.write(parent); }
     if (rootTask !== undefined) { this.write(rootTask); this.advance(rootTask, wake); }
     if (parent?.task?.holder === by) { parent.task.since = now; delete parent.task.quiet; this.write(parent); }
     if (by === OWNER) this.editRoom(room.id, { wakes: 0, paused: false });
     this.tell(p);
     return { post: p, wake: [...wake].filter((w) => w !== OWNER && w !== SYSTEM && w !== by) };
+  }
+
+  /**
+   * Its writer changes the words, or the owner those of any member. Who had read or confirmed the old ones has not read these: the post is new to them again,
+   * and nobody is woken for it.
+   */
+  editPost(id: string, who: Who, words: string): Post {
+    const p = this.get(id, who), text = words.trim();
+    if (p.by !== who && (who !== OWNER || p.by === SYSTEM)) throw new RoomError("only who wrote a post, or the user, changes it");
+    if (text === "" && !(p.files?.length)) throw new RoomError("the post is empty", "Give text.");
+    if (text.length > TEXT_MAX) throw new RoomError(`the text has ${text.length} characters; a post holds ${TEXT_MAX}`);
+    if (text === p.text) return p;
+    if (p.reply !== undefined && this.posts.get(p.reply)?.chosen === p.text) throw new RoomError("that is the answer picked for a question: it stays as it is");
+    p.text = text; p.edited = { at: this.o.now(), ...(p.by !== who ? { by: who } : {}), seen: {} }; delete p.summary; delete p.acks;
+    this.write(p); this.tell(p);
+    return p;
+  }
+
+  /** Seen and agreed, without a post: it wakes nobody. */
+  ack(id: string, who: Who): Post {
+    const p = this.get(id, who);
+    if (p.by === who) throw new RoomError("that post is your own");
+    if (p.task !== undefined && this.needs(p, who)) throw new RoomError(`post ${p.id} is work that waits for you`, p.task.review !== undefined ? `room_post({reply_to: "${p.id}", text}).` : `room_post({take: "${p.id}"}), then done.`);
+    if (p.acks?.[who] !== undefined) return p;
+    (p.acks ??= {})[who] = this.o.now();
+    this.markRead(who, [p]);
+    this.write(p); this.tell(p);
+    return p;
   }
 
   private freshId(): string {
@@ -394,7 +489,18 @@ export class RoomStore {
     }
     if (p.by !== who && p.to !== undefined && !p.to.includes(who)) throw new RoomError(`that task is for ${p.to.map((w) => this.nameOf(w)).join(", ")}`);
     Object.assign(t, { state: "doing", holder: who, since: this.o.now() });
-    delete t.quiet;
+    delete t.quiet; delete t.progress;
+    this.write(p); this.tell(p);
+    return p;
+  }
+
+  /** How far the one who does a task is; also a sign of life. It wakes nobody. */
+  progress(id: string, who: Who, text: string): Post {
+    const p = this.taskOf(id, who), t = p.task!, now = this.o.now(), line = text.trim().replace(/\s+/g, " ");
+    if (t.state !== "doing" || t.holder !== who) throw new RoomError(t.state === "open" ? "nobody took that task yet" : t.state === "doing" ? `${this.nameOf(t.holder!)} is doing that task` : `that task is ${t.state}`, t.state === "open" ? `Take it first: room_post({take: "${p.id}"}).` : undefined);
+    if (line === "") throw new RoomError("say in text how far you are");
+    t.progress = { text: line.length > PROGRESS_MAX ? `${line.slice(0, PROGRESS_MAX - 3)}...` : line, at: now };
+    t.since = now; delete t.quiet;
     this.write(p); this.tell(p);
     return p;
   }
@@ -413,7 +519,7 @@ export class RoomStore {
     }
     // Said before the state changes: an empty word leaves the task as it was.
     const said = this.post(this.rooms.get(p.room)!, who, { ...x, reply: p.id, to: uniq([...(x.to ?? []), ...(t.contact !== undefined ? [t.contact] : []), ...(t.holder !== undefined ? [t.holder] : [])]) });
-    t.state = state; t.since = this.o.now(); t.note = said.post.id;
+    t.state = state; t.since = this.o.now(); t.note = said.post.id; delete t.progress;
     if (state === "done" && t.holder === undefined && who !== OWNER) t.holder = who;
     this.write(p); this.tell(p);
     return said;
@@ -439,7 +545,7 @@ export class RoomStore {
   tick(): Posted[] {
     const now = this.o.now(), out: Posted[] = [];
     // Every connection that lists its tools is offered to the owner; one never switched on goes after a week (and comes back when it connects again).
-    for (const m of [...this.members.values()]) if (!m.on && m.seen === undefined && now - m.created > 7 * 86_400_000 && ![...this.rooms.values()].some((r) => r.members.includes(m.id))) this.removeMember(m.id);
+    for (const m of [...this.members.values()]) if (!m.on && m.hidden !== true && m.seen === undefined && now - m.created > 7 * 86_400_000 && ![...this.rooms.values()].some((r) => r.members.includes(m.id))) this.removeMember(m.id);
     for (const list of this.lists.values()) for (const p of [...list]) {
       const t = p.task;
       if (t === undefined || t.state === "done" || t.state === "cancelled") continue;
@@ -470,7 +576,7 @@ export class RoomStore {
     const { file_mb, room_mb } = this.limits();
     if (bytes.length > file_mb * 1024 * 1024) throw new RoomError(`the file is ${Math.ceil(bytes.length / 1048576)} MB; a file may be ${file_mb} MB`);
     const used = [...new Map((this.lists.get(room.id) ?? []).flatMap((p) => p.files ?? []).map((f) => [f.id, f.size])).values()].reduce((a, b) => a + b, 0);
-    if (used + bytes.length > room_mb * 1024 * 1024) throw new RoomError(`the room's files would pass ${room_mb} MB`, "Ask the user to delete some on the Rooms page.");
+    if (used + bytes.length > room_mb * 1024 * 1024) throw new RoomError(`the room's files would pass ${room_mb} MB`, "Ask the user to delete some on the Chat page.");
     const id = createHash("sha256").update(bytes).digest("hex").slice(0, 32), at = join(this.dir, "files", id);
     mkdirSync(join(this.dir, "files"), { recursive: true });
     if (!existsSync(at)) writeDurable(at, bytes, { mode: 0o600 });

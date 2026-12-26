@@ -1,4 +1,4 @@
-// The PCs attached to a hub, shown on the Connections page (/remote; design 6.5).
+// The PCs attached to a hub, shown on the Apps and PCs page (/remote; design 6.5).
 import { PAIR_TTL_MS, type NodeStore } from "../../server/nodes.js";
 import { text, type Lang, type NodesView } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
@@ -7,7 +7,7 @@ import { errorText, isRecord } from "../../core/util.js";
 type Hub = NonNullable<AdminContext["o"]["server"]>;
 const nodesDown = (srv: Hub): string => srv.nodes?.unavailable ?? "the node store did not open";
 
-/** What the Connections page shows of the attached PCs: no token and no hash. */
+/** What the Apps and PCs page shows of the attached PCs: no token and no hash. */
 export function nodesView(srv: Hub, local: AdminContext["local"]): NodesView {
   const store = srv.nodes?.store;
   return {

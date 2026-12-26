@@ -14,6 +14,9 @@ import type { OAuthStore } from "../server/oauth/store.js";
 import type { OwnerAccount } from "../server/owner.js";
 import { TransportKey } from "../server/transport-key.js";
 import { AdminAuth, COOKIE_NAME } from "./auth.js";
+import { OWNER } from "../rooms/store.js";
+import { waiting } from "./ui/waiting.js";
+import type { Frame } from "./ui/frame.js";
 import { text, type Lang } from "./pages.js";
 
 export const ADMIN_SESSION = { client: "admin", id: "admin", route: "admin" } as const;
@@ -43,10 +46,10 @@ export function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-export function cookieOf(req: IncomingMessage): string | undefined {
+export function cookieOf(req: IncomingMessage, name: string = COOKIE_NAME): string | undefined {
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0 && part.slice(0, i).trim() === COOKIE_NAME) return part.slice(i + 1).trim();
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
   }
   return undefined;
 }
@@ -73,7 +76,7 @@ export interface AdminOptions {
     mcp?: RemoteMcp;
     /** Serves `/node/*` (it answers 503 itself while its store is unavailable). */
     node?: NodeRoutes;
-    /** The attached PCs on the Connections page (/remote): the store (undefined while unavailable: `unavailable` says why) and the job streams to close on a disconnect. */
+    /** The attached PCs on the Apps and PCs page (/remote): the store (undefined while unavailable: `unavailable` says why) and the job streams to close on a disconnect. */
     nodes?: { store?: NodeStore; unavailable?: string; jobs?: JobHub };
     /** The daemon's one transport-key opener (shared with /node/* and the CLI); absent: the admin server opens its own. */
     transportKey?: () => Promise<TransportKey>;
@@ -162,7 +165,7 @@ export function createContext(core: Core, toolset: Toolset, o: AdminOptions) {
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
       ...(nonce ? {
-        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
       } : {}),
       ...headers,
     });
@@ -190,5 +193,11 @@ export function createContext(core: Core, toolset: Toolset, o: AdminOptions) {
     return why ? `${text(lang).locked} (${why})` : text(lang).locked;
   }
 
-  return { core, toolset, o, auth, isOwner, banners, base, viaPublic, entryBlocked, transportKey, send, json, html, redirect, safeJson, safeHtml, local, lockedText };
+  /** What a page's frame says around it. */
+  const frame = (v: Visit, nonce: string, at: Frame["at"]): Frame => ({
+    lang: v.lang, nonce, at, hub: o.server !== undefined, full: v.full, waiting: waiting(core),
+    unread: core.rooms.enabled() ? core.rooms.store.unread(OWNER).length : 0,
+  });
+
+  return { core, toolset, o, auth, isOwner, banners, frame, base, viaPublic, entryBlocked, transportKey, send, json, html, redirect, safeJson, safeHtml, local, lockedText };
 }

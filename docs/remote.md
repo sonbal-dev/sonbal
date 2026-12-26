@@ -46,7 +46,7 @@ apps for the next time. The tunnel is a program of its own: `tailscale funnel re
 While remote access is on, the admin page asks for the owner password on this PC too, once in 30 days for each address.
 
 **An app you connect can use this PC's browser with your sign-ins**, as Claude on the PC does. To keep connected apps
-out of it, block "Drive this PC's browser from the hub's apps" on the admin page's Allowed tab (`hub.browser_control`).
+out of it, block "Drive this PC's browser from the hub's apps" under **What an AI may do** in the admin page's settings (`hub.browser_control`).
 Approve only apps you know.
 
 In the rest of this guide, run `sonbal <command>` where it says `docker compose exec sonbal node dist/cli.mjs <command>`.
@@ -80,7 +80,7 @@ Back this file up somewhere other than the data volume (a password manager works
 be opened.
 
 Back up the keys themselves too. An attached PC keeps its keys on the hub only, so the hub's vault is the one copy.
-The hub's admin page has a Backup page (and the hub's own CLI has `sonbal secret backup <file>` and
+The hub's admin page has **Key backup** in its settings (and the hub's own CLI has `sonbal secret backup <file>` and
 `sonbal secret restore <file> [--replace]`): it writes every key into one file encrypted with a passphrase you
 choose (scrypt, AES-256-GCM). The file does not need the master key, so it rebuilds the vault after a lost disk or
 master key. On the hub's page the passphrase is sealed in the browser to the hub's transport key, so a tunnel in
@@ -180,11 +180,11 @@ docker compose restart sonbal
 Sonbal reads `server.public_url`, `server.listen`, `server.lan_hosts` and the token lifetimes when it starts:
 restart the container after changing them. The other settings apply as soon as the file is saved.
 
-The admin page's **Connections** page (`/remote`) shows these settings as the running hub uses them and says when
+**Settings**, **Apps and PCs** on the admin page (`/remote`) shows these settings as the running hub uses them and says when
 `config.yaml` has a change that needs a restart. It does not edit them. An assistant cannot change them either:
 the `config` tool refuses every `server.*` and `audit.*` key, and `hub.*` (an attached PC's own link to its hub,
 step 9) (it can still read them, and it can change other
-settings such as `policy.*`, `network.*` and `files.*`, except a setting you locked on the admin page's **Locks**;
+settings such as `policy.*`, `network.*` and `files.*`, except a setting you locked under **Settings**, **Locks** on the admin page;
 step 6, "What connected apps can reach", says what that means on a hub).
 
 Requests whose `Host` is not the public host, a listed LAN host, or `127.0.0.1`/`localhost` with the listening
@@ -225,7 +225,7 @@ already has `SONBAL_HOME=/data`, which is how the command finds the running daem
 either way, signs out every browser and disconnects every connected app: each one must sign in and be approved
 again.
 
-A sign-in lasts 30 days. **Sign out** at the end of the admin page's menu ends it in that browser only (use it on a
+A sign-in lasts 30 days. **Sign out** at the end of the admin page's settings list ends it in that browser only (use it on a
 computer that is not yours); other browsers and connected apps stay signed in. To end every session at once, set a
 new owner password.
 
@@ -235,7 +235,7 @@ new owner password.
   `/node/*`. If your AIs use the [rooms](rooms.md), leave out `/room-watch/*` and `/room-file/*` too: programs beside an
   AI open them, with a secret in the address and no sign-in. Anthropic's
   cloud has to reach the first three without signing in; Sonbal does its own OAuth sign-in there. `/node/*` is where attached PCs (step 9) connect with their own device token. A gate in
-  front of the admin pages only (every other path: `/`, `/login`, `/setup`, `/allow`, `/filter`, `/browser`, `/approvals`,
+  front of the admin pages only (every other path: `/`, `/login`, `/setup`, `/allow`, `/filter`, `/browser`, `/inbox`, `/services`,
   `/settings/*`, `/rooms`, `/locks`, `/backup`, `/secrets/*`, `/remote`, `/logout`, `/api/*`) is fine; it adds a second sign-in before the owner's.
 - Forward the original `Host` header (the public hostname). Do not rewrite it to `localhost` or the container
   name: Sonbal tells tunnel requests from LAN ones by it.
@@ -259,7 +259,7 @@ new owner password.
 
 ## 6. Add the connector
 
-The address to paste is your public URL plus `/mcp`. The admin page's Connections page shows it with a copy button:
+The address to paste is your public URL plus `/mcp`. **Settings**, **Apps and PCs**, **Connect an app** on the admin page shows it with a copy button:
 
 ```
 https://sonbal.example.com/mcp
@@ -308,7 +308,7 @@ one in the list. Codex in the ChatGPT desktop app is connected by the Codex comm
 
 The consent page says what you are allowing: the app can use every tool, including keys, writes and trade
 requests. A trade request is asked in that app's chat when the app supports in-chat questions, otherwise on the
-admin page's Approvals; whoever answers that question approves the trade. So approve only a connection you
+admin page under **To do**; whoever answers that question approves the trade. So approve only a connection you
 started yourself just now. Anyone who adds your hub's address as a connector in their own account (their own
 claude.ai, for example) can send you a link to this page, and it looks just like your own request; if you approve
 it, that person's chat answers the trade questions from then on.
@@ -323,7 +323,7 @@ resolves to one, is refused before anything is sent, as `blocked_by_policy` nami
 A name that cannot be resolved is not refused by this check; the request goes on and fails as `unreachable`.
 The check resolves the name before the request, so a DNS answer that changes in between (DNS rebinding) is not
 covered; use a network-level rule as well if that matters to you.
-On a hub reachable from the internet, lock it: open the admin page, go to **Locks** and lock
+On a hub reachable from the internet, lock it: open the admin page, go to **Settings**, **Locks** and lock
 `network.private_addresses`. A locked setting is `deny` whatever `config.yaml` says and whatever a connected app
 writes with the `config` tool, and only you can unlock it on the admin page. Locking closes the direct route from
 connectors to your LAN, with two gaps: the DNS-rebinding case above, and a read that was answered and cached while
@@ -333,7 +333,7 @@ client-metadata fetch is separate and always refuses private addresses.
 
 **Checklist for a hub reachable from the internet.**
 
-- Lock `network.private_addresses` on the admin page's **Locks** (above), ideally before you connect the first
+- Lock `network.private_addresses` under **Settings**, **Locks** on the admin page (above), ideally before you connect the first
   app. The same page can lock the other settings that only get stricter when locked: `policy.writes` (deny),
   `policy.secret_set_tool` (off), `files.save` (listed), `audit.reads` and `audit.writes` (full),
   `policy.secret_scope` (confirm: a key's first use by another connector, to a new host or in raw form waits on the
@@ -341,10 +341,10 @@ client-metadata fetch is separate and always refuses private addresses.
   `policy.writes: deny` does not cover a connector definition that declares its own effects (a user-added connector
   can classify a POST as a read). `policy.extensions: confirm` makes a renderer plugin installed in the container
   (`docker exec ... sonbal plugin add`) wait for your confirmation on the admin page before a read uses it.
-- Consider the trade setting `chat_approval: local_only` (admin page, **Trade settings**). By default
+- Consider the trade setting `chat_approval: local_only` (admin page, **Settings**, **Trade approvals**). By default
   (`any_session`) a connected app that supports in-chat questions is asked in its own chat to approve a trade, so
   whoever is chatting in that app answers it. With `local_only`, a remote app is never asked: its trades wait on
-  the admin page's Approvals, and only a local client (one connected through the local connection program, not
+  **To do** on the admin page, and only a local client (one connected through the local connection program, not
   through the public `/mcp` address) can still be asked in its chat. The Claude apps on a PC attached to the hub
   (section 9) count as local here: they are still asked in their chat under `local_only`, because that PC is yours.
   Its device token therefore carries your chat approval: whoever holds it can approve trades in a chat. Keep it to
@@ -358,7 +358,7 @@ it refuses a locked key as `blocked_by_policy` and names the admin page; `config
 `config.yaml` applies alone until the vault opens (a notice says so). Locking or unlocking needs a full owner
 session on the admin page, and every change is written to the audit log.
 
-**Connected apps.** The admin page's Connections page lists each connection as `<app name> (<client id>)` with its
+**Connected apps.** The admin page's Apps and PCs page lists each connection as `<app name> (<client id>)` with its
 scope, when it connected and when it was last used, with **Disconnect** and **Disconnect all**. On the hub:
 
 ```sh
@@ -376,8 +376,8 @@ installer. claude.ai, the Claude app on a phone, Claude Code and Codex on anothe
 several apps, but one per app is better: you can end just that one, and the log says which app did what.
 
 **Apps that cannot sign in with OAuth (personal tokens).** Some agents have no connector setting at all and can
-only send HTTP requests from a shell. For those, issue a personal token on the Connections page (**Issue a personal
-token**: an app name and 1-3650 days, default 365) or on the hub:
+only send HTTP requests from a shell. For those, issue a personal token on the admin page (**Settings**, **Apps and PCs**, **Connect an app**, **An app that cannot
+sign in**: an app name and 1-3650 days, default 365) or on the hub:
 
 ```sh
 docker compose exec sonbal node dist/cli.mjs server tokens --new Pickle --days 365
@@ -519,7 +519,7 @@ The container's `node` user (uid 1000) cannot read the key file. Fix the owner a
 (`sudo chown 1000:1000 sonbal_master_key.txt && chmod 400 sonbal_master_key.txt`), then
 `docker compose up -d --force-recreate sonbal`. The daemon keeps running while the vault is locked, so the
 container will look healthy; meanwhile apps cannot sign in (`/mcp` and `/oauth/*` answer 503 with the reason,
-and the Connections page shows it).
+and **Apps and PCs** shows it).
 
 **`/mcp` or the sign-in answers 404 "Set server.public_url first".** Set `server.public_url` (step 3) and
 restart the container.
@@ -547,7 +547,7 @@ automated tests drive the local connection program directly.
 
 ### Pair
 
-On the hub, make a pairing code: on the admin page's **Connections** page (`/remote`), or with
+On the hub, make a pairing code: on the admin page under **Settings**, **Apps and PCs** (`/remote`), or with
 
 ```sh
 docker compose exec sonbal node dist/cli.mjs server pair-code
@@ -656,7 +656,7 @@ The hub sends attached PCs a copy of its settings when they connect, and again a
   `web.browser.exclude`, `browser.upload_dirs`, `browser.sign_in`, `browser.secrets`, `browser.block_admin`,
   `browser.file_urls`, `browser.network_files`, `browser.cert_pass`, `browser.run` and `browser.engines`. The other settings about that PC's
   browser and files (such as `browser.popups` or `files.save`) follow the hub until you choose them on the PC's own
-  Allowed page: from then on your choice there stays. That page shows only what holds on the PC; the network, keys and
+  What an AI may do page: from then on your choice there stays. That page shows only what holds on the PC; the network, keys and
   writes are on the hub's. A PC `config.yaml` with errors is not overwritten; a notice says so.
 - The hub's user connectors, written to the PC's connectors folder as `<id>.yaml` with the first line
   `# mirrored from hub`. A PC connector with the same id is replaced; a mirrored one the hub no longer has is
@@ -728,7 +728,7 @@ When no session is answered by the PC
 any more, the PC uploads its audit records from that time to the hub. The hub adds each
 record once, under an id of its own, marked `origin: <PC name>` (the PC's id is kept as `pc_id`). The PC's admin page
 meanwhile shows a banner; while the job stream is up, the PC's admin pages that the hub also has (the start page,
-Trade settings, Locks) lead to the hub's.
+Services, Trade approvals, Locks, Key backup) lead to the hub's.
 
 `hub.fallback` in the PC's `config.yaml` decides this: `local` (default) as above, or `fail`, which answers every
 call with "hub unreachable (<cause>)" instead of answering on the PC (for a hub the PC refused after its check:

@@ -1,7 +1,8 @@
 // The settings the user has locked: /locks.
 import { LOCKABLE } from "../../core/locks.js";
 import { SonbalError } from "../../core/types.js";
-import { locksPage, type Lang } from "../pages.js";
+import { menuStates, locksPage } from "../ui/settings.js";
+import { type Lang } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { errorText } from "../../core/util.js";
 
@@ -52,7 +53,8 @@ export function locksScreen(cx: AdminContext): Screen {
     const { req, res, path, method, lang, full, needFull } = v;
 
     if (method === "GET" && path === "/locks") {
-      return safeHtml(res, 200, (n) => locksPage(lang, locksView(), n, { pending: core.approvals.pending().length, full, hub: o.server !== undefined, blockAdmin: o.server !== undefined || core.config.get().browser.block_admin, ...(core.vault.state === "locked" ? { vaultLocked: lockedText(lang) } : {}) }));
+      const more = { blockAdmin: o.server !== undefined || core.config.get().browser.block_admin, ...(core.vault.state === "locked" ? { vaultLocked: lockedText(lang) } : {}) };
+      return safeHtml(res, 200, (n) => locksPage(cx.frame(v, n, "settings"), { states: menuStates(cx, lang) }, locksView(), more));
     }
 
     if (method === "POST" && path === "/api/locks") {

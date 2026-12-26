@@ -1,10 +1,11 @@
-// The admin page's Allowed tab: a choice is written to config.yaml and holds at once; the page's own script runs in the
+// The admin page's What an AI may do page: a choice is written to config.yaml and holds at once; the page's own script runs in the
 // installed Chrome on a temporary profile.
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { allowPage, allowView, GROUPS, saveAllow } from "../../src/admin/allow.js";
+import { allowView, GROUPS, saveAllow } from "../../src/admin/allow.js";
 import { createAdmin } from "../../src/admin/server.js";
+import { allowPage } from "../../src/admin/ui/settings.js";
 import { mergeConfigText } from "../../src/attach/mirror.js";
 import { ownSettings } from "../../src/attach/own-settings.js";
 import { parseConfig } from "../../src/core/config.js";
@@ -12,6 +13,7 @@ import { startHttp } from "../../src/daemon/http.js";
 import { Toolset } from "../../src/mcp/toolset.js";
 import { findBrowser } from "../../src/web/browser/find.js";
 import { fakeClock } from "../helpers/clock.js";
+import { frameOf, shell } from "../helpers/frame.js";
 import { testCore } from "../helpers/test-core.js";
 import { tmpDir } from "../helpers/tmp-dir.js";
 
@@ -41,7 +43,7 @@ async function local(config = "", attachedTo?: string) {
   return { core, raw, admin, keys: () => cookieOf(admin.links.secretUrl("x")) };
 }
 
-describe("the Allowed tab", () => {
+describe("the What an AI may do page", () => {
   it("every item is a setting there is, shows its value, and its choices are values it takes", async () => {
     const l = await local();
     const { body } = await l.raw("GET", "/allow");
@@ -75,7 +77,7 @@ describe("the Allowed tab", () => {
   it("a hub on a PC (it has a screen) shows everything", async () => {
     const l = await local();
     expect(allowView(l.core, true).values).toHaveProperty("browser.file_urls");
-    expect(allowPage("ko", allowView(l.core, true), "n")).not.toContain("sonbal open allow</code>");
+    expect(allowPage(frameOf("ko"), shell, allowView(l.core, true))).not.toContain("sonbal open allow</code>");
   });
 
   it("the page of a hub without a screen has only what the hub decides", async () => {
@@ -83,7 +85,7 @@ describe("the Allowed tab", () => {
     const l = await local();
     expect(allowView(l.core, true).values).not.toHaveProperty("browser.file_urls");
     expect(() => saveAllow(l.core, true, { set: { "browser.file_urls": "deny" } })).toThrow(/not a setting of this page/);
-    expect(allowPage("ko", allowView(l.core, true), "n")).toContain("sonbal open allow");
+    expect(allowPage(frameOf("ko"), shell, allowView(l.core, true))).toContain("sonbal open allow");
   });
 
   it("an attached PC's page has what holds on that PC, says where the rest is, and its choices outlive the hub's copy", async () => {
@@ -109,16 +111,20 @@ describe("the Allowed tab", () => {
     closers.push(() => ctx.close());
     const page = ctx.pages()[0]!;
     await page.goto(l.admin.links.allowUrl!());
-    const row = page.locator('[data-key="browser.network_files"]');
-    await row.getByText("모든 서버").click();
-    await page.locator("#al-st:not([hidden])").waitFor();
+    // Short choices stand side by side: one press.
+    const choice = (key: string, name: string) => page.locator(".seg", { has: page.locator(`[data-key="${key}"]`) }).getByLabel(name);
+    await choice("browser.network_files", "모든 서버").click();
+    await page.locator("#toast:not([hidden])").waitFor();
     expect(l.core.config.get().browser.network_files).toBe("any");
-    await page.locator('[data-key="browser.upload_dirs"] textarea').fill("D:\\out\n");
-    await page.locator("h1").click();
+    await page.locator("details", { has: page.locator('[data-key="browser.upload_dirs"]') }).locator("summary").click();
+    await page.locator('textarea[data-key="browser.upload_dirs"]').fill("D:\\out\n");
+    await page.locator(".page h1").click();
     await expect.poll(() => l.core.config.get().browser.upload_dirs).toEqual(["D:\\out"]);
     await l.core.locks.set("policy.writes", true);
-    await page.locator('[data-key="policy.writes"]').getByText("막기").click();
-    await expect.poll(() => page.locator('[data-key="policy.writes"] input').first().isChecked()).toBe(true);
+    const writes = page.locator('.sw[data-key="policy.writes"]');
+    await writes.click();
+    await page.locator("#toast.bad").waitFor();
+    expect(await writes.isChecked()).toBe(true);
     if (process.env.SHOT) for (const [w, scheme, name] of [[1100, "light", "wide"], [1100, "dark", "dark"], [390, "light", "phone"]] as const) {
       await page.setViewportSize({ width: w, height: 900 }); await page.emulateMedia({ colorScheme: scheme }); await page.reload();
       await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true });

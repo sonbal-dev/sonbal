@@ -292,7 +292,7 @@ describe("remote MCP endpoint: bearer tokens", () => {
     const { client } = await sdkClient(h, h.store.issue(c.client_id, "sonbal", undefined, { allow: [], deny: ["get echo2 /account/"] }).access_token);
     const balance = () => callText(client, "get", { connector: "echo2", path: "/account/balance" });
     expect(await callText(client, "get", { connector: "echo2", path: "/quotes/daily" })).toMatchObject({ ok: true });
-    expect(await balance()).toMatchObject({ ok: false, cause: "token_scope", next_steps: [expect.stringContaining("Connections, Edit beside this app")] });
+    expect(await balance()).toMatchObject({ ok: false, cause: "token_scope", next_steps: [expect.stringContaining("Settings, Apps and PCs, this app")] });
     const id = h.store.grants()[0]!.id;
     h.store.setLimits(id, null);
     expect(await balance()).toMatchObject({ ok: true });

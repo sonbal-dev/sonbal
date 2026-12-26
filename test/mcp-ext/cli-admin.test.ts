@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Core } from "../../src/core/index.js";
 import { cliCommands } from "../../src/daemon/cli-commands.js";
 import { Session } from "../../src/mcp/session.js";
-import { indexPage } from "../../src/admin/pages.js";
+import { inboxPage } from "../../src/admin/ui/inbox.js";
+import { frameOf, nothing } from "../helpers/frame.js";
 import { mcpSummary } from "../../src/mcp-ext/summary.js";
 import { testCore } from "../helpers/test-core.js";
 import { fixtureDef } from "../helpers/mcp-fixture.js";
@@ -34,13 +35,13 @@ describe("mcp CLI commands and the admin page", () => {
     expect(restarted.ok).toBe(true);
   }, 40_000);
 
-  it("the keys page shows an MCP server's state and a confirm button while it waits", async () => {
+  it("the To do page has a confirm button for an MCP server while it waits", async () => {
     const core = await testCore({ user: { "fx.yaml": fixtureDef("fx") }, config: "policy:\n  extensions: confirm\n" });
     open.push(core);
     await waitFor(() => core.mcpCatalog.get("fx") !== undefined);
     const s = mcpSummary(core)[0]!;
     expect(s.waits_confirmation).toBe(true);
-    const page = indexPage("en", [{ id: "fx", title: "Fixture", usable: true, hasKeys: false, needsKeys: false, mcp: { state: s.state, tools: s.tools, waits: true } }], [], "n");
+    const page = inboxPage(frameOf("en"), { ...nothing, rows: [{ id: "fx", title: "Fixture", usable: true, hasKeys: false, needsKeys: false, mcp: { state: s.state, tools: s.tools, waits: true } }] });
     expect(page).toContain('data-mcp="fx"');
     expect(page).toContain("/api/mcp/confirm");
     core.mcpCatalog.confirm("fx");

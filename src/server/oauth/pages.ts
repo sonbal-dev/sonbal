@@ -3,10 +3,10 @@
 // Built like the other hub pages: English and Korean strings, every value through esc(), a nonce'd page script that
 // posts JSON to the hub's own origin (the server requires that Origin and application/json: the CSRF protection).
 import { BRAND } from "../../brand.js";
-import { esc, layout, LIMIT_SCRIPT, limitFields, type Lang } from "../../admin/pages.js";
+import { LIMIT_SCRIPT } from "../../admin/pages.js";
 import type { TokenLimits } from "./scope.js";
 
-const T = {
+export const CONSENT_TEXT = {
   en: {
     title: "Connect an app",
     asks: "wants to connect to this " + BRAND.product + ".",
@@ -19,12 +19,8 @@ const T = {
     ownOnlyWhy: `Anyone who adds this ${BRAND.product}'s address to their own app can send you this page.`,
     warning: `Unless you choose less below, this client can use every ${BRAND.product} tool, including keys, writes and trade requests. A trade request is asked in this app's chat`
       + " when the app can ask there, otherwise on the admin page; whoever answers that question approves the trade.",
-    warningLocalOnly: `Unless you choose less below, this client can use every ${BRAND.product} tool, including keys, writes and trade requests. A trade request is answered on the admin page only,`
-      + " never in this app's chat; whoever answers it there approves the trade.",
-    warningEither: `Unless you choose less below, this client can use every ${BRAND.product} tool, including keys, writes and trade requests. A trade request is always answered on the admin page,`
-      + " and also in this app's chat when the owner's trade setting allows that; whoever answers it approves the trade.",
     kept: "Filled in with what you chose for this app before.",
-    later: "You can change it later on the Connections page.",
+    later: "You can change it later on the Apps and PCs page.",
     loopback: "Only programs on the computer that started this can receive the answer.",
     clientId: "Client ID",
     approve: "Approve", deny: "Deny", working: "Sending...",
@@ -42,12 +38,8 @@ const T = {
     ownOnlyWhy: `이 ${BRAND.product} 주소를 자기 앱에 추가한 사람은 누구나 이 화면을 보낼 수 있습니다.`,
     warning: `아래에서 줄이지 않으면 이 클라이언트는 ${BRAND.product}의 모든 도구(키 사용, 쓰기, 거래 요청 포함)를 쓸 수 있습니다. 거래 요청은 이 앱이 대화에서 물을 수 있으면`
       + " 이 앱의 대화에서, 아니면 관리 화면에서 묻습니다. 그 질문에 답하는 사람이 거래를 승인합니다.",
-    warningLocalOnly: `아래에서 줄이지 않으면 이 클라이언트는 ${BRAND.product}의 모든 도구(키 사용, 쓰기, 거래 요청 포함)를 쓸 수 있습니다. 거래 요청은 관리 화면에서만 답하며,`
-      + " 이 앱의 대화에서는 묻지 않습니다. 관리 화면에서 답하는 사람이 거래를 승인합니다.",
-    warningEither: `아래에서 줄이지 않으면 이 클라이언트는 ${BRAND.product}의 모든 도구(키 사용, 쓰기, 거래 요청 포함)를 쓸 수 있습니다. 거래 요청은 항상 관리 화면에서 답할 수 있고,`
-      + " 소유자의 거래 설정이 허용하면 이 앱의 대화에서도 묻습니다. 그 질문에 답하는 사람이 거래를 승인합니다.",
     kept: "전에 이 앱에 정한 것을 채워 두었습니다.",
-    later: "나중에 연결 화면에서 바꿀 수 있습니다.",
+    later: "나중에 연결된 앱과 PC에서 바꿀 수 있습니다.",
     loopback: "이 연결을 시작한 컴퓨터의 프로그램만 답을 받을 수 있습니다.",
     clientId: "클라이언트 ID",
     approve: "승인", deny: "거절", working: "보내는 중...",
@@ -58,7 +50,7 @@ const T = {
 } as const;
 
 // Posts {request, decision} for the pressed button, then follows the answer's `next` (the app's redirect URI).
-const CONSENT_SCRIPT = `${LIMIT_SCRIPT}
+export const CONSENT_SCRIPT = `${LIMIT_SCRIPT}
 const lim = document.getElementById("lim");
 lim.addEventListener("submit", (e) => e.preventDefault());
 const f = document.getElementById("f"), out = document.getElementById("out"), D = f.dataset;
@@ -80,9 +72,6 @@ for (const b of f.querySelectorAll("button[data-decision]")) {
 }
 `;
 
-const STYLE = `<style>.host{font-size:1.9rem;font-weight:700;margin:.2rem 0 .8rem;overflow-wrap:anywhere}`
-  + `.cid{font-size:.85rem;overflow-wrap:anywhere}</style>`;
-
 export interface ConsentView {
   /** The id of the request kept on the server; the page holds nothing else of it. */
   request: string;
@@ -102,29 +91,4 @@ export interface ConsentView {
   limits?: TokenLimits;
   /** Extra HTML at the top (the "not encrypted" banner over plain HTTP). */
   banner?: string;
-}
-
-export function consentPage(lang: Lang, nonce: string, v: ConsentView): string {
-  const t = T[lang];
-  const name = v.client_name ?? t.unnamed;
-  const body = `${v.banner ?? ""}${STYLE}<h1>${esc(t.title)}</h1>`
-    + `<p><strong>${esc(name)}</strong> ${esc(t.asks)}</p>`
-    + `<p class="warn" role="alert"><strong>${esc(t.ownOnly)}</strong> ${esc(t.ownOnlyWhy)}</p>`
-    + `<p class="mut">${esc(t.sendsTo)}</p><p class="host">${esc(v.redirect_host)}</p>`
-    + (v.loopback ? `<p>${esc(t.loopback)}</p>` : "")
-    + `<p class="warn">${esc(v.chat_approval === "any_session" ? t.warning : v.chat_approval === "local_only" ? t.warningLocalOnly : t.warningEither)}</p>`
-    + `<form id="lim">${v.limits === undefined ? "" : `<p class="ok">${esc(t.kept)}</p>`}${limitFields(lang, "app", v.limits)}</form><p class="mut">${esc(t.later)}</p>`
-    + `<p class="mut cid">${esc(t.clientId)}: ${esc(v.client_id)} · ${esc(t.scope)}: ${esc(v.scope)}</p>`
-    + `<div id="f" class="row" data-request="${esc(v.request)}" data-working="${esc(t.working)}" data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}">`
-    + `<button type="button" data-decision="approve">${esc(t.approve)}</button>`
-    + `<button type="button" class="sec" data-decision="deny">${esc(t.deny)}</button></div>`
-    + `<p id="out" role="status"></p>`;
-  return layout(lang, t.title, body, nonce, CONSENT_SCRIPT);
-}
-
-/** An authorization request that is not sent back: `detail` says why (already English, from the checks). */
-export function authorizeErrorPage(lang: Lang, nonce: string, detail: string, banner = ""): string {
-  const t = T[lang];
-  const body = `${banner}<h1>${esc(t.errorTitle)}</h1><p>${esc(detail)}</p><p class="mut">${esc(t.errorThen)}</p>`;
-  return layout(lang, t.errorTitle, body, nonce);
 }

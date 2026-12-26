@@ -3,19 +3,18 @@
 // English and Korean, every value through esc(), and a small page script that posts JSON with fetch (same-origin
 // Origin and application/json are required by the server, which is the CSRF protection, design 6.4).
 import { BRAND } from "../brand.js";
-import { esc, layout, type Lang } from "../admin/pages.js";
+import { esc, type Lang } from "../admin/pages.js";
 import { PASSWORD_MIN_CHARS, SETUP_CODE_TTL_MS } from "./owner.js";
 
 const CODE_COMMAND = `${BRAND.cli} server setup-code`;
+export const SETUP_COMMAND = CODE_COMMAND;
 const SET_COMMAND = `${BRAND.cli} server set-password`;
 const MINUTES = SETUP_CODE_TTL_MS / 60_000;
 
 const T = {
   en: {
     signIn: "Sign in", signInTitle: `Sign in to ${BRAND.product}`, password: "Owner password", signingIn: "Signing in...",
-    forgot: `Forgot the password? On the hub, run \`${SET_COMMAND}\`, or run the command below and enter the code on the setup page.`,
     setupTitle: "Set the owner password",
-    setupIntro: `This ${BRAND.product} has no owner password yet. The owner password protects its admin page, its keys and the approval of new connections.`,
     replaceIntro: "A setup code replaces the current owner password and signs out every browser.",
     code: "Setup code",
     codeHint: `The first code is in the server log, in the line "Setup code: ...". A code works once, for ${MINUTES} minutes. For a new one, run on the server:`,
@@ -40,9 +39,7 @@ const T = {
   },
   ko: {
     signIn: "로그인", signInTitle: `${BRAND.product} 로그인`, password: "주인 암호", signingIn: "로그인하는 중...",
-    forgot: `암호를 잊었다면 홈서버에서 \`${SET_COMMAND}\`를 실행하거나, 아래 명령을 실행한 뒤 설정 화면에 코드를 넣으세요.`,
     setupTitle: "주인 암호 정하기",
-    setupIntro: `이 ${BRAND.product}에는 아직 주인 암호가 없습니다. 주인 암호는 관리 화면, 키, 새 연결 승인을 지킵니다.`,
     replaceIntro: "설정 코드를 쓰면 지금 주인 암호를 바꾸고 모든 브라우저를 로그아웃합니다.",
     code: "설정 코드",
     codeHint: `첫 코드는 서버 로그의 "Setup code: ..." 줄에 있습니다. 코드는 한 번, ${MINUTES}분 동안 쓸 수 있습니다. 새 코드는 서버에서 다음을 실행하세요:`,
@@ -76,7 +73,7 @@ export function unencryptedBanner(lang: Lang): string {
 
 // Posts the form's [data-field] inputs as JSON to data-action, then goes to the answer's `next`. A [data-confirm] input
 // must equal the password field. Errors from the server are shown as they come (they are already localized).
-const FORM_SCRIPT = `
+export const FORM_SCRIPT = `
 const f = document.getElementById("f"), out = document.getElementById("out"), btn = f.querySelector('button[type="submit"]'), D = f.dataset;
 f.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -95,45 +92,10 @@ f.addEventListener("submit", async (e) => {
 });
 `;
 
-const formOpen = (lang: Lang, action: string, next: string, working: string): string => {
+export const formOpen = (lang: Lang, action: string, next: string, working: string): string => {
   const t = T[lang];
   return `<form id="f" data-action="${esc(action)}" data-next="${esc(next)}" data-working="${esc(working)}" data-mismatch="${esc(t.mismatch)}"`
     + ` data-failed="${esc(t.failed)}" data-unreachable="${esc(t.unreachable)}">`
     // A user name for password managers; the hub has one account.
     + `<input type="text" name="username" autocomplete="username" value="owner" hidden>`;
 };
-
-export function loginPage(lang: Lang, nonce: string, o: { next: string }): string {
-  const t = T[lang];
-  const body = `<h1>${esc(t.signInTitle)}</h1>${formOpen(lang, "/login", o.next, t.signingIn)}`
-    + `<label for="password">${esc(t.password)}</label>`
-    + `<input id="password" data-field="password" type="password" autocomplete="current-password" required autofocus>`
-    + `<button type="submit">${esc(t.signIn)}</button><p id="out" role="status"></p></form>`
-    + `<p class="mut">${esc(t.forgot)} <code>${esc(CODE_COMMAND)}</code> · <a href="/setup">${esc(t.setupTitle)}</a></p>`;
-  return layout(lang, t.signIn, body, nonce, FORM_SCRIPT);
-}
-
-/** `replacing`: an owner password exists and a code would replace it. */
-export function setupPage(lang: Lang, nonce: string, o: { next: string; replacing: boolean }): string {
-  const t = T[lang];
-  const body = `<h1>${esc(t.setupTitle)}</h1><p>${esc(o.replacing ? t.replaceIntro : t.setupIntro)}</p>`
-    + `${formOpen(lang, "/setup", o.next, t.saving)}`
-    + `<label for="code">${esc(t.code)}</label>`
-    + `<input id="code" data-field="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required autofocus>`
-    + `<div class="mut">${esc(t.codeHint)} <code>${esc(CODE_COMMAND)}</code></div>`
-    + `<label for="password">${esc(t.newPassword)}</label>`
-    + `<input id="password" data-field="password" type="password" autocomplete="new-password" minlength="${PASSWORD_MIN_CHARS}" required>`
-    + `<div class="mut">${esc(t.min)}</div>`
-    + `<label for="confirm">${esc(t.confirm)}</label>`
-    + `<input id="confirm" data-confirm type="password" autocomplete="new-password" minlength="${PASSWORD_MIN_CHARS}" required>`
-    + `<button type="submit">${esc(t.setPassword)}</button><p id="out" role="status"></p></form>`;
-  return layout(lang, t.setupTitle, body, nonce, FORM_SCRIPT);
-}
-
-/** For routes that need the owner before any owner password exists (e.g. an OAuth authorization request). */
-export function setupNeededPage(lang: Lang, nonce: string, o: { setupUrl?: string }): string {
-  const t = T[lang];
-  const body = `<h1>${esc(t.setupNeeded)}</h1><p>${esc(t.setupNeededText)}</p><p><code>${esc(CODE_COMMAND)}</code></p>`
-    + `<p>${esc(t.setupNeededThen)}</p><p><a href="${esc(o.setupUrl ?? "/setup")}">${esc(t.openSetup)}</a></p>`;
-  return layout(lang, t.setupNeeded, body, nonce);
-}

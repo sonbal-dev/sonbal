@@ -1,4 +1,4 @@
-// The one-time links to the admin page, and the approvals page opening by itself for a waiting trade.
+// The one-time links to the admin page, and the To do page opening by itself for a waiting trade.
 import type { ApprovalUi } from "../core/index.js";
 import { hasScreen } from "../core/screen.js";
 import type { AdminLinks } from "../mcp/tools/common.js";
@@ -8,7 +8,7 @@ import { CONNECT_PREFIX } from "./screens/secrets.js";
 import { type AdminContext } from "./context.js";
 
 /**
- * The approvals page opens at most once a minute while other approvals still wait: the page already open lists every
+ * The To do page opens at most once a minute while other approvals still wait: the page already open lists every
  * waiting trade (it reloads when that list changes). With nothing else waiting it opens at once (the page may have been
  * closed after the last decision). An open that did not start does not count. The desktop notice goes out every time.
  */
@@ -25,7 +25,7 @@ export function createLinks(cx: AdminContext): { links: AdminLinks; approvalUi: 
     const { host } = listenAddress(core.config.get());
     return ["127.0.0.1", "localhost", "0.0.0.0", "::"].includes(host) ? `http://127.0.0.1:${o.port()}` : base();
   };
-  const approvalsPath = (id?: string): string => (id === undefined ? "/approvals" : `/approvals#${encodeURIComponent(id)}`);
+  const approvalsPath = (id?: string): string => (id === undefined ? "/inbox" : `/inbox#${encodeURIComponent(id)}`);
   const links: AdminLinks = {
     secretUrl(connector, profile, fields, opts) {
       const q = new URLSearchParams();
@@ -57,7 +57,7 @@ export function createLinks(cx: AdminContext): { links: AdminLinks; approvalUi: 
       const now = core.clock.now();
       const othersWait = core.approvals.pending().some((a) => a.id !== id);
       if (openedAt !== undefined && now - openedAt < OPEN_EVERY_MS && othersWait) {
-        core.log.info(`approval ${id}: the approvals page opened ${Math.round((now - openedAt) / 1000)} s ago lists it; not opened again`);
+        core.log.info(`approval ${id}: the To do page opened ${Math.round((now - openedAt) / 1000)} s ago lists it; not opened again`);
         return true;
       }
       openedAt = now;   // set before the open starts, so approvals made meanwhile do not open a tab each

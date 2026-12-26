@@ -13,7 +13,8 @@ import type { Control } from "../../src/web/control/gate.js";
 import { fakeClock } from "../helpers/clock.js";
 import { nodeHub, type NodeHub } from "../helpers/node-hub.js";
 import { testCore } from "../helpers/test-core.js";
-import { browserControlSection } from "../../src/admin/browser-control.js";
+import { browserPage } from "../../src/admin/ui/browser.js";
+import { frameOf, shell } from "../helpers/frame.js";
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -80,16 +81,16 @@ describe("admin: browser control (local)", () => {
   it("a session's line says the app, the browser and when it was last used in plain words", () => {
     const v = { mode: "hub", own: false, running: true, sessions: [{ id: "a", name: "shop", client: "attached|claude-code via Desk", backend: "Desk (attached PC)", idle_s: 1_747 }, { id: "b", name: "x", client: "claude-code", backend: "the hub's own browser", idle_s: 5 }],
       usable: [], popups: {}, quiet_sites: [], limits: { block_admin: false, run_permissions: "off", upload_dirs: [], check_origin: true, file_urls: "allow", cert_pass: "ask", popups: "allow" } } as never;
-    const plain = browserControlSection("ko", v, true).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    expect(plain).toContain("shop claude-code PC Desk · 마지막 사용 29분 전");
-    expect(plain).toContain("홈서버 자신의 브라우저 · 마지막 사용 방금");
+    const plain = browserPage(frameOf("ko", { hub: true }), shell, v).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(plain).toContain("shop claude-code, PC Desk, 마지막 사용 29분 전");
+    expect(plain).toContain("홈서버 자신의 브라우저, 마지막 사용 방금");
   });
 
-  it("shows the sessions, the pop-up sites, the quiet sites and the limits under the extension page", async () => {
+  it("shows the sessions, the pop-up sites and the quiet sites under the paired browsers", async () => {
     const l = await local();
     const page = await l.get("/browser");
     expect(page.status).toBe(200);
-    expect(page.body).toContain("Browser control");
+    expect(page.body).toContain("At work now");
     expect(page.body).toContain("default");
     expect(page.body).toContain("claude-code");
     expect(page.body).toContain("Chrome 157 (your browser)");
@@ -98,7 +99,6 @@ describe("admin: browser control (local)", () => {
     expect(page.body).toContain('data-act="popups_reset"');
     expect(page.body).toContain('data-act="reload_extension"');
     expect(page.body).toContain('name="quiet_sites"');
-    expect(page.body).toContain("browser.block_admin");
     const api = JSON.parse((await l.get("/api/browser-control")).body) as Record<string, unknown>;
     expect(api).toMatchObject({
       mode: "local", running: true,
@@ -167,7 +167,7 @@ describe("admin: browser control (local)", () => {
     expect((() => { try { return readFileSync(l.core.paths.config, "utf8"); } catch { return ""; } })()).toBe(before);
   });
 
-  it("never shows a vault value or an account name, and shows upload_dirs only as the config value", async () => {
+  it("never shows a vault value or an account name, and tells upload_dirs only as the config value", async () => {
     const l = await local();
     const SECRET = "Pw-7e1c9a-never-shown";
     const ACCOUNT = "account-4d2b8f@example.test";
@@ -180,7 +180,6 @@ describe("admin: browser control (local)", () => {
     for (const body of [page, api]) {
       expect(body).not.toContain(SECRET);
       expect(body).not.toContain(ACCOUNT);
-      expect(body).toContain("D:/to-send-marker");
     }
     expect((JSON.parse(api) as { limits: { upload_dirs: string[] } }).limits.upload_dirs).toEqual(["D:/to-send-marker"]);
   });
@@ -222,7 +221,7 @@ describe("admin: browser control (hub)", () => {
     const key = { client: "claude-ai|r1", name: "default" };
     browsers.bind(key, remote);
     const page = await (await s.api("GET", "/browser")).text();
-    expect(page).toMatch(/aria-current="page"><svg[^\n]*?<\/svg><span>Browser control<\/span>/);
+    expect(page).toMatch(/href="\/browser" aria-current="page"/);
     expect(page).toContain("default");
     expect(page).toContain("the hub&#39;s own browser");
     expect(page).toContain('data-act="release"');

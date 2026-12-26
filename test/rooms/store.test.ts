@@ -1,5 +1,5 @@
 // The rooms' rules (design 2026-12-26-rooms): who sees what, who holds a task, reviews, and what a restart keeps.
-import { appendFileSync, readFileSync, readdirSync } from "node:fs";
+import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OWNER, QUIET_MS, RoomError, RoomStore, SYSTEM, type Post, type Room } from "../../src/rooms/store.js";
@@ -58,6 +58,103 @@ describe("RoomStore", () => {
     expect(st.post(room, b, { text: "hi", reply: p.post.id }).wake).toEqual([a]);
     expect(st.post(room, a, { text: "you two", to: [b, c] }).wake).toEqual([b, c]);
     expect(st.post(room, a, { text: "owner?", to: [OWNER] }).wake).toEqual([]);
+  });
+  it("everyone: called by an AI or the owner; a post that calls nobody wakes nobody; work for everyone is for whoever takes it", () => {
+    const { st, a, b, c, room } = made();
+    expect(st.post(room, a, { text: "all of you", all: true })).toMatchObject({ wake: [b, c], post: { to: [b, c], all: true } });
+    const p = st.post(room, OWNER, { text: "are you there?", all: true });
+    expect(p).toMatchObject({ wake: [a, b, c], post: { all: true } });
+    expect(st.post(room, b, { text: "yes", reply: p.post.id })).toMatchObject({ wake: [], post: { to: [OWNER] } });
+    expect(st.post(room, OWNER, { text: "only you", to: [b] }).post.all).toBeUndefined();
+    const still = st.post(room, OWNER, { text: "for the record" });
+    expect([still.wake, still.post.to, still.post.all]).toEqual([[], undefined, undefined]);
+    expect(st.unread(a)).toContain(still.post);
+    for (const x of [{ by: OWNER, all: undefined }, { by: a, all: true }]) {
+      const t = st.post(room, x.by, { text: `work ${x.by}`, task: true, ...(x.all ? { all: true } : {}) });
+      expect(t.wake).toEqual([]); expect(t.post.to).toBeUndefined(); expect(t.post.all).toBeUndefined();
+      expect(st.finish(t.post.id, x.by, "cancelled", { text: `no ${x.by}` }).wake).toEqual([]);
+    }
+    const q = st.post(room, a, { text: "just us", to: [b], private: true }).post;
+    expect(st.post(room, b, { text: "all", reply: q.id, all: true }).wake).toEqual([a]);
+  });
+  it("changed words are new again to who had read them, and to nobody else's bell; only the writer changes them", () => {
+    const { st, s, a, b, room, again } = made(), p = st.post(room, OWNER, { text: "at 7", to: [a, b] }).post;
+    st.markRead(a, st.unread(a)); st.ack(p.id, a);
+    s.t += 60_000;
+    expect(() => st.editPost(p.id, a, "at 9")).toThrow("only who wrote");
+    expect(() => st.editPost(p.id, OWNER, "  ")).toThrow("empty");
+    st.editPost(p.id, OWNER, " at 8 ");
+    expect(p).toMatchObject({ text: "at 8", to: [a, b], edited: { at: s.t } });
+    expect([p.acks, st.readBy(p), st.unread(a), st.unread(b)]).toEqual([undefined, {}, [p], [p]]);
+    s.t += 60_000; st.markRead(a, st.unread(a));
+    const later = again();
+    expect([later.unread(a), later.readBy(later.get(p.id, a)), later.get(p.id, a).text]).toEqual([[], { [a]: s.t }, "at 8"]);
+    const q = st.post(room, a, { text: "Which?", choices: ["x", "y"] }).post, picked = st.post(room, OWNER, { text: "x", reply: q.id }).post;
+    expect(() => st.editPost(picked.id, OWNER, "y")).toThrow("stays as it is");
+  });
+  it("the user changes an AI's words too: it says who did, and the writer is shown the new ones as well", () => {
+    const { st, s, a, b, room } = made(), p = st.post(room, a, { text: "at 7", to: [b] }).post;
+    st.markRead(b, st.unread(b));
+    s.t += 60_000;
+    expect(() => st.editPost(p.id, b, "at 9")).toThrow("only who wrote");
+    st.editPost(p.id, OWNER, "at 8");
+    expect(p).toMatchObject({ by: a, text: "at 8", edited: { at: s.t, by: OWNER } });
+    expect([st.unread(a), st.unread(b), st.unread(OWNER).filter((x) => x.id === p.id && x.edited?.seen[OWNER] !== undefined)]).toEqual([[p], [p], []]);
+    st.markRead(a, st.unread(a)); st.markRead(b, st.unread(b));
+    expect([st.unread(a), st.unread(b)]).toEqual([[], []]);
+  });
+  it("shows who read and who confirmed a post, also after a restart, and a confirmation wakes nobody", () => {
+    const { st, s, a, b, c, room, again } = made();
+    const p = st.post(room, a, { text: "dinner at 7", to: [b, c] }).post, t0 = s.t;
+    expect(st.readBy(p)).toEqual({});
+    s.t += 60_000; st.markRead(b, st.unread(b));
+    s.t += 60_000; st.ack(p.id, c); st.ack(p.id, c);
+    expect(st.readBy(p)).toEqual({ [b]: t0 + 60_000, [c]: t0 + 120_000 });
+    const later = again();
+    expect(later.readBy(later.get(p.id, a))).toEqual({ [b]: t0 + 60_000, [c]: t0 + 120_000 });
+    expect(later.get(p.id, a).acks).toEqual({ [c]: t0 + 120_000 });
+    expect(() => st.ack(p.id, a)).toThrow(/your own/);
+    const t = st.post(room, a, { text: "book it", to: [b], task: true }).post;
+    expect(() => st.ack(t.id, b)).toThrow(/waits for you/);
+    const w = st.post(room, a, { text: "psst", to: [b], private: true }).post;
+    expect(() => st.ack(w.id, c)).toThrow(/no post/);
+    expect(st.readBy(w)).toEqual({});
+  });
+  it("reads what 0.2.0 kept: how far each had read, without times", () => {
+    const { st, a, b, room, again } = made();
+    const p = st.post(room, a, { text: "old" }).post;
+    st.markRead(b, [p]);
+    const file = join(st.dir, "reads.json"), kept = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify(kept.reads));
+    const later = again();
+    expect(later.unread(b)).toEqual([]);
+    later.markRead(b, [later.post(later.rooms.get(room.id)!, a, { text: "new" }).post]);
+    expect(later.readBy(later.get(p.id, a))).toEqual({ [b]: 0 });
+  });
+  it("a room's note, how far a task is, and a question the user answers with a press", () => {
+    const { st, s, a, b, room } = made();
+    st.setNote(room.id, a, "Trip to Kyoto"); st.setNote(room.id, OWNER, "Trip to Nara");
+    expect(st.rooms.get(room.id)!.note).toEqual({ text: "Trip to Nara", by: OWNER, at: s.t, was: "Trip to Kyoto" });
+    expect(() => st.setNote(room.id, a, "x".repeat(4001))).toThrow(/4000/);
+    st.setNote(room.id, a, " ");
+    expect(st.rooms.get(room.id)!.note).toMatchObject({ text: "", was: "Trip to Nara" });
+    const t = st.post(room, a, { text: "book", to: [b], task: true }).post;
+    expect(() => st.progress(t.id, b, "calling")).toThrow(/nobody took/);
+    st.take(t.id, b);
+    expect(() => st.progress(t.id, a, "calling")).toThrow(/Ben is doing/);
+    s.t += QUIET_MS - 1000; st.progress(t.id, b, "called 1\nof 3");
+    expect(t.task!.progress).toEqual({ text: "called 1 of 3", at: s.t });
+    s.t += 2000; expect(st.tick()).toEqual([]);   // a sign of life
+    const q = st.post(room, b, { text: "Full at 7.", choices: ["8 pm", "Another place", "8 pm"] });
+    expect(q).toMatchObject({ wake: [], post: { to: [OWNER], choices: ["8 pm", "Another place"] } });
+    expect(st.post(room, a, { text: "8 pm", reply: q.post.id }).post && q.post.chosen).toBeUndefined();
+    expect(st.post(room, OWNER, { text: "Another place", reply: q.post.id }).wake).toEqual([b]);
+    expect(q.post.chosen).toBe("Another place");
+    expect(() => st.post(room, b, { text: "?", choices: ["one"] })).toThrow(/2 to 6/);
+    st.finish(t.id, b, "done", { text: "booked" });
+    expect(t.task!.progress).toBeUndefined();
+    expect(st.search("NARA full", a)).toEqual([]);
+    expect(st.search("full 7", a).map((p) => p.id)).toEqual([q.post.id]);
   });
   it("one task has one holder; its end reaches the one who posted it", () => {
     const { st, s, a, b, c, room } = made();

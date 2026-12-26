@@ -6,7 +6,7 @@ export const FILE_LINK_PATH = "/room-file/";
 export const LINK_MS = 15 * 60_000;
 const LINKS_MAX = 500;
 
-export type FileLink = { until: number; who: Who } & ({ put: { room: string; name: string; post: { text: string; to?: Who[]; private?: boolean; reply?: string; summary?: string } } } | { get: string });
+export type FileLink = { until: number; who: Who } & ({ put: { room: string; name: string; post: { text: string; to?: Who[]; all?: boolean; private?: boolean; reply?: string; summary?: string } } } | { get: string });
 
 export class FileLinks {
   private readonly links = new Map<string, FileLink>();

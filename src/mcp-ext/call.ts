@@ -49,7 +49,7 @@ async function runChecked(core: Core, def: ConnectorDef, t: CatalogTool, given: 
     throw new SonbalError("bad_request", `${THEN} is a list of at most ${THEN_MAX} names, each the words shown on what to press; nothing was done.`);
   }
   if (core.mcpCatalog.needsConfirm(def.id)) {
-    throw new SonbalError("blocked_by_policy", `${def.id} is ${WAITING_CONFIRM}`, { next_steps: [`confirm ${def.id} on the ${BRAND.product} admin page (Keys page)`] });
+    throw new SonbalError("blocked_by_policy", `${def.id} is ${WAITING_CONFIRM}`, { next_steps: [`confirm ${def.id} on the ${BRAND.product} admin page (To do)`] });
   }
   const effect = mcpEffect(def, t), own = args;
   const timeoutMs = (def.timeout_s ?? DEFAULT_TIMEOUT_S) * 1000;

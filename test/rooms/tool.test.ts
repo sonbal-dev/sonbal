@@ -5,6 +5,9 @@ import { Session } from "../../src/mcp/session.js";
 import type { SessionInfo } from "../../src/core/types.js";
 import type { Core } from "../../src/core/index.js";
 import type { Toolset } from "../../src/mcp/toolset.js";
+import { OWNER } from "../../src/rooms/store.js";
+import { identityOf, readable } from "../../src/rooms/index.js";
+import { mayTalk } from "../../src/server/oauth/scope.js";
 import { instructionsFor } from "../../src/mcp/instructions.js";
 import { VERSION } from "../../src/version.js";
 import { connect, text } from "../helpers/mcp.js";
@@ -28,6 +31,25 @@ async function world(names: string[], config = ""): Promise<{ core: Core; ais: A
   return { core, as, ais: names.map((x, i) => as({ grant: `g${i}`, client_id: `c${i}`, name: x })) };
 }
 
+describe("which connections are AIs", () => {
+  const pc = (client: string, node = "n1"): SessionInfo => ({ id: "x", client, route: "attached", capabilities: {}, node });
+  it("an app on a PC has a readable name, and the PC's own connection is none", () => {
+    expect(identityOf(pc("claude-code via Desk"))).toEqual({ name: "Claude Code (Desk)", keys: ["pc:n1:claude-code"] });
+    expect(identityOf(pc("Desk"))).toBeUndefined();
+    expect(["codex", "local-agent-mode-sonbal", "Claude Code", "My tool 2", "sonbal"].map(readable)).toEqual(["Codex", "Local Agent Mode", "Claude Code", "My tool 2", "Sonbal"]);
+  });
+  it("what was written down before is put right at the start: the owner's own name and an AI switched on stay", async () => {
+    const { core } = await world([]), st = core.rooms.store, add = (name: string, key: string, on = false) => { const m = st.addMember(name, [key]); if (on) st.editMember(m.id, { on }); return m.id; };
+    const code = add("claude-code via Desk", "pc:n1:claude-code", true), self = add("Desk", "pc:n1:Desk"), mine = add("My coder", "pc:n2:claude-code"), local = add("codex", "local:codex");
+    core.rooms.stop(); core.rooms.start(); core.rooms.stop();
+    expect([code, self, mine, local].map((i) => st.members.get(i)?.name)).toEqual(["Claude Code (Desk)", undefined, "My coder", "Codex"]);
+    expect(core.rooms.memberOf(pc("claude-code via Desk"))?.id).toBe(code);
+  });
+  it("limits that leave out the rooms are told apart", () => {
+    expect([undefined, { allow: ["yahoo_chart", "describe"] }, { allow: ["room"] }, { allow: [], deny: ["trades"] }, { allow: [], deny: ["writes"] }, { allow: [], deny: ["room*"] }].map(mayTalk)).toEqual([true, false, false, true, false, false]);
+  });
+});
+
 describe("the room tools", () => {
   it("says how soon another AI answers, and what the user can do about one that never looks by itself", async () => {
     const { core, ais: [a, b] } = await world(["Ann", "Ben"]);
@@ -44,6 +66,18 @@ describe("the room tools", () => {
     core.rooms.store.editMember(b!.id, { looks: [now - 180 * 60_000, now - 120 * 60_000, now - 60 * 60_000] });
     expect(await how()).toBe("it looks about every 1 h");
     expect(JSON.stringify((await a!("room_post", { to: ["Ben"], text: "And a taxi" })).hints)).not.toContain("opens the Ben app");
+  });
+  it("a post that calls nobody says so and how to call someone; @name in the words is a call", async () => {
+    const { core, ais: [a] } = await world(["Ann", "Ben", "Cid"]), st = core.rooms.store;
+    const to = async (args: Record<string, unknown>) => { const r = await a!("room_post", args); return { to: (st.get(r.data.posted, OWNER).to ?? []).map((w) => st.nameOf(w)), hints: JSON.stringify(r.hints ?? []) }; };
+    await a!("room_post", { new_room: "Trip", to: ["Ben", "Cid"], text: "hello" });
+    const quiet = await to({ room: "Trip", text: "What do you all think? mail me at x@ben.example" });
+    expect(quiet.to).toEqual([]);
+    expect(quiet.hints).toMatch(/Nobody was called.*reply_to.*everyone.* calls Ben, Cid\./);
+    const ben = await to({ room: "Trip", text: "@Ben에게: is 7 fine?" });
+    expect([ben.to, ben.hints.includes("Nobody was called")]).toEqual([["Ben"], false]);
+    expect((await to({ room: "Trip", text: "@Bennett is a name nobody has" })).to).toEqual([]);
+    expect((await to({ room: "Trip", text: "@모두 의견 주세요" })).to.sort()).toEqual(["Ben", "Cid"]);
   });
   it("a review goes from separate answers to objections to a conclusion, and each AI is told which answer is its own", async () => {
     const { ais: [a, b, c] } = await world(["Ann", "Ben", "Cid"]);
@@ -165,6 +199,42 @@ describe("the room tools", () => {
     expect(await a!("room_post", { room: "Ann, Ben", go_on: true })).toMatchObject({ ok: true, data: { going_on: true } });
     await a!("room_post", { to: ["Ben"], text: "on" });
     expect(woken).toHaveLength(4);
+  });
+  it("everyone in the room is called at once, and each is told to answer there; an AI's own word to nobody wakes nobody", async () => {
+    const { core, ais: [ann, ben, cid] } = await world(["Ann", "Ben", "Cid"]);
+    const first = await ann!("room_post", { to: ["@everyone"], text: "Are you there?" });   // no room yet: all who are let in
+    expect(first.data.for).toEqual(["Ben", "Cid"]);
+    expect(core.rooms.forMember(cid!.id)).toHaveLength(1);
+    const got = await ben!("room");
+    expect(got.data.new_posts[0]).toMatchObject({ to: ["everyone"], text: "Are you there?" });
+    expect(got.hints[0]).toContain(`Post ${first.data.posted} is to you`);
+    await ben!("room_post", { room: first.data.room, text: "I made tea" });
+    expect(core.rooms.forMember(ann!.id)).toHaveLength(0);
+    expect((await ben!("room_post", { room: first.data.room, to: ["모두"], text: "Dinner" })).data.for).toEqual(["Ann", "Cid"]);
+    expect((await ann!("room_post", { room: first.data.room, to: ["everyone"], text: "Who can book?", task: true })).data.for).toBeUndefined();
+    const r = core.rooms.store.room(first.data.room, OWNER);
+    core.rooms.store.post(r, OWNER, { text: "for the record" });
+    core.rooms.store.post(r, OWNER, { text: "hello", all: true });
+    expect(core.rooms.forMember(ann!.id).map((p) => p.text)).toEqual(["Dinner", "hello"]);
+  });
+  it("confirms without a post, keeps the room's note, tells how far a task is, and lets the user choose", async () => {
+    const { ais: [ann, ben] } = await world(["Ann", "Ben"]);
+    const { data: { room, posted } } = await ann!("room_post", { to: ["Ben"], text: "Meet at 7?", new_room: "Trip" });
+    expect((await ann!("room_post", { room, note: "Budget: 100" })).data).toEqual({ room, note: "set" });
+    expect((await ben!("room")).data.rooms).toEqual([expect.objectContaining({ room, note: "Budget: 100", note_by: "Ann, just now" })]);
+    expect((await ben!("room")).data.rooms[0]).toMatchObject({ has_note: `room({room: "${room}"})` });
+    expect((await ben!("room_post", { room, note: "Budget: 200" })).data).toEqual({ room, note: "set", it_was: "Budget: 100" });
+    expect((await ben!("room_post", { ack: posted })).data).toEqual({ confirmed: posted });
+    expect(await ben!("room_post", { ack: posted, text: "ok" })).toMatchObject({ ok: false });
+    expect((await ann!("room", { room })).data).toMatchObject({ note: "Budget: 200", posts: [{ confirmed_by: ["Ben"], read_by: ["Ben"] }] });
+    const t = (await ann!("room_post", { room, to: ["Ben"], text: "Book", task: true })).data.posted;
+    await ben!("room_post", { take: t });
+    expect((await ben!("room_post", { progress: t, text: "called 2 of 3" })).data).toEqual({ task: t, progress: "called 2 of 3" });
+    expect((await ann!("room", { room, tasks: true })).data.posts[0].task.progress).toBe("called 2 of 3 (just now)");
+    const q = await ben!("room_post", { room, text: "Which?", choices: ["8 pm", "Cancel"] });
+    await ann!("room_post", { reply_to: q.data.posted, text: "Cancel", from_user: true });
+    expect((await ben!("room")).data.new_posts.at(-1)).toMatchObject({ text: "Cancel", from_note: "in the user's words" });
+    expect((await ben!("room", { post: q.data.posted })).data).toMatchObject({ choices: ["8 pm", "Cancel"], chosen: "Cancel" });
   });
   it("wrong names and ids are answered with what is there", async () => {
     const { ais: [a] } = await world(["Ann", "Ben"]);

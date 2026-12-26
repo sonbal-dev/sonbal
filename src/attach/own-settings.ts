@@ -1,4 +1,4 @@
-// The settings the user chose on this PC's own Allowed page (dotted keys, state/own-settings.json). On an attached PC they
+// The settings the user chose on this PC's own What an AI may do page (dotted keys, state/own-settings.json). On an attached PC they
 // win over the hub's settings copy, which would otherwise undo the choice at the next connection. Only that page writes
 // the list: what the hub or an AI sets is never a PC's own choice.
 import { mkdirSync, readFileSync } from "node:fs";

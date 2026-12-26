@@ -7,7 +7,9 @@ import { hasScreen } from "../../core/screen.js";
 import { credentialsOf, PAGE_ENTRY_NS, SITE_NS } from "../../core/site.js";
 import { DEFAULT_PROFILE, PROFILE_PATTERN } from "../../mcp/tools/common.js";
 import { SealError, sealContext } from "../../server/transport-key.js";
-import { messagePage, secretPage, text, type FieldRow, type Lang } from "../pages.js";
+import { messagePage } from "../ui/message.js";
+import { type ServiceView, servicePage } from "../ui/services.js";
+import { text, type FieldRow, type Lang } from "../pages.js";
 import { HttpError, readBody, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { errorText, isRecord } from "../../core/util.js";
 
@@ -160,6 +162,7 @@ export function secretsScreen(cx: AdminContext) {
 
   const route: Screen = (v) => {
     const { req, res, url, path, method, lang, full } = v;
+    const page = (o: ServiceView) => (n: string): string => servicePage(cx.frame(v, n, "services"), o);
 
     if (method === "GET" && path.startsWith(CONNECT_PREFIX)) {
       let id: string;
@@ -211,7 +214,7 @@ export function secretsScreen(cx: AdminContext) {
       if (only?.length && fields.length === 0) {
         return html(res, 400, (n) => messagePage(lang, text(lang).noSuchFields, n, `${only.join(", ")} / ${declared.join(", ") || "-"}`));
       }
-      if (entryBlocked(req)) return html(res, 200, (n) => secretPage(lang, { connector: id, title: def.title, profile: shown, fields, blocked: text(lang).lanOnly }, n));
+      if (entryBlocked(req)) return html(res, 200, page({ connector: id, title: def.title, profile: shown, fields, blocked: text(lang).lanOnly }));
       const seal = o.server ? (viaPublic(req) ? "required" as const : "optional" as const) : undefined;
       const lanOnly = o.server !== undefined && core.config.get().server.secret_entry === "lan_only";
       const oauthDecl = core.oauth.signsIn(id);
@@ -231,7 +234,7 @@ export function secretsScreen(cx: AdminContext) {
             .map((e) => { const v = core.vault.resolveField(id, name, e.field)?.value ?? ""; return `${e.field} ${v.length > 4 ? `…${v.slice(-4)}` : v}`; });
           return { name, ...(shownFields.length ? { detail: shownFields.join(", ") } : {}) };
         });
-      return html(res, 200, (n) => secretPage(lang, { connector: id, title: def.title, profile: shown, fields, ...(seal ? { seal } : {}), lanOnly, ...(pageEntry !== undefined ? { pageEntry } : {}), ...(signIn ? { signIn } : {}), ...(profiles ? { profiles } : {}) }, n));
+      return html(res, 200, page({ connector: id, title: def.title, profile: shown, fields, ...(seal ? { seal } : {}), lanOnly, ...(pageEntry !== undefined ? { pageEntry } : {}), ...(signIn ? { signIn } : {}), ...(profiles ? { profiles } : {}) }));
     }
 
     if (method === "GET" && path === "/api/transport-key" && o.server) {

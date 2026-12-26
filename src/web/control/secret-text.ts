@@ -160,12 +160,12 @@ export function originAllowed(frameOrigin: string, ref: SecretRef, o: OriginRule
     if (!o.checkOrigin || o.pageEntry) return { ok: true };
     const connector = ref.id.split(".")[0]!;
     return { ok: false, error: new SonbalError("origin_mismatch", `${ref.name} is not allowed on pages: the user has not allowed ${connector} keys to be typed into a page.`, {
-      next_steps: [`allow it on the admin page (Keys → ${connector} → page entry)`],
+      next_steps: [`allow it on the admin page (Services → ${connector} → let the browser type this key)`],
     }) };
   }
   if (listed) return { ok: true };
   if (!o.checkOrigin) return o.origins.length ? { ok: true, hint: `this entry is usually used on ${o.origins.join(", ")}` } : { ok: true };
   return { ok: false, error: new SonbalError("origin_mismatch", `${ref.name} is not allowed on ${frameOrigin}.`, {
-    next_steps: [`add the origin on the admin page (Keys → site → ${ref.site})`],
+    next_steps: [`add the origin on the admin page (Services → site sign-ins → ${ref.site})`],
   }) };
 }

@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { secretPage } from "../../src/admin/pages.js";
+import { servicePage } from "../../src/admin/ui/services.js";
+import { frameOf } from "../helpers/frame.js";
 import { BRAND } from "../../src/brand.js";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import type { Core } from "../../src/core/index.js";
@@ -254,7 +255,7 @@ describe("M3: secret_set registers only secret fields with the redactor", () => 
 
 describe("M8: the key page says what to do after a failed save", () => {
   it("names the cause and the next step", () => {
-    const html = secretPage("en", { connector: "echo", title: "Echo", profile: "default", fields: [{ name: "token", label: "Token", secret: true, registered: false }] }, "n");
+    const html = servicePage(frameOf("en"), { connector: "echo", title: "Echo", profile: "default", fields: [{ name: "token", label: "Token", secret: true, registered: false }] });
     expect(html).toContain(`${BRAND.cli} open`);
     expect(html).toMatch(/save again/i);
   });

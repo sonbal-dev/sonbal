@@ -108,13 +108,13 @@ sites and `sonbal web rests clear [<host>]` ends it. Read the content from anoth
 ### Addresses that are refused
 
 Private addresses are readable by default; `network.private_addresses: deny` refuses them, redirects included.
-`admin.block_requests: true` (on the admin page's Allowed tab or in `config.yaml`) keeps reads, `browser_open` and
+`admin.block_requests: true` (under **What an AI may do** in the admin page's settings or in `config.yaml`) keeps reads, `browser_open` and
 connector requests away from Sonbal's own admin page.
 
 ## The context filter
 
 Say in your own words what the assistant should not be given, such as "politics: parties, elections, politicians; office
-politics is not". Write the rules on the admin page's **Filter** tab (`sonbal open`) or tell the assistant. Without a rule
+politics is not". Write the rules on the admin page under **Settings**, **Filter** (`sonbal open`) or tell the assistant. Without a rule
 nothing changes and no model is called.
 
 - A decision model at OpenRouter judges each sentence, list item and table row. What matches is left out **without a
@@ -128,7 +128,7 @@ nothing changes and no model is called.
   editors you write in are left alone.
 - **Not filtered:** words inside pictures and videos, saved original files, connector answers, and what a script writes to
   a file itself.
-- What was removed is shown to you on the Filter tab and kept in the audit log.
+- What was removed is shown to you on the Filter page and kept in the audit log.
 - A rule can also hold back a button ("spends money or cancels a subscription"). That guards against mistakes; a script in
   the page can still click.
 - **The text of pages a rule applies to goes to OpenRouter and the model's provider,** signed-in pages too. Leave sites
@@ -159,12 +159,12 @@ filters:
   edit: chat                  # owner: the config tool may not change the filter
 ```
 
-It needs an OpenRouter key. Free models are tried first and a cheap paid one last; the Filter tab lets you choose others
+It needs an OpenRouter key. Free models are tried first and a cheap paid one last; the Filter page lets you choose others
 and shows their use and cost, with how many of today's free calls are left (one OpenRouter account has a fixed number a
 day for all free models together). A judgment is kept for 30 days, so a page read again takes no extra time.
 
 A sentence is left out when the model is at least 70% sure that it fits, a short label at 90%; `remove_at` on a rule sets
-its own number. The padlock on the Filter tab (`filters.locked`) hides the rules and what was removed from the page and
+its own number. The lock on the Filter page (`filters.locked`) hides the rules and what was removed from the page and
 from the assistant, and nobody can change them until you open it there.
 
 ## Reading with your own browser (the Sonbal extension)
@@ -208,7 +208,7 @@ The pages stay in your browser's history.
 
 ### Settings
 
-On the admin page's Allowed tab (`sonbal open allow`) or in `config.yaml`. The `config` tool cannot change the first two.
+Under **What an AI may do** in the admin page's settings (`sonbal open allow`) or in `config.yaml`. The `config` tool cannot change the first two.
 
 | Key | Values | Default |
 |---|---|---|

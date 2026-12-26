@@ -5,8 +5,9 @@ import { errorText, isRecord } from "../../core/util.js";
 import { PC_JOB_GRACE_MS, STEP_PATH, USER_STEP } from "../../node-link.js";
 import { parseStepAction } from "../../web/control/user-step.js";
 import { ADMIN_SESSION, HttpError, needJson, parseJson, PASS, readBody, type AdminContext, type Screen } from "../context.js";
-import { messagePage } from "../pages.js";
-import { stepPage, STEP_TEXT } from "../step-page.js";
+import { stepPage } from "../ui/doors.js";
+import { messagePage } from "../ui/message.js";
+import { STEP_TEXT } from "../step-page.js";
 
 const JOB_MS = 25_000 + PC_JOB_GRACE_MS;
 

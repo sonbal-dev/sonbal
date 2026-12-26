@@ -35,7 +35,7 @@ async function local(config = "") {
   return { core, raw, admin, keys: () => cookieOf(admin.links.secretUrl("x")) };
 }
 
-describe("the Filter tab", () => {
+describe("the Filter page", () => {
   it("saves the rules into config.yaml, keeps the rest of the file, and they hold at once", async () => {
     const l = await local("# mine\ntimezone: Asia/Seoul\n");
     const r = await l.raw("POST", "/api/filter", { rules: [{ name: "정치", text: "선거 이야기", do: "remove", sites: ["!mail.example.com"] }], on_error: "hide", monthly_usd: 2 });
@@ -106,7 +106,7 @@ describe("the Filter tab", () => {
     l.core.filter.judge.stats.call("a/model", { ok: false, ms: 10_000 });
     l.core.filter.judge.stats.page(2000, 3);
     const { body } = await l.raw("GET", "/filter");
-    expect(body).toContain("<td>a/model</td><td>2</td><td>1</td><td>1.5초</td><td>40</td><td>$0.0123</td>");
+    expect(body).toContain("<td>a/model</td><td>2</td><td>1</td><td>1.5초</td><td>$0.0123</td>");
     for (const [label, value] of [["판단한 페이지", "1"], ["지운 조각", "3"], ["페이지당 추가 시간", "2.0초"]]) expect(body).toContain(`${label}</span><b>${value}</b>`);
   });
   it("locked: neither the page nor the settings show the rules, they cannot be changed, and the filter works on", async () => {
@@ -136,7 +136,7 @@ describe("the Filter tab", () => {
 });
 
 const chrome = findBrowser();
-describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, temporary profile)", () => {
+describe.skipIf(!chrome)("the Filter page in a browser (installed Chrome, temporary profile)", () => {
   it("a person adds an example, writes a rule of their own, saves, and finds them again", async () => {
     const l = await local();
     const { chromium } = await import("playwright-core");
@@ -149,7 +149,7 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     await page.goto(new URL("/filter", page.url()).href);
     await page.getByLabel("예시로 추가").selectOption({ label: "정치" });
     await page.getByRole("button", { name: "규칙 추가" }).click();
-    const own = page.locator("#rules .card").nth(1);
+    const own = page.locator("#rules .rule").nth(1);
     await own.locator("[name=kind]").selectOption("action");
     expect(await own.locator("[name=do]").inputValue()).toBe("ask");
     await own.locator("[name=name]").fill("결제");
@@ -163,10 +163,10 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
       { name: "결제", action: "돈이 나가는 버튼", do: "ask", sites: ["shop.example.com", "!test.example.com"] },
     ]);
     await page.reload();
-    expect(await page.locator("#rules .card").count()).toBe(2);
+    expect(await page.locator("#rules .rule").count()).toBe(2);
     // A saved rule is one line; the rest unfolds.
-    const first = page.locator("#rules .card").first();
-    expect(await first.locator(".sum").textContent()).toBe("빼고 싶은 글 지우기 · 모든 사이트 · 모든 앱");
+    const first = page.locator("#rules .rule").first();
+    expect(await first.locator(".sum").textContent()).toBe("지우기, 모든 사이트, 모든 앱빼고 싶은 글");
     expect(await first.locator("[name=meaning]").isVisible()).toBe(false);
     await first.getByRole("button", { name: "편집" }).click();
     await first.getByRole("button", { name: "삭제" }).click();
@@ -186,6 +186,8 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     await page.route("**/api/filter/models", (r) => r.fulfill({ json: { models: [{ id: "x/free", name: "X Free", usd_per_million: 0, usd_per_call: 0, free: true }, { id: "x/paid", name: "X Paid", usd_per_million: 0.04, usd_per_call: 0, free: false }, { id: "x/call", name: "X Call", usd_per_million: 0, usd_per_call: 0.001, free: false }] } }));
     await page.goto(l.admin.links.adminUrl());
     await page.goto(new URL("/filter", page.url()).href);
+    // Everything but the rules is folded away: a person opens it first.
+    await page.locator("#cf details").evaluateAll((l) => { for (const d of l) (d as HTMLDetailsElement).open = true; });
     const f = () => l.core.config.get().filters;
     const st = page.locator("#cf .st");
     await page.locator("#rules [name=on]").uncheck();
@@ -229,11 +231,14 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(l.admin.links.adminUrl());
     await page.goto(new URL("/filter", page.url()).href);
+    // Everything but the rules is folded away: a person opens it first.
+    await page.locator("#cf details").evaluateAll((l) => { for (const d of l) (d as HTMLDetailsElement).open = true; });
     if (process.env.SHOT3) await page.screenshot({ path: `${process.env.SHOT3}-open.png` });
     await page.getByRole("button", { name: "잠그기" }).click();
     await page.getByText("규칙이 잠겨 있습니다").waitFor();
-    expect(await page.locator("#rules .card").count()).toBe(0);
+    expect(await page.locator("#rules .rule").count()).toBe(0);
     expect(await page.locator("#state").textContent()).toBe("규칙 1개 중 1개 켜짐");
+    await page.locator("#cf details").evaluateAll((l) => { for (const d of l) (d as HTMLDetailsElement).open = true; });
     await page.locator("[name=hide]").selectOption("hide");
     await page.getByRole("button", { name: "저장", exact: true }).click();
     await page.getByText("저장했습니다").waitFor();
@@ -243,7 +248,7 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
       await page.emulateMedia({ colorScheme: "dark" }); await page.setViewportSize({ width: 390, height: 900 }); await page.screenshot({ path: `${process.env.SHOT3}-phone.png` });
     }
     await page.getByRole("button", { name: "잠금 열기" }).click();
-    await page.locator("#rules .card").waitFor();
+    await page.locator("#rules .rule").waitFor();
     expect(l.core.config.get().filters.locked).toBe(false);
     expect(errors).toEqual([]);
   }, 60_000);
@@ -258,8 +263,10 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(l.admin.links.adminUrl());
     await page.goto(new URL("/filter", page.url()).href);
+    // Everything but the rules is folded away: a person opens it first.
+    await page.locator("#cf details").evaluateAll((l) => { for (const d of l) (d as HTMLDetailsElement).open = true; });
     const f = () => l.core.config.get().filters;
-    const whole = page.locator("#apps"), rule = page.locator("#rules .card");
+    const whole = page.locator("#apps"), rule = page.locator("#rules .rule");
     expect([await whole.locator(".which").textContent(), await rule.locator(".which").textContent()]).toEqual(["모든 앱", "Old App 빼고 모두"]);
     await whole.getByLabel("muse").uncheck();
     await expect.poll(() => f().apps).toEqual(["!muse"]);
@@ -289,9 +296,11 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(l.admin.links.adminUrl());
     await page.goto(new URL("/filter", page.url()).href);
+    // Everything but the rules is folded away: a person opens it first.
+    await page.locator("#cf details").evaluateAll((l) => { for (const d of l) (d as HTMLDetailsElement).open = true; });
     const add = async (name: string, meaning: string, sites = ""): Promise<void> => {
       await page.getByRole("button", { name: "규칙 추가" }).click();
-      const row = page.locator("#rules .card").last();
+      const row = page.locator("#rules .rule").last();
       await row.locator("[name=name]").fill(name);
       await row.locator("[name=meaning]").fill(meaning);
       await row.locator("[name=sites]").fill(sites);
@@ -310,8 +319,8 @@ describe.skipIf(!chrome)("the Filter tab in a browser (installed Chrome, tempora
     await add("", "");
     await save();
     await page.getByText("4번째 규칙에 뺄 내용을 적어 주세요").waitFor();
-    await page.locator("#rules .card").last().locator("[name=name]").fill("광고");
-    await page.locator("#rules .card").last().locator("[name=sites]").fill("네이버");
+    await page.locator("#rules .rule").last().locator("[name=name]").fill("광고");
+    await page.locator("#rules .rule").last().locator("[name=sites]").fill("네이버");
     await save();
     await page.getByText("4번째 규칙의 사이트 \"네이버\"").waitFor();
     expect(l.core.config.get().filters.rules).toHaveLength(3);

@@ -105,7 +105,7 @@ export class SecretBroker {
     }
     if (waiting.length) {
       throw new SonbalError("secret_scope", `policy.secret_scope is confirm, and this key use waits for the owner's permission: ${waiting.join("; ")}. Nothing was sent.`, {
-        next_steps: ["Ask the user to allow it on the admin page (Keys, \"Key uses waiting\"), then call again.", `${BRAND.cli} open`],
+        next_steps: ["Ask the user to allow it on the admin page (To do), then call again.", `${BRAND.cli} open`],
       });
     }
   }

@@ -409,7 +409,7 @@ function leaves(v: unknown, prefix: string[], out: Map<string, unknown>): void {
   out.set(prefix.join("."), v);
 }
 
-/** The settings (dotted keys) whose values differ between this PC's config and the hub's config text; machine-local sections and `own` (chosen on this PC's Allowed page) are left out. */
+/** The settings (dotted keys) whose values differ between this PC's config and the hub's config text; machine-local sections and `own` (chosen on this PC's What an AI may do page) are left out. */
 export function configDiff(pc: Config, hubText: string, own: readonly string[] = []): string[] {
   const r = parseConfig(hubText.replace(/^\uFEFF/, ""));
   if ("errors" in r) return [`the hub's config.yaml does not load (${r.errors[0]?.message ?? "unknown error"}); this PC keeps its own until it does`];

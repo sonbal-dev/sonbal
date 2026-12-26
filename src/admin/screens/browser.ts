@@ -2,8 +2,10 @@
 import { hasScreen } from "../../core/screen.js";
 import { extensionsPage, extensionView, installGuide } from "../../web/extension/install.js";
 import { isProfileName } from "../../web/extension/launch.js";
-import { BROWSER_CONTROL_SCRIPT, BrowserControlError, browserControlPage, browserControlSection, browserControlView, changeBrowserControl } from "../browser-control.js";
-import { extensionPage, type ExtensionPageView, type Lang } from "../pages.js";
+import { BrowserControlError, browserControlView, changeBrowserControl } from "../browser-control.js";
+import { browserPage } from "../ui/browser.js";
+import { menuStates } from "../ui/settings.js";
+import { type ExtensionPageView, type Lang } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { errorText, isRecord } from "../../core/util.js";
 
@@ -100,15 +102,8 @@ export function browserScreen(cx: AdminContext): Screen {
   return (v) => {
     const { req, res, path, method, lang, full, needFull } = v;
 
-    // The browser extension is the user's own browser on this machine: one without a screen has none.
-    if (ownBrowser && method === "GET" && path === "/browser") {
-      const control = { html: browserControlSection(lang, browserControlView(core, o.server !== undefined), full), script: BROWSER_CONTROL_SCRIPT };
-      return safeHtml(res, 200, (n) => extensionPage(lang, extensionPageView(lang), n, { pending: core.approvals.pending().length, full, control, hub: o.server !== undefined }));
-    }
-
-    // There /browser is the browser control page alone; elsewhere the same panel is under the extension.
-    if (!ownBrowser && method === "GET" && path === "/browser") {
-      return safeHtml(res, 200, (n) => browserControlPage(lang, browserControlView(core, true), n, { pending: core.approvals.pending().length, full }));
+    if (method === "GET" && path === "/browser") {
+      return safeHtml(res, 200, (n) => browserPage(cx.frame(v, n, "settings"), { states: menuStates(cx, lang) }, browserControlView(core, o.server !== undefined), ownBrowser ? extensionPageView(lang) : undefined));
     }
 
     if (method === "GET" && path === "/api/browser-control") return safeJson(res, 200, browserControlView(core, o.server !== undefined));

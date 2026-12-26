@@ -20,7 +20,7 @@ sonbal plugin remove cloudflare-browser-run          # its keys stay in the vaul
 ```
 
 `plugin add --replace` installs a new version over an installed one. A plugin's keys are entered like a connector's:
-`secret_request("plugin-<id>")` from the AI, `sonbal secret set plugin-<id> <field>`, or the admin page (Keys page,
+`secret_request("plugin-<id>")` from the AI, `sonbal secret set plugin-<id> <field>`, or the admin page (**Services**,
 Renderer plugins). They stay in the vault and go to the plugin's process with each call only.
 
 On a hub, install the plugin inside the hub's container. The image carries the Cloudflare one: from an attached PC,
@@ -96,7 +96,7 @@ Sonbal does not run `npm install`: bring dependencies in the folder (bundled, or
 ## Policy
 
 - `policy.extensions: allow` (the default): an installed plugin is used at once.
-- `policy.extensions: confirm`: a new plugin waits until you confirm it on the admin page (Keys page, Page reading plugins,
+- `policy.extensions: confirm`: a new plugin waits until you confirm it on the admin page (**To do**,
   **Confirm**, from a full session); until then its step fails with that reason. Replacing a confirmed plugin keeps
   the confirmation. The owner can lock this setting on the admin page.
 - `policy.plugin_sandbox: on` runs each plugin process under Node's permission model: it reads Sonbal's plugin host,

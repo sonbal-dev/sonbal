@@ -92,7 +92,7 @@ export class TradeSettingsStore {
     if (!raw) return structuredClone(DEFAULT_TRADE_SETTINGS);
     try { return parseTradeSettings(JSON.parse(raw.value)); } catch {
       // Never fall back to defaults: that would turn "deny" into "confirm". Trades fail visibly until set() repairs it.
-      throw new SonbalError("plugin_error", "Trade approval settings are unreadable; save them again in the admin page.", {
+      throw new SonbalError("plugin_error", "Trade approval settings are unreadable; save them again on the admin page (Settings, Trade approvals).", {
         next_steps: ["Open the admin page and save the trade approval settings again."],
       });
     }

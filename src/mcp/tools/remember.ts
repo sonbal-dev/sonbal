@@ -19,7 +19,7 @@ export function rememberTool(core: Core): ToolSpec {
     },
     async handler(a) {
       const m = core.memory[a.about as About];
-      if (!m.on()) return fail("the memory is switched off (memory.enabled)", "blocked_by_policy", { next_steps: ["Tell the user; they can switch it on on the Allowed page."] });
+      if (!m.on()) return fail("the memory is switched off (memory.enabled)", "blocked_by_policy", { next_steps: ["Tell the user; they can switch it on under What an AI may do."] });
       const text = typeof a.text === "string" ? a.text : undefined, forget = typeof a.forget === "string" ? a.forget : undefined;
       const gone = forget !== undefined ? m.forget(forget) : undefined;
       if (gone !== undefined && gone.length === 0) return fail(`no line about the ${String(a.about)} holds ${JSON.stringify(forget)}`, "bad_request", { next_steps: [`remember({about: "${String(a.about)}"}) lists the lines.`] });

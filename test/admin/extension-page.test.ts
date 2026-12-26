@@ -67,8 +67,8 @@ describe("admin: browser extension", () => {
     expect(page.body).toContain('href="/browser" aria-current="page"');
     expect(page.body).toContain("Chrome 157");
     expect(page.body).toContain("connected");
-    expect(page.body).toContain("Waiting to be accepted");
-    expect(page.body).toContain("Edge 140.0.3000.1");
+    expect(page.body).toContain("A browser asks to connect");
+    expect(page.body).toContain("<b>Edge</b>");
     expect(page.body).toContain(`sonbal browser extension install`);
     expect(page.body).toContain("Load unpacked");
     expect(page.body).toContain(core.paths.extensionDir);
@@ -78,7 +78,7 @@ describe("admin: browser extension", () => {
     expect(page.body).toContain("After an update");
     expect(page.body).toContain("never reads cookie values");
     expect(page.body).toContain("Allow access to file URLs&quot; on for an unpacked extension");
-    expect(page.body).toContain("Port it connects to: 4321");
+    expect(page.body).toContain("port 4321");
     expect(page.body).not.toContain(String(a.first.token));
     // Every admin page links here in local mode.
     expect((await raw("GET", "/locks", { host, cookie })).body).toContain('href="/browser"');
@@ -114,7 +114,7 @@ describe("admin: browser extension", () => {
 
     expect((await post(cookie, { action: "pin", id: two.id })).status).toBe(200);
     expect(core.extension.pairings.pinned()).toBe(two.id);
-    expect((await raw("GET", "/browser", { host, cookie })).body).toMatch(/Edge 140 <span class="ok">\(default\)<\/span>/);
+    expect((await raw("GET", "/browser", { host, cookie })).body).toMatch(/<b>Edge 140<\/b><span class="hint">[^\n]*?, default</);
     expect((await post(cookie, { action: "unpin", id: two.id })).status).toBe(200);
     expect(core.extension.pairings.pinned()).toBeUndefined();
 
@@ -155,7 +155,7 @@ describe("admin: browser extension", () => {
     expect((await raw("POST", "/api/extension", { host, origin: `http://${host}`, "content-type": "application/json" }, JSON.stringify({ action: "remove", id: p.id }))).status).toBe(401);
     expect(core.extension.pairings.list()).toHaveLength(1);
     const ko = await raw("GET", "/browser", { host, cookie: full, "accept-language": "ko" });
-    expect(ko.body).toContain("브라우저 확장");
+    expect(ko.body).toContain("내 브라우저");
     expect(ko.body).toContain("쿠키 값은 절대 읽지 않습니다");
   });
 });

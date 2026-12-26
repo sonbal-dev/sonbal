@@ -107,7 +107,7 @@ A stdio command that is not found answers `not_configured` with the command name
 | An `http` server refuses the key (401) | `not_configured` with the page to enter it again; a new key or address is used from the next call |
 | The connection breaks during a write | `outcome_unknown`: check the state before sending it again |
 | It fails to start 3 times in 30 s | it rests 5 minutes (20 seconds for `http`); calls say when it is tried again |
-| `policy.extensions: confirm` and the server is new or changed | `blocked_by_policy` until you confirm it on the admin page (Keys) |
+| `policy.extensions: confirm` and the server is new or changed | `blocked_by_policy` until you confirm it on the admin page (**To do**) |
 
 At most 4 calls run at once per server; more wait their turn. `sonbal mcp list`, `sonbal mcp restart <id>` and
 `sonbal mcp logs <id>` (stderr, keys masked) help when a server misbehaves; `status` lists each server's state.
@@ -122,7 +122,7 @@ commands, addresses or keys) when it connects and when the list changes. The hub
   active PC that has it.
 - A PC that is off keeps its tools in the list; calling one answers `unreachable` with the PC's name and the other PCs
   that have the server. It never moves to another PC by itself.
-- A trade is approved on the hub (in the chat, or on the hub's approvals page) before the PC runs it; the PC refuses a
+- A trade is approved on the hub (in the chat, or on the hub's To do page) before the PC runs it; the PC refuses a
   trade from the hub without that approval.
 - `remote: false` keeps a server from other devices: only its own PC's Claude, relayed through the hub, sees and uses
   it.

@@ -72,7 +72,7 @@ What each does is in [rooms.md](rooms.md).
 
 | Setting | Default | What it does | Who |
 |---|---|---|---|
-| `rooms.enabled` | `true` | The rooms the user's AIs share. Nobody takes part until you switch them on on the Rooms page. | AI |
+| `rooms.enabled` | `true` | The rooms the user's AIs share. Nobody takes part until you switch them on under **Chat**, **AI settings**. | AI |
 | `rooms.wake_limit` | `20` | How often the AIs may wake each other in a room without a word from you; then it pauses and asks. | AI |
 | `rooms.file_mb` | `50` | The largest file in a room, in MB. | AI |
 | `rooms.room_mb` | `1024` | All files of one room together, in MB. | AI |
@@ -100,7 +100,7 @@ What it does and how to write a rule: [The context filter](web-reading.md#the-co
 
 ## What may be sent, saved and reached
 
-Approvals of trades are set on the **Trade settings** page, not here.
+Approvals of trades are set on the admin page under **Settings**, **Trade approvals**, not here.
 
 | Setting | Default | What it does | Who |
 |---|---|---|---|
@@ -157,5 +157,5 @@ What a hub is and how to set one up: [Remote access and security](remote.md).
 | `server.oauth.extra_redirects` | none | More addresses an app may be sent back to after you allow it. | file |
 | `hub.url` | none | The hub this PC is attached to. `sonbal attach` and `sonbal detach` set it. | file |
 | `hub.fallback` | `local` | While the hub cannot be reached this PC answers by itself; `fail`: calls fail. | file |
-| `hub.browser_control` | `true` | Apps connected to the hub may drive this PC's browser. | file or the Allowed page |
+| `hub.browser_control` | `true` | Apps connected to the hub may drive this PC's browser. | file or the What an AI may do page |
 | `hub.home_link` | `true` | At home the PC talks to the hub directly, encrypted, instead of over the internet. | file |

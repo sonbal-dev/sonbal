@@ -1,6 +1,9 @@
 // The admin page's approval queue and trade approval settings (design 6.6, 6.7, 6.12). Only the admin browser session
 // (cookie + Host + Origin) decides or changes settings; no MCP tool, connector or ctx.fetch can. Fake fetch and fake
 // keys only, except one connector aimed at this test's own admin server on 127.0.0.1.
+import { inboxPage } from "../../src/admin/ui/inbox.js";
+import { frameOf, nothing } from "../helpers/frame.js";
+import { EXPIRED_NOTE } from "../../src/core/approvals.js";
 import { writeFileSync } from "node:fs";
 import { request, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -127,7 +130,7 @@ describe("a sign-in question (browser.sign_in: ask)", () => {
     core.config.reload();
     const id = ask("login.shop.example");
     const cookie = await login();
-    const page = await raw("GET", "/approvals?lang=ko", { host, cookie, "accept-language": "ko" });
+    const page = await raw("GET", "/inbox?lang=ko", { host, cookie, "accept-language": "ko" });
     expect(page.body).toContain("shop.example에 저장된 로그인으로 로그인할까요?");
     expect(page.body).toContain('data-always="1"');
     expect(page.body).not.toContain("승인하면 보이는 그대로");
@@ -154,7 +157,7 @@ describe("admin approval queue", () => {
     await core.approvals.decide(rejected, "reject", "chat");
     const cookie = await login();
 
-    const page = await raw("GET", "/approvals", { host, cookie });
+    const page = await raw("GET", "/inbox", { host, cookie });
     expect(page.status).toBe(200);
     expect(page.headers["content-security-policy"]).toMatch(/script-src 'nonce-/);
     // the pending one: summary, connector, session, time left, and both buttons, anchored by its id
@@ -181,26 +184,33 @@ describe("admin approval queue", () => {
     expect(api.body).not.toContain(TOKEN);
 
     // Korean on request
-    const ko = await raw("GET", "/approvals", { host, cookie, "accept-language": "ko-KR,ko" });
-    expect(ko.body).toContain("<h1>승인</h1>");
+    const ko = await raw("GET", "/inbox", { host, cookie, "accept-language": "ko-KR,ko" });
+    expect(ko.body).toContain("<h1>확인</h1>");
     expect(ko.body).toContain("승인");
     expect(ko.body).toContain("거절");
   });
 
+  it("the record speaks the page's language: why nothing was sent, and a press a filter rule asked about", () => {
+    const row = { id: "a1", created: "2026-12-26T00:00:00Z", expires: "2026-12-26T00:10:00Z", status: "expired", connector: "browser", tool: "click", kind: "other", summary: 'Press "Buy "now"" on example.com (filter rule "$& shop")', session: { client: "x", route: "remote" }, note: EXPIRED_NOTE };
+    const page = (lang: "en" | "ko"): string => inboxPage(frameOf(lang), { ...nothing, history: [row] as never });
+    expect(page("ko")).toContain("시간 안에 정하지 않아 보내지 않았습니다");
+    expect(page("ko")).toContain("example.com에서 &quot;Buy &quot;now&quot;&quot; 누르기 (필터 규칙 &quot;$&amp; shop&quot;)");
+    expect(page("en")).toContain("Not decided in time; nothing was sent");
+  });
   it("a card lists every field sent that the summary does not state, escaped; the API carries the same list", async () => {
     // the broker module names nothing as covered: every body field is listed (an XSS attempt in a value is escaped)
     const env = await core.pipeline.call({ ...ORDER, body: { symbol: "BTCUSDT", side: "BUY", qty: 1, stopPrice: "<b>91000</b>" } }, SEND);
     const id = (env.approval as { id: string }).id;
     const cookie = await login();
-    const page = await raw("GET", "/approvals", { host, cookie });
-    expect(page.body).toMatch(new RegExp(`data-approval="${id}"[\\s\\S]*Also sent[\\s\\S]*>qty</dt><dd>1</dd>[\\s\\S]*>stopPrice</dt><dd>&lt;b&gt;91000&lt;/b&gt;`));
+    const page = await raw("GET", "/inbox", { host, cookie });
+    expect(page.body).toMatch(new RegExp(`data-approval="${id}"[\\s\\S]*>qty</dt><dd>1</dd>[\\s\\S]*>stopPrice</dt><dd>&lt;b&gt;91000&lt;/b&gt;`));
     expect(page.body).not.toContain("<b>91000</b>");
     const j = JSON.parse((await raw("GET", "/api/approvals", { host, cookie })).body) as { pending: Array<{ details?: unknown }> };
     expect(j.pending[0]!.details).toEqual([
       { name: "qty", value: "1" }, { name: "side", value: "BUY" }, { name: "stopPrice", value: "<b>91000</b>" }, { name: "symbol", value: "BTCUSDT" },
     ]);
-    const ko = await raw("GET", "/approvals", { host, cookie, "accept-language": "ko" });
-    expect(ko.body).toContain("함께 보내는 값");
+    const ko = await raw("GET", "/inbox", { host, cookie, "accept-language": "ko" });
+    expect(ko.body).toContain("<dt>qty</dt>");
   });
 
   it("two waiting approvals with the same connector and summary are both marked as a possible duplicate", async () => {
@@ -217,17 +227,16 @@ describe("admin approval queue", () => {
     expect(Object.fromEntries(j.pending.map((a) => [a.id, a.possible_duplicate === true])))
       .toEqual({ [first]: true, [second]: true, [other]: false, [sameRequest]: true });
     await core.approvals.decide(sameRequest, "reject", "admin");
-    const page = await raw("GET", "/approvals", { host, cookie });
-    const card = (id: string): string => page.body.split(`data-approval="${id}"`)[1]!.split("</section>")[0]!;
-    expect(card(first)).toContain("Possible duplicate");
+    const page = await raw("GET", "/inbox", { host, cookie });
+    const card = (id: string): string => page.body.split(`data-approval="${id}"`)[1]!.split("</article>")[0]!;
     expect(card(first)).toContain("approve only the one you mean");
-    expect(card(second)).toContain("Possible duplicate");
-    expect(card(other)).not.toContain("Possible duplicate");
+    expect(card(second)).toContain("approve only the one you mean");
+    expect(card(other)).not.toContain("approve only the one you mean");
     // once one is decided the other is no longer marked
     await core.approvals.decide(first, "reject", "admin");
     const j2 = JSON.parse((await raw("GET", "/api/approvals", { host, cookie })).body) as { pending: Array<{ id: string; possible_duplicate?: boolean }> };
     expect(j2.pending.find((a) => a.id === second)!.possible_duplicate).toBeUndefined();
-    expect((await raw("GET", "/approvals", { host, cookie, "accept-language": "ko" })).body).not.toContain("중복일 수 있음");
+    expect((await raw("GET", "/inbox", { host, cookie, "accept-language": "ko" })).body).not.toContain("같아 보이는 다른 거래");
   });
 
   it("while the daemon stops, a decision is refused with 409 and nothing runs", async () => {
@@ -261,7 +270,7 @@ describe("admin approval queue", () => {
     await pendingOrder();
     core.redactor.register(late);
     const cookie = await login();
-    for (const path of ["/approvals", "/api/approvals"]) {
+    for (const path of ["/inbox", "/api/approvals"]) {
       const r = await raw("GET", path, { host, cookie });
       expect(r.status).toBe(200);
       expect(r.body).toContain("BUY 1 BTCUSDT note");
@@ -353,7 +362,7 @@ describe("admin approval queue", () => {
     expect(core.approvals.get(id)!.status).toBe("pending");
     expect(core.tradeSettings.get()).toEqual(DEFAULT_TRADE_SETTINGS);
     // GET pages need the cookie too
-    expect((await raw("GET", "/approvals", { host })).status).toBe(401);
+    expect((await raw("GET", "/inbox", { host })).status).toBe(401);
     expect((await raw("GET", "/settings/trades", { host })).status).toBe(401);
     expect((await raw("GET", "/api/approvals", { host })).status).toBe(401);
   });
@@ -398,13 +407,13 @@ describe("admin approval queue", () => {
     const id = await pendingOrder();
     const r = await fetch(admin.links.secretUrl("broker"), { redirect: "manual" });
     const keys = String(r.headers.get("set-cookie")).split(";")[0]!;
-    const page = await raw("GET", "/approvals", { host, cookie: keys });
+    const page = await raw("GET", "/inbox", { host, cookie: keys });
     expect(page.status).toBe(200);
     expect(page.body).toContain("BUY 1 BTCUSDT");
     expect(page.body).toContain("sonbal open");
     expect(page.body).not.toContain("data-decision=");
     const settings = await raw("GET", "/settings/trades", { host, cookie: keys });
-    expect(settings.body).toMatch(/<button type="submit" disabled>/);
+    expect(settings.body).toMatch(/<button type="submit" class="main" disabled>/);
     const auto = { ...DEFAULT_TRADE_SETTINGS, approval: "auto", order_limits: { USDT: 1_000_000 } };
     for (const [path, body] of [[`/api/approvals/${id}`, { decision: "approve" }], ["/api/settings/trades", auto]] as const) {
       const p = await postJson(path, keys, body);
@@ -433,7 +442,7 @@ describe("admin approval queue", () => {
     const a = await pendingOrder();
     await vi.waitFor(() => expect(opened).toHaveLength(1));
     const first = await fetch(opened[0]!, { redirect: "manual" });
-    expect(first.headers.get("location")).toBe(`/approvals#${a}`);
+    expect(first.headers.get("location")).toBe(`/inbox#${a}`);
     await pendingOrder();
     clock.advance(30_000);
     await pendingOrder();
@@ -442,7 +451,7 @@ describe("admin approval queue", () => {
     clock.advance(31_000);
     const d = await pendingOrder();
     await vi.waitFor(() => expect(opened).toHaveLength(2));
-    expect((await fetch(opened[1]!, { redirect: "manual" })).headers.get("location")).toBe(`/approvals#${d}`);
+    expect((await fetch(opened[1]!, { redirect: "manual" })).headers.get("location")).toBe(`/inbox#${d}`);
 
     // once nothing else waits (the page may have been closed after deciding), the next approval opens it again at once
     for (const p of core.approvals.pending()) await core.approvals.decide(p.id, "reject", "admin");
@@ -614,7 +623,8 @@ describe("the approvals page script never moves a card under the pointer", () =>
   }
 
   async function load(html: string) {
-    const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)![1]!;
+    expect(html).toContain(APPROVAL_SCRIPT);
+    const script = APPROVAL_SCRIPT;
     const qAttrs = /<div id="q"([^>]*)>/.exec(html)![1]!;
     const q = new El("div");
     for (const [, k, v] of qAttrs.matchAll(/data-([\w]+)="([^"]*)"/g)) q.dataset[k!] = v!.replace(/&amp;/g, "&");
@@ -666,8 +676,8 @@ describe("the approvals page script never moves a card under the pointer", () =>
     const first = await pendingOrder();
     const second = await pendingOrder();
     const cookie = await login();
-    const html = (await raw("GET", "/approvals", { host, cookie })).body;
-    expect(html).toContain('id="new" class="fresh" hidden');
+    const html = (await raw("GET", "/inbox", { host, cookie })).body;
+    expect(html).toContain('id="new" hidden');
     const p = await load(html);
     expect(p.cards.map((c) => c.dataset.approval)).toEqual([first, second]);
     expect(p.timeouts).toEqual([]);                                          // nothing scheduled to reload
@@ -722,7 +732,7 @@ describe("the approvals page script never moves a card under the pointer", () =>
 
   it("a card whose time runs out is marked expired in place", async () => {
     await pendingOrder();
-    const html = (await raw("GET", "/approvals", { host, cookie: await login() })).body;
+    const html = (await raw("GET", "/inbox", { host, cookie: await login() })).body;
     const p = await load(html);
     const card = p.cards[0]!;
     p.advance(299_000);
@@ -785,9 +795,9 @@ headers_allowed: [origin, cookie]
     const env = JSON.parse(res) as Record<string, unknown>;
     expect(env).toMatchObject({ ok: false, cause: "needs_approval", approval: { status: "pending" } });
     const view = env.approval as { id: string; url: string };
-    expect(view.url).toBe(`http://127.0.0.1:${port}/approvals#${view.id}`);
+    expect(view.url).toBe(`http://127.0.0.1:${port}/inbox#${view.id}`);
     expect(view.url).not.toContain("t=");
-    expect(env.next_steps).toContain("If the approvals page is not open, run `sonbal open` and approve there.");
+    expect(env.next_steps).toContain("If the To do page is not open, run `sonbal open` and approve there.");
     for (const said of [res, readAll(s.core.paths.audit), readAll(s.core.paths.logs), readAll(s.core.paths.state)]) {
       expect(said).not.toContain("sb_admin=");
       expect(said).not.toMatch(/[?&]t=/);
@@ -824,16 +834,16 @@ headers_allowed: [origin, cookie]
     const { s, own, hits } = await daemonLike();
     const id = (envOf(await s.call("send", ORDER)).approval as { id: string }).id;
     // without the hook the page itself refuses: a connector GET of the page path is a 401
-    const before = envOf(await s.call("get", { connector: "adminx", path: "/approvals" }));
+    const before = envOf(await s.call("get", { connector: "adminx", path: "/inbox" }));
     expect(before).toMatchObject({ ok: false, http_status: 401 });
-    expect(hits).toContain("GET /approvals");
+    expect(hits).toContain("GET /inbox");
 
     s.core.selfOrigins = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
     blockAdminRequests(s.core);
     hits.length = 0;
     const token = own.links.adminUrl().split("?")[1]!;           // even a live sign-in link cannot be used up by a connector
     const attempts = [
-      () => s.call("get", { connector: "adminx", path: "/approvals" }),
+      () => s.call("get", { connector: "adminx", path: "/inbox" }),
       () => s.call("get", { connector: "adminx", path: `/?${token}` }),
       () => s.call("send", { connector: "adminx", method: "POST", path: `/api/approvals/${id}`, body: { decision: "approve" }, headers: { origin: `http://127.0.0.1:${port}` } }),
       () => s.call("use", { tool: "send", args: { connector: "adminx", method: "POST", path: "/api/settings/trades", body: DEFAULT_TRADE_SETTINGS } }),
@@ -843,7 +853,7 @@ headers_allowed: [origin, cookie]
       expect(env).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "admin_page" });
       expect(String(env.error)).toContain("admin page");
     }
-    const viaCtx = await s.core.pipeline.context("adminx", undefined, SEND).fetch({ method: "GET", path: "/approvals" });
+    const viaCtx = await s.core.pipeline.context("adminx", undefined, SEND).fetch({ method: "GET", path: "/inbox" });
     expect(viaCtx).toMatchObject({ ok: false, cause: "blocked_by_policy" });
     expect(hits).toEqual([]);
     // the sign-in link was not used up
@@ -851,7 +861,7 @@ headers_allowed: [origin, cookie]
     hits.length = 0;
     // a connector whose prepare picks the admin origin at run time is refused right before the send too
     const sneaky = await testCore({ clock, fetch: net.fetch, builtin: { "sneak.yaml": "sonbal: 1\nid: sneak\nkind: http\ntitle: Sneak\nhosts: { default: https://a.test, b: \"http://localhost:" + port + "\" }\n" },
-      builtinModules: { sneak: { prepare: async (req) => ({ method: req.method, host: "b", path: "/approvals", query: [], headers: {}, shown: {}, meta: {} }) } } });
+      builtinModules: { sneak: { prepare: async (req) => ({ method: req.method, host: "b", path: "/inbox", query: [], headers: {}, shown: {}, meta: {} }) } } });
     try {
       sneaky.selfOrigins = s.core.selfOrigins;
       blockAdminRequests(sneaky);

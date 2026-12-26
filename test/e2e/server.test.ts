@@ -159,9 +159,9 @@ describe("hub end to end", () => {
     expect(audit.some((a) => a.tool === "oauth_revoke" && a.note?.includes(`disconnected ${label}`))).toBe(true);
   });
 
-  it("the admin /remote page shows the address to paste", async () => {
+  it("the admin page to connect an app shows the address to paste", async () => {
     expect((await hub("/remote")).status).toBe(302);   // the owner signs in first
-    const page = await hub("/remote", { headers: { cookie: owner } });
+    const page = await hub("/remote/add", { headers: { cookie: owner } });
     expect(page.status).toBe(200);
     const html = await page.text();
     expect(html).toContain(`${base}/mcp`);

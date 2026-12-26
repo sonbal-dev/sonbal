@@ -27,7 +27,7 @@ export function secretSetTool(core: Core, hub = false): ToolSpec {
           setting: "policy.secret_set_tool",
           next_steps: [
             `secret_request("${String(a.connector)}") opens the key entry page for the user instead.`,
-            "To switch secret_set on again, set policy.secret_set_tool: on in config.yaml, unless the owner locked it on the admin page (Locks).",
+            "To switch secret_set on again, set policy.secret_set_tool: on in config.yaml, unless the owner locked it on the admin page (Settings, Locks).",
           ],
         });
       }

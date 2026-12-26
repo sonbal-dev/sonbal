@@ -23,14 +23,12 @@ const LAN = "nas.example.test:7662";
 const PASSWORD = "correct horse battery";
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const DOC_URL = "https://app.example.com/oauth/client.json";
-const SENTENCE = "Unless you choose less below, this client can use every Sonbal tool, including keys, writes and trade requests. A trade request is asked in this app's chat "
-  + "when the app can ask there, otherwise on the admin page; whoever answers that question approves the trade.";
+const ALL = "With everything allowed, this app can use keys, write and request trades. ";
+const SENTENCE = ALL + "A trade request is asked in the app's chat when it can ask there, otherwise under To do. Whoever answers approves the trade.";
 /** The line that warns against consent phishing (final review I1). */
 const OWN_ONLY = "Approve only a connection you started yourself just now.";
-const LOCAL_ONLY_SENTENCE = "Unless you choose less below, this client can use every Sonbal tool, including keys, writes and trade requests. A trade request is answered on the admin page only, "
-  + "never in this app's chat; whoever answers it there approves the trade.";
-const NEUTRAL_SENTENCE = "Unless you choose less below, this client can use every Sonbal tool, including keys, writes and trade requests. A trade request is always answered on the admin page, "
-  + "and also in this app's chat when the owner's trade setting allows that; whoever answers it approves the trade.";
+const LOCAL_ONLY_SENTENCE = ALL + "A trade request can be approved under To do only.";
+const NEUTRAL_SENTENCE = ALL + "A trade request is approved under To do, and in the app's chat too when the trade setting allows it. Whoever answers approves the trade.";
 const LOOPBACK_SENTENCE = "Only programs on the computer that started this can receive the answer.";
 
 /** `ms`: the round trip's wall time; `cpuMs`: the CPU time this process (the hub and the client) spent meanwhile. */
@@ -191,7 +189,7 @@ describe("OAuth discovery", () => {
     }
     const r = await h.req("POST", "/login", { headers: { host: `127.0.0.1:${h.port}`, origin: `http://127.0.0.1:${h.port}` }, json: { password: PASSWORD } });
     const cookie = String(r.headers["set-cookie"]).split(";")[0]!;
-    const index = await h.req("GET", "/", { headers: { host: `127.0.0.1:${h.port}`, cookie } });
+    const index = await h.req("GET", "/remote", { headers: { host: `127.0.0.1:${h.port}`, cookie } });
     expect(index.status).toBe(200);
     expect(index.body).toContain("Set server.public_url first");
   });
@@ -232,12 +230,12 @@ describe("OAuth code flow", () => {
     expect(page.headers["x-frame-options"]).toBe("DENY");
     expect(page.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
     expect(page.body).toContain("Claude Web");
-    expect(page.body).toMatch(/class="host"[^>]*>claude\.ai</);
+    expect(page.body).toMatch(/<strong>claude\.ai</);
     expect(page.body).toContain(esc(SENTENCE));
     expect(page.body).not.toContain("Trades still need your approval");
-    expect(page.body).toMatch(new RegExp(`<p class="warn" role="alert"><strong>${OWN_ONLY}`));
+    expect(page.body).toMatch(new RegExp(`<p class="warn" role="alert"><b>${OWN_ONLY}`));
     // The warning comes before the details and the buttons.
-    expect(page.body.indexOf(OWN_ONLY)).toBeLessThan(page.body.indexOf('class="host"'));
+    expect(page.body.indexOf(OWN_ONLY)).toBeLessThan(page.body.indexOf('<strong>claude.ai'));
     expect(page.body).not.toContain(LOOPBACK_SENTENCE);
     expect(page.body).not.toContain(challenge);   // the request stays on the server; the page holds only its id
     const id = /data-request="([^"]+)"/.exec(page.body)![1]!;
@@ -397,8 +395,8 @@ describe("OAuth code flow", () => {
     // Korean: the same rule for trades and the same warning.
     const ko = await h.req("GET", authorizePath(ok), { headers: { cookie, "accept-language": "ko" } });
     expect(ko.status).toBe(200);
-    expect(ko.body).toMatch(/<p class="warn" role="alert"><strong>방금 직접 시작한 연결만 승인하세요\./);
-    expect(ko.body).toContain("그 질문에 답하는 사람이 거래를 승인합니다.");
+    expect(ko.body).toMatch(/<p class="warn" role="alert"><b>방금 직접 시작한 연결만 승인하세요\./);
+    expect(ko.body).toContain("답하는 사람이 거래를 승인합니다.");
     expect(ko.body).not.toContain("거래는 여전히 승인을 거칩니다");
 
     const cases: Array<[Record<string, string>, string]> = [

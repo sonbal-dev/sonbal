@@ -1,8 +1,9 @@
 // A hub's owner: sign-in, sign-out and the first password: /login, /logout and /setup (design 6.4).
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { loginPage, serverText, setupPage } from "../../server/login-pages.js";
+import { serverText } from "../../server/login-pages.js";
 import { isHttps, OwnerError, safeNext, type OwnerAccount } from "../../server/owner.js";
 import { COOKIE_NAME, SERVER_SESSION_TTL_MS } from "../auth.js";
+import { loginPage, setupPage } from "../ui/doors.js";
 import type { Lang } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, cookieOf, type AdminContext } from "../context.js";
 import { errorText, isRecord } from "../../core/util.js";

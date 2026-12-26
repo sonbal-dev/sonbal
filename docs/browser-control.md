@@ -231,10 +231,10 @@ applies only after that reload; until then the features that need it fail (a pas
   - **By hand from a phone.** On a home server the answer also has `data.user_page`: a link where you finish the sign-in yourself, from any
     browser. It shows the tab; you tap the field, type, and press Sign in, which presses the page's own button. It stays open until ten minutes after your last input and only where you are signed
     in to the home server, reaches only that one tab, and takes no input while it is open in a tab an assistant drives. What you type is not
-    sent to the assistant and not recorded. A passkey still needs the PC. Switch: `browser.user_page` (on the Allowed page).
-- **Always, ask, never.** On the settings page, **Allowed**, **Sign-in** (`browser.sign_in`): sign in without asking (the
+    sent to the assistant and not recorded. A passkey still needs the PC. Switch: `browser.user_page` (under What an AI may do).
+- **Always, ask, never.** Under **What an AI may do**, **Sign-in** (`browser.sign_in`): sign in without asking (the
   default), ask you each time, or never, and the sites where that is different (`example.com` covers its subdomains; a
-  site in two lists follows the stricter one). "Ask" puts the question on the approvals page of the computer whose
+  site in two lists follows the stricter one). "Ask" puts the question on the To do page of the computer whose
   browser is used: allow it once (one sign-in, within 10 minutes) or always for that site. It holds for every app and for scheduled
   work. The AI cannot change it. No kind of site is left out by Sonbal itself; that choice is yours.
 - **What is masked.** The values Sonbal types, the saved password Chrome filled and the account given are masked in
@@ -333,21 +333,21 @@ an attached PC by name, or `server` for the hub's own browser; the old browser's
   installing an engine) and waiting for the session's line both count. A call that could not start by then answers
   `not_executed` (nothing was done; the browser keeps starting, so send it again), never `node_unavailable`.
 
-## The admin page's Browser control panel
+## The admin page's Browser page
 
-`sonbal open`, then **Browser extension** (on a PC) or **Browser control** (on a hub).
+`sonbal open`, then **Settings** and **Browser**.
 
-- **On a PC**, under the extension: the open sessions (name, app, browser, tabs, idle time) with **End**; the sites
+- **On a PC**, under your paired browsers: the open sessions (name, app, browser, tabs, idle time) with **End**; the sites
   browser control allowed pop-ups on, per browser, with a button that gives them back to Chrome's own setting; **Reload
   the extension** (refused while a session's call runs; `sonbal browser restart --extension --force` forces it); the
   quiet sites; and your limits as they are now.
 - **On a hub**: the hub sessions and the browser each is bound to (an attached PC or the hub's own browser), with
   **Release** (the next call picks a browser again; a session on a PC ends there after 30 minutes without a call, one
   in the hub's own browser ends at once), the browsers a session can choose now, and the quiet sites.
-- **Quiet sites** are the one setting the panel changes (`browser.quiet_sites` in `config.yaml`, one host or
+- **Quiet sites** are the one setting the page changes (`browser.quiet_sites` in `config.yaml`, one host or
   `*.host` per line). The limits below are shown, not changed: they are
-  set on the **Allowed** page.
-- A page opened from a link an assistant was given (to enter keys) shows the panel but cannot change it.
+  set under **What an AI may do**.
+- A page opened from a link an assistant was given (to enter keys) shows the page but cannot change it.
 
 **The admin page itself is reachable.** Browser control does not keep its tabs off Sonbal's admin page (a deliberate choice: everything is allowed unless you limit it), and
 a tab there has your admin sign-in. So an assistant could unlock locks, change a site's origins, accept an extension
@@ -355,14 +355,14 @@ pairing, change these limits, or approve a trade. "Set by you" in this guide the
 chat cannot change it". To make it real, turn on `browser.block_admin: true`: session tabs then cannot open the admin
 page (the browser blocks the request before it leaves, and the session's events say `admin_blocked`). The admin page's
 **Locks** says so while it is off. Connector requests, `read_url` and `browser_open` have their own switch,
-`admin.block_requests` (off by default; also set by you, on **Allowed** or in `config.yaml`): while it is on they refuse the admin page.
+`admin.block_requests` (off by default; also set by you, under **What an AI may do** or in `config.yaml`): while it is on they refuse the admin page.
 
 ## Your limits
 
-The limits are yours to set, on the admin page's **Allowed** tab (`sonbal open allow` on the PC whose browser it is) or in
+The limits are yours to set, on the admin page's **Settings**, **What an AI may do** (`sonbal open allow` on the PC whose browser it is) or in
 `config.yaml`. "Set by you" here and elsewhere in this guide means that the
 `config` tool and the chat cannot change it; a browser control tool that opens Sonbal's admin page can, through your
-admin sign-in, unless you turn on `browser.block_admin` (the admin page's lock panel says so while it is off).
+admin sign-in, unless you turn on `browser.block_admin` (**Locks** says so while it is off).
 
 - `browser.run.permissions: sandbox` runs `browser_run` under Node's permission model: it reads only the Playwright
   module, `files.dirs`, the workspace and its own folder, writes only the workspace and its own folder, and starts no

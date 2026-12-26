@@ -214,6 +214,13 @@ export function denyBlocksRequest(d: ParsedDeny, r: { connector: string; path: s
 }
 
 /** A stored scope read again (its lines were checked when it was saved; a bad one refuses everything). */
+/** Whether a connection with these limits could take part in the rooms: read them and write in them. */
+export function mayTalk(limits: TokenLimits | undefined): boolean {
+  if (limits === undefined) return true;
+  const { deny } = scopeOf(limits);   // a list of what is allowed only ever reads
+  return deny !== undefined && denyBlocks(deny, "room", {}, { readOnly: true }) === undefined && denyBlocks(deny, "room_post", {}, { readOnly: false }) === undefined;
+}
+
 export function scopeOf(limits: TokenLimits): ParsedScope {
   if (limits.deny !== undefined) {
     const r = readDeny(limits.deny, limits.per_minute);
@@ -277,7 +284,7 @@ export class CallCounter {
 /**
  * What a form asks for: undefined when it names no limit, null for everything (an empty list and no calls a minute),
  * else the rules read against this hub. An empty `deny` holds only the calls a minute. Used for personal tokens and for
- * apps that signed in, on the Connections page and on the approval page.
+ * apps that signed in, on the Apps and PCs page and on the approval page.
  */
 export function limitsFromBody(b: Record<string, unknown>, known: ScopeKnown): { ok: true; limits: TokenLimits | null | undefined } | { ok: false; message: string } {
   const no = (message: string): { ok: false; message: string } => ({ ok: false, message });

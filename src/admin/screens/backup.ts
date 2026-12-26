@@ -4,7 +4,8 @@ import { BRAND } from "../../brand.js";
 import { SonbalError } from "../../core/types.js";
 import { checkPassphrase, makeBackup, openBackup, restoreBackup, vaultEntries } from "../../core/vault-backup.js";
 import { SealError, sealContext } from "../../server/transport-key.js";
-import { backupPage, text, type Lang } from "../pages.js";
+import { menuStates, backupPage } from "../ui/settings.js";
+import { text, type Lang } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, needJson, PASS, type AdminContext, type Screen } from "../context.js";
 import { isRecord } from "../../core/util.js";
 
@@ -49,10 +50,8 @@ export function backupScreen(cx: AdminContext): Screen {
     const { req, res, path, method, lang, full, needFull } = v;
 
     if (method === "GET" && path === "/backup") {
-      return safeHtml(res, 200, (n) => backupPage(lang, n, {
-        pending: core.approvals.pending().length, full, hub: o.server !== undefined, onHub: o.server === undefined && keysOnHub(core),
-        ...(core.vault.state === "locked" ? { vaultLocked: lockedText(lang) } : {}),
-      }));
+      const more = { onHub: o.server === undefined && keysOnHub(core), ...(core.vault.state === "locked" ? { vaultLocked: lockedText(lang) } : {}) };
+      return safeHtml(res, 200, (n) => backupPage(cx.frame(v, n, "settings"), { states: menuStates(cx, lang) }, more));
     }
 
     if (method === "POST" && (path === "/api/backup" || path === "/api/restore")) {

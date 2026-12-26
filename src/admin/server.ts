@@ -17,7 +17,7 @@
 // `server.secret_entry: lan_only` refuses key entry through the public host altogether. Local mode is unchanged.
 // Deciding a trade and changing trade settings happen only here: no MCP tool reaches these routes, and a request from
 // a connector (it may target 127.0.0.1) has no session cookie.
-// Server mode adds the Connections page (/remote, GET /api/remote, POST /api/remote/revoke): the address to paste, the
+// Server mode adds the Apps and PCs page (/remote, GET /api/remote, POST /api/remote/revoke): the address to paste, the
 // connected apps with "disconnect", and the server.* settings, which it shows but does not change (config.yaml does).
 // It also has POST /logout (the nav's Sign out): ends this browser's owner session. Local mode has none (its sessions
 // come from links the daemon opens on this computer).
@@ -36,7 +36,7 @@ import { BUILD, VERSION } from "../version.js";
 import { COOKIE_NAME } from "./auth.js";
 import { FAVICON_ICO, FAVICON_SVG, TOUCH_ICON_PNG } from "./icons.js";
 import { createLinks } from "./links.js";
-import { langOf, messagePage, standaloneBanner, text, unauthorizedPage, type Lang } from "./pages.js";
+import { langOf, standaloneBanner, text, type Lang } from "./pages.js";
 import { allowScreen } from "./screens/allow.js";
 import { approvalsScreen } from "./screens/approvals.js";
 import { backupScreen } from "./screens/backup.js";
@@ -53,6 +53,8 @@ import { WATCH_PATH } from "../rooms/wake.js";
 import { stepScreen } from "./screens/step.js";
 import { secretsScreen, CONNECT_CALLBACK } from "./screens/secrets.js";
 import { createContext, HttpError, readBody, needJson, cookieOf, PASS, type Screen, type Visit, type AdminOptions } from "./context.js";
+import { messagePage, unauthorizedPage } from "./ui/message.js";
+import { menuScreen } from "./ui/screen.js";
 import { errorText } from "../core/util.js";
 
 const PAGE_ICONS: Record<string, { type: string; body: Buffer } | undefined> = {
@@ -62,7 +64,7 @@ const PAGE_ICONS: Record<string, { type: string; body: Buffer } | undefined> = {
 };
 
 /** The pages a hub has too: an attached PC sends a browser there instead of showing its own copy. */
-const HUB_PAGES = ["/", "/settings/trades", "/locks", "/backup"];
+const HUB_PAGES = ["/", "/services", "/settings/trades", "/locks", "/backup"];
 
 /**
  * `toolset` checks a personal token's scope rules against this hub's tools (design 2026-12-20-token-scope); the vault's
@@ -81,7 +83,7 @@ export function createAdmin(
   const secrets = secretsScreen(cx);
   // Each address belongs to one screen, so their order says nothing.
   const screens: Screen[] = [
-    homeScreen(cx), secrets.route, approvalsScreen(cx), locksScreen(cx), backupScreen(cx), browserScreen(cx), allowScreen(cx), filterScreen(cx), remoteScreen(cx), nodesScreen(cx), stepScreen(cx), roomsScreen(cx),
+    menuScreen(cx), homeScreen(cx), secrets.route, approvalsScreen(cx), locksScreen(cx), backupScreen(cx), browserScreen(cx), allowScreen(cx), filterScreen(cx), remoteScreen(cx), nodesScreen(cx), stepScreen(cx), roomsScreen(cx),
   ];
   const roomFile = roomFileRoute(cx), roomWatch = roomWatchRoute(cx);
   core.rooms.links.base = base;
@@ -116,8 +118,8 @@ export function createAdmin(
 
   function route(req: IncomingMessage, res: ServerResponse, lang: Lang): Promise<void> | void {
     const url = new URL(req.url ?? "/", base());
-    const path = url.pathname;
     const method = req.method ?? "GET";
+    const path = url.pathname;
 
     if (path === "/health" && method === "GET") return json(res, 200, o.server ? { ok: true, version: VERSION, build: BUILD } : { ok: true, pid: process.pid });
     // The tab's icon: also on the sign-in page, and for an app that shows the icon of the address it is connected to.
@@ -135,7 +137,7 @@ export function createAdmin(
       if (path === "/login" || path === "/setup") return ownerPages(req, res, o.server.owner, url, lang);
       if (!isOwner(req)) {
         // A one-time link is not consumed here: it comes back through next once the owner has signed in.
-        if (method === "GET" && !path.startsWith("/api/")) return redirect(res, loginPath(`${path}${url.search}`));
+        if (method === "GET" && !path.startsWith("/api/")) return redirect(res, loginPath(`${url.pathname}${url.search}`));
         return json(res, 401, { ok: false, error: serverText(lang).notSignedIn });
       }
       if (method === "POST" && path === "/logout") {
@@ -176,9 +178,9 @@ export function createAdmin(
     // An attached PC's pages that the hub has too lead there while the job stream is up; while standalone the redirect would
     // lead nowhere, so the page is served here with a banner. APIs, key entry (/secrets) and approvals stay local.
     const pcLink = o.server === undefined ? o.attached?.() : undefined;
-    if (pcLink !== undefined && pcLink.up && pcLink.standalone === undefined && method === "GET" && HUB_PAGES.includes(path)) return redirect(res, `${pcLink.hub}/`);
+    if (pcLink !== undefined && pcLink.up && pcLink.standalone === undefined && method === "GET" && HUB_PAGES.includes(path)) return redirect(res, `${pcLink.hub}${path}`);
     // The rooms are on the hub alone: a copy here would be another, empty one.
-    if (pcLink !== undefined && path === "/rooms" && method === "GET") return redirect(res, `${pcLink.hub}${path}`);
+    if (pcLink !== undefined && path === "/rooms" && method === "GET") return redirect(res, `${pcLink.hub}${url.pathname}`);
     if (pcLink?.standalone !== undefined) banners.set(res, standaloneBanner(lang, pcLink.standalone, pcLink.fallback));
 
     const visit: Visit = { req, res, url, path, method, lang, full, needFull };

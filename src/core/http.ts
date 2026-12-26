@@ -193,7 +193,7 @@ export function privateBlocked(host: string, suffix = ""): SonbalError {
     setting: "network.private_addresses",
     next_steps: [
       "Use a connector host that resolves to a public address.",
-      "To reach private addresses, set network.private_addresses: allow in config.yaml, unless the owner locked it on the admin page (Locks).",
+      "To reach private addresses, set network.private_addresses: allow in config.yaml, unless the owner locked it on the admin page (Settings, Locks).",
     ],
   });
 }

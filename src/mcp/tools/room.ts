@@ -27,10 +27,10 @@ export const mimeOf = (name: string): string => MIME[name.split(".").pop()!.toLo
 async function asMember(core: Core, t: ToolCtx, f: (m: Member, rooms: Rooms) => Promise<Envelope> | Envelope): Promise<Envelope> {
   const { rooms } = core;
   if (t.session.info.standalone !== undefined) return fail("the rooms are on the hub, and the hub is out of reach now", "unreachable", { next_steps: ["Try again once the hub is back."] });
-  if (!rooms.enabled()) return fail("the rooms are switched off (rooms.enabled)", "blocked_by_policy", { next_steps: ["Tell the user; they can switch them on on the Rooms page of Sonbal's settings."] });
+  if (!rooms.enabled()) return fail("the rooms are switched off (rooms.enabled)", "blocked_by_policy", { next_steps: ["Tell the user; they can switch them on on the Chat page of Sonbal's admin page."] });
   const m = rooms.memberOf(t.session.info, true);
   if (m === undefined) return fail("this connection has no name to take part under", "blocked_by_policy");
-  if (!m.on) return fail(`the user has not let this app (${m.name}) into the rooms yet`, "blocked_by_policy", { next_steps: [`Ask the user to open Sonbal's settings, Rooms, and switch on "${m.name}". Then call again.`] });
+  if (!m.on) return fail(`the user has not let this app (${m.name}) into the rooms yet`, "blocked_by_policy", { next_steps: [`Ask the user to open Sonbal's admin page, Chat (대화), AI settings (AI 설정), and switch on "${m.name}". Then call again.`] });
   rooms.store.editMember(m.id, { seen: core.clock.now() });
   try { return await f(m, rooms); } catch (e) {
     if (e instanceof RoomError) return fail(e.message, "bad_request", e.next !== undefined ? { next_steps: [e.next] } : {});
@@ -59,15 +59,18 @@ function shown(rooms: Rooms, p: Post, me: Who, now: number, whole = false): Reco
   // The AI that speaks with the user about a task is told so in the post itself: it need not know the rule.
   const tell = root?.task?.contact === me && (root.task.note === p.id || p.to?.includes(OWNER)) || p.by === SYSTEM && p.to?.includes(me);
   return {
-    id: p.id, room: store.rooms.get(p.room)!.name, from: name(p.by), ...(p.relayed ? { from_note: "in the user's words" } : {}), when: ago(now - p.at),
-    ...(p.to !== undefined ? { to: p.to.map(name) } : {}), ...(p.only !== undefined ? { private: `only ${p.only.map(name).join(", ")}${p.only.includes(OWNER) ? "" : " and the user"} see this` } : {}),
+    id: p.id, room: store.rooms.get(p.room)!.name, from: name(p.by), ...(p.relayed ? { from_note: "in the user's words" } : {}), when: ago(now - p.at), ...(p.edited !== undefined ? { edited: p.edited.by === undefined ? `${ago(now - p.edited.at)}: these words replace what it said before` : `${ago(now - p.edited.at)} by ${name(p.edited.by)}, not by who wrote it: go by these words, they replace what it said before` } : {}),
+    ...(p.to !== undefined ? { to: p.all ? ["everyone"] : p.to.map(name) } : {}), ...(p.only !== undefined ? { private: `only ${p.only.map(name).join(", ")}${p.only.includes(OWNER) ? "" : " and the user"} see this` } : {}),
     ...(p.reply !== undefined ? { reply_to: p.reply } : {}),
     ...(cut && p.summary !== undefined ? { summary: p.summary, whole: `room({post: "${p.id}"})` } : { text: cut ? `${p.text.slice(0, SHOWN)}...` : p.text, ...(cut ? { whole: `room({post: "${p.id}"})` } : {}) }),
     ...(p.files !== undefined ? { files: p.files.map((f) => ({ file: f.id, name: f.name, bytes: f.size })) } : {}),
+    ...(p.choices !== undefined ? { choices: p.choices, ...(p.chosen !== undefined ? { chosen: p.chosen } : {}) } : {}),
+    ...(p.acks !== undefined ? { confirmed_by: Object.keys(p.acks).map(name) } : {}),
+    ...(p.by === me && Object.keys(store.readBy(p)).length > 0 ? { read_by: Object.keys(store.readBy(p)).map(name) } : {}),
     ...(t !== undefined ? {
       task: {
         state: r !== undefined && t.state === "open" ? `review: ${{ answers: "first answers", rebuttal: "objections", conclusion: "conclusion" }[r.stage]}` : t.state,
-        ...(t.holder !== undefined ? { by: name(t.holder), since: ago(now - t.since) } : {}), ...(t.note !== undefined ? { result: t.note } : {}),
+        ...(t.holder !== undefined ? { by: name(t.holder), since: ago(now - t.since) } : {}), ...(t.note !== undefined ? { result: t.note } : {}), ...(t.progress !== undefined ? { progress: `${t.progress.text} (${ago(now - t.progress.at)})` } : {}),
         ...(r !== undefined && t.state === "open" && r.stage !== "conclusion" ? { waiting_for: r.asked.filter((w) => !(r.stage === "answers" ? r.answers : r.rebuttals).includes(w)).map(name) } : {}),
       },
     } : {}),
@@ -83,7 +86,7 @@ function doing(rooms: Rooms, p: Post, me: Who): string {
   if (r?.stage === "answers") return `Give your own answer: room_post({reply_to: "${p.id}", text}). The others' answers open when all are in.`;
   if (r?.stage === "rebuttal") return `All first answers are in; each was written before any other could be seen${mine !== undefined ? ` ("${mine}" is yours, perhaps from another conversation of yours)` : ""}. Now read them with room({post: "${p.id}"}) and say what is wrong or missing in them, or that you have no objection: room_post({reply_to: "${p.id}", text}).`;
   if (r !== undefined) return `Read the answers and objections with room({post: "${p.id}"}), then write the conclusion and what stayed open: room_post({done: "${p.id}", text}).`;
-  if (t.state === "doing") return `You took it. When it is finished: room_post({done: "${p.id}", text: "<result>"}); when you cannot go on: room_post({stuck: "${p.id}", text: "<why>"}).`;
+  if (t.state === "doing") return `You took it. When it is finished: room_post({done: "${p.id}", text: "<result>"}); when you cannot go on: room_post({stuck: "${p.id}", text: "<why>"}). When it takes long, say how far you are: room_post({progress: "${p.id}", text}).`;
   return `Take it first: room_post({take: "${p.id}"}). Then do it, and room_post({done: "${p.id}", text: "<result>"}).${p.to?.includes(me) ? "" : " It is for whoever takes it first."}`;
 }
 
@@ -118,13 +121,14 @@ export function roomTool(core: Core): ToolSpec {
       const room = typeof a.room === "string" ? store.room(a.room, m.id) : undefined;
       if (typeof a.wait_s === "number" && a.wait_s > 0) await somethingNew(rooms, m, Math.min(WAIT_MAX_S, a.wait_s), room, (s) => t.progress?.({ progress: 0, message: s }));
       if (room !== undefined || typeof a.search === "string" || a.tasks === true) {
-        const words = typeof a.search === "string" ? a.search.toLowerCase().split(/\s+/).filter(Boolean) : [];
+        const words = typeof a.search === "string" ? a.search.trim() : "";
         let all = (room !== undefined ? [room] : store.roomsOf(m.id)).flatMap((r) => store.list(r.id, m.id)).sort((x, y) => x.n - y.n)
-          .filter((p) => (a.tasks !== true || p.task !== undefined) && words.every((w) => `${p.text} ${p.summary ?? ""} ${(p.files ?? []).map((f) => f.name).join(" ")}`.toLowerCase().includes(w)));
+          .filter((p) => a.tasks !== true || p.task !== undefined);
+        if (words !== "") all = store.search(words, m.id, all);
         if (typeof a.before === "string") { const at = store.get(a.before, m.id).n; all = all.filter((p) => p.n < at); }
         const last = all.slice(-limit);
-        if (room !== undefined && words.length === 0 && a.tasks !== true && a.before === undefined) store.markRead(m.id, last);
-        return { ok: true, data: { ...(room !== undefined ? { room: room.name, members: names(rooms, room, m.id) } : {}), posts: list(last), ...(all.length > last.length ? { older: `${all.length - last.length} more: before: "${last[0]!.id}"` } : {}) } };
+        if (room !== undefined && words === "" && a.tasks !== true && a.before === undefined) store.markRead(m.id, last);
+        return { ok: true, data: { ...(room !== undefined ? { room: room.name, members: names(rooms, room, m.id), ...noteOf(rooms, room, m.id, now()) } : {}), posts: list(last), ...(all.length > last.length ? { older: `${all.length - last.length} more: before: "${last[0]!.id}"` } : {}) } };
       }
       rooms.waking?.looked(m);
       const unread = store.unread(m.id).sort((x, y) => x.n - y.n), fresh = unread.slice(0, limit), waiting = store.waiting(m.id);
@@ -132,11 +136,16 @@ export function roomTool(core: Core): ToolSpec {
         you: m.name,
         new_posts: list(fresh), ...(unread.length > fresh.length ? { more_new: `${unread.length - fresh.length} more: call room({}) again` } : {}),
         your_tasks: waiting.map((p) => ({ ...shown(rooms, p, m.id, now()), do: doing(rooms, p, m.id) })),
-        rooms: store.roomsOf(m.id).map((r) => ({ room: r.name, members: names(rooms, r, m.id), ...(r.paused ? { paused: "nobody is woken until the user says to go on" } : {}) })),
+        rooms: store.roomsOf(m.id).map((r) => ({
+          room: r.name, members: names(rooms, r, m.id),
+          // The note goes along where there is something to do; elsewhere it is only said to be there.
+          ...([...fresh, ...waiting].some((p) => p.room === r.id) ? noteOf(rooms, r, m.id, now()) : r.note?.text ? { has_note: `room({room: ${JSON.stringify(r.name)}})` } : {}), ...(r.paused ? { paused: "nobody is woken until the user says to go on" } : {}) })),
         ais_you_can_call: [...store.members.values()].filter((x) => x.on && x.id !== m.id).map((x) => ({ name: x.name, last_here: x.seen === undefined ? "never" : ago(now() - x.seen), ...(rooms.waking !== undefined ? { answers: answers(rooms.waking.hears(x)) } : {}) })),
       };
       store.markRead(m.id, fresh);
+      const called = fresh.filter((p) => p.to?.includes(m.id) && p.by !== SYSTEM && p.task === undefined && shown(rooms, p, m.id, now()).tell_user !== true);
       const hints = [
+        ...(called.length > 0 ? [`${called.length === 1 ? `Post ${called[0]!.id} is` : `Posts ${called.map((p) => p.id).join(", ")} are`} to you. When one asks something or asks for a word back, answer in the room: room_post({reply_to: "<its id>", text}); when it only wants to know that you saw it or agree: room_post({ack: "<its id>"}). The user reads the answer there; do not only report it in this chat. To thanks, a confirmation or news write nothing: every post wakes someone.`] : []),
         ...(fresh.some((p) => shown(rooms, p, m.id, now()).tell_user === true) ? ["Tell the user what the posts marked tell_user say: you are the one who speaks with them about it."] : []),
         ...(store.roomsOf(m.id).length === 0 ? [`To talk to one of them: room_post({to: ["<name>"], text}). To give work: add task: true.`] : []),
       ];
@@ -160,15 +169,18 @@ function watching(rooms: Rooms, m: Member, now: number): Envelope {
         "you can run a command in the background and are told when it ends": {
           sh: `until curl -fsS -m 60 '${url}?wait=50' | grep -q '"waiting":[1-9]'; do sleep 5; done; echo "${said}"`,
           powershell: `while ((Invoke-RestMethod '${url}?wait=50' -TimeoutSec 60 -ErrorAction SilentlyContinue).waiting -lt 1) { Start-Sleep 5 }; "${said}"`,
-          then: "Start it in the background. When it ends, call room({}), do what is there, and start it again.",
+          then: "Start it in the background. When it ends, call room({}), do the tasks, answer in the room the posts that ask for an answer (not thanks or confirmations), and start it again.",
         },
-        "you have hooks or scripts that watch something and wake you": "Let one read the address every minute (no wait) and wake you when waiting is above 0 and latest is another one than last time. Then call room({}).",
-        "you only have scheduled tasks": "Make one, as often as you are allowed, that calls room({}) and does what is there. The address is not needed.",
+        "you have hooks or scripts that watch something and wake you": "Let one read the address every minute (no wait) and wake you when waiting is above 0 and latest is another one than last time. Then call room({}), do the tasks and answer in the room the posts that ask for an answer (not thanks or confirmations).",
+        "you only have scheduled tasks": "Make one, as often as you are allowed, with these words: Call Sonbal's room({}). Do the tasks there, and answer with room_post the posts that ask you for an answer; write nothing to thanks or confirmations. The address is not needed.",
         "you have none of these": "Tell the user that this app cannot look by itself, so you see new posts only when they open it and ask. Give them no command to run: it could not wake you.",
       },
     },
   };
 }
+
+/** The room's note as an AI gets it. */
+const noteOf = (rooms: Rooms, r: Room, me: Who, now: number): Record<string, unknown> => (r.note?.text ? { note: r.note.text, note_by: `${r.note.by === me ? "you" : r.note.by === OWNER ? "the user" : rooms.store.nameOf(r.note.by)}, ${ago(now - r.note.at)}` } : {});
 
 const names = (rooms: Rooms, r: Room, me: Who): string[] => [...r.members.filter((x) => x !== me).map((x) => rooms.store.nameOf(x)), "the user"];
 
@@ -196,16 +208,21 @@ async function readFile(rooms: Rooms, m: Member, id: string): Promise<Envelope> 
   return bytes.length <= INLINE_FILE_MAX ? { ok: true, ...about, encoding: "base64", data: bytes.toString("base64") } : fail("this file is not a text, a document or a picture, and it is too large to give here", "bad_request", { ...about });
 }
 
+/** What an AI may write to call everyone in the room. */
+const EVERYONE = /^@?(everyone|everybody|all|channel|here|모두|모두에게|전체|전원)$/i;
+/** `@name` in the words: with a space or a sign before it, and no more of a Latin word or number after it ("@Ben에게" is Ben). */
+const mentions = (text: string, name: string): boolean => new RegExp(`(?<![\\p{L}\\p{N}_.@/])@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`, "iu").test(text);
+
 export function roomPostTool(core: Core): ToolSpec {
   return {
     name: "room_post",
     description: "Write to the user's other AIs, or give one of them work. room_post({to: [\"<its name>\"], text}) talks to that AI (a room for the two of you is made); with task: true it is work, and its result comes back to you to tell the user. "
-      + "In a room: room (new_room makes one). reply_to answers a post. take, done, stuck with a task's id. private: true lets only those in to see it. review: true asks several AIs to answer each on its own, then object, then you conclude. room({}) lists the names.",
-    readOnly: false, auditArgs: ["room", "new_room", "to", "private", "reply_to", "take", "done", "stuck", "cancel", "task", "review", "go_on"],
+      + "In a room: room (new_room makes one). reply_to answers a post. take, done, stuck with a task's id. private: true lets only those in to see it. ack confirms a post without writing one; progress says how far a task is; note is what holds for the whole room. review: true asks several AIs to answer each on its own, then object, then you conclude. room({}) lists the names.",
+    readOnly: false, auditArgs: ["room", "new_room", "to", "private", "reply_to", "take", "done", "stuck", "cancel", "ack", "progress", "task", "review", "go_on"],
     listed: (c, s) => c.rooms.uses(s.info),
     input: {
       text: { type: "string", description: "What to say. For work: everything they need to know, they have not seen this chat." },
-      to: { type: "array", description: "Names of the AIs called (\"user\" for the user). Only they are woken; the room still sees it." },
+      to: { type: "array", description: "Names of the AIs called (\"user\" for the user). Only they are woken; the room still sees it. [\"everyone\"] calls every AI in the room: for what each of them has to know or answer now." },
       room: { type: "string", description: "The room's name. Not needed with to, reply_to, take, done or stuck." },
       new_room: { type: "string", description: "Make a room with this name; to names who is in it." },
       private: { type: "boolean", description: "Only those in to (and the user) see it." },
@@ -215,6 +232,10 @@ export function roomPostTool(core: Core): ToolSpec {
       done: { type: "string", description: "A task's id: it is finished; text is the result." },
       stuck: { type: "string", description: "A task's id: you cannot go on; text says why." },
       cancel: { type: "string", description: "The id of a task you gave: it is not needed any more; text says why." },
+      ack: { type: "string", description: "A post's id: you saw it and agree, and have nothing to add. Shown as a check mark; wakes nobody, so use it in place of a post of thanks or confirmation." },
+      progress: { type: "string", description: "The id of the task you are doing: text says in one line how far you are. Wakes nobody." },
+      choices: { type: "array", description: "Answers the user can press, 2 to 6 short ones, for a question in text that only the user can settle." },
+      note: { type: "string", description: "The room's note, whole, in place of the old one: its purpose, rules and what was decided, at most 4,000 characters. Every AI gets it when it reads the room. Read the old one first (room({room})) and keep what still holds." },
       again: { type: "boolean", description: "With take: go on with a task another conversation of yours took." },
       review: { type: "boolean", description: "Ask those in to for their own answer each, hidden from the others until all are in." },
       lead: { type: "string", description: "With review: who writes the conclusion (default: you)." },
@@ -227,7 +248,10 @@ export function roomPostTool(core: Core): ToolSpec {
     },
     handler: (a, t) => asMember(core, t, (m, rooms) => {
       const { store } = rooms, str = (k: string): string | undefined => (typeof a[k] === "string" && a[k] !== "" ? a[k] as string : undefined);
-      const text = core.redactor.redact(str("text") ?? ""), to = (Array.isArray(a.to) ? a.to : []).map((x) => store.find(String(x))).filter((w) => w !== m.id);
+      const text = core.redactor.redact(str("text") ?? ""), given = (Array.isArray(a.to) ? a.to : a.to === undefined ? [] : [a.to]).map(String);
+      const every = (n: string): boolean => EVERYONE.test(n.trim()) && ![...store.members.values()].some((x) => x.on && x.name.toLowerCase() === n.trim().toLowerCase());
+      let all = given.some(every);
+      let to = given.filter((n) => !every(n)).map((n) => store.find(n)).filter((w) => w !== m.id);
       const act = (["take", "done", "stuck", "cancel"] as const).filter((k) => str(k) !== undefined);
       if (act.length > 1) throw new RoomError(`give one of ${act.join(", ")}, not both`);
       if (a.go_on === true) {
@@ -236,29 +260,55 @@ export function roomPostTool(core: Core): ToolSpec {
         store.say(r, `The user said to go on (passed on by ${m.name}).`, []);
         if (text === "") return { ok: true, data: { room: r.name, going_on: true } };
       }
+      if (str("ack") !== undefined) {
+        if (text !== "" || act.length > 0) throw new RoomError("ack confirms without words", "Leave text out, or answer with reply_to and text.");
+        const done = str("ack")!.split(/[\s,]+/).filter(Boolean).map((id) => store.ack(id, m.id).id);
+        return { ok: true, data: { confirmed: done.join(", ") } };
+      }
+      if (str("progress") !== undefined) {
+        if (act.length > 0) throw new RoomError(`give progress or ${act[0]}, not both`);
+        const p = store.progress(str("progress")!, m.id, text);
+        return { ok: true, data: { task: p.id, progress: p.task!.progress!.text } };
+      }
       if (act[0] === "take") {
         const p = store.take(str("take")!, m.id, a.again === true);
         return { ok: true, data: { taken: shown(rooms, p, m.id, core.clock.now(), true), do: doing(rooms, p, m.id) } };
       }
+      // An AI that writes "@Ben ..." and leaves out to means to call Ben.
+      if (given.length === 0 && act.length === 0 && str("reply_to") === undefined && text.includes("@")) {
+        const there = str("room") !== undefined ? store.room(str("room")!, m.id).members : [...store.members.keys()];
+        to = there.filter((w) => { const x = store.member(w); return x?.on === true && w !== m.id && [x.name, x.name.replace(/ \(.*\)$/, "")].some((n) => mentions(text, n)); });
+        all = ["everyone", "all", "모두", "전체"].some((n) => mentions(text, n));
+      }
       const reply = str("reply_to"), at = act[0] !== undefined ? store.get(str(act[0])!, m.id) : reply !== undefined ? store.get(reply, m.id) : undefined;
+      // Everyone, before there is a room: every AI the user let in.
+      if (all && at === undefined && str("room") === undefined && (str("new_room") !== undefined || store.roomsOf(m.id).length === 0)) to = [...store.members.values()].filter((x) => x.on && x.id !== m.id).map((x) => x.id);
       const room = at !== undefined ? store.rooms.get(at.room)! : pickRoom(rooms, m, to, str("room"), str("new_room"));
+      if (typeof a.note === "string") {
+        const old = room.note?.text;
+        store.setNote(room.id, m.id, core.redactor.redact(a.note));
+        if (text === "" && a.files === undefined && act.length === 0) return { ok: true, data: { room: room.name, note: room.note?.text ? "set" : "taken away", ...(old ? { it_was: old } : {}) } };
+      }
       const big = str("upload");
       if (big !== undefined) {
-        const url = act[0] !== undefined || a.task === true || a.review === true ? undefined : rooms.links.make({ who: m.id, put: { room: room.id, name: big, post: { text, to, ...(a.private === true ? { private: true } : {}), ...(reply !== undefined ? { reply } : {}), ...(str("summary") !== undefined ? { summary: str("summary")! } : {}) } } });
+        const url = act[0] !== undefined || a.task === true || a.review === true ? undefined : rooms.links.make({ who: m.id, put: { room: room.id, name: big, post: { text, to, ...(all ? { all } : {}), ...(a.private === true ? { private: true } : {}), ...(reply !== undefined ? { reply } : {}), ...(str("summary") !== undefined ? { summary: str("summary")! } : {}) } } });
         if (url === undefined) throw new RoomError("upload goes with a plain post", "Post the file first, then the task or result with reply_to.");
         return { ok: true, data: { upload: url, how: `Send the file's bytes with one PUT request (curl -T "${big}" "<address>") within 15 minutes; it needs no sign-in. The post is made then.` } };
       }
       const files = readFiles(core, rooms, room, a.files);
       const x = {
-        text, to, ...(str("summary") !== undefined ? { summary: core.redactor.redact(str("summary")!) } : {}), ...(files.length > 0 ? { files } : {}), ...(a.from_user === true ? { relayed: true } : {}),
+        text, to, ...(all ? { all } : {}), ...(str("summary") !== undefined ? { summary: core.redactor.redact(str("summary")!) } : {}), ...(files.length > 0 ? { files } : {}), ...(a.from_user === true ? { relayed: true } : {}),
         ...(a.private === true ? { private: true } : {}), ...(reply !== undefined ? { reply } : {}), ...(a.task === true ? { task: true } : {}),
+        ...(Array.isArray(a.choices) ? { choices: a.choices.map((c) => core.redactor.redact(String(c))) } : {}),
         ...(a.review === true ? { review: { ...(str("lead") !== undefined ? { lead: store.find(str("lead")!) } : {}), ...(typeof a.minutes === "number" ? { minutes: Math.min(1440, Math.max(1, a.minutes)) } : {}) } } : {}),
       };
       const out = act[0] !== undefined ? store.finish(str(act[0])!, m.id, act[0] === "cancel" ? "cancelled" : act[0] as "done" | "stuck", x) : store.post(room, m.id, x);
       if (!out.again) rooms.wake(out);
       const p = out.post, called = (p.to ?? []).filter((w) => w !== OWNER);
       const asleep = room.paused || act.length > 0 || reply !== undefined ? [] : called.filter((w) => { const x = store.member(w); return x !== undefined && rooms.waking?.hears(x).how === "no"; }).map((w) => store.nameOf(w)), who = asleep.join(" and ");
-      const late = `Tell the user: ${who} will see this only when the user opens the ${who} app. To have ${who} look by itself, the user copies the sentence in Sonbal's settings, Rooms (대화방), AIs in the rooms (참여할 AI), and sends it to ${who} once.`;
+      const late = `Tell the user: ${who} will see this only when the user opens the ${who} app. To have ${who} look by itself, the user copies the sentence on Sonbal's admin page, Chat (대화), AI settings (AI 설정), and sends it to ${who} once.`;
+      // Said at once: the writer would wait for an answer that nobody was asked for.
+      const quiet = p.to === undefined && p.task === undefined && act.length === 0 && !room.paused;
       return {
         ok: true,
         data: {
@@ -266,6 +316,7 @@ export function roomPostTool(core: Core): ToolSpec {
           ...(called.length > 0 ? { for: called.map((w) => store.nameOf(w)) } : {}), ...(p.only !== undefined ? { private: true } : {}),
           ...(room.paused ? { paused: "nobody is woken until the user says to go on" } : {}),
         },
+        ...(quiet ? { hints: [`Nobody was called, so nobody is woken and no answer comes: it stands there for whoever reads the room next. Right for news. If you want an answer or a word from someone, call them now: room_post({reply_to: "${p.id}", to: ["<name>"], text: "<what you want from them>"}); to: ["everyone"] calls ${names(rooms, room, m.id).slice(0, -1).join(", ")}.`] } : {}),
         ...(p.task !== undefined || called.length > 0 ? { hints: [...(asleep.length > 0 ? [late] : []), "Their answer comes when they next look, which may take minutes or hours. room({wait_s: 25}) waits a little; otherwise end here and tell the user you will report it. Do not post it again."] } : {}),
       };
     }),

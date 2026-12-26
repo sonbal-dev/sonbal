@@ -16,7 +16,7 @@ const CAUSES: ReadonlySet<string> = new Set(["rate_limited", "unreachable", "ups
 export const markdownNote = (label: string): string => `${label} gave Markdown: site rules and page extraction were not applied`;
 
 export const confirmWait = (id: string): string =>
-  `plugin ${id} waits for the owner's confirmation (policy.extensions is confirm): confirm it on the ${BRAND.product} admin page (Keys page, Plugins)`;
+  `plugin ${id} waits for the owner's confirmation (policy.extensions is confirm): confirm it on the ${BRAND.product} admin page (To do)`;
 
 export class PluginRenderer implements Renderer {
   readonly id: string;

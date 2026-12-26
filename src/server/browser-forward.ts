@@ -177,7 +177,7 @@ export async function hubBrowserCall(core: Core, t: ToolCtx, tool: ControlTool, 
   // No browser because the user switched this machine's off for apps: say that.
   const off = !onThisComputer(info.route) && !core.config.get().hub.browser_control && browserAvailable(core)
     ? errorEnvelope(new SonbalError("blocked_by_policy", "this machine does not let connected apps drive its browser (hub.browser_control is false); nothing was done", {
-      setting: "hub.browser_control", next_steps: [`The user can allow it on the Allowed page (${BRAND.cli} open allow).`, "`browser_tabs use_node <name>` uses an attached PC's browser instead."],
+      setting: "hub.browser_control", next_steps: [`The user can allow it under What an AI may do (${BRAND.cli} open allow).`, "`browser_tabs use_node <name>` uses an attached PC's browser instead."],
     })) : undefined;
   try { ref = browsers.bind(key, info); } catch (e) { return done(off ?? errorEnvelope(e)); }
   if (ref.kind === "hub") return done(await local(a, t));

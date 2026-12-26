@@ -620,7 +620,7 @@ const COMMANDS: Record<string, Command> = {
         text: [
           `${r.replaced ? "Replaced" : "Installed"} plugin ${r.id} (${r.label})${onHub(r)}; read_url tries it after the built-in renderers, or alone with via "plugin:${r.id}".`,
           ...(r.keys_needed.length ? [`It needs keys (${r.keys_needed.join(", ")}): ${cli} secret set plugin-${r.id} <field>, or enter them on the admin page.`] : []),
-          ...(r.confirm_needed ? [`policy.extensions is confirm: confirm it on the admin page (Keys page, Plugins) before it is used.`] : []),
+          ...(r.confirm_needed ? [`policy.extensions is confirm: confirm it on the admin page (To do) before it is used.`] : []),
           ...(r.note && !r.hub ? [`note: ${r.note}`] : []),
         ].join("\n"),
       };
@@ -1311,7 +1311,7 @@ function attachText(r: AttachReport, keys: string): string {
     `Attached this PC to the hub at ${r.hub} as "${r.name}" (node ${r.node_id}, hub version ${r.hub_version}).`,
     ...(p === undefined ? [] : p.told
       ? [`The earlier attachment to ${p.hub}${node} was ended there: its token no longer works.`]
-      : [`The earlier attachment to ${p.hub}${node} could not be ended there (${p.note ?? "no reason given"}); disconnect it on that hub's admin page (Connections)${p.node_id ? ` or with \`${cli} server nodes --revoke ${p.node_id}\` there` : ""}.`]),
+      : [`The earlier attachment to ${p.hub}${node} could not be ended there (${p.note ?? "no reason given"}); disconnect it on that hub's admin page (Settings, Apps and PCs)${p.node_id ? ` or with \`${cli} server nodes --revoke ${p.node_id}\` there` : ""}.`]),
   ];
   if (keys === "skip") lines.push("Keys: none sent (--keys skip).");
   else if (r.keys.moved.length) {
@@ -1340,7 +1340,7 @@ function detachText(r: DetachReport): string {
   if (r.hub_told) lines.push("The hub was told: it revoked this PC's token and closed its link.");
   else {
     lines.push(`The hub could not be told (${r.hub_note ?? "no reason given"}); this PC is detached here anyway.`
-      + ` To finish on the hub, disconnect this PC there: its admin page (Connections)${r.node_id ? ` or \`${cli} server nodes --revoke ${r.node_id}\`` : ""}.`);
+      + ` To finish on the hub, disconnect this PC there: its admin page (Settings, Apps and PCs)${r.node_id ? ` or \`${cli} server nodes --revoke ${r.node_id}\`` : ""}.`);
   }
   lines.push(r.autostart === "removed" ? "Starts at logon: no longer." : `Logon start: ${r.autostart}.`);
   if (r.mirrored_connectors.length) {

@@ -129,8 +129,8 @@ describe("in-chat approval through elicitation", () => {
     expect(t.s.core.requests).toHaveLength(0);
     const notices = pendingNotices(t.s);
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({ kind: "approval_pending", connector: "broker", message: "BUY 1 BTCUSDT — approve or reject in the admin page" });
-    expect(t.toasts).toEqual(["BUY 1 BTCUSDT — approve or reject in the admin page"]);
+    expect(notices[0]).toMatchObject({ kind: "approval_pending", connector: "broker", message: "BUY 1 BTCUSDT — approve or reject it on the admin page (To do)" });
+    expect(t.toasts).toEqual(["BUY 1 BTCUSDT — approve or reject it on the admin page (To do)"]);
     expect(t.opened).toEqual([id]);
     // the approval stays pending for the admin page; it can still be approved there
     expect(t.s.core.approvals.pending().map((a) => a.id)).toEqual([id]);

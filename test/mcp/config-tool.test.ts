@@ -83,11 +83,11 @@ describe("config tool", () => {
       expect(r.error).not.toContain("admin page");
       expect(r.next_steps).toEqual(["Ask the user to change it in config.yaml on the hub (then restart the hub if the key is read at start)."]);
     }
-    // Trade approval settings are the one group the admin page edits (its Trade settings page).
+    // Trade approval settings are the one group the admin page edits (Settings, Trade approvals).
     for (const key of ["trades", "trades.approval", "approvals.expiry_s"]) {
       const r = await set(key, { value: 1 });
       expect(r, key).toMatchObject({ ok: false, cause: "blocked_by_policy", setting: "admin_page" });
-      expect(r.error).toContain("the admin page's Trade settings");
+      expect(r.error).toContain("the admin page (Settings, Trade approvals)");
       expect(r.error).not.toContain("config.yaml");
     }
     expect((await set("server.oauth.extra_redirects", { remove: true })).cause).toBe("blocked_by_policy");
@@ -302,11 +302,11 @@ describe("config tool", () => {
     const desc = (await s.client.listTools()).tools.find((t) => t.name === "config")!.description!;
     expect(desc).toContain("server.* and audit.* are changed only in config.yaml on the hub");
     expect(desc).toContain("hub.* only in config.yaml on the attached PC");
-    expect(desc).toContain("trade approval settings only on the admin page's Trade settings");
+    expect(desc).toContain("trade approval settings only on the admin page (Settings, Trade approvals)");
     const help = Object.values(HELP_TOPICS).join("\n").split("\n").find((l) => l.startsWith("| config("))!;
     expect(help).toContain("server.* and audit.* only in config.yaml on the hub");
     expect(help).toContain("hub.* only in config.yaml on the attached PC");
-    expect(help).toContain("trade approval settings only on the admin page's Trade settings");
+    expect(help).toContain("trade approval settings only on the admin page (Settings, Trade approvals)");
     for (const t of [desc, help]) expect(t).toContain("web.browser.path, web.browser.downloads_dir, web.browser.use, web.browser.exclude and web.block_rest_minutes only by the user in config.yaml");
     expect(INSTRUCTIONS).toContain("Settings: config.");
     for (const t of [desc, help, INSTRUCTIONS]) {

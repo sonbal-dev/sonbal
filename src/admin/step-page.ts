@@ -1,7 +1,4 @@
 // The page of a sign-in the user finishes by hand: the tab's picture to tap on, a line to type in, three keys.
-import type { UserStep } from "../server/user-steps.js";
-import { STEP_PATH } from "../node-link.js";
-import { layout, type Lang } from "./pages.js";
 
 export const STEP_TEXT = {
   ko: { title: "직접 로그인하기", lead: (site: string, pc: string) => `${pc}에 열린 ${site} 로그인 화면입니다. 그림에서 칸을 누르고 글자를 넣은 뒤, 아래의 로그인을 눌러 주세요.`,
@@ -18,9 +15,7 @@ export const STEP_TEXT = {
     gone: "This link has ended", goneHint: "A link opens for ten minutes. Ask the AI to sign in again for a new one." },
 } as const;
 
-const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-
-const SCRIPT = `
+export const STEP_SCRIPT = `
 const box = document.getElementById("step"), can = document.getElementById("pic"), say = document.getElementById("say"), text = document.getElementById("text"), form = document.getElementById("type");
 const view = document.getElementById("view"), big = document.getElementById("big");
 let busy = false, first = true;
@@ -56,16 +51,3 @@ for (const b of document.querySelectorAll("[data-key]")) b.addEventListener("cli
 document.getElementById("again").addEventListener("click", () => act({ kind: "look" }));
 act({ kind: "look" });
 `;
-
-const STYLE = `<style>#view{overflow:auto;max-height:75vh;border:1px solid var(--line);border-radius:12px;background:var(--card)}#view.big #pic{width:240%}#pic{display:block;width:100%;height:auto;min-height:9rem;cursor:pointer;touch-action:manipulation}`
-  + `#step[aria-busy] #pic{opacity:.55}#say{min-height:1.5em;margin:.7rem 0;font-weight:600}#step.done #say{color:var(--ok)}#type{display:flex;gap:.6rem;align-items:end;margin:.8rem 0}#type div{flex:1;min-width:0}#type label{margin-top:0}`
-  + `#type input{width:100%;box-sizing:border-box;font-size:1.1rem}#type button,.keys button,#submit{margin:0}#submit{display:block;width:100%;margin-bottom:.8rem;padding:.85rem;font-size:1.1rem}#type button{color:var(--fg);background:var(--chip);border:1px solid var(--line)}.keys{display:flex;flex-wrap:wrap;gap:.6rem}.keys button{flex:1 1 6rem;color:var(--fg);background:var(--chip);border:1px solid var(--line)}</style>`;
-
-export function stepPage(lang: Lang, s: UserStep, nonce: string): string {
-  const t = STEP_TEXT[lang], d = (k: "busy" | "ready" | "done" | "failed"): string => `data-${k}="${esc(t[k])}"`;
-  return layout(lang, t.title, `${STYLE}<h1>${esc(t.title)}</h1><p>${esc(t.lead(s.site, s.pc))}</p><p><b>${esc(t.asks[s.asks] ?? t.asks.unknown!)}</b></p>`
-    + `<div id="step" data-api="/api${STEP_PATH}${esc(s.id)}" ${d("busy")} ${d("ready")} ${d("done")} ${d("failed")}><div id="view"><canvas id="pic" role="img" aria-label="${esc(t.picture)}"></canvas></div><p id="say" role="status"></p>`
-    + `<form id="type"><div><label for="text">${esc(t.text)}</label><input id="text" type="text" maxlength="200" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div><button>${esc(t.send)}</button></form>`
-    + `<button type="button" id="submit">${esc(t.submit)}</button><div class="keys"><button type="button" data-key="Tab">${esc(t.tab)}</button><button type="button" data-key="Backspace">${esc(t.back)}</button><button type="button" data-key="Enter">${esc(t.enter)}</button><button type="button" id="big" data-big="${esc(t.big)}" data-small="${esc(t.small)}">${esc(t.big)}</button><button type="button" id="again">${esc(t.again)}</button></div>`
-    + `<p class="hint">${esc(t.privacy)}</p></div>`, nonce, SCRIPT);
-}

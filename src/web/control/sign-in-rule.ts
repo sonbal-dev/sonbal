@@ -1,5 +1,5 @@
 // Who decides whether a saved login may be used on a site (design 2026-12-25-saved-logins, setting `browser.sign_in`):
-// allow signs in without asking (the default), ask waits for the user's yes on the approvals page (one sign-in each, within
+// allow signs in without asking (the default), ask waits for the user's yes on the To do page (one sign-in each, within
 // 10 minutes), never refuses. A site in several lists follows the strictest one. No site is refused by the product itself.
 import { BRAND } from "../../brand.js";
 import type { Core } from "../../core/index.js";
@@ -61,6 +61,6 @@ export function checkSignIn(core: Pick<Core, "config" | "approvals" | "clock">, 
   }
   throw new SonbalError("needs_approval", `signing in to ${host} waits for the user's yes; nothing was filled in`, {
     setting: "browser.sign_in",
-    next_steps: [`Tell the user: approve it on the approvals page of ${BRAND.product} on the computer whose browser is used (${BRAND.cli} open there). Once they say it is done, call the same tool again within 10 minutes; before that it only answers this.`],
+    next_steps: [`Tell the user: approve it on the To do page of ${BRAND.product} on the computer whose browser is used (${BRAND.cli} open there). Once they say it is done, call the same tool again within 10 minutes; before that it only answers this.`],
   });
 }

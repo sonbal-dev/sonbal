@@ -24,11 +24,11 @@ export function checkPolicy(
   }
   if (q.effect === "trade" && trades?.approval === "deny") {
     return { allowed: false, reason: "Trades are turned off (trades.approval is deny); nothing was sent.", setting: "trades.approval",
-      next_steps: ["Tell the user: trades can be turned on (confirm or auto) in the trade approval settings of the admin page.", "Or place the order in the exchange or broker app."] };
+      next_steps: ["Tell the user: trades can be turned on (confirm or auto) on the admin page (Settings, Trade approvals).", "Or place the order in the exchange or broker app."] };
   }
   if (q.effect === "write" && cfg.policy.writes === "deny") {
     return { allowed: false, reason: "Writes are turned off (policy.writes is deny).", setting: "policy.writes",
-      next_steps: ["Set policy.writes to allow in the config file to permit writes, unless the owner locked it on the admin page (Locks)."] };
+      next_steps: ["Set policy.writes to allow in the config file to permit writes, unless the owner locked it on the admin page (Settings, Locks)."] };
   }
   return { allowed: true };
 }

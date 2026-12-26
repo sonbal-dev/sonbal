@@ -237,7 +237,7 @@ export class TradeFlow {
   private async queue(a: Approval, session: SessionInfo, caller?: AbortSignal): Promise<void> {
     const { notices, log, redactor, approvalUi } = this.core;
     try {
-      await notices.add({ kind: "approval_pending", connector: a.connector, message: redactor.redact(`${a.description.summary} — approve or reject in the admin page`) });
+      await notices.add({ kind: "approval_pending", connector: a.connector, message: redactor.redact(`${a.description.summary} — approve or reject it on the admin page (To do)`) });
     } catch (e) {
       log.warn(`approval ${a.id}: the notice could not be recorded: ${errorText(e)}`);
     }
@@ -290,7 +290,7 @@ export class TradeFlow {
           approval: { ...view, ...this.approvalLink(a.id, f.o.session.route === "attached" ? f.o.session.hubBase : undefined) },
           next_steps: [
             "The user approves or rejects it in the admin page; the order is then sent once.",
-            `If the approvals page is not open, run \`${BRAND.cli} open\` and approve there.`,
+            `If the To do page is not open, run \`${BRAND.cli} open\` and approve there.`,
             result,
           ],
         };

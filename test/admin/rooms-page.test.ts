@@ -103,6 +103,7 @@ describe.skipIf(chrome === undefined)("the Rooms page in Chrome", () => {
     const browser = await chromium.launch({ executablePath: chrome!.path, headless: true });
     closers.push(() => browser.close());
     const page = await (await browser.newContext({ locale: "en" })).newPage(), errors: string[] = [];
+    page.setDefaultTimeout(10_000);   // a step that hangs is named
     page.on("pageerror", (e) => errors.push(e.message)); page.on("dialog", (d) => { errors.push(`dialog ${d.message()}`); void d.dismiss(); });
     await page.goto(admin.links.adminUrl()); await page.goto(`${base}/rooms`);
     for (const n of ["Ann", "Ben"]) { await page.click(`#first .sw[aria-label="${n}"]`); await page.waitForSelector(`#first .sw[aria-label="${n}"]:checked`); }
@@ -161,12 +162,22 @@ describe.skipIf(chrome === undefined)("the Rooms page in Chrome", () => {
     await page.waitForSelector('.p:has-text("just us")', { timeout: 8_000 });
     // On a phone one tap sends: the button stays where it is pressed.
     const phone = await (await browser.newContext({ locale: "en", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
+    phone.setDefaultTimeout(10_000);
     // What is drawn first is the room, with the network still silent; never "No rooms yet".
     await phone.goto(admin.links.adminUrl()); await phone.route("**/api/rooms**", () => {}); await phone.goto(`${base}/rooms`);
     expect(await phone.evaluate(() => [document.getElementById("first")!.checkVisibility(), document.querySelectorAll(".p").length > 0])).toEqual([false, true]);
     await phone.unroute("**/api/rooms**"); await phone.goto(`${base}/rooms`);
     await phone.tap("#text"); await phone.fill("#text", "from the phone"); await phone.tap("#send");
     await phone.waitForSelector('.p.me:has-text("from the phone")', { timeout: 5_000 });
+    // The field lies over the posts: a new one ends above it; read further up, it does not pull down but says there is one.
+    const gap = () => phone.evaluate(() => document.querySelector("#say>.b2")!.getBoundingClientRect().top - [...document.querySelectorAll(".p")].at(-1)!.getBoundingClientRect().bottom);
+    st.post(room, a!, { text: "It just came\n\nand is long\n\nenough to be cut" });
+    await phone.waitForSelector('.p:has-text("It just came")', { timeout: 8_000 }); await expect.poll(gap).toBeGreaterThanOrEqual(0);
+    await phone.evaluate(() => { document.getElementById("flow")!.scrollTop -= 500; }); await phone.waitForSelector("#down", { state: "visible" });
+    expect(await phone.isVisible("#down i")).toBe(false);
+    st.post(room, a!, { text: "One more" });
+    await phone.waitForSelector("#down i", { state: "visible", timeout: 8_000 }); expect(await gap()).toBeLessThan(-200);
+    await phone.tap("#down"); await phone.waitForSelector("#down", { state: "hidden" }); await expect.poll(gap).toBeGreaterThanOrEqual(0);
     expect(errors).toEqual([]);
     expect(core.rooms.store.members.size).toBe(2);
   }, 40_000);

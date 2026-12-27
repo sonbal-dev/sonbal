@@ -39,11 +39,17 @@ export function remoteScreen(cx: AdminContext): Screen {
       apps: (store?.grants() ?? []).map((g) => ({
         id: g.id, client: clientLabel(g), client_id: g.client_id, scope: g.scope, created: local(g.created), last_used: local(g.last_used),
         ...(g.personal ? { personal: true as const, expires: local(g.expires!) } : {}),
-        ...(g.limits ? { limits: g.limits } : {}),
+        ...(g.limits ? { limits: g.limits } : {}), ...iconOf(g.id),
       })),
       ...(restart.length ? { restart_to_apply: restart } : {}),
     };
   }
+
+  /** By the connection itself, never by the name an app gives itself. */
+  const iconOf = (grant: string): { icon?: { member: string; at: number } } => {
+    const m = [...core.rooms.store.members.values()].find((x) => x.keys.includes(`grant:${grant}`));
+    return m?.face === undefined || m.face.none ? {} : { icon: { member: m.id, at: m.face.at } };
+  };
 
   /** Why the token store is missing: the classified reason the daemon gave (never a raw error text). */
   const storeDownReason = (srv: NonNullable<typeof o.server>): string => srv.oauth?.unavailable ?? "the token store did not open";

@@ -2,7 +2,7 @@
 // connecting another has its own page.
 import { BRAND } from "../../brand.js";
 import { appName, esc, limitFields, LIMIT_SCRIPT, text, timeTag, type NodesView, type RemoteView } from "../pages.js";
-import { dialog, face, ICON, words, type Frame } from "./frame.js";
+import { appIcon, dialog, face, ICON, words, type Frame } from "./frame.js";
 import { settingsPage, type Shell } from "./settings.js";
 
 export const LIMIT_CSS = `fieldset.lim{display:grid;gap:.9rem;min-width:0}fieldset.lim legend{padding:0;margin-bottom:.45rem;font-weight:600}fieldset.lim [data-list]{display:grid;gap:.5rem}fieldset.lim label:not(.seg label){font-weight:600}fieldset.lim textarea{font-family:ui-monospace,Consolas,monospace;font-size:.9rem}.chips{display:flex;flex-wrap:wrap;gap:.4rem}.chips button{min-height:2.1rem;padding:.1rem .8rem;font-size:.9rem;border-radius:99px}fieldset.lim+label{display:block;font-weight:600;margin-bottom:-.55rem}`;
@@ -58,7 +58,7 @@ export function connectionsPage(f: Frame, s: Shell, v: RemoteView, pcs: NodesVie
     const n = appName(a.client), id = `app-${esc(a.id)}`, twin = v.apps.filter((x) => appName(x.client).name === n.name).length > 1, more = [a.personal ? t.personalToken : "", limited(a.limits)].filter(Boolean).map(esc).concat(a.expires ? [w(`${timeTag(a.expires, true)}까지`, `until ${timeTag(a.expires, true)}`)] : []).join(", ");
     const facts: Array<[string, string]> = [[t.lastUsed, timeTag(a.last_used)], [t.connectedAt, timeTag(a.created, true)], ...(a.expires ? [[t.expiresAt, timeTag(a.expires, true)] as [string, string]] : []), ...(n.id && n.id !== "personal" ? [[w("구분", "Id"), `<code>${esc(n.id)}</code>`] as [string, string]] : [])];
     return {
-      row: `<button type="button" class="row" data-open="${id}">${face(n.name)}<div><b>${esc(n.name)}</b><span class="hint">${esc(t.lastUsed)} ${timeTag(a.last_used)}${more ? `, ${more}` : ""}${twin && n.id ? ` <code>${esc(n.id.slice(0, 24))}</code>` : ""}</span></div>${ICON.next}</button>`,
+      row: `<button type="button" class="row" data-open="${id}">${a.icon ? appIcon(a.icon.member, a.icon.at) : face(n.name)}<div><b>${esc(n.name)}</b><span class="hint">${esc(t.lastUsed)} ${timeTag(a.last_used)}${more ? `, ${more}` : ""}${twin && n.id ? ` <code>${esc(n.id.slice(0, 24))}</code>` : ""}</span></div>${ICON.next}</button>`,
       box: dialog(f.lang, id, n.name, `<dl class="kv">${facts.map(([k, x]) => `<dt>${esc(k)}</dt><dd>${x}</dd>`).join("")}</dl><form data-app="${esc(a.id)}">${a.personal ? `<label class="f">${esc(w("이름", "Name"))}<input name="name" maxlength="60" value="${esc(n.name)}"></label><label class="f">${esc(w("오늘부터 며칠 더 쓸지", "Days from today"))}<input name="days" type="number" min="1" max="3650" placeholder="${esc(w("그대로 두기", "Leave as it is"))}"></label>` : ""}${limitFields(f.lang, esc(a.id), a.limits)}`
         + `<p class="st" role="status"></p><div class="foot"><button type="button" class="no" data-cut data-sure="${esc(w("한 번 더 누르면 끊깁니다", "Press again to disconnect"))}">${esc(w("연결 끊기", "Disconnect"))}</button><button class="main">${esc(t.save)}</button></div></form>`),
     };

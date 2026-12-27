@@ -27,6 +27,49 @@ async function made(answer: (s: Sent) => Partial<PostResult> = () => ({})) {
   const run = async (): Promise<void> => { for (const t of timers.splice(0)) t.f(); await new Promise((r) => setTimeout(r, 5)); };
   return { core, clock, st, w, again, sent, timers, run, room, a, b, c, say: (by: string, text: string, to?: string[], x = {}) => core.rooms.wake(st.post(room, by, { text, ...(to ? { to } : {}), ...x })) };
 }
+describe("scripts that ask the watch address", () => {
+  const never = new AbortController().signal;
+  /** As two real AIs wrote theirs: both keep latest at every look; the first also wants something kept before. */
+  const script = (strict: boolean) => { let prev = ""; return (r: { waiting: number; latest?: string }): boolean => { const latest = r.latest ?? "", wake = r.waiting > 0 && latest !== prev && (!strict || prev !== ""); prev = latest; return wake; }; };
+  it("wake their AI for the first post, once, and again while it stays unread", async () => {
+    const m = await made();
+    m.core.rooms.links.base = () => "https://hub.example.com";
+    const t = m.w.watchUrl(m.st.member(m.b)!)!.split("/").at(-1)!, both = [script(true), script(false)];
+    const look = async () => { const r = (await m.w.watch(t, 0, never))!; m.clock.advance(10_000); return both.map((f) => f(r)); };
+    expect(await look()).toEqual([false, false]);
+    m.say(m.a, "for Ben", [m.b]);
+    expect([await look(), await look()]).toEqual([[true, true], [false, false]]);
+    m.clock.advance(10 * 60_000);
+    expect([await look(), await look()]).toEqual([[true, true], [false, false]]);
+    m.st.markRead(m.b, m.st.unread(m.b));
+    expect(await look()).toEqual([false, false]);
+    m.say(m.a, "another", [m.b]);
+    expect(await look()).toEqual([true, true]);
+  });
+  it("how often they ask is how soon the AI hears; it outlives a restart and ends when they stop", async () => {
+    const m = await made(), ben = () => m.st.members.get(m.b)!;
+    m.core.rooms.links.base = () => "https://hub.example.com";
+    const t = m.w.watchUrl(ben())!.split("/").at(-1)!, ask = async (w = m.w) => { await w.watch(t, 0, never); };
+    for (let i = 0; i < 3; i++) { await ask(); m.clock.advance(5 * 60_000 - 1000); expect(m.w.hears(ben()).how).toBe(i === 0 ? "no" : "every"); m.clock.advance(1000); }
+    expect(m.w.hears(ben())).toMatchObject({ how: "every", ms: 300_000 });
+    const w2 = m.again();
+    expect(w2.hears(ben())).toMatchObject({ how: "every", ms: 300_000 });
+    m.clock.advance(40 * 60_000);
+    expect([m.w.hears(ben()).how, w2.hears(ben()).how]).toEqual(["no", "no"]);
+    for (let i = 0; i < 6; i++) { await ask(); m.clock.advance(10_000); }
+    expect(m.w.hears(ben())).toEqual({ how: "at_once" });
+  });
+  it("an AI whose side asks but which never reads is said not to wake", async () => {
+    const m = await made(), ben = () => m.st.members.get(m.b)!;
+    m.core.rooms.links.base = () => "https://hub.example.com";
+    const t = m.w.watchUrl(ben())!.split("/").at(-1)!;
+    m.say(m.a, "for Ben", [m.b]);
+    for (let i = 0; i < 40; i++) { await m.w.watch(t, 0, never); m.clock.advance(10_000); }
+    expect(m.w.hears(ben())).toEqual({ how: "at_once", late: 400_000 });
+    m.st.markRead(m.b, m.st.unread(m.b));
+    expect(m.w.hears(ben())).toEqual({ how: "at_once" });
+  });
+});
 describe("how often an AI looks by itself", () => {
   const at = (...min: number[]): number[] => min.map((m) => m * 60_000), every = (looks: number[], now: number): number | undefined => { const r = rhythm(at(...looks), now * 60_000); return r === undefined ? undefined : Math.round(r / 60_000); };
   it("is told from gaps that are alike, and no more once it stayed away", () => {
@@ -43,7 +86,7 @@ describe("how often an AI looks by itself", () => {
     expect(w.hears(m())).toEqual({ how: "no" });
     for (let i = 0; i < 4; i++) { w.looked(m()); clock.advance(3_000); w.looked(m()); clock.advance(5 * 60_000 - 3_000); }
     expect(m().looks).toHaveLength(4);
-    expect(again().hears(m())).toEqual({ how: "every", ms: 300_000 });
+    expect(again().hears(m())).toMatchObject({ how: "every", ms: 300_000 });
     clock.advance(60 * 60_000);
     expect(w.hears(m())).toEqual({ how: "no" });
   });
@@ -167,15 +210,17 @@ describe("open work and the watch address", () => {
     m.core.rooms.links.base = () => "https://hub.example.com";
     const token = (fresh = false) => m.w.watchUrl(m.st.member(m.b)!, fresh)!.split("/").at(-1)!, t = token();
     expect(token()).toBe(t);
-    expect(await m.w.watch(t, 0, never)).toEqual({ waiting: 0 });
+    expect(await m.w.watch(t, 0, never)).toEqual({ waiting: 0, latest: "none" });
+    expect(m.w.hears(m.st.member(m.b)!).how).toBe("setting");
+    m.clock.advance(10_000); await m.w.watch(t, 0, never);
     expect(m.w.atOnce(m.st.member(m.b)!)).toBe(true);
     m.say(m.a, "chat for nobody"); m.say(m.a, "for Cid", [m.c]);
-    expect(await m.w.watch(t, 0, never)).toEqual({ waiting: 0 });
+    expect(await m.w.watch(t, 0, never)).toEqual({ waiting: 0, latest: "none" });
     const wait = m.w.watch(t, 20, never);
     m.say(m.a, "for Ben", [m.b]);
     expect(await wait).toEqual({ waiting: 1, latest: m.st.unread(m.b).at(-1)!.id });
     m.st.markRead(m.b, m.st.unread(m.b));
-    expect(await m.w.watch(t, 0, never)).toEqual({ waiting: 0 });
+    expect(await m.w.watch(t, 0, never)).toEqual({ waiting: 0, latest: "none" });
     token(true);
     expect([await m.w.watch(t, 0, never), await m.w.watch("", 0, never)]).toEqual([undefined, undefined]);
   });

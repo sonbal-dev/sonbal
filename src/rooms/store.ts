@@ -16,8 +16,8 @@ export const OWNER = "owner";
 export const SYSTEM = "sonbal";
 
 /** `keys` say which connection is this member (members.ts). `on`: the owner lets it use the rooms. */
-export interface Member { id: string; name: string; keys: string[]; on: boolean; created: number; seen?: number; wake?: Wake; watch?: string; looks?: number[]; asked?: number; hidden?: true }
-/** `looks`: when it last asked what is new, for how often it does; `asked`: when it asked how it can be woken. `hidden`: the owner took it off the list. */
+export interface Member { id: string; name: string; keys: string[]; on: boolean; created: number; seen?: number; wake?: Wake; watch?: string; looks?: number[]; asked?: number; polls?: { ms: number; at: number }; hidden?: true; site?: string; face?: { at: number; own?: true; none?: true } }
+/** `looks`: when it last asked what is new, for how often it does; `asked`: when it asked how it can be woken. `polls`: how often its own side asks the watch address, kept for after a restart. `hidden`: the owner took it off the list. `site`: where it signed in from; `face`: its picture (faces.ts), when it was got, `own` the owner's choice, `none` its site gave none. */
 /** The member is woken by a request to an address its app gave the user: its host, for show. The address and its token live in the vault. */
 export interface Wake { host: string }
 /** What holds for the whole room (its purpose, its rules, what was decided): every AI gets it with the posts. `was`: the words before the last change. */
@@ -161,12 +161,12 @@ export class RoomStore {
     this.saveIndex();
     return m;
   }
-  editMember(id: string, change: Partial<Pick<Member, "name" | "keys" | "on" | "wake" | "watch" | "seen" | "looks" | "asked" | "hidden">>): Member {
+  editMember(id: string, change: Partial<Pick<Member, "name" | "keys" | "on" | "wake" | "watch" | "seen" | "looks" | "asked" | "polls" | "hidden" | "site" | "face">>): Member {
     const m = this.members.get(id);
     if (m === undefined) throw new RoomError("there is no such member");
     const only = Object.keys(change).join() === "seen";
     Object.assign(m, change);
-    for (const k of ["wake", "watch", "hidden"] as const) if (m[k] === undefined) delete m[k];
+    for (const k of ["wake", "watch", "hidden", "face"] as const) if (m[k] === undefined) delete m[k];
     if (!only) this.saveIndex();   // when it was last here goes along with the next change
     return m;
   }

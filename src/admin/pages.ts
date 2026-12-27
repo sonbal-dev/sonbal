@@ -621,7 +621,7 @@ export interface RemoteView {
   /** The token store; `reason` (a classified one) when it did not open. */
   store: { available: true } | { available: false; reason: string };
   /** `personal` marks a personal token (issued by hand, no OAuth sign-in) and `expires` when it stops working. */
-  apps: Array<{ id: string; client: string; client_id: string; scope: string; created: string; last_used: string; personal?: true; expires?: string; limits?: { allow: string[]; deny?: string[]; per_minute?: number } }>;
+  apps: Array<{ id: string; client: string; client_id: string; scope: string; created: string; last_used: string; /** The icon of the member of the rooms this connection is. */ icon?: { member: string; at: number }; personal?: true; expires?: string; limits?: { allow: string[]; deny?: string[]; per_minute?: number } }>;
   /** Settings changed in config.yaml that the running hub has not picked up. */
   restart_to_apply?: string[];
 }

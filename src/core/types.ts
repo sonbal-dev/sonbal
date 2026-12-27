@@ -184,7 +184,7 @@ export interface SessionInfo {
   route: "local" | "remote" | "admin" | "cli" | "attached";
   capabilities: { elicitation?: boolean };
   /** The connection the owner approved (route remote): what a member of the rooms is known by. */
-  app?: { grant: string; client_id: string; name?: string; personal?: true };
+  app?: { grant: string; client_id: string; name?: string; personal?: true; /** The site it signed in from, for its icon. */ site?: string };
   /** The attached PC whose relayed client this session is (route attached): its node id. */
   node?: string;
   /** Set on a session an attached PC makes for a call its hub sent (B5 `browser.control`): the call came from the hub. */

@@ -87,7 +87,7 @@ export function roomsScreen(cx: AdminContext): Screen {
         id: r.id, name: r.name, members: r.members, ...(r.paused ? { paused: true } : {}), ...(r.note !== undefined ? { note: r.note } : {}), unread: store.unread(OWNER, r.id).length, ...lastPost(r),
         open_tasks: store.tasks(r.id, OWNER).filter((p) => p.task!.state === "open" || p.task!.state === "doing" || p.task!.state === "stuck").length,
       })),
-      members: [...store.members.values()].sort((a, b) => Number(b.on) - Number(a.on) || (b.seen ?? 0) - (a.seen ?? 0)).map((m) => ({ id: m.id, name: m.name, on: m.on, ...(mute.has(m.id) ? { mute: true } : {}), ...(m.hidden ? { hidden: true } : {}), ...(m.seen !== undefined ? { seen: m.seen } : {}), hears: rooms.waking!.hears(m), ...(m.wake ? { wake: m.wake.host } : {}), ...(rooms.waking!.last.has(m.id) ? { last: rooms.waking!.last.get(m.id) } : {}) })),
+      members: [...store.members.values()].sort((a, b) => Number(b.on) - Number(a.on) || (b.seen ?? 0) - (a.seen ?? 0)).map((m) => ({ id: m.id, name: m.name, on: m.on, ...(mute.has(m.id) ? { mute: true } : {}), ...(m.hidden ? { hidden: true } : {}), ...(m.face !== undefined && !m.face.none ? { face: m.face.at, ...(m.face.own ? { own_face: true } : {}) } : {}), ...(m.seen !== undefined ? { seen: m.seen } : {}), hears: rooms.waking!.hears(m), ...(m.wake ? { wake: m.wake.host } : {}), ...(rooms.waking!.last.has(m.id) ? { last: rooms.waking!.last.get(m.id) } : {}) })),
     };
   }
   /** The latest posts of a room, or those before one of them, as the page draws them. */
@@ -135,6 +135,7 @@ export function roomsScreen(cx: AdminContext): Screen {
     let_in: (b) => { rooms.switchMember(String(b.member), b.on === true); return { ok: true }; },
     name_ai: (b) => { store.renameMember(String(b.member), String(b.name ?? "")); return { ok: true }; },
     hide_ai: (b) => { rooms.switchMember(String(b.member), false); store.editMember(String(b.member), { hidden: true }); return { ok: true }; },
+    face: (b) => { rooms.setFace(String(b.member), typeof b.picture === "string" ? Buffer.from(b.picture, "base64") : undefined); return { ok: true }; },
     wake_set: async (b) => { await rooms.waking!.setTarget(String(b.member), String(b.address ?? ""), String(b.token ?? "")); return { ok: true }; },
     wake_clear: async (b) => { await rooms.waking!.clearTarget(String(b.member)); return { ok: true }; },
     wake_try: async (b) => {
@@ -168,6 +169,12 @@ export function roomsScreen(cx: AdminContext): Screen {
       const id = url.searchParams.get("room") ?? "", before = url.searchParams.get("before");
       if (before === null) store.markRead(OWNER, store.unread(OWNER, id));
       return json(res, 200, postsOf(id, before));
+    }
+    if (method === "GET" && path === "/api/rooms/face") {
+      const f = /^m_[a-z0-9]+$/.test(url.searchParams.get("id") ?? "") ? rooms.faces.read(url.searchParams.get("id")!) : undefined;
+      if (f === undefined) throw new HttpError(404, "It has no picture.");
+      res.writeHead(200, { "content-type": f.type, "content-length": f.bytes.length, "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'", "cache-control": "private, max-age=604800, immutable" });
+      return void res.end(f.bytes);
     }
     if (method === "GET" && path === "/api/rooms/search") {
       const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);

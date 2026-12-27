@@ -1,12 +1,13 @@
 // The rooms as the rest of Sonbal sees them: which connection is which member, the line other answers carry when
 // something waits, and waking. The rules themselves are in store.ts.
+import { FACE_MAX, FaceFiles, pictureType, siteIcon, sitesOf, type FaceNet } from "./faces.js";
 import { join } from "node:path";
 import type { Clock, SessionInfo } from "../core/types.js";
 import { BRAND } from "../brand.js";
 import { errorText } from "../core/util.js";
 import type { Waker } from "./wake.js";
 import { FileLinks } from "./links.js";
-import { RoomStore, type FileRef, type Member, type Post, type Posted, type Who } from "./store.js";
+import { RoomError, RoomStore, type FileRef, type Member, type Post, type Posted, type Who } from "./store.js";
 
 export interface RoomsOptions {
   clock: Clock; warn: (m: string) => void;
@@ -47,8 +48,15 @@ export function identityOf(s: SessionInfo): { name: string; keys: string[] } | u
   return x === undefined ? undefined : { name: pcName(x), keys: [`pc:${s.node ?? ""}:${x.client}`] };
 }
 
+/** A picture is asked for again after so long; a site that gave none is asked sooner. */
+const FACE_MS = 30 * 86_400_000, NO_FACE_MS = 86_400_000;
+
 export class Rooms {
   readonly store: RoomStore;
+  readonly faces: FaceFiles;
+  /** How the sites are asked for a picture; undefined (as in the tests): they are not. */
+  faceNet: FaceNet | undefined = {};
+  private asking = false;
   private readonly said = new Map<Who, { line: string; at: number }>();
   private timer?: NodeJS.Timeout;
   /** A document (PDF, DOCX, XLSX, HWPX) as text; undefined when it is none. Set by the core. */
@@ -60,6 +68,7 @@ export class Rooms {
   waker: (who: Who, posted: Posted) => void = (who, posted) => this.waking?.wake(who, posted);
 
   constructor(home: string, private readonly o: RoomsOptions) {
+    this.faces = new FaceFiles(join(home, "rooms", "faces"));
     this.store = new RoomStore(join(home, "rooms"), { now: () => o.clock.now(), warn: o.warn, limits: o.config });
   }
 
@@ -76,7 +85,7 @@ export class Rooms {
   }
   start(): void {
     this.tidy();
-    this.timer ??= setInterval(() => { try { for (const p of this.store.tick()) this.wake(p); this.waking?.tick(); } catch (e) { this.o.warn(`rooms: ${errorText(e)}`); } }, TICK_MS);
+    this.timer ??= setInterval(() => { try { for (const p of this.store.tick()) this.wake(p); this.waking?.tick(); void this.getFaces(); } catch (e) { this.o.warn(`rooms: ${errorText(e)}`); } }, TICK_MS);
     this.timer.unref();
   }
   stop(): void { clearInterval(this.timer); this.timer = undefined; }
@@ -89,6 +98,7 @@ export class Rooms {
     for (const k of who.keys) {
       const m = all.find((x) => x.keys.includes(k));
       if (m === undefined) continue;
+      if (s.app?.site !== undefined && m.site !== s.app.site) this.store.editMember(m.id, { site: s.app.site });
       if (who.keys.some((x) => !m.keys.includes(x))) this.store.editMember(m.id, { keys: [...new Set([...m.keys, ...who.keys])].slice(-20) });
       return m;
     }
@@ -100,7 +110,33 @@ export class Rooms {
     return this.enabled() && s.standalone === undefined && this.memberOf(s, true)?.on === true;
   }
 
-  switchMember(id: string, on: boolean): Member { const m = this.store.editMember(id, { on, ...(on ? { hidden: undefined } : {}) }); this.o.changed(); return m; }
+  /** Gets the icon of each AI that takes part from its app's own site, one after another. */
+  async getFaces(): Promise<void> {
+    if (this.asking || this.faceNet === undefined || !this.enabled()) return;
+    this.asking = true;
+    try {
+      const now = this.o.clock.now();
+      for (const m of [...this.store.members.values()]) {
+        if (!m.on || m.face?.own || m.face !== undefined && now - m.face.at < (m.face.none ? NO_FACE_MS : FACE_MS)) continue;
+        let got: Uint8Array | undefined;
+        for (const site of sitesOf(m.name, m.site)) if ((got = await siteIcon(site, this.faceNet)) !== undefined) break;
+        const at = this.store.member(m.id);
+        if (at === undefined || at.face?.own) continue;   // left, or got a picture from the owner, meanwhile
+        if (got !== undefined) this.faces.write(m.id, got);
+        // A picture it has stays when its site gives none this time.
+        this.store.editMember(m.id, { face: { at: now, ...(got === undefined && (m.face === undefined || m.face.none) ? { none: true as const } : {}) } });
+      }
+    } catch (e) { this.o.warn(`rooms: an icon could not be kept: ${errorText(e)}`); } finally { this.asking = false; }
+  }
+  /** The owner's own picture for an AI; without one its site is asked again. */
+  setFace(id: string, bytes?: Uint8Array): void {
+    if (this.store.member(id) === undefined) throw new RoomError("there is no such member");
+    if (bytes === undefined) { this.faces.remove(id); this.store.editMember(id, { face: undefined }); void this.getFaces(); return; }
+    if (bytes.length > FACE_MAX || !["image/png", "image/jpeg", "image/webp"].includes(pictureType(bytes) ?? "")) throw new RoomError("that is no picture this page can show", "Choose a PNG, JPEG or WebP file.");
+    this.faces.write(id, bytes); this.store.editMember(id, { face: { at: this.o.clock.now(), own: true } });
+  }
+
+  switchMember(id: string, on: boolean): Member { const m = this.store.editMember(id, { on, ...(on ? { hidden: undefined } : {}) }); this.o.changed(); void this.getFaces(); return m; }
 
   /** Wakes who a post is for, unless the AIs have talked among themselves long enough. */
   wake(posted: Posted): void {

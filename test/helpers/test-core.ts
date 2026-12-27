@@ -114,5 +114,6 @@ export async function testCore(o: TestCoreOptions = {}): Promise<Core & { reques
     await core.close();
     core = await open(fixedKey(Buffer.alloc(32, 9)));
   }
+  core.rooms.faceNet = undefined;   // no test asks a real site for an icon
   return Object.assign(core, { requests });
 }

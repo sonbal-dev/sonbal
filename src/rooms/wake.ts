@@ -24,8 +24,16 @@ const RETRY_MS = [5_000, 30_000];
 /** A task nobody took: the next AI is woken after this long. */
 const NEXT_MS = 10 * 60_000;
 export const WATCH_WAIT_MAX_S = 55;
-/** Someone who asked the watch address this recently hears of a post at once. */
-const WATCHING_MS = 120_000;
+
+/** Its own side asks the watch address at least this often: that is at once. */
+const AT_ONCE_MS = 120_000;
+const POLLS_KEPT = 6;
+/** What the watch address calls the newest post while none waits. A value and not nothing: scripts compare it with the last one. */
+export const NOTHING = "none";
+/** A post still unread after these times is told again to who watches: `latest` changes once more. */
+const REMIND_MS = [10 * 60_000, 3600_000, 6 * 3600_000];
+/** An AI that hears at once and has not read a post for it after this long did not wake. */
+const ASLEEP_MS = 5 * 60_000;
 
 /** Two looks closer than this are one: an AI often calls twice in a turn. */
 const SAME_LOOK_MS = 45_000;
@@ -46,8 +54,11 @@ export function rhythm(looks: readonly number[], now: number): number | undefine
   return every !== undefined && now - looks.at(-1)! <= every * 2.5 + 120_000 ? every : undefined;
 }
 
-/** How a member hears of a post: at once, by looking every so often, not known yet (it is setting that up), or only when its user opens it. */
-export type Hears = { how: "at_once" } | { how: "every"; ms: number } | { how: "setting" } | { how: "no" };
+/**
+ * How a member hears of a post: at once, by looking every so often, not known yet (it is setting that up), or only when
+ * its user opens it. `next`: when it should look the next time. `late`: a post for it has waited this long although it should have been read by now.
+ */
+export type Hears = ({ how: "at_once" } | { how: "every"; ms: number; next: number } | { how: "setting" } | { how: "no" }) & { late?: number };
 
 interface Sub { id: string; member: string; url: string; secret: string; args: { room?: string }; until: number; failed?: string }
 interface Target { url: string; headers: Record<string, string> }
@@ -74,13 +85,15 @@ export class Waker {
   private subs = new Map<string, Sub>();
   private readonly verified = new Map<string, number>();
   private readonly gathering = new Map<Who, { posts: Post[]; timer: NodeJS.Timeout }>();
-  private readonly watched = new Map<Who, number>();
+  /** When the watch address was asked last, by member. */
+  private readonly watched = new Map<Who, number[]>();
+  private readonly started: number;
   private readonly offered = new Map<string, { asked: Who[]; at: number }>();
   /** What the last wake request of a member came to, for the page. */
   readonly last = new Map<Who, { at: number; ok: boolean; why?: string }>();
   private loaded = false;
 
-  constructor(private readonly rooms: Rooms, private readonly o: { vault: Vault; clock: Clock; warn: (m: string) => void; post?: PostOut; after?: (f: () => void, ms: number) => NodeJS.Timeout }) {}
+  constructor(private readonly rooms: Rooms, private readonly o: { vault: Vault; clock: Clock; warn: (m: string) => void; post?: PostOut; after?: (f: () => void, ms: number) => NodeJS.Timeout }) { this.started = o.clock.now(); }
 
   private get out(): PostOut { return this.o.post ?? postOut; }
   private after(f: () => void, ms: number): NodeJS.Timeout { const t = this.o.after?.(f, ms) ?? setTimeout(f, ms); t.unref?.(); return t; }
@@ -95,11 +108,37 @@ export class Waker {
 
   private subsOf(who: Who): Sub[] { this.load(); return [...this.subs.values()].filter((s) => s.member === who && s.until > this.o.clock.now()); }
   /** Whether a post reaches this member at once, or only when it looks by itself. */
-  atOnce(m: Member): boolean { return this.subsOf(m.id).length > 0 || m.wake !== undefined || this.o.clock.now() - (this.watched.get(m.id) ?? -Infinity) < WATCHING_MS; }
+  atOnce(m: Member): boolean { return this.way(m).how === "at_once"; }
 
+  /** How often its own side asks the watch address, and when it last did; nothing once it stopped. */
+  private polling(m: Member): { ms: number; at: number } | undefined {
+    const now = this.o.clock.now(), l = this.watched.get(m.id) ?? [], gaps = l.slice(1).map((t, i) => t - l[i]!).sort((a, b) => a - b), ends = (p: { ms: number; at: number }): number => p.at + p.ms * 2.5 + AT_ONCE_MS;
+    if (gaps.length > 0) { const p = { ms: gaps[gaps.length >> 1]!, at: l.at(-1)! }; return now <= ends(p) ? p : undefined; }
+    // After a restart what was known before holds until it had the time to ask again.
+    if (m.polls !== undefined && now <= Math.max(ends(m.polls), this.started + m.polls.ms * 2.5 + AT_ONCE_MS) && now - m.polls.at < SETTING_MS) return { ms: m.polls.ms, at: Math.max(m.polls.at, l.at(-1) ?? 0) };
+    return undefined;   // asked once: how often is not known yet
+  }
+  private polled(id: Who): void {
+    const now = this.o.clock.now(), l = this.watched.get(id) ?? [];
+    if (l.length > 0 && now - l.at(-1)! < 2_000) return;
+    this.watched.set(id, [...l, now].slice(-POLLS_KEPT));
+    const m = this.rooms.store.member(id), p = m && this.polling(m);
+    if (p === undefined || l.length === 0) return;
+    // Written down when it changed, and now and then: not at every question.
+    if (m!.polls === undefined || Math.abs(m!.polls.ms - p.ms) > Math.max(30_000, m!.polls.ms / 2) || now - m!.polls.at > 3600_000) this.rooms.store.editMember(id, { polls: { ms: p.ms, at: now } });
+  }
+  private way(m: Member): Hears {
+    if (this.subsOf(m.id).length > 0 || m.wake !== undefined) return { how: "at_once" };
+    const now = this.o.clock.now(), p = this.polling(m), every = (ms: number, at: number): Hears => ({ how: "every", ms, next: Math.max(now, at + ms) });
+    if (p !== undefined) return p.ms <= AT_ONCE_MS ? { how: "at_once" } : every(p.ms, p.at);
+    const ms = rhythm(m.looks ?? [], now);
+    return ms !== undefined ? every(ms, m.looks!.at(-1)!) : Math.max(m.asked ?? -Infinity, this.watched.get(m.id)?.at(-1) ?? -Infinity) > now - (m.asked !== undefined && now - m.asked < SETTING_MS ? SETTING_MS : AT_ONCE_MS) ? { how: "setting" } : { how: "no" };
+  }
   hears(m: Member): Hears {
-    const now = this.o.clock.now(), ms = rhythm(m.looks ?? [], now);
-    return this.atOnce(m) ? { how: "at_once" } : ms !== undefined ? { how: "every", ms } : m.asked !== undefined && now - m.asked < SETTING_MS ? { how: "setting" } : { how: "no" };
+    const h = this.way(m), first = m.on ? this.rooms.forMember(m.id)[0] : undefined;
+    if (first === undefined || h.how !== "at_once" && h.how !== "every") return h;
+    const waited = this.o.clock.now() - (first.edited?.at ?? first.at);
+    return waited > (h.how === "at_once" ? 0 : h.ms * 1.5) + ASLEEP_MS ? { ...h, late: waited } : h;
   }
   /** It asked what is new. */
   looked(m: Member): void {
@@ -247,19 +286,25 @@ export class Waker {
     return `${base()}${WATCH_PATH}${m.watch}`;
   }
   /** What waits for the member a watch token belongs to, at once or as soon as something does; undefined for no such token. */
-  async watch(token: string, seconds: number, gone: AbortSignal): Promise<{ waiting: number; latest?: string } | undefined> {
+  async watch(token: string, seconds: number, gone: AbortSignal): Promise<{ waiting: number; latest: string } | undefined> {
     const { store } = this.rooms, given = Buffer.from(token);
     const m = [...store.members.values()].find((x) => x.watch !== undefined && x.watch.length === given.length && timingSafeEqual(Buffer.from(x.watch), given));
     if (m === undefined || !this.rooms.enabled()) return undefined;
-    const now = (): { waiting: number; latest?: string } => { const l = m.on ? this.rooms.forMember(m.id) : []; return { waiting: l.length, ...(l.length > 0 ? { latest: l.at(-1)!.id } : {}) }; };
-    this.watched.set(m.id, this.o.clock.now());
+    const now = (): { waiting: number; latest: string } => {
+      const l = m.on ? this.rooms.forMember(m.id) : [], last = l.at(-1);
+      if (last === undefined) return { waiting: 0, latest: NOTHING };
+      // A script wakes its AI when latest changed. One wake can fail: the name changes again while the post stays unread.
+      const told = REMIND_MS.filter((ms) => this.o.clock.now() - last.at >= ms).length;
+      return { waiting: l.length, latest: told === 0 ? last.id : `${last.id}.${told + 1}` };
+    };
+    this.polled(m.id);
     if (seconds > 0 && now().waiting === 0) {
       await new Promise<void>((done) => {
         const end = (): void => { clearTimeout(timer); off(); gone.removeEventListener("abort", end); done(); };
         const off = store.onPost(() => { if (now().waiting > 0) end(); }), timer = setTimeout(end, Math.min(seconds, WATCH_WAIT_MAX_S) * 1000);
         gone.addEventListener("abort", end, { once: true });
       });
-      this.watched.set(m.id, this.o.clock.now());
+      this.polled(m.id);
     }
     return now();
   }

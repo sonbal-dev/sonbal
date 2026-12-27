@@ -394,7 +394,8 @@ export function createRemoteMcp(o: RemoteMcpOptions): RemoteMcp {
 
   function appOf(grantId: string, clientId: string): NonNullable<SessionInfo["app"]> {
     const g = store.grants().find((x) => x.id === grantId), name = g?.client_name ?? store.client(clientId)?.client_name;
-    return { grant: grantId, client_id: clientId, ...(name !== undefined ? { name } : {}), ...(g?.personal ? { personal: true as const } : {}) };
+    const site = store.client(clientId)?.redirect_uris.flatMap((r) => { try { const u = new URL(r); return u.protocol === "https:" ? [u.hostname] : []; } catch { return []; } })[0];
+    return { grant: grantId, client_id: clientId, ...(name !== undefined ? { name } : {}), ...(g?.personal ? { personal: true as const } : {}), ...(site !== undefined ? { site } : {}) };
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {

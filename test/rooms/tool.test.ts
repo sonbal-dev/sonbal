@@ -182,6 +182,21 @@ describe("the room tools", () => {
     await a!("room_post", { to: ["Ben"], text: "now" });
     expect((await wait).data.new_posts).toMatchObject([{ text: "now" }]);
   });
+  it("says when waiting is of no use: the one called looks minutes from now", async () => {
+    const { core, ais: [a, b] } = await world(["Ann", "Ben"]), { store, waking } = core.rooms, now = core.clock.now();
+    const hears = waking!.hears.bind(waking); let ben: Any = { how: "every", ms: 300_000, next: now + 240_000 };
+    waking!.hears = (m) => (m.id === b!.id ? ben as never : hears(m));
+    const posted = await a!("room_post", { to: ["Ben"], text: "Which colour?" });
+    expect(posted.data.they_see_it).toEqual({ Ben: "it looks about every 5 min" });
+    expect(posted.hints.at(-1)).toMatch(/^Do not wait with wait_s now: Ben looks next in about 4 min\. End here/);
+    const waited = await a!("room", { wait_s: 1 });
+    expect(waited.hints[0]).toContain("Ben looks next in about 4 min");
+    ben = { how: "at_once" };
+    expect((await a!("room", { wait_s: 1 })).hints ?? []).toEqual([]);
+    ben = { how: "every", ms: 300_000, next: now + 240_000 };
+    store.markRead(b!.id, store.unread(b!.id));   // it has read it: its answer may come any moment
+    expect((await a!("room", { wait_s: 1 })).hints ?? []).toEqual([]);
+  });
   it("signing in again is the same member; another token is another", async () => {
     const { core, as } = await world([]);
     const a = as({ grant: "g1", client_id: "c1", name: "Ann" });

@@ -9,7 +9,7 @@ const nameOf = (id: string, title: string, lang: Frame["lang"]): string => (SERV
 
 const CSS = `
 #find{position:relative;flex:1 1 16rem;max-width:26rem}#find svg{position:absolute;left:.8rem;top:.72rem;width:1.25rem;height:1.25rem;color:var(--dim)}#find input{padding-left:2.6rem}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr));gap:.15rem .75rem;margin:0 -.75rem}.tile{display:flex;align-items:center;gap:.85rem;min-height:4.1rem;padding:.6rem .75rem;color:inherit;border-radius:14px}a.tile:hover{background:var(--pane);text-decoration:none}.tile>div{flex:1;min-width:0}.tile b{display:block;font-weight:600;line-height:1.4}.tile .hint{line-height:1.4}.tile>.hint{flex:none;font-size:.85rem}.tile>.hint.on{display:inline-flex}.tile>svg{width:1.1rem;height:1.1rem;color:var(--dim)}.tile .bad{font-size:.9rem;display:block}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr));gap:.15rem .75rem;margin:0 -.75rem}.tile{display:flex;align-items:center;gap:.85rem;min-height:4.1rem;padding:.6rem .75rem;color:inherit;border-radius:18px}a.tile:hover{background:var(--pane);text-decoration:none}.tile>div{flex:1;min-width:0}.tile b{display:block;font-weight:600;line-height:1.4}.tile .hint{line-height:1.4}.tile>.hint{flex:none;font-size:.85rem}.tile>.hint.on{display:inline-flex}.tile>svg{width:1.1rem;height:1.1rem;color:var(--dim)}.tile .bad{font-size:.9rem;display:block}
 #all[data-view=use] [data-in=more],#all[data-view=more] [data-in=use]{display:none}#all{display:grid;gap:2rem}#all.find [data-in]{display:grid!important}#all.find section[data-in]:not(:has(.tile:not([hidden]))){display:none!important}#all.find .tile[hidden]{display:none!important}
 `;
 const LIST_SCRIPT = `

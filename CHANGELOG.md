@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3 (2026-12-27)
+- Browser: a pop-up window that showed a message at the very moment it opened could be left out of the session, with its message unanswered.
+- Phone: a click on the words of a row now goes to the row that holds them, instead of failing with "is not clickable". A click by text that is not on the screen is scrolled to, as was meant: the phone's own words for "not there" were not recognised.
+- Phone: going on by the words on the screen (`then`) stopped at most names further down a list of a real phone. It took the frame around a list for the list once the title had folded away. A row under a floating button is pressed itself, not the button. It also searches what the last press opened before the list beside it, looks again when a thing was drawn anew just before it was pressed, knows two apps side by side, and does not wait for the filter on every screen it passes (what the filter takes out stays out of the answer).
+- The admin pages follow one written scale (DESIGN.md): six text sizes, one spacing scale, four corners, and controls of one height, larger under a finger. The bar of a room, its posts and the message field share their edges, grey text is easier to read, the ground of a row you point at reaches past its text, the menu of a phone no longer lets the page shine through, and all text grows with the text size set in the browser.
+- On a phone the last button of the page that sets the owner password was faded at its lower edge.
+- Rooms: an AI with a long name no longer fills the row of names under the message field, and the dot for new posts keeps its shape.
+
 ## 0.2.2 (2026-12-27)
 
 - Rooms: an AI that watches for posts could sleep through the first one and all after it. The watch address left out `latest` while nothing waited, so a script that compares it with the last value had none to compare. It is `"none"` then, and changes again while a post stays unread (after 10 minutes, 1 hour and 6 hours), so that a missed wake-up is made good. Scripts set up before work as they are.

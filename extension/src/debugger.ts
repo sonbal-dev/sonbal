@@ -209,15 +209,16 @@ export class DebuggerOps {
         heartbeat: () => chrome.debugger.getTargets(),
       });
     } catch (e) {
-      throw new DebuggerError("unattachable", messageOf(e));
-    } finally {
       this.dialogWaits.delete(tabId);
+      throw new DebuggerError("unattachable", messageOf(e));
     }
-    if (how === "blocked") return "blocked";
-    if (how === "unknown") return "unanswered";
+    if (how === "blocked" || how === "unknown") { this.dialogWaits.delete(tabId); return how === "blocked" ? "blocked" : "unanswered"; }
     const auto = this.sendCommand(tabId, undefined, "Target.setAutoAttach", AUTO_ATTACH);
     // Behind an open dialog the answer waits for the dialog too: CDP keeps the session's order, so it is sent, not awaited.
-    if (how === "dialog") {
+    // The dialog may also open between the two commands, so it is listened for until this one answered.
+    const opened = how === "dialog" ? true : await Promise.race([auto.then(() => false, () => false), dialog.then(() => true)]);
+    this.dialogWaits.delete(tabId);
+    if (opened) {
       // Its frames would then go unattached: said in the worker's log (there is no other channel before the arm answers).
       auto.catch((e: unknown) => { console.warn(`tab ${tabId}: auto-attach behind an open dialog failed: ${messageOf(e)}`); });
       return "armed";

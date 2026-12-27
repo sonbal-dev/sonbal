@@ -114,7 +114,7 @@ describe.skipIf(chrome === undefined)("the Rooms page in Chrome", () => {
     await page.click("#first button.main");
     await page.fill("dialog form input:not([type=checkbox])", "Trip"); await page.click("dialog form button.main");
     await page.waitForSelector('#name:text("Trip")');
-    await page.click('#who button:text-is("Ben")'); await page.click('#who button:has-text("Only they see it")'); await page.fill("#text", "just us"); await page.keyboard.press("Enter");
+    await page.click('#who button span:text-is("Ben")'); await page.click('#who button:has-text("Only they see it")'); await page.fill("#text", "just us"); await page.keyboard.press("Enter");
     await page.waitForSelector('.p:has-text("just us")');
     const room = [...st.rooms.values()][0]!;
     expect(st.list(room.id, b!)).toMatchObject([{ text: "just us", only: [b, OWNER].sort() }]);

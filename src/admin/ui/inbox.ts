@@ -6,9 +6,9 @@ import { face, frame, ICON, words, type Frame } from "./frame.js";
 import { stateOf } from "./services.js";
 
 const CSS = `
-#q{display:grid;gap:1rem}#q:empty{display:none}.ask{display:grid;gap:1rem;padding:1.4rem 1.5rem;background:var(--pane);border-radius:20px}.ask .who{display:flex;align-items:center;gap:.6rem;color:var(--dim)}.ask .who .face{width:1.8rem;height:1.8rem;font-size:.8rem}.ask .who span:last-child{margin-left:auto;font-variant-numeric:tabular-nums}.ask h2{font-size:1.3rem;line-height:1.4}.ask .amt{font-size:1.6rem;font-weight:700;letter-spacing:-.02em}.ask .acts button{min-height:2.9rem;padding-inline:1.4rem}
-.ask dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.3rem 1.2rem}.ask dt{color:var(--dim)}.ask details>summary{justify-content:flex-start;padding:0;color:var(--dim);font-weight:500}.ask details>.in2{padding:.8rem 0 0}
-#new{position:sticky;top:1rem;z-index:2;justify-self:center;color:var(--bg);background:var(--blue);border-radius:99px}.log{display:grid;gap:.2rem}.log li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.1rem 1.2rem;padding:.65rem 0}.log time{color:var(--dim);font-size:.9rem}.log .hint{grid-column:1/-1}ul.log{list-style:none;padding:0;margin:0}
+#q{display:grid;gap:1rem}#q:empty{display:none}.ask{display:grid;gap:1rem;padding:1.5rem 1.5rem;background:var(--pane);border-radius:24px}.ask .who{display:flex;align-items:center;gap:.5rem;color:var(--dim)}.ask .who .face{width:2rem;height:2rem;font-size:.75rem}.ask .who span:last-child{margin-left:auto;font-variant-numeric:tabular-nums}.ask h2{font-size:1.25rem;line-height:1.4}.ask .amt{font-size:1.75rem;font-weight:700}.ask .acts button{min-height:2.75rem;padding-inline:1.5rem}
+.ask dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.25rem 1.25rem}.ask dt{color:var(--dim)}.ask details>summary{min-height:var(--ctl-s);justify-content:flex-start;padding:0;color:var(--dim);font-weight:500}.ask details>.in2{padding:.75rem 0 0}
+#new{position:sticky;top:1rem;z-index:2;justify-self:center;color:var(--bg);background:var(--blue);border-radius:99px}.log{display:grid;gap:.25rem}.log li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.125rem 1.25rem;padding:.75rem 0}.log time{color:var(--dim);font-size:.875rem}.log .hint{grid-column:1/-1}ul.log{list-style:none;padding:0;margin:0}
 `;
 
 export interface InboxView {

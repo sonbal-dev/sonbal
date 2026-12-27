@@ -38,6 +38,9 @@ describe("names on a screen", () => {
     expect(regions(wide).map((r) => r.id)).toEqual(["node_l", "node_r"]);
     const narrow = parseScreen(screen([["node_o", "-", "0,0,1080,2400", "on,scr"], ["node_i", "-", "0,200,1080,2300", "on,scr"]]));
     expect(regions(narrow).map((r) => r.id)).toEqual(["node_i"]);
+    // Seen on a real phone: once the title folded away, the frame that does not move lies exactly on the list.
+    const folded = parseScreen(screen([["node_o", "-", "0,0,1080,2400", "on,scr"], ["node_i", "-", "0,0,1080,2400", "on,scr"]]));
+    expect(regions(folded).map((r) => r.id)).toEqual(["node_i"]);
   });
 });
 
@@ -71,7 +74,60 @@ describe("going on", () => {
     endless.hands.scroll = async () => { n++; (endless.hands as { look: Hands["look"] }).look = async () => { await endless.hands.sleep(100); return screen([LIST, ...row(`e${n}`, `Item ${n}`, 300)]); }; return undefined; };
     const t0 = endless.hands.now();
     await goOn(endless.hands, ["Printer"]);
-    expect(endless.hands.now() - t0).toBeLessThan(9_000);
+    expect(endless.hands.now() - t0).toBeLessThan(12_000);
+  });
+  it("finds the last row of the left list on a slow phone with two panes, though the right pane is long too", async () => {
+    // As measured on a real unfolded phone: a look takes 0.8 s, a scroll 0.4 s.
+    let t = 0, left = 0, right = 0, opened = false;
+    const part = (id: string, x: number, page: number, last: string[]): R[] => [[`node_${id}`, "-", `${x},200,${x + 800},1800`, "on,scr"], ...[0, 1, 2].flatMap((n) => row(`${id}${page}${n}`, page === 4 && last[n] ? last[n]! : `${id} ${page} ${n}`, 300 + n * 200, x, 700))];
+    const hands: Hands = {
+      look: async () => { t += 800; return opened ? timeout : screen([...part("r", 820, right, []), ...part("l", 0, left, ["Accessibility", "About phone"])], "com.example.app", "2000x1840"); },
+      shown: async (x) => x, press: async (r) => { t += 400; opened = r.id === "node_l41"; return undefined; },
+      scroll: async (r, d) => { t += 400; const by = d === "down" ? 1 : -1; if (r.id === "node_l") left = Math.min(4, Math.max(0, left + by)); else right = Math.min(9, Math.max(0, right + by)); return undefined; },
+      now: () => t, sleep: async (ms) => { t += ms; },
+    };
+    const r = await goOn(hands, ["About phone"]);
+    expect(r.done).toEqual(["About phone"]);
+  });
+  it("asks the filter only about a screen that has the name, and about the others together when nothing is found", async () => {
+    const pages = [0, 1, 2, 3].map((n) => screen([LIST, ...row(`p${n}`, `Page ${n}`, 300)])), end = screen([LIST, ...row("d", "Display", 900)]);
+    const way = Object.fromEntries(pages.map((x, i) => [`down node_list ${x}`, pages[i + 1] ?? end])), asked: string[] = [];
+    const p = phone(pages[0]!, { node_d: display }, way); p.hands.shown = async (x) => { asked.push(x); return x; };
+    expect((await goOn(p.hands, ["Display"])).done).toEqual(["Display"]);
+    expect(asked).toEqual([pages[0], end, display]);
+    // What the filter takes out is in no answer, also not in the names that were passed over.
+    const q = phone(pages[0]!, {}, way); q.hands.shown = async (x) => x.replaceAll("Page 2", "[removed]");
+    const r = await goOn(q.hands, ["Printer"]);
+    expect(r.why).toContain("Page 1 | [removed] | Page 3"); expect(JSON.stringify(r)).not.toContain("Page 2");
+  });
+  it("two apps side by side are not an app that came to the front, and what a press opened is searched before the list beside it", async () => {
+    const pane = (id: string, pkg: string, x: number, rows: R[]): string => [`--- window:${id} type:APPLICATION pkg:${pkg} title:t activity:a layer:0 focused:true ---`, HEAD, ...[[`node_${id}`, "-", `${x},200,${x + 800},1800`, "on,scr"] as R, ...rows].map(([i, t, b, f]) => `${i}\tView\t${t}\t-\t-\t${b}\t${f}`)].join("\n");
+    const bar = `--- window:9 type:SYSTEM pkg:com.example.launcher title:unknown layer:3 focused:false ---\n${HEAD}\nnode_bar\tView\tTaskbar\t-\t-\t0,1700,2000,1840\ton,clk`;
+    const list = pane("l", "com.example.settings", 0, [...row("a", "Sound", 300, 0, 700), ...row("b", "About phone", 500, 0, 700)]);
+    const wide = (right: string, swapped = false): string => ["screen:2000x1840 density:420", bar, ...(swapped ? [list, right] : [right, list])].join("\n");
+    const first = wide(pane("r", "com.example.settings", 820, row("s", "Volume", 300, 820, 700))), about = wide(pane("r", "com.example.device", 820, row("m", "Model", 300, 820, 700)));
+    const lower = wide(pane("r", "com.example.device", 820, row("i", "Software", 300, 820, 700)), true);
+    const p = phone(first, { node_b: about, node_i: timeout }, { [`down node_r ${about}`]: lower });
+    expect((await goOn(p.hands, ["About phone", "Software"], home)).done).toEqual(["About phone", "Software"]);
+    expect(p.done).toEqual(["press node_b", "down node_r", "press node_i"]);
+  });
+  it("a row under a floating button is pressed itself, not the button that lies on its words", async () => {
+    // The places of a real settings list: its search button floats over the last row.
+    const float: R[] = [["node_find", "-", "153,1828,702,1945", "on,clk,ena"], ["node_findt", "Search", "248,1855,566,1918", "on,ena"]], list: R = ["node_list", "-", "54,676,802,1968", "on,scr"];
+    const at = (y: number): string => screen([list, ["node_b", "-", `76,${y},780,${y + 117}`, "on,clk,ena"], ["node_bt", "Battery", `208,${y + 28},319,${y + 88}`, "on,ena"], ...float]);
+    const p = phone(at(1817), { node_b: timeout, node_find: screen(row("s", "Recent searches", 300)) });
+    expect((await goOn(p.hands, ["Battery"])).done).toEqual(["Battery"]);
+    expect(p.done).toEqual(["press node_b"]);
+    expect(named(parseScreen(at(1817)), "Search").map((x) => x.press.id)).toEqual(["node_find"]);
+  });
+  it("a thing that got a new id between the look and the press is looked for again and pressed once", async () => {
+    let drawn = 0; const p = phone(home, {}), pressed: string[] = [];
+    p.hands.look = async () => (pressed.length > 0 ? display : screen([LIST, ...row(`d${drawn}`, "Display", 500)]));
+    p.hands.press = async (r) => { if (r.id !== "node_d1") { drawn = 1; return `Node '${r.id}' not found in accessibility tree`; } pressed.push(r.id); return undefined; };
+    expect((await goOn(p.hands, ["Display"])).done).toEqual(["Display"]);
+    expect(pressed).toEqual(["node_d1"]);
+    const gone = phone(home, {}); let tries = 0; gone.hands.press = async () => { tries++; return "Node 'x' not found in accessibility tree"; };
+    expect((await goOn(gone.hands, ["Display"])).why).toContain("could not be pressed"); expect(tries).toBe(3);
   });
   it("a nearly equal name is told, not pressed, and not scrolled past", async () => {
     const p = phone(screen([LIST, ...row("f", "Font size and style", 300)]), {});

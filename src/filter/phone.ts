@@ -21,7 +21,7 @@ const letters = (s: string): boolean => /\p{L}/u.test(s);
 const PAGES_MAX = 10;
 
 export interface Row { id: string; text: string; desc: string; cls: string; bounds?: Rect; flags: string }
-export interface Win { pkg: string; title: string; rows: Row[] }
+export interface Win { pkg: string; title: string; rows: Row[]; /** As the phone names it: APPLICATION, SYSTEM (its bars), INPUT_METHOD. */ type?: string }
 export interface Screen { width: number; height: number; windows: Win[]; pages: number; snapshot?: string }
 
 const rectOf = (s: string | undefined): Rect | undefined => {
@@ -38,7 +38,7 @@ export function parseScreen(text: string): Screen {
   let cols: string[] | undefined;
   for (const line of text.split("\n")) {
     const w = WINDOW.exec(line);
-    if (w) { windows.push({ pkg: w[1]!, title: w[2] === "unknown" ? "" : w[2]!, rows: [] }); cols = undefined; continue; }
+    if (w) { const type = /\btype:(\S+)/.exec(line)?.[1]; windows.push({ pkg: w[1]!, title: w[2] === "unknown" ? "" : w[2]!, rows: [], ...(type === undefined ? {} : { type }) }); cols = undefined; continue; }
     if (line.startsWith("node_id\t")) { cols = line.split("\t"); continue; }
     const f = line.split("\t");
     if (cols === undefined || f.length !== cols.length) continue;

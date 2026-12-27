@@ -8,8 +8,8 @@ import { dialog, DIALOG_SCRIPT, face, frame, ICON, words, type Frame } from "./f
 const nameOf = (id: string, title: string, lang: Frame["lang"]): string => (SERVICE_WORDS[id] === undefined ? title : plainName(title, lang));
 
 const CSS = `
-#find{position:relative;flex:1 1 16rem;max-width:26rem}#find svg{position:absolute;left:.8rem;top:.72rem;width:1.25rem;height:1.25rem;color:var(--dim)}#find input{padding-left:2.6rem}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr));gap:.15rem .75rem;margin:0 -.75rem}.tile{display:flex;align-items:center;gap:.85rem;min-height:4.1rem;padding:.6rem .75rem;color:inherit;border-radius:18px}a.tile:hover{background:var(--pane);text-decoration:none}.tile>div{flex:1;min-width:0}.tile b{display:block;font-weight:600;line-height:1.4}.tile .hint{line-height:1.4}.tile>.hint{flex:none;font-size:.85rem}.tile>.hint.on{display:inline-flex}.tile>svg{width:1.1rem;height:1.1rem;color:var(--dim)}.tile .bad{font-size:.9rem;display:block}
+#find{position:relative;flex:1 1 16rem;max-width:26rem}#find svg{position:absolute;left:.75rem;top:0;bottom:0;margin:auto;width:1.25rem;height:1.25rem;color:var(--dim)}#find input{padding-left:2.5rem}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr));gap:.125rem .75rem;margin:0 -.75rem}.tile{display:flex;align-items:center;gap:.75rem;min-height:4rem;padding:.5rem .75rem;color:inherit;border-radius:16px}a.tile:hover{background:var(--pane);text-decoration:none}.tile>div{flex:1;min-width:0}.tile b{display:inline-block;margin-right:.75rem;font-weight:600;line-height:1.4}.tile .hint{line-height:1.4}.tile .hint.on{display:inline-flex}.tile>svg{width:1.1rem;height:1.1rem;color:var(--dim)}.tile .bad{font-size:.875rem;display:block}
 #all[data-view=use] [data-in=more],#all[data-view=more] [data-in=use]{display:none}#all{display:grid;gap:2rem}#all.find [data-in]{display:grid!important}#all.find section[data-in]:not(:has(.tile:not([hidden]))){display:none!important}#all.find .tile[hidden]{display:none!important}
 `;
 const LIST_SCRIPT = `
@@ -34,11 +34,11 @@ function tile(r: ConnectorRow, lang: Frame["lang"]): string {
   const w = words(lang), s = stateOf(r), name = nameOf(r.id, r.title, lang), does = SERVICE_WORDS[r.id]?.[lang], m = r.mcp, short = r.title.replace(/ \(.*$/, "");
   const wrong = s.expired ? w(`키가 ${s.expired}에 만료됨`, `Its key expired on ${s.expired}`) : s.soon ? w(`키가 ${s.soon.days}일 뒤 만료됨`, `Its key expires in ${s.soon.days} days`) : s.half ? w("키를 더 넣어야 함", "Some of its keys are missing") : m?.waits ? w("사용하기 전에 확인이 필요함", "Waits for your yes before it runs") : m?.error && !m.away ? m.error : "";
   const more = m?.signIn ? w(`AI에게 "${short}에 로그인할게"라고 하면 로그인 창이 열립니다.`, `Tell your AI "sign me in to ${short}" and its sign-in opens.`) : m?.away ? w("서버가 지금 응답하지 않아 자동으로 다시 연결하고 있습니다.", "Its server does not answer now; Sonbal keeps trying.") : does ?? (m ? w(`MCP 서버, 도구 ${m.tools}개`, `MCP server, ${m.tools} ${m.tools === 1 ? "tool" : "tools"}`) : r.id);
-  const inner = `${face(name, true)}<div><b>${esc(name)}</b><span class="hint">${esc(more)}</span>${wrong ? `<span class="bad">${esc(wrong)}</span>` : ""}</div>`;
+  const key = r.needsKeys && r.hasKeys && s.use && !wrong ? `<span class="hint on">${esc(w("키 등록됨", "Key stored"))}</span>` : "";
+  const inner = `${face(name, true)}<div><b>${esc(name)}</b>${key}<span class="hint">${esc(more)}</span>${wrong ? `<span class="bad">${esc(wrong)}</span>` : ""}</div>`;
   const q = esc(`${name} ${r.title} ${r.id} ${does ?? ""} ${CATEGORY_NAMES[r.category ?? ""]?.[lang] ?? ""}`.toLowerCase());
   const href = m?.waits ? `/inbox` : r.needsKeys && !m?.signIn ? `/secrets/${encodeURIComponent(r.id)}` : undefined;
-  const key = r.needsKeys && r.hasKeys && s.use && !wrong ? `<span class="hint on">${esc(w("키 등록됨", "Key stored"))}</span>` : "";
-  return href ? `<a class="tile" href="${href}" data-q="${q}">${inner}${key}${ICON.next}</a>` : `<div class="tile" data-q="${q}">${inner}</div>`;
+  return href ? `<a class="tile" href="${href}" data-q="${q}">${inner}${ICON.next}</a>` : `<div class="tile" data-q="${q}">${inner}</div>`;
 }
 
 export function servicesPage(f: Frame, o: { rows: ConnectorRow[]; sites: SiteRow[]; plugins: PluginRow[]; warning?: string }, view: string | null): string {
@@ -95,5 +95,5 @@ export function servicePage(f: Frame, o: ServiceView): string {
   const form = o.fields.length === 0 ? `<p>${esc(w("키 없이 바로 쓸 수 있습니다.", "It works without a key."))}</p>` : `<form id="f"${Object.entries(data).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")}><input type="hidden" id="profile" value="${esc(o.profile)}"><div class="fields">${o.fields.map(input).join("")}<div class="acts"><button type="submit" class="main">${esc(t.save)}</button></div><p id="out" class="st" role="status"></p><p class="hint">${esc(t.never)}</p></div>${entry ? `<div class="rows" style="margin-top:1.5rem">${entry}</div>` : ""}</form>`;
   const add = accounts ? dialog(f.lang, "addacc", w("다른 계정 추가", "Add another account"), `<form id="acc" class="fields"><label class="f">${esc(w("계정 이름", "Account name"))}<input name="profile" pattern="[A-Za-z0-9_\\-]+" required autocomplete="off" placeholder="second"><span class="hint">${esc(w("영문, 숫자, _, -. 다음 화면에서 비워 둔 칸은 기본 계정의 값을 씁니다.", "Letters, digits, _ and -. What you leave empty next is taken from the main account."))}</span></label><div class="foot"><button class="main">${esc(w("다음", "Next"))}</button></div></form>`) : "";
   const script = o.fields.length === 0 ? "" : `${o.seal ? sealScript() + "\n" : ""}${SCRIPT}\ndocument.getElementById("acc")?.addEventListener("submit", (e) => { e.preventDefault(); location.href = location.pathname + "?profile=" + encodeURIComponent(e.target.elements.profile.value.trim()); });`;
-  return frame(f, name, `<div class="page">${top}${accounts}${signIn}${form}</div>${add}`, { script: DIALOG_SCRIPT + script });
+  return frame(f, name, `<div class="page slim">${top}${accounts}${signIn}${form}</div>${add}`, { script: DIALOG_SCRIPT + script });
 }

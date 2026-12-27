@@ -59,6 +59,17 @@ describe("DebuggerOps.attach", () => {
     expect(sent).toContainEqual(expect.objectContaining({ op: "ev", kind: "cdp", tabId: 5, method: "Page.javascriptDialogOpening" }));
   });
 
+  it("a dialog that opens right after Page.enable answered, before auto-attach did, arms the tab too", async () => {
+    // Seen once on a real Chrome: the pop-up was never taken into the session, and its alert stayed unanswered.
+    b.debugger.sendHandler = (_t, method) => (method === "Target.setAutoAttach" ? new Promise(() => {}) : {});
+    let done: unknown;
+    void ops.attach(5).then((r) => { done = r; });
+    await vi.waitFor(() => expect(b.debugger.log.some((c) => c.method === "Target.setAutoAttach")).toBe(true));
+    b.debugger.emit(5, "Page.javascriptDialogOpening", { type: "alert", message: "Install the security program" });
+    await vi.waitFor(() => expect(done).toEqual({ targetId: "TARGET-5", armed: true }), { timeout: 500 });
+    expect(ops.attached()).toEqual([5]);
+  });
+
   it("a dialog in a child session does not count: a stalled root is still blocked", async () => {
     vi.useFakeTimers();
     b.debugger.sendHandler = (_t, method) => (method === "Page.enable" ? new Promise(() => {}) : {});

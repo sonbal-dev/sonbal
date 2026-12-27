@@ -35,7 +35,7 @@ export const GROUPS: readonly Group[] = [
     { key: "browser.sign_in.ask", title: ["매번 물어볼 사이트", "Sites to ask about each time"], hint: ["확인 화면에서 허락하면 한 번 로그인합니다.", "Your yes under To do lets one sign-in through."], kind: "list" },
     { key: "browser.sign_in.never", title: ["로그인하지 않을 사이트", "Sites never signed in to"], hint: ["여러 곳에 적은 사이트는 더 엄격한 쪽을 따릅니다.", "A site in several lists follows the strictest."], kind: "list" },
     { key: "browser.site_auto_login", title: ["연결한 서비스의 로그인이 풀리면 다시 로그인", "Sign in again when a connected service signs out"], hint: ["", ""], choices: allow(true, false) },
-    { key: "browser.user_page", title: ["보안문자와 인증번호를 휴대폰에서 직접 넣기", "Do CAPTCHAs and codes by hand from a phone"], hint: ["로그인하다 막히면 AI가 링크를 줍니다. 홈서버에 로그인한 브라우저에서만 열리고, 넣은 글자는 AI에게 보내지 않습니다.", "When a sign-in stops there, the AI gives you a link. It opens only where you are signed in to the home server, and what you type is not sent to the AI."], choices: allow(true, false) },
+    { key: "browser.user_page", title: ["보안문자와 인증번호를 휴대폰에서 직접 넣기", "Do CAPTCHAs and codes by hand from a phone"], hint: ["로그인하다 막히면 AI가 링크를 줍니다. 홈서버에 로그인한 브라우저에서만 열리고, 넣은 글자는 AI에게 보내지 않습니다.", "When a sign-in stops there, the AI gives you a link. It opens only where you are signed in to the hub, and what you type is not sent to the AI."], choices: allow(true, false) },
     { key: "browser.secrets.check_origin", title: ["저장된 비밀번호를 넣을 수 있는 주소", "Where a saved password may be typed"], hint: ["", ""], choices: [[false, ["제한 없음", "Anywhere"]], [true, ["그 로그인에 적어 둔 주소만", "The addresses listed for it"]]] },
   ] },
   { title: ["파일", "Files"], pc: true, items: [

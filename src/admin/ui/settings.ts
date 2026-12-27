@@ -40,7 +40,7 @@ const sure = (b, run) => b.addEventListener("click", () => {
   b.dataset.name = b.textContent; b.textContent = b.dataset.sure; b.dataset.armed = String(setTimeout(() => { delete b.dataset.armed; b.textContent = b.dataset.name; }, 4000));
 });
 `;
-export const SETTINGS_CSS = `#toast{position:fixed;left:50%;bottom:calc(1.5rem + env(safe-area-inset-bottom,0px));translate:-50% 0;z-index:5;max-width:min(34rem,calc(100vw - 2rem));padding:.7rem 1.2rem;color:var(--bg);background:var(--ink);border-radius:14px;box-shadow:0 6px 24px #0004}#toast.bad{color:var(--red);background:var(--redbg)}@media(max-width:719px){#toast{bottom:5.5rem}}`;
+export const SETTINGS_CSS = `#toast{position:fixed;left:50%;bottom:calc(1.5rem + env(safe-area-inset-bottom,0px));translate:-50% 0;z-index:5;max-width:min(34rem,calc(100vw - 2rem));padding:.75rem 1.25rem;color:var(--bg);background:var(--ink);border-radius:12px;box-shadow:0 6px 24px #0004}#toast.bad{color:var(--red);background:var(--redbg)}@media(max-width:719px){#toast{bottom:5.5rem}}`;
 
 export interface Shell { states: Partial<Record<Page, string>>; /** The list itself was asked for (/settings): a narrow screen shows it alone. */ index?: boolean }
 
@@ -48,7 +48,7 @@ export interface Shell { states: Partial<Record<Page, string>>; /** The list its
 export function settingsPage(f: Frame, s: Shell, at: Page, title: string, body: string, o: { script?: string; css?: string; plain?: boolean } = {}): string {
   const w = words(f.lang), t = text(f.lang);
   const item = (p: Page, icon: keyof typeof ICON, name: string): string => `<a href="${PATHS[p]}"${p === at ? ' aria-current="page"' : ""}>${ICON[icon]}<div>${esc(name)}${s.states[p] ? `<span class="hint">${esc(s.states[p]!)}</span>` : ""}</div>${ICON.next}</a>`;
-  const menu = `<nav class="menu" aria-label="${esc(w("설정", "Settings"))}"><h1>${esc(w("설정", "Settings"))}</h1>`
+  const menu = `<nav class="menu" aria-label="${esc(w("설정", "Settings"))}">${s.index ? "<h1 class=\"h1\">" : "<p class=\"h1\">"}${esc(w("설정", "Settings"))}${s.index ? "</h1>" : "</p>"}`
     + (f.hub ? item("remote", "link", w("연결된 앱과 PC", "Apps and PCs")) : "") + item("allow", "hand", w("AI에게 허용할 일", "What an AI may do")) + item("filter", "filter", w("필터", "Filter")) + item("browser", "browser", w("브라우저", "Browser"))
     + item("trades", "trade", w("거래 승인", "Trade approvals")) + item("locks", "lock", t.locks) + item("backup", "box", w("키 백업", "Key backup"))
     + `${f.hub ? `<hr><button type="button" class="plain" id="signout" data-failed="${esc(t.signOutFailed)}">${esc(t.signOut)}</button>` : ""}</nav>`;
@@ -57,7 +57,7 @@ export function settingsPage(f: Frame, s: Shell, at: Page, title: string, body: 
 }
 
 // ---- what an AI may do
-const ALLOW_CSS = `#al .row{align-items:flex-start}#al .row>:last-child:not(div){margin-top:.1rem}#al .row>select{margin-top:-.3rem}#al .row .sw{margin-top:.15rem!important}#al details{border-top:1px solid var(--line)}#al details>summary{padding:.95rem 0}#al summary span{margin-left:auto;color:var(--dim);font-weight:400}#al .num{display:flex;align-items:center;gap:.5rem;color:var(--dim)}#al .num input{width:6rem;min-height:2.5rem}@media(max-width:560px){#al .row:has(>select){flex-wrap:wrap}#al .row>select{margin:0;width:100%}}`;
+const ALLOW_CSS = `#al .row:has(.hint){align-items:flex-start}#al .row:has(.hint)>:last-child:not(div){margin-top:.125rem}#al .row>select{margin-top:-.25rem}#al .row .sw{margin-top:.125rem!important}#al details{border-top:1px solid var(--line)}#al details>summary{padding:1rem 0}#al summary span{margin-left:auto;color:var(--dim);font-weight:400}#al .num{display:flex;align-items:center;gap:.5rem;color:var(--dim)}#al .num input{width:6rem;min-height:var(--ctl)}@media(max-width:560px){#al .row:has(>select){flex-wrap:wrap}#al .row>select{margin:0;width:100%}}`;
 const ALLOW_SCRIPT = `
 const A = document.getElementById("al").dataset;
 const value = (e) => e.matches(".sw") ? JSON.parse(e.checked ? e.dataset.on : e.dataset.off) : e.matches("select,[type=radio]") ? JSON.parse(e.value) : e.type === "number" ? Number(e.value) : e.value.split("\\n").map((x) => x.trim()).filter(Boolean);
@@ -99,7 +99,7 @@ export function allowPage(f: Frame, s: Shell, v: AllowView): string {
 }
 
 // ---- trades
-const TRADE_CSS = `#ts{display:grid;gap:2.25rem}#ts:not(:has([value=auto]:checked)) .auto,#ts:has([value=deny]:checked) .asks{display:none}table.lim{max-width:34rem}table.lim th:last-child,table.lim td:last-child{width:1%;padding-right:0}table.lim td:first-child{width:9rem}table.lim .hint{margin-top:.25rem}.small{width:8rem!important}`;
+const TRADE_CSS = `#ts{display:grid;gap:2.5rem}#ts:not(:has([value=auto]:checked)) .auto,#ts:has([value=deny]:checked) .asks{display:none}table.lim{max-width:34rem}table.lim th:last-child,table.lim td:last-child{width:1%;padding-right:0}table.lim td:first-child{width:9rem}table.lim .hint{margin-top:.25rem}.small{width:8rem!important}`;
 export function tradesPage(f: Frame, s: Shell, v: TradeSettingsView, warning?: string): string {
   const w = words(f.lang), t = text(f.lang), title = w("거래 승인", "Trade approvals");
   const mode = (x: TradeSettingsView["approval"], name: string, does: string): string => `<label class="opt"><input type="radio" name="approval" value="${x}"${v.approval === x ? " checked" : ""}><span><b>${esc(name)}</b><span class="hint">${esc(does)}</span></span></label>`;

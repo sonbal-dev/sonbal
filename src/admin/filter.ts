@@ -184,7 +184,7 @@ export const FILTER_PAGE_SCRIPT = `
   const count = () => {
     if (none) none.hidden = list.children.length > 0;
     const all = [...list.querySelectorAll("[name=on]")], n = data.locked || { on: all.filter((x) => x.checked).length, all: all.length };
-    F.querySelector("#state").textContent = master.checked ? D.count.replace("{n}", n.on).replace("{m}", n.all).replace(" 1 rules", " 1 rule") : D.off;
+    F.querySelector("#state").textContent = master.checked ? !n.all ? "" : D.count.replace("{n}", n.on).replace("{m}", n.all).replace(" 1 rules", " 1 rule") : D.off;
   };
   // The bar at the bottom: what is not saved yet, or for a moment what just happened.
   let changed = false, timer;

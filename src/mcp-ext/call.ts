@@ -7,19 +7,21 @@ import type { ConnectorDef } from "../connectors/schema.js";
 import type { Core } from "../core/index.js";
 import type { ProgressUpdate } from "../core/pipeline.js";
 import { type Envelope, SonbalError, type SessionInfo } from "../core/types.js";
-import { absentOnPhone, filterPhone, heldOnPhone } from "../filter/phone.js";
+import { absentOnPhone, filterPhone, heldOnPhone, parseScreen } from "../filter/phone.js";
 import type { CatalogTool } from "./catalog.js";
 import { WAITING_CONFIRM } from "./catalog.js";
 import { mcpEffect, mcpToolName, toolMatches } from "./module.js";
 import { namedTools, toEnvelope } from "./result.js";
-import { goOn, pressNextTools, THEN, THEN_MAX } from "./press-next.js";
+import { goOn, holderOf, pressNextTools, THEN, THEN_MAX } from "./press-next.js";
 import { carriesScreen, screenAfter, withScreen } from "./screen-after.js";
 import { McpCallLost, McpCallTimeout } from "./servers.js";
 
 export const DEFAULT_TIMEOUT_S = 60;
 
-/** The phone app's own words for a name that is not on the screen. */
-const NO_SUCH = /no node matches/i;
+/** The phone app's own words for a name that is not on the screen ("No on-screen node matches the selector"). */
+const NO_SUCH = /\bno (?:on-?screen )?node matches/i;
+/** Its words for a thing that takes no press itself: mostly the words of a row, where the row takes it. Nothing was pressed. */
+const NOT_CLICKABLE = /\bis not clickable\b/i;
 
 export interface McpRunContext {
   session: SessionInfo; progress?: (p: ProgressUpdate) => void; signal?: AbortSignal; resent?: boolean;
@@ -86,6 +88,13 @@ async function runChecked(core: Core, def: ConnectorDef, t: CatalogTool, given: 
       throw e;
     }
   };
+  /** The press; one of the words in a row or button goes to the row or button that holds them. */
+  const pressed = async (look: string, a: Record<string, unknown>): Promise<Envelope> => {
+    const e = await run();
+    if (e.ok || typeof own.node_id !== "string" || !NOT_CLICKABLE.test(String(e.error))) return e;
+    const holder = holderOf(parseScreen(String(toEnvelope(await ask(look, a), { connector: def.id, tool: look, restarted: false }).data ?? "")), own.node_id);
+    return holder === undefined ? e : run(t, { ...own, node_id: holder.id });
+  };
   /** The press, then `names`: each through the same checks as a press of its own (the filter, the time limit). */
   const further = async (tools: NonNullable<typeof next>): Promise<Envelope> => {
     const o = { session: ctx.session, ask, ...(ctx.signal ? { signal: ctx.signal } : {}) }, look = def.screen_after!.args ?? {};
@@ -96,11 +105,13 @@ async function runChecked(core: Core, def: ConnectorDef, t: CatalogTool, given: 
     };
     const step = async (tool: string, a: Record<string, unknown>): Promise<string | undefined> => { const e = await run(catalog.find((x) => x.name === tool)!, a); return e.ok ? undefined : String(e.error ?? "no answer"); };
     const before = names.length > 0 ? await see().catch(() => "") : "";
-    let first = await run(), opened: string | undefined = before, todo = names;
+    let first = await pressed(tools.look, look), opened: string | undefined = before, todo = names;
     if (!first.ok) {
       // Words that are not on the screen as it is may stand further down: they are scrolled to, like a name of `then`.
-      if (tools.scroll === undefined || args.by !== "text" || typeof args.value !== "string" || !NO_SUCH.test(String(first.error))) return first;
-      first = { ok: true, data: "scrolled to it and pressed it", source: `mcp:${def.id}`, endpoint: t.name }; opened = undefined; todo = [args.value, ...names];
+      // Words that take no press themselves are pressed as such a name is: what holds them takes it.
+      const below = tools.scroll !== undefined && NO_SUCH.test(String(first.error));
+      if (args.by !== "text" || typeof args.value !== "string" || !(below || NOT_CLICKABLE.test(String(first.error)))) return first;
+      first = { ok: true, data: below ? "scrolled to it and pressed it" : "pressed what holds these words", source: `mcp:${def.id}`, endpoint: t.name }; opened = undefined; todo = [args.value, ...names];
     }
     if (todo.length === 0) return first;
     const notes: string[] = [];
@@ -130,7 +141,7 @@ async function runChecked(core: Core, def: ConnectorDef, t: CatalogTool, given: 
       if (e.screen_after !== undefined || !e.ok) return e;
       return ctx.inSequence === true ? e : withScreen(e, await screenAfter(core, def, { session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}) }));
     }
-    const env = await run();
+    const env = tools === undefined ? await run() : await pressed(tools.look, def.screen_after?.args ?? {});
     return env.ok && ctx.inSequence !== true && carriesScreen(def, t.name) ? withScreen(env, await screenAfter(core, def, { session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}) })) : env;
   };
   const taken = async (): Promise<Envelope> => {

@@ -178,7 +178,7 @@ describe("the android connector", () => {
         if (name.endsWith("open_app")) at = page(["Wi-Fi", "Display"]);
         if (name.endsWith("click_node") && a.node_id === "node_Display") at = page(["Screen timeout"]);
         if (name.endsWith("click_node") && a.node_id === "node_Screentimeout") at = page(["30 seconds"]);
-        if (name.endsWith("click_node") && a.by === "text") return { isError: true, content: [{ type: "text", text: `No node matches by=text value='${a.value}'` }] };
+        if (name.endsWith("click_node") && a.by === "text") return { isError: true, content: [{ type: "text", text: "Error executing tool android_click_node: No on-screen node matches the selector (by=text, exact_match=false)" }] };
         return name.endsWith("get_screen_state") ? { content: [{ type: "text", text: at }] } : undefined;
       };
       return { p, c, call: async (name, args = {}) => env(await c.client.callTool({ name, arguments: args as Record<string, unknown> }) as never), acts: () => p.calls.filter((x) => !/screen_state|idle/.test(x.name)).map((x) => `${x.name} ${JSON.stringify(x.arguments)}`) };
@@ -211,6 +211,28 @@ describe("the android connector", () => {
       const e = env(await c.client.callTool({ name: "sequence", arguments: { calls: [{ tool: "android_open_app", args: { package_id: "x", then: ["Display"] } }] } }) as never);
       expect(e.ok, JSON.stringify(e)).toBe(true);
       expect(e.screen_after).toContain("Screen timeout");
+    });
+    it("a click on the words of a row goes to the row that holds them, by id and by text, with and without then", async () => {
+      // As the phone's app answers it: the words are a node of their own that takes no press.
+      const p = await phone({ tools: TREE }), c = await withClient(p), cell = (id: string, text: string, y: number, flags: string): string => `${id}\tView\t${text}\t-\t-\t0,${y},1080,${y + 90}\t${flags}`;
+      const show = (rows: string[]): string => page([]).trimEnd() + "\n" + rows.join("\n"), list = show([cell("node_row", "-", 300, "on,clk,ena"), cell("node_words", "About phone", 300, "on,ena"), cell("node_plain", "A note", 900, "on,ena")]);
+      const about = show([cell("node_soft", "Software", 300, "on,clk,ena")]), soft = show([cell("node_v", "Version 17", 300, "on,ena")]);
+      let at = list;
+      p.answer = (name, a: any) => {
+        if (name.endsWith("click_node")) {
+          if (a.by === "text" || a.node_id === "node_words" || a.node_id === "node_plain") return { isError: true, content: [{ type: "text", text: `Error executing tool android_click_node: Node '${a.node_id ?? "node_words"}' is not clickable` }] };
+          at = a.node_id === "node_row" ? about : soft;
+        }
+        return name.endsWith("get_screen_state") ? { content: [{ type: "text", text: at }] } : undefined;
+      };
+      const call = async (args: Record<string, unknown>): Promise<any> => { at = list; return env(await c.client.callTool({ name: "android_click_node", arguments: args }) as never); };
+      const one = await call({ node_id: "node_words" });
+      expect(one, JSON.stringify(one)).toMatchObject({ ok: true }); expect(one.screen_after).toContain("Software");
+      expect((await call({ node_id: "node_words", then: ["Software"] })).screen_after).toContain("Version 17");
+      expect((await call({ by: "text", value: "About phone", exact_match: true })).screen_after).toContain("Software");
+      expect((await call({ by: "text", value: "About phone", then: ["Software"] })).screen_after).toContain("Version 17");
+      // Nothing holds these words: the phone's own answer stands.
+      expect((await call({ node_id: "node_plain" })).error).toContain("is not clickable");
     });
     it("a click by text that is not on the screen is looked for like a name of then", async () => {
       const { call, acts } = await going();

@@ -8,7 +8,9 @@ import { errorText } from "./util.js";
 /** The public repository's latest release. */
 export const RELEASES_URL = "https://api.github.com/repos/sonbal-dev/sonbal/releases/latest";
 
-interface Saved { checked_day?: string; latest?: string; url?: string; hinted_day?: string }
+const RELEASES_PAGE = "https://github.com/sonbal-dev/sonbal/releases";
+
+interface Saved { checked_day?: string; latest?: string; url?: string; hinted_day?: string; seen?: string }
 
 export interface UpdateInfo {
   current: string;
@@ -89,6 +91,18 @@ export class UpdateCheck {
       ...(this.saved.checked_day !== undefined ? { checked_day: this.saved.checked_day } : {}),
       ...(older.length > 0 ? { older_pcs: older } : {}),
     };
+  }
+
+  /** For the admin page: the release newer than this install; `seen` once the user had it on the To do page. */
+  waiting(): { version: string; current: string; url: string; seen: boolean } | undefined {
+    const { latest, url = "" } = this.saved;
+    if (latest === undefined || !this.o.enabled() || compareVersions(latest, this.o.current) <= 0) return undefined;
+    return { version: latest, current: this.o.current, url: url.startsWith("https://github.com/") ? url : RELEASES_PAGE, seen: this.saved.seen === latest };
+  }
+  seen(): void {
+    if (this.waiting()?.seen !== false) return;
+    this.saved.seen = this.saved.latest!;
+    this.save();
   }
 
   /** The day's one line for a tool answer: a newer release, PCs older than the hub. Undefined when nothing to say or said today. */

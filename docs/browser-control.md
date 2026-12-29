@@ -84,10 +84,12 @@ one connection pass different names.
   words shown on them; `"type: sundial"` searches with the page's search box, `"type into <field>: <words>"` fills another field. Late links are waited
   for, a link in a closed menu is opened by its address, a new tab is followed. The answer has the text of the page it ends on; a name that is not there
   presses nothing, and the answer has the page and the names on it.
-- **How to work here.** Sonbal keeps a few lines in `memory/browser.md` (and `phone.md`) in its home, the hub's when there is one: what you asked for
-  ("open tabs in the back", kept by the assistant with `remember`), and slips that came back in another conversation, with what to do instead. Every
-  assistant is told them on its first answer (`remembered`). No address and no words of a page are kept. Change or delete any line; one you deleted is
-  not written again. `memory.enabled: false` switches it off. The context filter does not apply to it.
+- **Notes on mistakes.** Sonbal keeps short lessons in `memory/` in its home, the hub's when there is one: `browser.md`, `phone.md`, and `sonbal.md` for
+  every other tool. When a call goes wrong in a way another conversation has seen before and the assistant gets past it, Sonbal asks that assistant what
+  would help everyone who comes after it, and leaves the judgement to it: one line in its own words, or none (`remember`, `lesson`). Every assistant is told the lines, ten at most, on its first answer (`remembered.lessons`). When a mistake comes
+  back although its line was told, the assistant is asked to put the line right; one that never helps is dropped. How you want browser or phone work
+  done ("open tabs in the back") is kept there too when you say so. No address and no words of a page are kept. Change or delete any line; one you deleted is
+  not asked for again. `memory.enabled: false` switches it off. The context filter does not apply to it.
 - **Dialogs** never leave a call hanging: what nobody answers within 3 s is answered by policy (accept by default; per
   kind, per site, per site rule, per session with `browser_dialog policy`, per call with `on_dialog`). `on_dialog: "ask"`
   answers `needs_decision` at once with the dialog, for `browser_dialog answer`. A tab that opens dialogs in a loop

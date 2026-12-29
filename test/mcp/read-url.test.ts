@@ -416,7 +416,7 @@ describe("help and instructions", () => {
   it("the instructions say to use read_url rather than curl, and to read one page of a site at a time (ruling R4)", async () => {
     const { HELP_TOPICS } = await import("../../src/mcp/help.js");
     const { INSTRUCTIONS } = await import("../../src/mcp/instructions.js");
-    expect(INSTRUCTIONS).toContain("not curl or another HTTP client, for pages, files and JSON");
+    expect(INSTRUCTIONS).toContain("Not curl or another HTTP client");
     expect(INSTRUCTIONS).toContain("it paces each site");
     expect(INSTRUCTIONS).toContain("One page of a site at a time.");
     expect(HELP_TOPICS.web).toContain("one request at a time per site");

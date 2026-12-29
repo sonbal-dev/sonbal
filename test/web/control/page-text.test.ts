@@ -21,7 +21,7 @@ describe.skipIf(browserPath === undefined)("the text a page shows", () => {
     page = await browser.newPage();
     await page.setContent(PAGE);
   }, 60_000);
-  afterAll(async () => { await browser?.close(); });
+  afterAll(async () => { await browser?.close(); }, 60_000);   // a busy PC closes Chrome slowly
 
   it("holds what stands in components, also nested ones, and nothing that is hidden", async () => {
     const shows = (t: string): Promise<boolean> => page.evaluate(showsText(t));

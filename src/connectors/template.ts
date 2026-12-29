@@ -32,9 +32,22 @@ function encodePathValue(text: string, segments: boolean): string {
   return text.split("/").map((s) => encodeURIComponent(s).replace(PCHAR_KEPT, (m) => decodeURIComponent(m))).join("/");
 }
 
+/** 20260320 as 20260321, 2026-03-20 as 2026-03-21; a time of day or anything else as it is. */
+function nextDay(text: string): string {
+  const m = /^(\d{4})(-?)(\d{2})\2(\d{2})$/.exec(text), at = m === null ? NaN : Date.UTC(Number(m[1]), Number(m[3]) - 1, Number(m[4]) + 1);
+  return Number.isNaN(at) ? text : new Date(at).toISOString().slice(0, 10).replaceAll("-", m![2]!);
+}
+
+/** 2026-12-01T00:00:00Z as "2026-12-01 09:00:00", for a provider that takes Korean time and no offset; other text as it is. */
+function koreanTime(text: string): string {
+  const at = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?\s*(?:Z|[+-]\d\d:?\d\d)$/i.test(text) ? Date.parse(text.replace(/ (?=\d\d:)/, "T").replace(/\s+/g, "")) : NaN;
+  return Number.isNaN(at) ? text : new Date(at + 9 * 3_600_000).toISOString().slice(0, 19).replace("T", " ");
+}
+
 /**
  * Fills {{name}} placeholders. Filters: upper, lower, default:value, urlencode (percent-encode the value), json (escape for
- * the inside of a JSON string), path (in a
+ * the inside of a JSON string), next_day (the day after a date, for a provider that leaves the end date out: the user's last day
+ * is meant to be in), korean_time (a time with an offset as Korean time without one), two_digits (2 as "02"), path (in a
  * request path: keep "/" between segments). {{secret.*}} is left for the pipeline.
  * Returns undefined when any variable without a default is missing, so a partly filled value is never sent
  * (the caller omits the field or reports it).
@@ -50,6 +63,9 @@ export function renderTemplate(tpl: string, vars: Record<string, unknown>, encod
     for (const f of filters.split("|").slice(1).map((s) => s.trim())) {
       if (f === "upper") text = text.toUpperCase();
       else if (f === "lower") text = text.toLowerCase();
+      else if (f === "next_day") text = nextDay(text);
+      else if (f === "korean_time") text = koreanTime(text);
+      else if (f === "two_digits") text = /^\d$/.test(text) ? `0${text}` : text;
       else if (f === "path") segments = true;
       else if (f === "urlencode") text = encodeURIComponent(text);
       else if (f === "json") text = JSON.stringify(text).slice(1, -1);
@@ -68,7 +84,7 @@ export function renderTyped(tpl: string, vars: Record<string, unknown>): unknown
   const m = SINGLE.exec(tpl);
   if (!m || m[1]!.startsWith("secret")) return renderTemplate(tpl, vars);
   const filters = m[2]!.split("|").slice(1).map((x) => x.trim());
-  if (filters.some((f) => f === "upper" || f === "lower")) return renderTemplate(tpl, vars);
+  if (filters.some((f) => f === "upper" || f === "lower" || f === "next_day" || f === "korean_time" || f === "two_digits")) return renderTemplate(tpl, vars);
   const value = lookup(vars, m[1]!);
   if (value !== undefined && value !== null) return value;
   return renderTemplate(tpl, vars);

@@ -459,6 +459,46 @@ it("fields that name another list's rows mean that list, not the largest one", (
   expect(narrow({ ok: true, data }, ["number"], undefined).data).toMatchObject({ sizes: data.sizes, pyeongs: data.pyeongs.map(({ number }) => ({ number })) });
 });
 
+describe("a row too big for one answer", () => {
+  const big = { id: 2, copies: "w".repeat(5000), more: "z".repeat(900) }, row = (id: number) => ({ id, copies: "a", more: "b" });
+  const at = (rows: unknown[], offset: number, fmt: "json" | "auto" = "json") => parse(render({ ok: true, data: { total: 9, rows } }, { max_chars: 2000, fmt, offset }, r()));
+  it("is not counted as returned, and reading on never passes it by without a word", () => {
+    const rows = [row(1), big, row(3), row(4)];
+    const first = at(rows, 0);
+    expect([first.data.rows, first.page.returned, first.page.next_offset]).toEqual([[row(1)], 1, 1]);
+    for (const fmt of ["json", "auto"] as const) {
+      const o = at(rows, 1, fmt);
+      expect(o.truncated.data_is_partial_text).toBe(true);
+      expect(o.page).toMatchObject({ offset: 1, returned: 0, total: 4, item_too_large: { offset: 1, largest_fields: { copies: 5002, more: 902 }, offset_after: 2 } });
+      expect(o.page).not.toHaveProperty("next_offset"); expect(o.page).not.toHaveProperty("last_row");
+      expect(o.page.hint).toContain("offset=2");
+    }
+    expect(at(rows, 2)).toMatchObject({ data: { rows: [row(3), row(4)] }, page: { returned: 2 } });
+    expect(at([row(1), row(3), row(4), big], 3).page.item_too_large).not.toHaveProperty("offset_after");
+  });
+  it("fields brings it whole", () => {
+    const o = parse(render({ ok: true, data: { rows: [big, row(3), row(4)] } }, { max_chars: 2000, fields: ["id", "more"] }, r()));
+    expect(o.page.returned).toBe(3);
+  });
+});
+it("a filter or an order on 3 of 951 rows says so when the answer gives a bare total beside them", () => {
+  const rows = [{ p: 3 }, { p: 1 }, { p: 2 }], view = { where: { order_by: "p asc 1" } };
+  expect(parse(render({ ok: true, data: { total: 951, rows } }, view, r())).page.where_note).toMatch(/3 rows of this one call only.*948/);
+  expect(parse(render({ ok: true, data: { total: 3, rows } }, view, r())).page.where_note).toBeUndefined();
+  expect(parse(render({ ok: true, data: { sum: { total: 951 }, rows } }, view, r())).page.where_note).toBeUndefined();   // another total
+});
+it("one or two rows are paged by the row, not by a long list inside the first", () => {
+  const copies = Array.from({ length: 40 }, (_, i) => ({ office: `office ${i}`, price: i, text: "t".repeat(30) }));
+  for (const n of [1, 2]) {
+    const rows = Array.from({ length: n }, (_, i) => ({ id: i, info: { list: copies } }));
+    const o = parse(render({ ok: true, data: { total: 55, rows } }, { fmt: "json", max_chars: 100_000, offset: 0, fields: undefined }, r()));
+    expect(o.page).toMatchObject({ list_path: "data['rows']", returned: n, total: n });
+    expect(o.data.rows).toHaveLength(n);
+  }
+  const wrapped = parse(render({ ok: true, data: [{ info: "x" }, { series: copies }] }, { fmt: "json", max_chars: 3000 }, r()));
+  expect(wrapped.page.list_path).toBe("data[1]['series']");
+});
+
 it("an answer whose surroundings leave no room for a row is shown from its start", () => {
   const data = { sizes: [{ spoken_size: "전용 84㎡" }], about: "x".repeat(6000), buildings: Array.from({ length: 80 }, (_, i) => ({ number: i, name: `dong ${i}`, at: "y".repeat(80) })) };
   const o = parse(render({ ok: true, data }, { max_chars: 3000 }, r()));

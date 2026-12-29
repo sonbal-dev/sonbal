@@ -11,12 +11,13 @@ import { testsSkipSync, writeDurable } from "../core/durable.js";
 import { errorText, isRecord } from "../core/util.js";
 
 /** A member's id, OWNER, or SYSTEM (what Sonbal itself writes into a room). */
+import type { Nudge } from "./nudge/spec.js";
 export type Who = string;
 export const OWNER = "owner";
 export const SYSTEM = "sonbal";
 
 /** `keys` say which connection is this member (members.ts). `on`: the owner lets it use the rooms. */
-export interface Member { id: string; name: string; keys: string[]; on: boolean; created: number; seen?: number; wake?: Wake; watch?: string; looks?: number[]; asked?: number; polls?: { ms: number; at: number }; hidden?: true; site?: string; face?: { at: number; own?: true; none?: true } }
+export interface Member { id: string; name: string; keys: string[]; on: boolean; created: number; seen?: number; wake?: Wake; watch?: string; looks?: number[]; asked?: number; polls?: { ms: number; at: number }; hidden?: true; site?: string; face?: { at: number; own?: true; none?: true }; nudge?: Nudge }
 /** `looks`: when it last asked what is new, for how often it does; `asked`: when it asked how it can be woken. `polls`: how often its own side asks the watch address, kept for after a restart. `hidden`: the owner took it off the list. `site`: where it signed in from; `face`: its picture (faces.ts), when it was got, `own` the owner's choice, `none` its site gave none. */
 /** The member is woken by a request to an address its app gave the user: its host, for show. The address and its token live in the vault. */
 export interface Wake { host: string }
@@ -161,7 +162,7 @@ export class RoomStore {
     this.saveIndex();
     return m;
   }
-  editMember(id: string, change: Partial<Pick<Member, "name" | "keys" | "on" | "wake" | "watch" | "seen" | "looks" | "asked" | "polls" | "hidden" | "site" | "face">>): Member {
+  editMember(id: string, change: Partial<Pick<Member, "name" | "keys" | "on" | "wake" | "watch" | "seen" | "looks" | "asked" | "polls" | "hidden" | "site" | "face" | "nudge">>): Member {
     const m = this.members.get(id);
     if (m === undefined) throw new RoomError("there is no such member");
     const only = Object.keys(change).join() === "seen";

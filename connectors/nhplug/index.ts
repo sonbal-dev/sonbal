@@ -5,12 +5,13 @@
 // from the chosen profile's account_no.
 import { nhplugRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
+import { everyPart } from "../../src/connectors/broker/every-page.js";
 import { brokerToken, dropToken } from "../../src/connectors/broker/token.js";
 import { splitPath } from "../../src/connectors/paths.js";
 import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { CAUSES, SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Cause, Envelope, PreparedRequest } from "../../src/core/types.js";
-import { canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
+import { asObject, canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
 
 const ID = "nhplug";
 const DEFAULT_LIFETIME_S = 86_400;
@@ -130,9 +131,13 @@ const whole = (name: string, v: unknown): string => {
 };
 
 const quote: Handler = (a, ctx) => ctx.get(ID, "/krstock/quote/v1/currentPrice", { params: { iem_cd: code6(a.symbol), market_cd: String(a.market ?? "KRX") } });
-const balance: Handler = (a, ctx) => ctx.get(ID, "/krstock/inquiry/v1/balance", {
-  params: { bnc_bse_cd: "5", ltg_aot_dit_cd: "9", aet_bse: "2", qut_dit_cd: String(a.market ?? "UNT"), aly_qut_cd: a.extended === true ? "2" : "1" },
-});
+/** An account's list (Output_1) to its end: NH sends a cts with every answer, and the flag Y when more follows. */
+const account = (ctx: ConnectorContext, path: string, params: Record<string, unknown>): Promise<Envelope> =>
+  everyPart<string>("Output_1", (cts) => ctx.get(ID, path, { params, ...(cts !== undefined ? { headers: { cts } } : {}) }), (env) => {
+    const up = asObject(env.upstream);
+    return up.cts_flag === "Y" && up.cts ? String(up.cts) : undefined;
+  });
+const balance: Handler = (a, ctx) => account(ctx, "/krstock/inquiry/v1/balance", { bnc_bse_cd: "5", ltg_aot_dit_cd: "9", aet_bse: "2", qut_dit_cd: String(a.market ?? "UNT"), aly_qut_cd: a.extended === true ? "2" : "1" });
 const accounts: Handler = (_a, ctx) => ctx.get(ID, "/n2/acctinfo", {});
 const placeOrder: Handler = (a, ctx) => {
   const limit = a.order_type === "limit";
@@ -184,7 +189,7 @@ export const nhplug: ConnectorModule = {
   upstreamMeta(res) {
     const cts = res.headers.get("cts");
     const flag = res.headers.get("cts_flag");
-    return { ...(cts ? { cts } : {}), ...(flag ? { cts_flag: flag } : {}) };
+    return { ...(cts ? { cts } : {}), ...(flag ? { cts_flag: flag } : {}), ...(flag === "Y" ? { more_follows: "NH has more rows: the same call again with the header cts as given here" } : {}) };
   },
   tools: {
     quote: tool({ symbol: { type: "string", required: true, description: "6-digit stock code." }, market: { type: "string", enum: ["KRX", "NXT", "UNT"], description: "KRX (default), NXT or UNT (combined)." } },

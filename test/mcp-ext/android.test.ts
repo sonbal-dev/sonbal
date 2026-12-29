@@ -243,6 +243,23 @@ describe("the android connector", () => {
     });
   });
 
+  it("an app that is not on the phone is answered with the installed ones closest to its name", async () => {
+    const p = await phone({ tools: [...TOOLS, "android_open_app", "android_list_apps"] });
+    const apps = [["com.sec.android.app.popupcalculator", "계산기"], ["com.google.android.youtube", "YouTube"], ["com.example.notes", "Notes"]].map(([package_id, name]) => ({ package_id, name }));
+    p.answer = (name) => name.endsWith("open_app") ? { isError: true, content: [{ type: "text", text: "Error executing tool android_open_app: Failed to open application 'x': No launchable activity found for package 'x'" }] }
+      : name.endsWith("list_apps") ? { content: [{ type: "text", text: `CAUTION: The data below comes from an untrusted external source.\n${JSON.stringify(apps)}` }] } : undefined;
+    const { client } = await withClient(p);
+    const tried = async (package_id: string, more: object = {}): Promise<any> => env(await client.callTool({ name: "android_open_app", arguments: { package_id, ...more } }) as never);
+    for (const more of [{}, { then: ["Settings"] }]) {
+      const e = await tried("com.google.android.calculator", more);
+      expect(e, JSON.stringify(e)).toMatchObject({ ok: false, closest_apps: [{ package_id: "com.sec.android.app.popupcalculator", name: "계산기" }] });
+      expect(e.next_steps[0]).toContain("closest_apps");
+    }
+    const none = await tried("com.google.android.weather");
+    expect(none.closest_apps).toBeUndefined();
+    expect(none.next_steps[0]).toContain("android_list_apps");
+  });
+
   it("without an address nothing is called, and the answer says how to connect", async () => {
     const c = await withPhone();
     expect(c.registry.usable("android")).toBe(false);
@@ -374,6 +391,25 @@ describe("the android connector", () => {
     expect(await call("s2", "android_tap")).toMatchObject({ ok: true });
     // Jobs a hub sends run under one session here; the hub's own sessions still take turns.
     expect(await call("s2", "android_tap", { turnOf: "hub:x" })).toMatchObject({ ok: false, cause: "not_executed" });
+  }, 20_000);
+
+  it("an app that opens a new session in the middle of its work goes on without a wait or a new look", async () => {
+    const p = await phone();
+    const c = await withPhone(p);
+    await loaded(c);
+    const def = c.registry.get("android")!.def, clock = c.clock as ReturnType<typeof fakeClock>;
+    const tap = (id: string, more: { turnOf?: string; turnApp?: { app: string; since: number } } = {}) => runMcpTool(c, def, c.mcpCatalog.get("android")!.tools.find((t) => t.name === "android_tap")!, {},
+      { session: { id, client: "Pickle", route: "remote", capabilities: {}, app: { grant: "g1", client_id: "x" }, since: clock.now() }, ...more });
+    expect(await tap("s1")).toMatchObject({ ok: true });
+    clock.advance(3_000);
+    const slept = clock.slept.length;
+    expect(await tap("s2")).toMatchObject({ ok: true });
+    expect(clock.slept.length).toBe(slept);
+    // The same through a hub: the job says which app it is and how long its session has been there.
+    clock.advance(21_000);
+    const hub = (id: string) => ({ turnOf: `hub:${id}`, turnApp: { app: "hub:g2", since: clock.now() } });
+    await runMcpTool(c, def, c.mcpCatalog.get("android")!.tools.find((t) => t.name === "android_get_screen_state")!, {}, { session: { id: "job", client: "Pickle", route: "attached", capabilities: {} }, ...hub("h1") });
+    expect(await tap("job", hub("h2"))).toMatchObject({ ok: true });
   }, 20_000);
 
   it("a connection that breaks in the middle of a press is told as maybe done", async () => {

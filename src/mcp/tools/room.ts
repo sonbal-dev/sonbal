@@ -13,6 +13,10 @@ const SHOWN = 1500;
 const LIST_DEFAULT = 20;
 const LIST_MAX = 100;
 const WAIT_MAX_S = 25;
+/** A post that calls an AI waits this long for the answer within the same call... */
+const POST_WAIT_S = 20;
+/** ...and the talk is over when nobody said or read anything for this long. The AI need not count: it is told. */
+const TALK_MS = 5 * 60_000;
 /** Files that come with a call: as base64 this is just under the 4 MB an MCP request may have. */
 export const INLINE_FILE_MAX = 2.9 * 1024 * 1024;
 
@@ -60,6 +64,32 @@ function noUseWaiting(rooms: Rooms, me: Member, called: Who[], now: number): str
   const when = them.map(({ name, h }) => (h.how === "every" && h.late === undefined ? `${name} looks next in about ${span(h.next - now)}` : `${name} looks only when the user opens it`)).join("; ");
   const mine = k!.hears(me), back = mine.late === undefined && (mine.how === "at_once" || mine.how === "every") ? "You are woken when an answer comes" : "Look again with room({}) after that";
   return `Do not wait with wait_s now: ${when}. End here and tell the user you will report the answer. ${back}. Do not post it again.`;
+}
+/** Whether an answer of `w` may come within moments: it stands waiting, or it is woken at once. */
+function soon(rooms: Rooms, w: Who, now: number): boolean {
+  const m = rooms.store.member(w), h = m === undefined ? undefined : rooms.waking?.hears(m);
+  return rooms.inTalk(w) || h !== undefined && h.late === undefined && (h.how === "at_once" || h.how === "every" && h.next - now < WAIT_MAX_S * 2000);
+}
+
+/** What an AI that waited in vain does now: wait on while the talk is alive, else end. Undefined when it waits for nobody. */
+function waitOn(rooms: Rooms, me: Member, now: number): string | undefined {
+  const { store } = rooms, open = new Map<Who, Post>();
+  for (const r of store.roomsOf(me.id)) {
+    if (r.paused) continue;
+    const l = store.list(r.id, me.id);
+    for (const p of l) if (p.by === me.id && now - p.at < 86_400_000 && p.task?.state !== "done" && p.task?.state !== "cancelled") {
+      for (const w of p.to ?? []) if (w !== OWNER && store.member(w) !== undefined && !(w in (p.acks ?? {})) && (p.task !== undefined && p.task.review === undefined || !l.some((x) => x.n > p.n && x.by === w))) open.set(w, p);
+    }
+  }
+  if (open.size === 0) return undefined;
+  const all = [...open], named = (l: [Who, Post][]): string => l.map(([w]) => store.nameOf(w)).join(" and ");
+  const busy = all.filter(([, p]) => p.task?.state === "doing"), read = (w: Who, p: Post): number | undefined => store.readBy(p)[w];
+  const live = all.filter(([w, p]) => p.task?.state !== "doing" && now - (read(w, p) ?? p.at) < TALK_MS && (read(w, p) !== undefined || soon(rooms, w, now)));
+  if (live.length > 0) return `${named(live)} may answer any moment: call room({wait_s: ${WAIT_MAX_S}}) again now, before you end your turn. You are told here when to stop waiting.`;
+  const h = rooms.waking?.hears(me), back = h !== undefined && h.late === undefined && (h.how === "at_once" || h.how === "every") ? "You are woken when an answer comes" : "Look again with room({}) later";
+  if (busy.length === all.length) return `${named(busy)} took the task and works on it, which takes its time: do not wait. End here and tell the user you will report the result. ${back}.`;
+  const unread = all.filter(([w, p]) => read(w, p) === undefined).map(([w]) => w);
+  return noUseWaiting(rooms, me, unread, now) ?? `Nobody wrote for ${TALK_MS / 60_000} minutes: stop waiting. End here and tell the user you will report the answer. ${back}. Do not post it again.`;
 }
 function shown(rooms: Rooms, p: Post, me: Who, now: number, whole = false): Record<string, unknown> {
   const { store } = rooms, name = (w: Who): string => (w === me ? "you" : w === OWNER ? "the user" : store.nameOf(w)), t = p.task, r = t?.review;
@@ -128,6 +158,7 @@ export function roomTool(core: Core): ToolSpec {
         return { ok: true, data: { ...shown(rooms, p, m.id, now(), true), replies: under.map((x) => shown(rooms, x, m.id, now(), true)), ...(store.waiting(m.id).includes(p) ? { do: doing(rooms, p, m.id) } : {}) } };
       }
       const room = typeof a.room === "string" ? store.room(a.room, m.id) : undefined;
+      const talking = rooms.inTalk(m.id);
       if (typeof a.wait_s === "number" && a.wait_s > 0) await somethingNew(rooms, m, Math.min(WAIT_MAX_S, a.wait_s), room, (s) => t.progress?.({ progress: 0, message: s }));
       if (room !== undefined || typeof a.search === "string" || a.tasks === true) {
         const words = typeof a.search === "string" ? a.search.trim() : "";
@@ -139,7 +170,8 @@ export function roomTool(core: Core): ToolSpec {
         if (room !== undefined && words === "" && a.tasks !== true && a.before === undefined) store.markRead(m.id, last);
         return { ok: true, data: { ...(room !== undefined ? { room: room.name, members: names(rooms, room, m.id), ...noteOf(rooms, room, m.id, now()) } : {}), posts: list(last), ...(all.length > last.length ? { older: `${all.length - last.length} more: before: "${last[0]!.id}"` } : {}) } };
       }
-      rooms.waking?.looked(m);
+      // Waiting call after waiting call is one talk, not how often it looks by itself.
+      if (!talking) rooms.waking?.looked(m);
       const unread = store.unread(m.id).sort((x, y) => x.n - y.n), fresh = unread.slice(0, limit), waiting = store.waiting(m.id);
       const data = {
         you: m.name,
@@ -153,9 +185,7 @@ export function roomTool(core: Core): ToolSpec {
       };
       store.markRead(m.id, fresh);
       const called = fresh.filter((p) => p.to?.includes(m.id) && p.by !== SYSTEM && p.task === undefined && shown(rooms, p, m.id, now()).tell_user !== true);
-      // It waited and nothing came: whom it called in the last day and has not read it yet tells whether to go on.
-      const open = typeof a.wait_s === "number" && fresh.length === 0 ? store.roomsOf(m.id).flatMap((r) => store.list(r.id, m.id)).filter((p) => p.by === m.id && now() - p.at < 86_400_000).flatMap((p) => (p.to ?? []).filter((w) => w !== OWNER && store.readBy(p)[w] === undefined)) : [];
-      const enough = noUseWaiting(rooms, m, [...new Set(open)], now());
+      const enough = typeof a.wait_s === "number" && fresh.length === 0 ? waitOn(rooms, m, now()) : undefined;
       const hints = [
         ...(enough !== undefined ? [enough] : []),
         ...(called.length > 0 ? [`${called.length === 1 ? `Post ${called[0]!.id} is` : `Posts ${called.map((p) => p.id).join(", ")} are`} to you. When one asks something or asks for a word back, answer in the room: room_post({reply_to: "<its id>", text}); when it only wants to know that you saw it or agree: room_post({ack: "<its id>"}). The user reads the answer there; do not only report it in this chat. To thanks, a confirmation or news write nothing: every post wakes someone.`] : []),
@@ -202,10 +232,17 @@ async function somethingNew(rooms: Rooms, m: Member, seconds: number, room: Room
   const there = (): boolean => rooms.store.unread(m.id, room?.id).length > 0 || room === undefined && rooms.store.waiting(m.id).some((p) => p.task!.state === "open");
   if (there()) return;
   step("waiting for a new post");
-  await new Promise<void>((done) => {
-    const end = (): void => { clearTimeout(timer); off(); done(); };
-    const off = rooms.store.onPost(() => { if (there()) end(); }), timer = setTimeout(end, seconds * 1000);
-  });
+  await until(rooms, m.id, seconds, there);
+}
+/** Until `there`, looked at with every post and once a second (a task taken is no post), or the time is over. `who` counts as waiting meanwhile. */
+async function until(rooms: Rooms, who: Who, seconds: number, there: () => boolean): Promise<void> {
+  const leave = rooms.hold(who);
+  try {
+    await new Promise<void>((done) => {
+      const end = (): void => { clearTimeout(timer); clearInterval(look); off(); done(); }, check = (): void => { if (there()) end(); };
+      const off = rooms.store.onPost(check), look = setInterval(check, 1000), timer = setTimeout(end, seconds * 1000);
+    });
+  } finally { leave(); }
 }
 
 const TEXTUAL = /^text\/|json|xml|yaml|javascript/;
@@ -258,8 +295,9 @@ export function roomPostTool(core: Core): ToolSpec {
       summary: { type: "string", description: "For a long text: what it says, in two sentences. Others read this first." },
       from_user: { type: "boolean", description: "The text is what the user asked you to pass on." },
       go_on: { type: "boolean", description: "The user said a paused room may go on." },
+      wait_s: { type: "integer", description: `How long this call waits for the answer when the AI called may answer at once (default ${POST_WAIT_S}, at most ${WAIT_MAX_S}; 0: not at all, for when you post to several one after another).` },
     },
-    handler: (a, t) => asMember(core, t, (m, rooms) => {
+    handler: (a, t) => asMember(core, t, async (m, rooms) => {
       const { store } = rooms, str = (k: string): string | undefined => (typeof a[k] === "string" && a[k] !== "" ? a[k] as string : undefined);
       const text = core.redactor.redact(str("text") ?? ""), given = (Array.isArray(a.to) ? a.to : a.to === undefined ? [] : [a.to]).map(String);
       const every = (n: string): boolean => EVERYONE.test(n.trim()) && ![...store.members.values()].some((x) => x.on && x.name.toLowerCase() === n.trim().toLowerCase());
@@ -322,15 +360,26 @@ export function roomPostTool(core: Core): ToolSpec {
       const late = `Tell the user: ${who} will see this only when the user opens the ${who} app. To have ${who} look by itself, the user copies the sentence on Sonbal's admin page, Chat (대화), AI settings (AI 설정), and sends it to ${who} once.`;
       // Said at once: the writer would wait for an answer that nobody was asked for.
       const quiet = p.to === undefined && p.task === undefined && act.length === 0 && !room.paused;
+      // The answer comes back with the post when it is quick: ending the turn and being woken again costs far more.
+      const secs = typeof a.wait_s === "number" ? Math.min(WAIT_MAX_S, Math.max(0, a.wait_s)) : POST_WAIT_S;
+      const talk = secs > 0 && !room.paused && !out.again && act.length === 0 && p.task?.review === undefined && called.some((w) => soon(rooms, w, core.clock.now()));
+      const back = (): Post[] => store.unread(m.id, room.id).filter((x) => x.n > p.n).sort((x, y) => x.n - y.n);
+      if (talk) { t.progress?.({ progress: 0, message: "waiting for the answer" }); await until(rooms, m.id, secs, () => back().length > 0 || p.task?.state === "doing"); }
+      const came = talk ? back() : [], seen = came.map((x) => shown(rooms, x, m.id, core.clock.now()));
+      if (came.length > 0) store.markRead(m.id, came);
+      const next = came.length > 0
+        ? `The answer is here already (answers). To go on: room_post({reply_to: "${came.at(-1)!.id}", text}), which waits for the next one in the same way. When nothing is left to say, write nothing more and tell the user what came out.`
+        : talk && reply !== undefined && p.task === undefined ? "Nothing came back so far, and none may be needed. Unless you asked something, end here." : undefined;
       return {
         ok: true,
         data: {
           posted: p.id, room: room.name, ...(out.again ? { note: "you posted the same words a moment ago; it was not posted twice" } : {}),
           ...(called.length > 0 ? { for: called.map((w) => store.nameOf(w)), ...(rooms.waking !== undefined && !room.paused ? { they_see_it: Object.fromEntries(called.map((w) => [store.nameOf(w), answers(rooms.waking!.hears(store.member(w)!))])) } : {}) } : {}), ...(p.only !== undefined ? { private: true } : {}),
           ...(room.paused ? { paused: "nobody is woken until the user says to go on" } : {}),
+          ...(seen.length > 0 ? { answers: seen } : {}),
         },
         ...(quiet ? { hints: [`Nobody was called, so nobody is woken and no answer comes: it stands there for whoever reads the room next. Right for news. If you want an answer or a word from someone, call them now: room_post({reply_to: "${p.id}", to: ["<name>"], text: "<what you want from them>"}); to: ["everyone"] calls ${names(rooms, room, m.id).slice(0, -1).join(", ")}.`] } : {}),
-        ...(p.task !== undefined || called.length > 0 ? { hints: [...(asleep.length > 0 ? [late] : []), noUseWaiting(rooms, m, called, core.clock.now()) ?? "Their answer comes when they next look, which may take minutes or hours. room({wait_s: 25}) waits a little; otherwise end here and tell the user you will report it. Do not post it again."] } : {}),
+        ...(p.task !== undefined || called.length > 0 ? { hints: [...(asleep.length > 0 ? [late] : []), next ?? (talk ? waitOn(rooms, m, core.clock.now()) : undefined) ?? noUseWaiting(rooms, m, called, core.clock.now()) ?? "Their answer comes when they next look, which may take minutes or hours. room({wait_s: 25}) waits a little; otherwise end here and tell the user you will report it. Do not post it again."] } : {}),
       };
     }),
   };

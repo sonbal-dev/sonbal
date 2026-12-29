@@ -214,6 +214,30 @@ function choiceNamed(f: InputField, v: string): unknown {
   return named.length === 1 ? named[0] : undefined;
 }
 
+/** What may be given, each with the words that stand for it: a list of bare codes made a small model guess another code. */
+function choicesOf(choices: readonly unknown[], words: Readonly<Record<string, unknown>> = {}): string {
+  return choices.map((e) => { const said = Object.entries(words).filter(([, v]) => v === e).map(([w]) => w); return `${JSON.stringify(e)}${said.length > 0 ? ` (${said.join(", ")})` : ""}`; }).join(", ");
+}
+
+/** One value, or several in one text, where a list is wanted: "A1", "A1,B1", '["A1"]'; and a list's own words ("매매" for A1). */
+function asList(f: InputField, v: unknown): unknown {
+  let list = v;
+  if (typeof v === "string" && f.items !== undefined) {
+    const s = v.trim(), plain = typesOf(f.items).every((t) => t === "string" || t === "integer" || t === "number");
+    if (s.startsWith("[")) { try { const p: unknown = JSON.parse(s); if (Array.isArray(p)) list = p; } catch { /* told as it is */ } }
+    else if (plain && s !== "") list = s.split(",").map((x) => x.trim()).filter((x) => x !== "");
+  } else if (typeof v === "number" && f.items !== undefined && typesOf(f.items).some((t) => matches(t, v))) list = [v];
+  if (!Array.isArray(list) || f.items === undefined) return v;
+  const choices = f.items.enum, words = Object.entries(f.words ?? {}), number = typesOf(f.items).every((t) => t === "integer" || t === "number");
+  const out = list.map((x: unknown) => {
+    if (typeof x !== "string") return x;
+    if (number && /^-?\d+(?:\.\d+)?$/.test(x)) return Number(x);
+    if (choices?.includes(x)) return x;
+    return words.find(([w]) => w.toLowerCase() === x.trim().toLowerCase())?.[1] ?? choices?.find((e) => String(e).toLowerCase() === x.trim().toLowerCase()) ?? x;
+  });
+  return list === v && out.every((x, i) => x === (v as unknown[])[i]) ? v : out;
+}
+
 /**
  * A choice in other letter case: KOSDAQ where kosdaq is wanted; and a list where the provider takes text with commas. For tools that only read: an order takes its side and
  * type exactly as declared. Whole words only: 1M is a month and 1m a minute.
@@ -222,6 +246,8 @@ export function inTheirCase(args: unknown, input: Record<string, InputField>): u
   if (typeof args !== "object" || args === null || Array.isArray(args)) return args;
   return Object.fromEntries(Object.entries(args).map(([k, v]) => {
     const f = Object.hasOwn(input, k) ? input[k]! : undefined, choices = f?.enum;
+    if (f?.type === "array") return [k, asList(f, v)];
+    if (f?.max !== undefined && /^\d+$/.test(String(v)) && Number(v) > f.max) return [k, f.max];
     if (f?.type === "string" && Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" || typeof x === "number") && COMMA_LIST.test(f.description ?? "")) return [k, v.join(",")];
     if (!choices || choices.includes(v) || (typeof v !== "string" && typeof v !== "number")) return [k, v];
     if (typeof v === "number") return [k, f!.type === "string" ? (choices.includes(String(v)) ? String(v) : choiceOfLength(f!, String(v))) ?? v : v];
@@ -275,7 +301,8 @@ export function validateInput(schema: Record<string, InputField> | undefined, ar
     if (typeof v === "string" && isCountryCode(f)) v = countryCode(v) ?? v;
     if (v === undefined) continue;
     if (!typesOf(f).some((t) => matches(t, v))) { errors.push(`"${name}" must be ${f.enum ? `one of ${f.enum.map((e) => JSON.stringify(e)).join(", ")}` : typesOf(f).join(" or ")}${typeof v === "number" && typesOf(f).includes("string") ? ` (in quotes, with any leading zeros: ${JSON.stringify(String(v))})` : ""}${f.description ? ` (${short(f.description)})` : ""}`); continue; }
-    if (f.enum && !f.enum.some((e) => e === v)) { errors.push(`"${name}" must be one of ${f.enum.map((e) => JSON.stringify(e)).join(", ")}${f.description ? ` (${short(f.description)})` : ""}`); continue; }
+    if (f.enum && !f.enum.some((e) => e === v)) { errors.push(`"${name}" must be one of ${choicesOf(f.enum, f.words)}${f.description ? ` (${short(f.description)})` : ""}`); continue; }
+    if (f.max !== undefined && typeof v === "number" && v > f.max) { errors.push(`"${name}" is at most ${f.max}`); continue; }
     if (f.pattern !== undefined && typeof v === "string" && (v !== "" || f.required)) {
       const form = new RegExp(f.pattern, "u"), bare = v.replace(/[-./\s]/g, "");
       // 2026-12-22 where 20261222 is wanted.
@@ -286,7 +313,7 @@ export function validateInput(schema: Record<string, InputField> | undefined, ar
     if (items && Array.isArray(v)) {
       const bad = v.findIndex((x) => !typesOf(items).some((t) => matches(t, x)) || (items.enum !== undefined && !items.enum.some((e) => e === x)));
       if (bad >= 0) {
-        const want = items.enum ? `one of ${items.enum.map((e) => JSON.stringify(e)).join(", ")}` : typesOf(items).join(" or ");
+        const want = items.enum ? `one of ${choicesOf(items.enum, f.words)}` : typesOf(items).join(" or ");
         errors.push(`"${name}" items must be ${want} (item ${bad} is not)`);
         continue;
       }

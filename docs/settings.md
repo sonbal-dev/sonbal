@@ -57,6 +57,7 @@ web:
 | `browser.upload_dirs` | any folder | The only folders files may be uploaded from. | you |
 | `browser.block_admin` | `false` | `true`: the AI may not work these settings pages in the browser. | you |
 | `browser.run.permissions` | `full` | What the AI's own browser code may do: anything, or (`sandbox`) read and write the workspace and start no programs. | you |
+| `browser.tell_changes` | `true` | After a press, the AI is told what changed on the page. `false`: only that it was pressed, up to a second sooner. | AI |
 | `browser.engines.agent_browser` | `pinned` | The browser engine: the tested version, or the `latest`. | you |
 | `browser.trace` | `false` | Keeps every browser command in `logs/browser-trace/`, to look into a problem. | AI |
 
@@ -64,7 +65,7 @@ web:
 
 | Setting | Default | What it does | Who |
 |---|---|---|---|
-| `memory.enabled` | `true` | What you asked for in browser and phone work, and slips that came back with what to do instead, are kept in `memory/browser.md` and `memory/phone.md` and told to every AI at the start. Change or delete any line there. | AI |
+| `memory.enabled` | `true` | Mistakes that came back in another conversation, and what to do instead, are kept one line each in `memory/browser.md`, `memory/phone.md` and `memory/sonbal.md` (every other tool) and told to every AI at the start; so is how you asked browser and phone work to be done. Change or delete any line there. | AI |
 
 ## Rooms
 
@@ -134,7 +135,7 @@ Approvals of trades are set on the admin page under **Settings**, **Trade approv
 | `calls.budget` | 90 and 170 s for Claude Code and Codex, 20 and 50 s for others | How long a call may keep an app waiting: after `wait_s` a call that is not done is answered with "still running" and its result comes later, and no answer is held longer than `answer_s`. `{ codex: { wait_s: 90, answer_s: 170 } }`. | AI |
 | `daemon.idle_exit_minutes` | 30 | The program ends after this long without use and starts again with the next call. | AI |
 | `daemon.always_on` | `false` | `true`: it never ends by itself. A hub and a PC attached to one never do. | AI |
-| `updates.check` | `true` | Looks for a newer version, at most once a day. | AI |
+| `updates.check` | `true` | Looks for a newer version, at most once a day. The AI tells you once a day, and **To do** on the admin page shows it until you update. | AI |
 | `admin.port` | 7662 | The port of the settings page on this computer. | AI |
 | `audit.reads` | `summary` | What the log keeps of a read: a summary, or `full`. | file |
 | `audit.writes` | `full` | The same for what changed something. | file |

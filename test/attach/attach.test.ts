@@ -555,10 +555,11 @@ describe("pcCapabilities", () => {
     cores.push(pc);
     const none = () => undefined;
     const found = () => ({ path: "/opt/chrome", kind: "chrome" as const });
-    expect(pcCapabilities(pc, none)).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert"]);
-    expect(pcCapabilities(pc, found)).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert", "browser.read", "browser.open"]);
+    expect(pcCapabilities(pc, none, "linux")).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert"]);
+    expect(pcCapabilities(pc, found, "linux")).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert", "browser.read", "browser.open"]);
     const paired = { config: pc.config, extension: { paired: () => true } };
-    expect(pcCapabilities(paired, none)).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert", "browser.read", "browser.open", "browser.own"]);
+    expect(pcCapabilities(paired, none, "linux")).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert", "browser.read", "browser.open", "browser.own"]);
+    expect(pcCapabilities(pc, none, "win32")).toEqual([...PC_CAPABILITIES, "web.fetch", "web.convert", "room.nudge", "room.nudge.window"]);
   });
 });
 

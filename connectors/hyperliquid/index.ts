@@ -1,6 +1,6 @@
 // hyperliquid_info: a Hyperliquid info request (POST /info, a read). For type metaAndAssetCtxs the two lists of the
 // answer, meta.universe and the asset contexts (matched by index), are merged into one row per perp.
-import type { ConnectorModule } from "../../src/connectors/api.js";
+import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import type { Envelope } from "../../src/core/types.js";
@@ -23,10 +23,24 @@ const ACCOUNT_INPUT: Record<string, InputField> = {
   user: { type: "string", description: "Wallet address (0x...); the saved address of the profile when omitted" },
 };
 
+/** Perps are traded on several dexes since HIP-3, and a request that names none is answered for the first only. */
+async function otherDexes(user: string, ctx: ConnectorContext): Promise<{ found: Record<string, unknown>[]; asked: number; failed: boolean }> {
+  const info = (body: Record<string, unknown>): Promise<Envelope> => ctx.get("hyperliquid", "/info", { method: "POST", body });
+  const list = await info({ type: "perpDexs" });
+  const names = (Array.isArray(list.data) ? list.data : []).flatMap((d) => (isRecord(d) && typeof d.name === "string" && d.name !== "" ? [d.name] : []));
+  const read = await Promise.all(names.map(async (dex) => ({ dex, state: await info({ type: "clearinghouseState", user, dex }), orders: await info({ type: "frontendOpenOrders", user, dex }) })));
+  const found = read.flatMap(({ dex, state, orders }) => {
+    const s = isRecord(state.data) ? state.data : {}, open = Array.isArray(orders.data) ? orders.data : [], positions = Array.isArray(s.assetPositions) ? s.assetPositions : [];
+    const value = Number(isRecord(s.marginSummary) ? s.marginSummary.accountValue : 0);
+    return positions.length > 0 || open.length > 0 || value !== 0 ? [{ dex, perp: state.data, open_orders: orders.data }] : [];
+  });
+  return { found, asked: names.length, failed: !list.ok || !Array.isArray(list.data) || read.some((r) => !r.state.ok || !r.orders.ok) };
+}
+
 export const hyperliquid: ConnectorModule = {
   tools: {
     account: {
-      description: "Account of the saved wallet address (or user): perp state (clearinghouseState: marginSummary, assetPositions, withdrawable), spot balances (spotClearinghouseState.balances) and open orders (frontendOpenOrders). Reads only; no key is used.",
+      description: "Account of the saved wallet address (or user): perp state (clearinghouseState: marginSummary, assetPositions, withdrawable), spot balances (spotClearinghouseState.balances), open orders (frontendOpenOrders), and other_perp_dexes: the same of each other perp dex the address uses. Reads only; no key is used.",
       input: ACCOUNT_INPUT,
       async handler(args, ctx) {
         const v = validateInput(ACCOUNT_INPUT, args);
@@ -36,7 +50,12 @@ export const hyperliquid: ConnectorModule = {
         const [perp, spot, orders] = (await Promise.all(["clearinghouseState", "spotClearinghouseState", "frontendOpenOrders"].map((type) => ctx.get("hyperliquid", "/info", { method: "POST", body: { type, user } })))) as [Envelope, Envelope, Envelope];
         const failed = [perp, spot, orders].find((e) => !e.ok);
         if (failed) return failed;
-        return { ...perp, ok: true, data: { perp: perp.data, spot: spot.data, open_orders: orders.data }, frequency: "snapshot", note: "three info reads (clearinghouseState, spotClearinghouseState, frontendOpenOrders) for one address" } as Envelope;
+        const other = await otherDexes(user, ctx);
+        return {
+          ...perp, ok: true, data: { perp: perp.data, spot: spot.data, open_orders: orders.data, ...(other.found.length > 0 ? { other_perp_dexes: other.found } : {}) }, frequency: "snapshot", ...(other.failed ? { complete: false } : {}),
+          note: ["info reads (clearinghouseState, spotClearinghouseState, frontendOpenOrders) for one address",
+            other.failed ? "the perp dexes beside Hyperliquid's own could NOT be read: positions there are missing here" : `perp is Hyperliquid's own dex; the ${other.asked} others were read too: ${other.found.length > 0 ? "other_perp_dexes" : "nothing on them"}`].join("; "),
+        } as Envelope;
       },
     },
     info: {

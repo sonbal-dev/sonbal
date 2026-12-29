@@ -447,6 +447,7 @@ describe("built-in catalog: request shapes", () => {
     await c.registry.get("oecd")!.module.tools!.data!.handler({ dataflow: "OECD.SDD.STES,DSD_STES@DF_CLI,4.1", key: "KOR+USA.M" }, c.pipeline.context("oecd", undefined, GET));
     const r = c.requests[0]!;
     expect(r.url.pathname).toBe("/public/rest/data/OECD.SDD.STES,DSD_STES%40DF_CLI,4.1/KOR+USA.M");
+    expect(r.headers["accept-language"]).toBe("en");   // the server answers 500 to the "*" that fetch sends otherwise
     expect(r.url.searchParams.get("format")).toBe("csvfile");
   });
 

@@ -4,6 +4,8 @@ import { writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAdmin } from "../../src/admin/server.js";
 import { startHttp } from "../../src/daemon/http.js";
+import { waiting } from "../../src/admin/ui/waiting.js";
+import { UpdateCheck } from "../../src/core/updates.js";
 import { Toolset } from "../../src/mcp/toolset.js";
 import { OwnerAccount } from "../../src/server/owner.js";
 import { fakeClock } from "../helpers/clock.js";
@@ -44,6 +46,20 @@ describe("the admin site", () => {
     expect(await to()).toBe("/rooms");
     writeFileSync(core.paths.config, "rooms: { enabled: false }\n"); core.config.reload();
     expect(await to()).toBe("/services");
+  });
+  it("To do names a newer Sonbal until the update; the menu counts it until it was seen", async () => {
+    const { core, get, full } = await made(), page = async () => (await get("/inbox", full)).text();
+    expect(await page()).not.toContain("is out");
+    const file = `${core.paths.state}/u.json`;
+    core.updates = new UpdateCheck({ file, now: () => core.clock.now(), current: "0.2.3", enabled: () => true, log: core.log, fetchLatest: async () => ({ version: "v0.2.4", url: "javascript:alert(1)" }) });
+    await core.updates.touch();
+    expect(waiting(core)).toBe(1);
+    const html = await page();
+    expect(html).toContain("Sonbal 0.2.4 is out");
+    expect(html).toContain('href="https://github.com/sonbal-dev/sonbal/releases"');   // never an address from elsewhere
+    expect(html).toContain("run the install command again");
+    expect(waiting(core)).toBe(0);
+    expect(await page()).toContain("Sonbal 0.2.4 is out");
   });
   it("addresses from before lead to the same page, and never to another site", async () => {
     const { get, full } = await made(), to = async (p: string) => { const r = await get(p, full); return [r.status, r.headers.get("location")]; };

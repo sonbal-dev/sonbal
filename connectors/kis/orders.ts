@@ -6,7 +6,7 @@ import type { InputField } from "../../src/connectors/schema.js";
 import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Envelope, PreparedRequest } from "../../src/core/types.js";
-import { annotate, compact, DOMESTIC_QUOTE, isPaper, KST, type Params, todayKst } from "./common.js";
+import { annotate, compact, DOMESTIC_QUOTE, everyKisPart, isPaper, KST, type Params, todayKst } from "./common.js";
 import { asObject, canonicalPath } from "../../src/connectors/helpers.js";
 
 // ---- orders (domestic stock, cash) --------------------------------------------------------------------------------
@@ -133,7 +133,7 @@ export async function orderStatus(a: Params, ctx: ConnectorContext): Promise<Env
   };
   const headers: Record<string, string> = { tr_id: trOf("status", ctx) };
   if (a.tr_cont !== undefined) headers.tr_cont = String(a.tr_cont);
-  const env = await ctx.get("kis", DAILY_CCLD, { headers, params });
+  const env = a.tr_cont !== undefined ? await ctx.get("kis", DAILY_CCLD, { headers, params }) : await everyKisPart(ctx, DAILY_CCLD, headers, params);
   return annotate(env, {
     asOf: { note: "orders and fills at retrieved_at", timezone: KST }, frequency: "snapshot",
     unit: "prices and amounts in KRW; quantities in shares",
@@ -257,5 +257,5 @@ export const STATUS_INPUT: Record<string, InputField> = {
   symbol: { type: "string", description: "only this stock code (PDNO; 6 characters, or an ETN code such as Q500001)" },
   order_no: { type: "string", description: "only this order number (ODNO), as a string exactly as KIS returned it" },
   params: { type: "object", description: "query parameters that replace the defaults, e.g. CCLD_DVSN 01 filled / 02 unfilled, SLL_BUY_DVSN_CD 01 sell / 02 buy, EXCG_ID_DVSN_CD ALL, CTX_AREA_FK100/CTX_AREA_NK100 to continue; never CANO, ACNT_PRDT_CD or the dates (use start and end)" },
-  tr_cont: { type: "string", enum: ["N"], description: "N with the CTX_AREA_* values of the previous answer, when its upstream.tr_cont was M or F" },
+  tr_cont: { type: "string", enum: ["N"], description: "Leave it out: all orders of the days are read, also when KIS sends them in parts. N, with the CTX_AREA_* values of an earlier answer in params, reads one part only" },
 };

@@ -3,14 +3,17 @@
 import type { ConnectorModule } from "../src/connectors/api.js";
 import { validateInput } from "../src/connectors/input.js";
 import type { InputField } from "../src/connectors/schema.js";
-import type { Envelope } from "../src/core/types.js";
+import { PART_OF, type Envelope, type PartOf } from "../src/core/types.js";
 import { benefits, BENEFITS_INPUT } from "./datagokr-benefits.js";
 import { REGIONS, regionsNamed, replaced, type Region } from "./datagokr-regions.js";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : undefined);
 
-/** The answer without cancelled contracts, saying how many there were. The provider's own total stays as it is. */
+/**
+ * The answer without cancelled contracts, saying how many there were. The provider's own total stays as it is and counts
+ * them: whether rows are missing is told by the list as it came.
+ */
 export function withoutCancelled(env: Envelope): Envelope {
   const data = obj(env.data), response = obj(data?.response), body = obj(response?.body), items = obj(body?.items), list = items?.item;
   if (!env.ok || !Array.isArray(list)) return env;
@@ -18,8 +21,10 @@ export function withoutCancelled(env: Envelope): Envelope {
   const n = list.length - sales.length;
   if (n === 0) return env;
   // A new object along the way: the answer in the cache is shared.
+  const total = Number(body?.totalCount ?? list.length);
   return {
-    ...env, data: { ...data, response: { ...response, body: { ...body, items: { ...items, item: sales } } } },
+    ...env, [PART_OF]: total > list.length ? { here: list.length, total, rest: 'the same call with the argument "page" or more "rows"' } satisfies PartOf : null,
+    data: { ...data, response: { ...response, body: { ...body, items: { ...items, item: sales } } } },
     note: [env.note, `${n} of the ${list.length} contracts were cancelled afterwards and are left out, as they are no sales (cancelled: true shows them, with cdealDay the day)`].filter(Boolean).join("; "),
   };
 }

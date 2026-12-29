@@ -54,6 +54,14 @@ describe("kakao sign-in APIs", () => {
     expect(JSON.parse(form.get("event")!)).toEqual({ title: 'Sonbal "시험"', time: { start_at: "2026-12-16T05:00:00Z", end_at: "2026-12-16T05:30:00Z", time_zone: "Asia/Seoul", all_day: false }, description: "줄\n바꿈" });
   });
 
+  it("calendar_events takes days of Korea, the last one included, and times with a zone", async () => {
+    const core = await kakao();
+    const ctx = core.pipeline.context("kakao", undefined, { tool: "kakao_calendar_events", session: TEST_SESSION, mode: "get" });
+    const asked = async (from: string, to: string) => { await core.registry.get("kakao")!.module.tools!.calendar_events!.handler({ from, to, calendar_id: "primary" }, ctx); const q = core.requests.at(-1)!.url.searchParams; return [q.get("from"), q.get("to")]; };
+    expect(await asked("2027-01-01", "2027-01-02")).toEqual(["2026-12-31T15:00:00Z", "2027-01-02T15:00:00Z"]);
+    expect(await asked("2027-01-01T09:00:00+09:00", "2027-01-01T03:00:00Z")).toEqual(["2027-01-01T00:00:00Z", "2027-01-01T03:00:00Z"]);
+  });
+
   it("memo_send posts a text template to the user's own KakaoTalk", async () => {
     const core = await kakao();
     const ctx = core.pipeline.context("kakao", undefined, { tool: "kakao_memo_send", session: TEST_SESSION, mode: "send" });

@@ -12,6 +12,7 @@ import type { CatalogTool } from "./catalog.js";
 import { WAITING_CONFIRM } from "./catalog.js";
 import { mcpEffect, mcpToolName, toolMatches } from "./module.js";
 import { namedTools, toEnvelope } from "./result.js";
+import { closestApps, NO_SUCH_APP } from "./no-such-app.js";
 import { goOn, holderOf, pressNextTools, THEN, THEN_MAX } from "./press-next.js";
 import { carriesScreen, screenAfter, withScreen } from "./screen-after.js";
 import { McpCallLost, McpCallTimeout } from "./servers.js";
@@ -31,6 +32,8 @@ export interface McpRunContext {
   inSequence?: boolean;
   /** Who takes turns on the server's screen, when not this session: the hub's session a job came from. */
   turnOf?: string;
+  /** The same for the app behind that session, and when the session began (this machine's clock). */
+  turnApp?: { app: string; since: number };
 }
 
 export async function runMcpTool(core: Core, def: ConnectorDef, t: CatalogTool, args: Record<string, unknown>, ctx: McpRunContext): Promise<Envelope> {
@@ -88,9 +91,18 @@ async function runChecked(core: Core, def: ConnectorDef, t: CatalogTool, given: 
       throw e;
     }
   };
+  /** An app that is not there: with the installed ones closest to its name. The list goes through the same checks as a call of its own. */
+  const appNotThere = async (e: Envelope): Promise<Envelope> => {
+    const list = catalog.find((x) => x.name === t.name.replace(/open_app$/, "list_apps"));
+    if (!phone || e.ok || list === undefined || !t.name.endsWith("open_app") || typeof own.package_id !== "string" || !NO_SUCH_APP.test(String(e.error))) return e;
+    const all = await run(list, {}).catch(() => undefined), near = all?.ok === true ? closestApps(own.package_id, String(all.data ?? "")) : [];
+    const look = `${mcpToolName(def.id, list.name)}({"name_query": "<the app's name as the phone shows it, in its language>"}) gives the package id`;
+    return { ...e, ...(near.length > 0 ? { closest_apps: near } : {}),
+      next_steps: near.length > 0 ? [`open the one that is meant by its package_id in closest_apps; if it is none of them, ${look}`] : [look] };
+  };
   /** The press; one of the words in a row or button goes to the row or button that holds them. */
   const pressed = async (look: string, a: Record<string, unknown>): Promise<Envelope> => {
-    const e = await run();
+    const e = await appNotThere(await run());
     if (e.ok || typeof own.node_id !== "string" || !NOT_CLICKABLE.test(String(e.error))) return e;
     const holder = holderOf(parseScreen(String(toEnvelope(await ask(look, a), { connector: def.id, tool: look, restarted: false }).data ?? "")), own.node_id);
     return holder === undefined ? e : run(t, { ...own, node_id: holder.id });
@@ -141,12 +153,13 @@ async function runChecked(core: Core, def: ConnectorDef, t: CatalogTool, given: 
       if (e.screen_after !== undefined || !e.ok) return e;
       return ctx.inSequence === true ? e : withScreen(e, await screenAfter(core, def, { session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}) }));
     }
-    const env = tools === undefined ? await run() : await pressed(tools.look, def.screen_after?.args ?? {});
+    const env = tools === undefined ? await appNotThere(await run()) : await pressed(tools.look, def.screen_after?.args ?? {});
     return env.ok && ctx.inSequence !== true && carriesScreen(def, t.name) ? withScreen(env, await screenAfter(core, def, { session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}) })) : env;
   };
   const taken = async (): Promise<Envelope> => {
     if (def.turns === undefined) return shown();
-    const turn = await core.mcpTurns.enter(def.id, def.turns, t.name, { key: ctx.turnOf ?? ctx.session.id, client: core.redactor.redact(ctx.session.client) || "an app" }, {
+    const app = ctx.turnApp ?? (ctx.session.app !== undefined && ctx.session.since !== undefined ? { app: ctx.session.app.grant, since: ctx.session.since } : {});
+    const turn = await core.mcpTurns.enter(def.id, def.turns, t.name, { key: ctx.turnOf ?? ctx.session.id, client: core.redactor.redact(ctx.session.client) || "an app", ...app }, {
       ...(ctx.signal ? { signal: ctx.signal } : {}),
       ...(ctx.progress ? { onWait: (message: string) => ctx.progress!({ progress: 0, message }) } : {}),
     });

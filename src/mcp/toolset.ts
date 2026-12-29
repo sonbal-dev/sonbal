@@ -1,6 +1,7 @@
 // The tools one MCP session sees and calls: registered core tools plus the connectors' own tools, filtered by
 // config `tools.exposure`. Every call is validated, run, audited and rendered here; failures come back as
 // `ok: false` envelopes, never as protocol errors.
+import { RENAMED } from "../connectors/renamed.js";
 import { bareName, nearest, properNames } from "./names.js";
 import { homeSource } from "./home-source.js";
 import { FILTER_REMOVED } from "../core/audit.js";
@@ -104,6 +105,8 @@ export function settleCall(list: (() => void)[] | undefined): void {
 
 /** Tools that are not read-only but keep a read-only caller read-only themselves (send then only sends reads). */
 const FOLLOWS_MODE = new Set(["send", "use"]);
+/** Calls the general memory (memory/sonbal.md) neither watches nor speaks on. */
+const NO_LESSONS = new Set(["use", "sequence", "remember", "room", "room_post", "status", "call_result", "feedback", "filter", "config"]);
 
 export interface ToolSpec {
   name: string; description: string; input: Record<string, InputField>; readOnly: boolean;
@@ -418,7 +421,7 @@ function saveHint(text: string, env: Envelope): string {
   if (env.pages === undefined) return text;
   let out: Record<string, unknown>;
   try { out = JSON.parse(text) as Record<string, unknown>; } catch { return text; }
-  if (!isRecord(out.page) || out.page.next_offset === undefined) return text;
+  if (!isRecord(out.page) || (out.page.next_offset === undefined && !(out.page.returned === 0 && out.truncated !== undefined))) return text;
   out.page.hint = `${typeof out.page.hint === "string" ? `${out.page.hint} ` : ""}This answer merges every page fetched (with all: true, or by the tool's own paging), and each offset call fetches them again; `
     + "pass save (a file name ending in .csv, .json or .ndjson) to get the whole set in one file instead.";
   return JSON.stringify(out);
@@ -934,7 +937,7 @@ export class Toolset extends EventEmitter {
         invoke: (args, extras, t) => spec.handler(args, spec.view ? { ...t, view: pick(extras, VIEW_KEYS) as ViewOptions } : t),
       };
     }
-    const e = this.core.registry.exposedTools().find((x) => x.name === name);
+    const now = RENAMED[name] ?? name, e = this.core.registry.exposedTools().find((x) => x.name === now);
     return e ? this.connectorTarget(e.name, e.id, e.tool) : this.remoteTarget(name);
   }
 
@@ -1216,7 +1219,8 @@ export class Toolset extends EventEmitter {
     if (typeof env.audit_id !== "string") env = await this.record(name, target, audited, env, t, Date.now() - started, rec.snapshot(), { stages: rec.stages(), tried: rec.tried() });
     // What is remembered of how to work here, on the first answer of a conversation; a slip is noted. A PC asked by a hub
     // leaves it to the hub, which every AI's calls pass. After the filter: the user's own lines are not filtered (2026-12-26).
-    const about = BROWSER_TOOL_NAMES.has(name) ? "browser" as const : target?.connector !== undefined && this.core.registry.get(target.connector)?.def.filter === "phone" ? "phone" as const : undefined;
+    // What a call carries (use, sequence) speaks for itself, and a batch for its items; the rooms, the memory and the filter are no work of this kind.
+    const about = BROWSER_TOOL_NAMES.has(name) ? "browser" as const : target?.connector !== undefined && this.core.registry.get(target.connector)?.def.filter === "phone" ? "phone" as const : NO_LESSONS.has(name) || t.via === "batch" ? undefined : "sonbal" as const;
     if (about !== undefined && t.session.info.via !== "hub") {
       const known = recalled(this.core.memory[about], about, t.session, name, isRecord(args) ? args : {}, env);
       if (known !== undefined) env.remembered = known;

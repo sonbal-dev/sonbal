@@ -1,6 +1,7 @@
 // Waking an AI for a post that is for it (design 2026-12-26-rooms). No app is named here, only ways:
 // - MCP Events: the app asked for `room.message` and gave an address; each post goes there signed (Standard Webhooks).
 // - A request to an address the app gave the user (a "start this task" address): one for the posts of a few seconds.
+// - One fixed line typed into the AI's own chat, in the browser or a program's window (nudge/), for an app that gives no address.
 // - The watch address: the AI's own side asks "anything for me?" and is answered as soon as there is. It opens without a
 //   sign-in, since scripts beside an AI often cannot use its connector, and tells a number, never a word of the talk.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -8,6 +9,8 @@ import type { Vault } from "../core/vault.js";
 import type { Clock } from "../core/types.js";
 import { errorText, isRecord } from "../core/util.js";
 import type { Rooms } from "./index.js";
+import type { Desk } from "./nudge/desk.js";
+import { PASSING, type Nudge, type NudgeAnswer, type NudgePlace } from "./nudge/spec.js";
 import { postOut, type Post as PostOut, type PostResult } from "./send.js";
 import { OWNER, RoomError, SYSTEM, type Member, type Post, type Posted, type Who } from "./store.js";
 
@@ -34,6 +37,21 @@ export const NOTHING = "none";
 const REMIND_MS = [10 * 60_000, 3600_000, 6 * 3600_000];
 /** An AI that hears at once and has not read a post for it after this long did not wake. */
 const ASLEEP_MS = 5 * 60_000;
+
+/** A line was typed and the AI has not looked since: no second one for this long. */
+const TYPED_MS = 5 * 60_000;
+/** The user was writing there or had another conversation open: tried again after this, so often. */
+const NUDGE_AGAIN_MS = 60_000, NUDGE_TRIES = 3;
+/** Sent, and the AI has not looked after this long: once more, for a program that lost the line. */
+const UNSEEN_MS = 60_000;
+/** An AI that waits in a call gets its posts there; one still unread after this is typed for after all. */
+const IN_CALL_MS = 30_000;
+/** When it looks by itself this soon, nothing is typed. */
+const OWN_LOOK_MS = 20_000;
+/** The PC is locked or away: looked at again this often, soon at first, while something is unread. */
+const AWAY_MS = 60_000, AWAY_LONG_MS = 5 * 60_000, AWAY_SOON = 10;
+/** After so many failures in a row nothing is typed until the owner tries it again. */
+export const NUDGE_FAILS = 3;
 
 /** Two looks closer than this are one: an AI often calls twice in a turn. */
 const SAME_LOOK_MS = 45_000;
@@ -92,6 +110,11 @@ export class Waker {
   /** What the last wake request of a member came to, for the page. */
   readonly last = new Map<Who, { at: number; ok: boolean; why?: string }>();
   private loaded = false;
+  /** Who types lines into chats; none on an attached PC (its hub's rooms count). */
+  desk?: Desk;
+  /** When a line was typed for a member last. */
+  private readonly typed = new Map<Who, number>();
+  private readonly away = new Map<Who, { looks: number; due: boolean }>();
 
   constructor(private readonly rooms: Rooms, private readonly o: { vault: Vault; clock: Clock; warn: (m: string) => void; post?: PostOut; after?: (f: () => void, ms: number) => NodeJS.Timeout }) { this.started = o.clock.now(); }
 
@@ -128,7 +151,13 @@ export class Waker {
     if (m!.polls === undefined || Math.abs(m!.polls.ms - p.ms) > Math.max(30_000, m!.polls.ms / 2) || now - m!.polls.at > 3600_000) this.rooms.store.editMember(id, { polls: { ms: p.ms, at: now } });
   }
   private way(m: Member): Hears {
-    if (this.subsOf(m.id).length > 0 || m.wake !== undefined) return { how: "at_once" };
+    if (this.subsOf(m.id).length > 0 || m.wake !== undefined || this.types(m)) return { how: "at_once" };
+    return this.byItself(m);
+  }
+  /** Whether a line can be typed for it now. */
+  private types(m: Member): boolean { const n = m.nudge; return n !== undefined && n.chat !== undefined && (n.fails ?? 0) < NUDGE_FAILS && this.desk?.pcs().some((p) => p.id === n.node) === true; }
+  /** How it hears of posts without being woken. */
+  private byItself(m: Member): Hears {
     const now = this.o.clock.now(), p = this.polling(m), every = (ms: number, at: number): Hears => ({ how: "every", ms, next: Math.max(now, at + ms) });
     if (p !== undefined) return p.ms <= AT_ONCE_MS ? { how: "at_once" } : every(p.ms, p.at);
     const ms = rhythm(m.looks ?? [], now);
@@ -152,10 +181,10 @@ export class Waker {
     const room = this.rooms.store.rooms.get(p.room)!;
     const subs = this.subsOf(who).filter((s) => s.args.room === undefined || [room.id, room.name.toLowerCase()].includes(s.args.room.trim().toLowerCase()));
     if (subs.length > 0) { for (const s of subs) void this.sendEvent(s, p); return; }
-    if (m.wake === undefined) return;   // it hears through the watch address, or when it looks
+    if (m.wake === undefined && m.nudge?.chat === undefined) return;   // it hears through the watch address, or when it looks
     const g = this.gathering.get(who);
     if (g !== undefined) { g.posts.push(p); return; }
-    this.gathering.set(who, { posts: [p], timer: this.after(() => { const { posts } = this.gathering.get(who)!; this.gathering.delete(who); void this.sendTask(m, posts); }, GATHER_MS) });
+    this.gathering.set(who, { posts: [p], timer: this.after(() => { const { posts } = this.gathering.get(who)!; this.gathering.delete(who); if (m.wake !== undefined) void this.sendTask(m, posts); else void this.type(who); }, GATHER_MS) });
   }
 
   /** A task for whoever takes it wakes one AI at a time: the next only when nobody took it. */
@@ -205,6 +234,58 @@ export class Waker {
     const r = await this.request(m, `${left.length === 1 ? "A post" : `${left.length} posts`} from ${from} for you in the rooms the user's AIs share. Call the Sonbal tool room({}): it shows them and what to do. Do it, and answer with room_post.`);
     if (!r.ok && tries < RETRY_MS.length && r.error !== "http_4xx") this.after(() => void this.sendTask(m, left, tries + 1), RETRY_MS[tries]!);
   }
+
+  // ---- a line in its chat ----
+
+  /** Types the line for a member that has something unread, unless it is about to see it anyway. */
+  private async type(id: Who, tries = 0, again = false, waited = false): Promise<void> {
+    const m = this.rooms.store.member(id), n = m?.nudge, now = this.o.clock.now();
+    if (m?.on !== true || n?.chat === undefined || (n.fails ?? 0) >= NUDGE_FAILS || this.rooms.forMember(id).length === 0) { this.away.delete(id); return; }
+    if (!this.types(m)) { this.whenBack(id); return; }
+    if (this.rooms.waitsNow(id)) { this.after(() => void this.type(id, tries), IN_CALL_MS); return; }
+    const last = this.typed.get(id), self = this.byItself(m);
+    if (!again && last !== undefined && now - last < TYPED_MS && (m.seen ?? 0) < last) return;
+    if (self.how === "at_once") return;
+    // Waited for once: an app whose schedule has stopped looks due for ever.
+    if (!waited && self.how === "every" && self.next - now < OWN_LOOK_MS) { this.after(() => void this.type(id, tries, again, true), self.next - now + OWN_LOOK_MS); return; }
+    this.typed.set(id, now);
+    const r = await this.say(n);
+    const at = this.rooms.store.member(id)?.nudge;
+    if (at === undefined || at.place !== n.place) return;   // changed meanwhile
+    if (r.ok) {
+      this.away.delete(id);
+      if (!again) this.after(() => { if ((this.rooms.store.member(id)?.seen ?? 0) < now) void this.type(id, tries, true); }, UNSEEN_MS);
+      this.note(id, true); if (at.fails !== undefined || at.why !== undefined) this.keep(id, { ...at, fails: undefined, why: undefined }); return; }
+    this.typed.delete(id);
+    this.note(id, false, r.why);
+    this.keep(id, { ...at, why: r.why, fails: (at.fails ?? 0) + (PASSING.has(r.why) ? 0 : 1) });
+    if (r.why === "locked" || r.why === "offline") { this.whenBack(id); return; }
+    this.away.delete(id);
+    if (tries + 1 < NUDGE_TRIES) this.after(() => void this.type(id, tries + 1), NUDGE_AGAIN_MS);
+  }
+  /** One look ahead for each member, however many posts come meanwhile. */
+  private whenBack(id: Who): void {
+    const a = this.away.get(id) ?? { looks: 0, due: false };
+    if (a.due) return;
+    this.away.set(id, { looks: a.looks + 1, due: true });
+    this.after(() => { const x = this.away.get(id); if (x !== undefined) x.due = false; void this.type(id); }, a.looks < AWAY_SOON ? AWAY_MS : AWAY_LONG_MS);
+  }
+  private async say(n: Nudge): Promise<NudgeAnswer> {
+    if (this.desk === undefined) return { ok: false, why: "offline" };
+    try { return await this.desk.say(n.node, { do: "say", place: n.place, lang: n.lang, ...(n.chat !== undefined ? { chat: n.chat } : {}) }); } catch (e) { return { ok: false, why: "failed", detail: errorText(e).slice(0, 200) }; }
+  }
+  private note(id: Who, ok: boolean, why?: string): void { this.last.set(id, { at: this.o.clock.now(), ok, ...(why !== undefined ? { why } : {}) }); }
+  private keep(id: Who, nudge: Nudge | undefined): void { this.rooms.store.editMember(id, { nudge }); }
+
+  /** The owner's choice, tried at once: the line really goes there, and the conversation it went to is the one from now on. */
+  async setNudge(id: Who, place: NudgePlace, node: string, lang: Nudge["lang"]): Promise<NudgeAnswer> {
+    if (this.desk?.pcs().some((p) => p.id === node) !== true) return { ok: false, why: "offline" };
+    const r = await this.say({ place, node, lang });
+    this.note(id, r.ok, r.ok ? undefined : r.why);
+    if (r.ok) { this.typed.set(id, this.o.clock.now()); this.keep(id, { place, node, lang, chat: r.chat }); }
+    return r;
+  }
+  clearNudge(id: Who): void { this.keep(id, undefined); this.typed.delete(id); }
 
   // ---- MCP Events ----
 

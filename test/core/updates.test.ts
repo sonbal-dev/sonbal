@@ -51,6 +51,18 @@ describe("UpdateCheck", () => {
     expect(u.info().latest).toBeUndefined();
   });
 
+  it("waits on the admin page until the update, and is new until it was seen", async () => {
+    const t = make({}), u = t.mk();
+    expect(u.waiting()).toBeUndefined();
+    await u.touch();
+    expect(u.waiting()).toMatchObject({ version: "0.1.13", current: "0.1.12", seen: false, url: expect.stringMatching(/^https:\/\/github\.com\//) });
+    u.seen();
+    expect(t.mk().waiting()).toMatchObject({ version: "0.1.13", seen: true });   // on disk
+    const same = make({ latest: "0.1.12" }).mk();
+    await same.touch();
+    expect(same.waiting()).toBeUndefined();
+  });
+
   it("hints once a day about a newer release and older PCs; nothing when up to date", async () => {
     const t = make({ older: [{ name: "Desk2", version: "0.1.9" }] });
     const u = t.mk();

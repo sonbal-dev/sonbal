@@ -64,7 +64,8 @@ tools:
     description: "Open orders with keys (instId, ordId, clOrdId, side, ordType, px, sz, accFillSz, state)."
     input:
       instType: { type: string, description: "SPOT, MARGIN, SWAP, FUTURES or OPTION; all when omitted" }
+      after: { type: string, description: "For the next rows: the ordId of the last row of the answer before" }
     request:
       path: /api/v5/trade/orders-pending
-      params: { instType: "{{instType|upper}}" }
-    result: { rows: data }
+      params: { instType: "{{instType|upper}}", after: "{{after}}" }
+    result: { rows: data, most: { rows: data, count: 100, next: "the same call again with after = the ordId of the last row" } }

@@ -7,7 +7,7 @@ import { withAmounts } from "../../src/core/amounts.js";
 import { kisRealtime } from "./realtime.js";
 import { DIVIDENDS, DIVIDENDS_SAYS, DIVIDEND_YIELD, DIVIDEND_YIELD_SAYS, dividends, dividendYield } from "./dividends.js";
 import { SHORT_SALE, SHORT_SALE_SAYS, shortSale, shortRanking } from "./short.js";
-import { annotate, compact, DAY_MS, DOMESTIC_QUOTE, INTERNAL_PATHS, isPaper, KST, PAPER_HOST, type Params, todayKst } from "./common.js";
+import { annotate, compact, DAY_MS, DOMESTIC_QUOTE, everyKisPart, INTERNAL_PATHS, isPaper, KIS_MORE, KST, PAPER_HOST, type Params, todayKst } from "./common.js";
 import { badArg, CANCEL_INPUT, cancelOrder, describeTrade, ORDER_INPUT, orderLookupHint, orderStatus, placeOrder, STATUS_INPUT } from "./orders.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
 import { catalogEntryFor } from "../../src/connectors/catalog.js";
@@ -469,6 +469,12 @@ async function daily(a: Params, ctx: ConnectorContext): Promise<Envelope> {
       params: { AUTH: "", EXCD: String(a.exchange).toUpperCase(), SYMB: symbol.toUpperCase(), GUBN: gubn, BYMD: compact(end), MODP: adjusted ? "1" : "0" },
     });
     latestKey = "xymd"; timezone = "exchange local date"; unit = "local currency of the exchange";
+    // KIS takes no start here and always sends 100 bars: the ones before the day asked for are left out.
+    const all = asObject(env.data).output2;
+    if (env.ok && start !== undefined && Array.isArray(all)) {
+      const kept = all.filter((r) => String(asObject(r)[latestKey] ?? "") >= compact(start));
+      env = { ...env, ...cutNote(env, latestKey, start, symbol), data: { ...asObject(env.data), output2: kept } };
+    }
   }
   return annotate({ ...env, ...(market === "domestic_stock" ? cutNote(env, latestKey, start, symbol) : {}) }, { asOf: { latest_bar: latestOf(env, latestKey), timezone }, frequency: PERIOD_NAME[period]!, unit, adjusted });
 }
@@ -540,7 +546,8 @@ async function balance(a: Params, ctx: ConnectorContext): Promise<Envelope> {
   }
   const headers: Record<string, string> = { tr_id: isPaper(ctx) ? paper! : real };
   if (a.tr_cont !== undefined) headers.tr_cont = String(a.tr_cont);
-  const env = await ctx.get("kis", path, { headers, params: { ...defaults, ...asObject(a.params) } });
+  const params = { ...defaults, ...asObject(a.params) };
+  const env = a.tr_cont !== undefined ? await ctx.get("kis", path, { headers, params }) : await everyKisPart(ctx, path, headers, params);
   return annotate(env, {
     asOf: { note: "account state at retrieved_at" }, frequency: "snapshot",
     unit: "KRW for domestic; account/transaction currency for overseas (see field names)",
@@ -553,7 +560,7 @@ const BALANCE_INPUT: Record<string, InputField> = {
     description: "domestic_stock (TTTC8434R); overseas_stock (TTTS3012R; params OVRS_EXCG_CD NASD = all US, TR_CRCY_CD; on paper NASD is Nasdaq only, so read NYSE and AMEX too); overseas_stock_present (CTRP6504R, settled-basis balance of all countries; WCRC_FRCR_DVSN_CD 01 KRW | 02 foreign); domestic_futures (CTFO6118R); overseas_futures_positions (OTFM1412R); overseas_futures_deposit (OTFM1411R; params CRCY_CD TUS|TKR|USD, INQR_DT); account_assets (CTRP6548R, all asset classes, works for CMA/product 21 where domestic_stock is refused); pension_balance (TTTC2208R), pension_present (TTTC2202R), pension_deposit (TTTC0506R): retirement pension accounts (KIS issues no API key for DC pension accounts). On paper (account paper or paper_<x>) only domestic_stock, overseas_stock, overseas_stock_present and domestic_futures exist (V tr_ids); the others are refused",
   },
   params: { type: "object", description: "query parameters that replace the kind's defaults, e.g. CTX_AREA_FK100/CTX_AREA_NK100 to continue a long list; never CANO or ACNT_PRDT_CD" },
-  tr_cont: { type: "string", enum: ["N"], description: "N with the CTX_AREA_* values of the previous answer (in params), when its upstream.tr_cont was M or F" },
+  tr_cont: { type: "string", enum: ["N"], description: "Leave it out: the whole account is read, also when KIS sends it in parts. N, with the CTX_AREA_* values of an earlier answer in params, reads one part only" },
 };
 
 // ---- error codes ------------------------------------------------------------------------------------------------
@@ -653,7 +660,7 @@ export const kis: ConnectorModule = {
     // An ETF's holdings: KIS gives the 30 largest and only the count says that there are 201.
     const d = data as { output1?: { etf_cnfg_issu_cnt?: unknown }; output2?: unknown } | null | undefined;
     const all = Number(d?.output1?.etf_cnfg_issu_cnt ?? 0), given = Array.isArray(d?.output2) ? d.output2.length : 0;
-    return { ...(cont ? { tr_cont: cont } : {}), ...(given > 0 && all > given ? { rows_missing: `these are the largest ${given} of the ETF's ${all} holdings; KIS gives no more: say so, and read the manager's page for the rest` } : {}) };
+    return { ...(cont ? { tr_cont: cont } : {}), ...(/^[MF]$/.test(cont?.trim() ?? "") ? { more_follows: KIS_MORE } : {}), ...(given > 0 && all > given ? { rows_missing: `these are the largest ${given} of the ETF's ${all} holdings; KIS gives no more: say so, and read the manager's page for the rest` } : {}) };
   },
   tools: {
     quote: tool(QUOTE_INPUT, "Current price of a domestic or overseas stock or futures contract. Of a domestic stock also: hts_frgn_ehrt 외국인 지분율(소진율) %, frgn_hldn_qty shares held by foreigners, per, pbr, eps, bps, hts_avls 시가총액 in 억원 (hts_avls_read says it in words), w52_hgpr and w52_lwpr 52-week high and low. Needs no account.", quote),

@@ -4,13 +4,14 @@
 import { INVESTOR_RANKING, INVESTOR_RANKING_SAYS, investorRanking } from "./investors.js";
 import { kiwoomRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
+import { everyPart } from "../../src/connectors/broker/every-page.js";
 import { brokerToken, dropToken } from "../../src/connectors/broker/token.js";
 import { splitPath } from "../../src/connectors/paths.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { CAUSES, SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Cause, Envelope, PreparedRequest } from "../../src/core/types.js";
-import { canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
+import { asObject, canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
 
 const ID = "kiwoom";
 const TOKEN_ERRORS = new Set([8005, 8031, 8103]);
@@ -131,8 +132,14 @@ const quote: Handler = (a, ctx) => {
   const suffix = { KRX: "", NXT: "_NX", SOR: "_AL" }[String(a.venue ?? "KRX")] ?? "";
   return ctx.get(ID, "/api/dostk/stkinfo", { headers: { "api-id": "ka10001" }, params: { stk_cd: code6(a.symbol) + suffix } });
 };
-const balance: Handler = (a, ctx) => ctx.get(ID, "/api/dostk/acnt", { headers: { "api-id": "kt00018" }, params: { qry_tp: "1", dmst_stex_tp: String(a.venue ?? "KRX") === "NXT" ? "NXT" : "KRX" } });
-const orderStatus: Handler = (a, ctx) => ctx.get(ID, "/api/dostk/acnt", {
+/** An account's list to its end: Kiwoom says in the headers cont-yn and next-key that more follows. */
+const account = (ctx: ConnectorContext, list: string, o: { headers: Record<string, string>; params: Record<string, unknown> }): Promise<Envelope> =>
+  everyPart<string>(list, (key) => ctx.get(ID, "/api/dostk/acnt", key === undefined ? o : { ...o, headers: { ...o.headers, "cont-yn": "Y", "next-key": key } }), (env) => {
+    const up = asObject(env.upstream);
+    return up["cont-yn"] === "Y" && up["next-key"] ? String(up["next-key"]) : undefined;
+  });
+const balance: Handler = (a, ctx) => account(ctx, "acnt_evlt_remn_indv_tot", { headers: { "api-id": "kt00018" }, params: { qry_tp: "1", dmst_stex_tp: String(a.venue ?? "KRX") === "NXT" ? "NXT" : "KRX" } });
+const orderStatus: Handler = (a, ctx) => account(ctx, "oso", {
   headers: { "api-id": "ka10075" },
   params: { all_stk_tp: a.symbol ? "1" : "0", trde_tp: "0", stk_cd: a.symbol ? code6(a.symbol) : "", stex_tp: "0" },
 });
@@ -191,7 +198,7 @@ export const kiwoom: ConnectorModule = {
   upstreamMeta(res) {
     const yn = res.headers.get("cont-yn");
     const key = res.headers.get("next-key");
-    return { ...(yn ? { "cont-yn": yn } : {}), ...(key ? { "next-key": key } : {}) };
+    return { ...(yn ? { "cont-yn": yn } : {}), ...(key ? { "next-key": key } : {}), ...(yn === "Y" ? { more_follows: "Kiwoom has more rows: the same call again with headers cont-yn Y and next-key as given here" } : {}) };
   },
   tools: {
     quote: tool({ symbol: { type: "string", required: true, description: "6-digit stock code." }, venue: VENUE }, "Basic info and current price of a domestic stock (ka10001).", quote),

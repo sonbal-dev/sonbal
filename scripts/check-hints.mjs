@@ -1,17 +1,20 @@
 // Reads every web address the hints of `find` give (src/connectors/topics.ts) through the running Sonbal, and lists each
 // with its time, the slowest first. A site that moved a page answers 404 or an empty page here before a user meets it.
-//   npm run build && node scripts/check-hints.mjs
+//   npm run build && node scripts/check-hints.mjs [<part of an address> ...]   (only the addresses with one of the parts)
 // Exits 1 when one fails or gives under 200 characters.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { dated } from "../src/connectors/dated.ts";
 
 const root = new URL("../", import.meta.url);
-const source = readFileSync(new URL("src/connectors/topics.ts", root), "utf8");
+// The dates in them are filled in as `find` does it.
+const source = dated(readFileSync(new URL("src/connectors/topics.ts", root), "utf8"));
+const parts = process.argv.slice(2);
 const pages = new Map();
 for (const m of source.matchAll(/read_url\(\{url: \\"([^"\\]+)\\"((?:, \w+: (?:\\"[^"\\]*\\"|\w+))*)\}\)/g)) {
   // <symbol> is for the caller to fill in: such an address cannot be read as it stands.
-  if (m[1].includes("<") || pages.has(m[1])) continue;
+  if (m[1].includes("<") || pages.has(m[1]) || (parts.length > 0 && !parts.some((p) => m[1].includes(p)))) continue;
   pages.set(m[1], Object.fromEntries([...m[2].matchAll(/(\w+): \\"([^"\\]*)\\"/g)].map((x) => [x[1], x[2]])));
 }
 

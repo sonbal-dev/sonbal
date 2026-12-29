@@ -14,10 +14,13 @@ export function callResultTool(core: Core, toolset: Toolset): ToolSpec {
     description: "The result of a call that answered still_running (pass its call_id): waits a while for its end (20 s by default); still_running again with the current step if it goes on, "
       + "otherwise the result exactly as the call would have answered; view options (offset, max_chars, fields, where, fmt, save) page or shape it. "
       + "A result is kept 30 minutes. Read-only. Use it after still_running instead of sending the call again.",
-    input: { call_id: { type: "string", required: true, description: "The call_id of the still_running answer." } },
+    input: {
+      call_id: { type: "string", required: true, description: "The call_id of the still_running answer." },
+      wait_s: { type: "number", description: "Seconds to wait for its end (0: only look). Never longer than this client's own limit, which is the default." },
+    },
     readOnly: true,
     view: true,
-    auditArgs: ["call_id"],
+    auditArgs: ["call_id", "wait_s"],
     async handler(a, t) {
       const id = String(a.call_id ?? "");
       const info = t.session.info;
@@ -27,7 +30,8 @@ export function callResultTool(core: Core, toolset: Toolset): ToolSpec {
         const lost = toolset.calls.interrupted(id, clientKey(info));
         return lost !== undefined ? interrupted(lost.readOnly) : unknown(core, id, t.session.info);
       }
-      await toolset.calls.settled(rec, budgetFor(info, core.config.get()).waitMs);
+      const most = budgetFor(info, core.config.get()).waitMs;
+      await toolset.calls.settled(rec, typeof a.wait_s === "number" ? Math.min(Math.max(a.wait_s, 0) * 1000, most) : most);
       return answer(toolset, rec, t.view);
     },
   };

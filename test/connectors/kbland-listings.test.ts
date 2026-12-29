@@ -42,10 +42,10 @@ describe("kbland_listings", () => {
 
   it("kind, area, page and size go into the body; size is at most 50 and kind one of 1, 2, 3", async () => {
     const c = await core();
-    await tool(c, "listings", { complex: 186, kind: "3", area: 52511, page: 2, size: 50 });
+    await tool(c, "listings", { complex: 186, trade: "3", area: 52511, page: 2, size: 50 });
     expect(JSON.parse(c.seen[0]!.body!)).toMatchObject({ 단지기본일련번호: 186, 매물거래구분: "3", 면적일련번호: "52511", 페이지번호: 2, 페이지목록수: 50 });
     expect(await tool(c, "listings", { complex: 186, size: 51 })).toMatchObject({ ok: false, cause: "bad_request" });
-    expect(await tool(c, "listings", { complex: 186, kind: "4" })).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(await tool(c, "listings", { complex: 186, trade: "4" })).toMatchObject({ ok: false, cause: "bad_request" });
     expect(c.seen).toHaveLength(1);
   });
 

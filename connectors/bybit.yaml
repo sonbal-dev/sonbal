@@ -51,7 +51,7 @@ tools:
   - name: balance
     description: "Wallet balance with keys (result.list[0]: totalEquity, totalWalletBalance, totalAvailableBalance; coin[]: coin, equity, walletBalance, usdValue, unrealisedPnl)."
     input:
-      accountType: { type: string, default: UNIFIED, enum: [UNIFIED, CONTRACT, SPOT, FUND], description: "UNIFIED fits most accounts; the others are for older account types." }
+      accountType: { type: string, default: UNIFIED, enum: [UNIFIED], description: "Leave it out. Money in the Funding account is not here: get bybit /v5/asset/transfer/query-account-coins-balance with accountType FUND" }
       coin: { type: string, description: "e.g. USDT,BTC; all when omitted" }
     request:
       path: /v5/account/wallet-balance
@@ -60,17 +60,21 @@ tools:
     description: "Open positions with keys (result.list: symbol, side, size, avgPrice, markPrice, unrealisedPnl, leverage, liqPrice)."
     input:
       category: { type: string, default: linear, enum: [linear, inverse, option], description: "linear: contracts paid in USDT or USDC (BTCUSDT). inverse: contracts paid in the coin (BTCUSD). option." }
-      settleCoin: { type: string, default: USDT, description: "Needed when no symbol is given (linear)" }
+      settleCoin: { type: string, description: "linear only: USDT (used when left out) or USDC. Contracts paid in USDC are another call. inverse and option need none" }
       symbol: { type: string, description: "Only this contract, e.g. BTCUSDT; left out: all of the settle coin." }
+      cursor: { type: string, description: "For the next rows: result.nextPageCursor of the answer before" }
     request:
       path: /v5/position/list
-      params: { category: "{{category}}", settleCoin: "{{settleCoin|upper}}", symbol: "{{symbol|upper}}" }
+      params: { category: "{{category}}", settleCoin: "{{settleCoin|upper}}", symbol: "{{symbol|upper}}", cursor: "{{cursor}}", limit: "200" }
+    result: { most: { rows: result.list, count: 200, next: "the same call again with cursor = result.nextPageCursor" } }
   - name: open_orders
     description: "Open orders with keys (result.list: symbol, orderId, orderLinkId, side, orderType, price, qty, cumExecQty, orderStatus)."
     input:
       category: { type: string, default: linear, enum: [linear, inverse, spot, option], description: "linear: contracts paid in USDT or USDC (BTCUSDT). inverse: contracts paid in the coin (BTCUSD). spot. option." }
-      settleCoin: { type: string, default: USDT }
+      settleCoin: { type: string, description: "linear only: USDT (used when left out) or USDC. Contracts paid in USDC are another call. The other categories need none" }
       symbol: { type: string, description: "Only this contract, e.g. BTCUSDT; left out: all of the settle coin." }
+      cursor: { type: string, description: "For the next rows: result.nextPageCursor of the answer before" }
     request:
       path: /v5/order/realtime
-      params: { category: "{{category}}", settleCoin: "{{settleCoin|upper}}", symbol: "{{symbol|upper}}" }
+      params: { category: "{{category}}", settleCoin: "{{settleCoin|upper}}", symbol: "{{symbol|upper}}", cursor: "{{cursor}}", limit: "50" }
+    result: { most: { rows: result.list, count: 50, next: "the same call again with cursor = result.nextPageCursor" } }

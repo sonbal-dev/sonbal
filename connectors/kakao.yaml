@@ -115,10 +115,10 @@ tools:
     request:
       path: /v2/api/calendar/calendars
   - name: calendar_events
-    description: "Events of one KakaoTalk calendar between from and to (UTC RFC3339, e.g. 2026-12-16T00:00:00Z; at most 31 days)."
+    description: "Events of one KakaoTalk calendar between from and to (days in Korean time, both included, or times; at most 31 days)."
     input:
-      from: { type: string, required: true, description: "Start, UTC RFC3339" }
-      to: { type: string, required: true, description: "End, UTC RFC3339" }
+      from: { type: string, required: true, description: "First day, YYYY-MM-DD, or a time: 2026-12-16T09:00:00+09:00" }
+      to: { type: string, required: true, description: "Last day, YYYY-MM-DD, or a time: 2026-12-16T18:00:00+09:00" }
       calendar_id: { type: string, default: primary, description: "primary: the default calendar. Another calendar: its id from kakao_calendars." }
     request:
       path: /v2/api/calendar/events

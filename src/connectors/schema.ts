@@ -24,6 +24,8 @@ export interface InputField {
   default_days?: { days: number; before?: string; with?: string };
   /** What callers also write for one of the choices, whatever its letter case: { KOSPI: domestic_stock }. Not shown to the model. */
   words?: Readonly<Record<string, unknown>>;
+  /** The most the provider takes. A read that asks for more gets this many, and its answer says so. Not in the schema: some clients refuse the call then. */
+  max?: number;
   items?: InputItems;      // element type of an array argument (any element when omitted)
 }
 /** A rate limit of one group of a provider's functions (design 2026-12-21): the first group whose match fits a request applies. */
@@ -40,7 +42,7 @@ export interface ToolDecl {
   /** session: sent from a tab of the user's browser on the connector's session site (a read only). */
   via?: "session";
   request: { method?: string; path: string; params?: Record<string, string>; headers?: Record<string, string>; json?: unknown; /** A form body (application/x-www-form-urlencoded); needs content-type in headers_allowed. */ form?: Record<string, string> };
-  result?: { rows?: string; /** Where the provider says how many rows there are in all. */ total?: string; empty_when_absent?: boolean; note_from?: string; empty_note?: string; fields?: string[]; /** Row fields whose tags and character references are turned into plain text. */ plain?: string[]; man_won?: string[]; /** The same for amounts in won. */ won?: string[]; drop?: string[]; meta?: Record<string, unknown> };
+  result?: { rows?: string; /** Where the provider says how many rows there are in all. */ total?: string; /** The most rows the provider gives in one call (at the path `rows`), and how to get the ones after them. */ most?: { rows: string; count: number; next: string }; empty_when_absent?: boolean; note_from?: string; empty_note?: string; fields?: string[]; /** Row fields whose tags and character references are turned into plain text. */ plain?: string[]; man_won?: string[]; /** The same for amounts in won. */ won?: string[]; drop?: string[]; meta?: Record<string, unknown> };
 }
 export interface CredentialDecl { label: string; required?: boolean; secret?: boolean; help?: string; profiles?: boolean; env?: string[] }
 /**
@@ -118,8 +120,9 @@ const inputField = z.strictObject({
   // The form a text must have (a country code, a date): many APIs answer "nothing found" to any other.
   pattern: str.refine((s) => { try { new RegExp(s, "u"); return true; } catch { return false; } }, { error: "must be a regular expression" }).optional(),
   words: z.record(str, z.unknown()).optional(),
+  max: z.number().optional(),
   items: z.strictObject({ type: typeSpec, enum: z.array(z.unknown()).optional() }).optional(),
-}).refine((f) => f.words === undefined || Object.values(f.words).every((w) => f.enum?.includes(w)), { error: "words must each stand for one of enum" });
+}).refine((f) => f.words === undefined || Object.values(f.words).every((w) => (f.enum ?? f.items?.enum)?.includes(w)), { error: "words must each stand for one of enum" });
 
 /** Connector ids that mean something else in a core tool: status("all"). */
 export const RESERVED_CONNECTOR_IDS: readonly string[] = ["all", "site"];
@@ -133,7 +136,7 @@ const toolDecl = z.strictObject({
   name: idString, description: str, input: z.record(z.string(), inputField).optional(), effect: effect.optional(), names: strMap.optional(),
   via: z.literal("session").optional(),
   request: z.strictObject({ method: str.optional(), path: str, params: strMap.optional(), headers: strMap.optional(), json: z.unknown().optional(), form: strMap.optional() }),
-  result: z.strictObject({ rows: str.optional(), total: str.optional(), empty_when_absent: z.boolean().optional(), note_from: str.optional(), empty_note: str.optional(), fields: z.array(str).optional(), plain: z.array(str.min(1)).optional(), man_won: z.array(str.min(1)).optional(), won: z.array(str.min(1)).optional(), drop: z.array(str.min(1)).optional(), meta: z.record(z.string(), z.unknown()).optional() }).optional(),
+  result: z.strictObject({ rows: str.optional(), total: str.optional(), most: z.strictObject({ rows: str.min(1), count: z.number().int().positive(), next: str.min(1) }).optional(), empty_when_absent: z.boolean().optional(), note_from: str.optional(), empty_note: str.optional(), fields: z.array(str).optional(), plain: z.array(str.min(1)).optional(), man_won: z.array(str.min(1)).optional(), won: z.array(str.min(1)).optional(), drop: z.array(str.min(1)).optional(), meta: z.record(z.string(), z.unknown()).optional() }).optional(),
 });
 
 const paginate = z.strictObject({

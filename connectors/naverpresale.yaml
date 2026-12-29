@@ -29,21 +29,21 @@ health: { method: POST, path: /api/region/sido, json: { bubdong_code: "00000" } 
 
 tools:
   - name: search
-    description: "Search pre-sale complexes by name or place (result.list: preSaleComplexNumber = build_dtl_cd, latestAnnouncementPreSaleSequence = supp_cd, preSaleComplexName, legalDivisionName, preSaleRealestateType, status; hasNextPage, totalCount)."
+    description: "Search pre-sale complexes by NAME (for a place, a stage, the cheapest: naverpresale_schedule_list) (result.list: preSaleComplexNumber = build_dtl_cd, latestAnnouncementPreSaleSequence = supp_cd, preSaleComplexName, legalDivisionName, preSaleRealestateType, status; hasNextPage, totalCount)."
     input:
-      query: { type: string, required: true, description: "keyword, e.g. 롯데캐슬, 서초동" }
+      query: { type: string, required: true, description: "part of the name, e.g. 롯데캐슬" }
       page: { type: integer, default: 1 }
     request:
       method: POST
       path: /api/search/pre-sale
       headers: { content-type: application/json }
-      json: { keyword: "{{query}}", page: "{{page}}", limit: "5" }
+      json: { keyword: "{{query}}", page: "{{page}}", limit: "20" }
 
   - name: detail
     description: "One pre-sale: name, address, 법정동코드, min/max price, households, developer and builder, move-in month, 분양 step, homepage, model house, coordinates."
     input:
-      build_dtl_cd: { type: string, required: true, description: "preSaleComplexNumber, e.g. 6028744" }
-      supp_cd: { type: string, required: true, description: "announcement sequence, e.g. 9049917" }
+      build_dtl_cd: { type: integer, required: true, description: "preSaleComplexNumber, e.g. 6028744" }
+      supp_cd: { type: integer, required: true, description: "announcement sequence, e.g. 9049917" }
     request:
       method: POST
       path: /api/complex/detail
@@ -53,8 +53,8 @@ tools:
   - name: schedule
     description: "Subscription schedule of ONE pre-sale; which ones open this week or month (청약 일정) is one call: read_url({url: \"https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancListView.do?beginPd=<YYYYMM>&endPd=<YYYYMM>&suplyAreaCode=서울\", table: \"청약기간\"}) (months; a province or none; 10 a page, pageIndex=2) (result.list: schdl_code such as 입주자모집공고, 특별공급청약접수, 1순위, 당첨자발표, 계약; start_ymd, end_ymd)."
     input:
-      build_dtl_cd: { type: string, required: true }
-      supp_cd: { type: string, required: true }
+      build_dtl_cd: { type: integer, required: true }
+      supp_cd: { type: integer, required: true }
     request:
       method: POST
       path: /api/complex/schedule
@@ -64,8 +64,8 @@ tools:
   - name: types
     description: "Types and supply of one pre-sale (result.list per 평형: py_nm, supply and exclusive area, house_supp_cnt, supp_price 분양가, deposit_price, month_rent_price, rooms, floor plan image)."
     input:
-      build_dtl_cd: { type: string, required: true }
-      supp_cd: { type: string, required: true }
+      build_dtl_cd: { type: integer, required: true }
+      supp_cd: { type: integer, required: true }
     request:
       method: POST
       path: /api/complex/scale
@@ -73,39 +73,26 @@ tools:
       json: { build_dtl_cd: "{{build_dtl_cd}}", supp_cd: "{{supp_cd}}" }
 
   - name: nearby
-    description: "Pre-sales near one pre-sale (same type), with price ranges and steps. bubdong_code and bclass come from detail."
+    description: "Pre-sales near one pre-sale (same type), with price ranges and steps."
     input:
-      build_dtl_cd: { type: string, required: true }
-      supp_cd: { type: string, required: true }
-      bubdong_code: { type: string, required: true, description: "법정동코드 from detail, e.g. 1165010800" }
-      bclass: { type: string, default: "IA01", description: "type code from detail (IA01 아파트)" }
+      build_dtl_cd: { type: integer, required: true }
+      supp_cd: { type: integer, required: true }
+      bubdong_code: { type: string, description: "법정동코드; left out: looked up" }
+      bclass: { type: string, description: "type code (IA01 아파트); left out: looked up" }
     request:
       method: POST
       path: /api/complex/nearby
       headers: { content-type: application/json }
       json: { build_dtl_cd: "{{build_dtl_cd}}", supp_cd: "{{supp_cd}}", bubdong_code: "{{bubdong_code}}", bclass: "{{bclass}}" }
 
-  - name: schedule_list
-    description: "Pre-sales nationwide or in one region, newest or most popular first (result.list with build_dtl_cd, supp_cd, build_nm, address, min/max price, step; has_next_page, total_count)."
-    input:
-      region: { type: string, default: "0000000000", description: "A province only: 0000000000 = 전국, 1100000000 = 서울, 4100000000 = 경기; a district's code gives none (search its name with naverpresale_search)" }
-      sort: { type: string, default: "LATEST", enum: [LATEST, POPULARITY, PRESALE_STEP, NAME_ASC, HOUSE_DESC, PRICE_ASC, PRICE_DESC], description: "LATEST newest first, POPULARITY most viewed, PRESALE_STEP by stage of the sale, NAME_ASC by name, HOUSE_DESC most homes first." }
-      page: { type: integer, default: 1 }
-      limit: { type: integer, default: 10, description: "at most 20" }
-    request:
-      method: POST
-      path: /api/home/preSaleScheduleList
-      headers: { content-type: application/json }
-      json: { bubdong_code: "{{region}}", sort: "{{sort}}", page: "{{page}}", limit: "{{limit}}" }
-
   - name: map
     description: "Pre-sales inside a map box (result.list with build_dtl_cd, supp_cd, name, prices, step, coordinates). Give the box as west/east longitude and south/north latitude."
     input:
-      west: { type: string, required: true, description: "west longitude, e.g. 127.01" }
-      east: { type: string, required: true }
-      south: { type: string, required: true, description: "south latitude, e.g. 37.45" }
-      north: { type: string, required: true }
-      zoom: { type: string, default: "13", description: "Map zoom as text: 13 shows a district; larger is closer." }
+      west: { type: number, required: true, description: "west longitude, e.g. 127.01" }
+      east: { type: number, required: true }
+      south: { type: number, required: true, description: "south latitude, e.g. 37.45" }
+      north: { type: number, required: true }
+      zoom: { type: string, default: "13", description: "Leave it out: the box alone decides what comes, whatever the zoom." }
     request:
       method: POST
       path: /api/map/complex

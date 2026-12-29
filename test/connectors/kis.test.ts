@@ -574,6 +574,12 @@ describe("built-in connector kis", () => {
       expect(q(core)).toMatchObject({ GUBN: "1", BYMD: "20231115", MODP: "0" });
     });
 
+    it("kis_daily overseas keeps to start: KIS takes none and always sends 100 bars", async () => {
+      const bars = ["20260320", "20260302", "20260227"].map((xymd) => ({ xymd, clos: "1" }));
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname === "/oauth2/tokenP" ? undefined : { status: 200, json: { rt_cd: "0", output1: {}, output2: bars } }) });
+      const env = await run(core, "daily", { symbol: "AAPL", market: "overseas_stock", start: "2026-03-02", end: "2026-03-20" });
+      expect((env.data as { output2: Array<{ xymd: string }> }).output2.map((r) => r.xymd)).toEqual(["20260320", "20260302"]);
+    });
     it("kis_daily refuses period Y overseas without a request", async () => {
       const core = await kis({ secrets: FAKE_KIS });
       expect(await run(core, "daily", { symbol: "TSLA", market: "overseas_stock", period: "Y" }))

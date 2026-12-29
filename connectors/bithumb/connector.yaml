@@ -46,7 +46,7 @@ tools:
       market: { type: string, required: true, description: "e.g. KRW-BTC" }
       interval: { type: string, default: days, enum: [days, weeks, months, minutes/1, minutes/3, minutes/5, minutes/10, minutes/15, minutes/30, minutes/60, minutes/240] }
       count: { type: integer, default: 200, description: "1-200" }
-      to: { type: string, description: "Last candle time (exclusive), e.g. 2026-11-01 00:00:00" }
+      to: { type: string, description: "Candles before this time, KOREAN time when no offset is given: 2026-11-01 00:00:00 (upbit_candles reads the same text as UTC). With an offset (2026-11-01T00:00:00Z) it means the same for both" }
     request:
       path: "/v1/candles/{{interval|path}}"
-      params: { market: "{{market|upper}}", count: "{{count}}", to: "{{to}}" }
+      params: { market: "{{market|upper}}", count: "{{count}}", to: "{{to|korean_time}}" }

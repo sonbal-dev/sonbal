@@ -306,7 +306,7 @@ describe("built-in connector binance", () => {
       expect(u.pathname).toBe("/fapi/v1/fundingRate");
       expect(u.searchParams.get("symbol")).toBe("BTCUSDT");
       expect(u.searchParams.get("startTime")).toBe(String(Date.UTC(2026, 0, 2)));
-      expect(u.searchParams.get("endTime")).toBe(String(Date.UTC(2026, 0, 5)));
+      expect(u.searchParams.get("endTime")).toBe(String(Date.UTC(2026, 0, 6) - 1));   // all of the last day
       expect(u.searchParams.get("limit")).toBe("50");
       expect(as(env).utc).toContain("2023-11-14T22:13:20");
       expect(env.unit).toBe("fundingRate = decimal fraction per funding interval (0.0001 = 0.01%); markPrice in quote asset");

@@ -185,6 +185,8 @@ export interface SessionInfo {
   capabilities: { elicitation?: boolean };
   /** The connection the owner approved (route remote): what a member of the rooms is known by. */
   app?: { grant: string; client_id: string; name?: string; personal?: true; /** The site it signed in from, for its icon. */ site?: string };
+  /** When it began (route remote): an app may open a new session in the middle of its work, see mcp-ext/turns.ts. */
+  since?: number;
   /** The attached PC whose relayed client this session is (route attached): its node id. */
   node?: string;
   /** Set on a session an attached PC makes for a call its hub sent (B5 `browser.control`): the call came from the hub. */
@@ -220,7 +222,7 @@ export interface SessionInfo {
 
 export type Envelope = { ok: boolean; [key: string]: unknown };
 
-/** On an answer holding only some of the provider's rows: how many, of how many, and how to get the others. A symbol key: never shown. */
+/** On an answer holding only some of the provider's rows (null: it is whole, though a count beside it says otherwise): how many, of how many, and how to get the others. A symbol key: never shown. */
 export const PART_OF: unique symbol = Symbol("sonbal.partOf");
 export interface PartOf { here: number; total?: number; rest: string }
 

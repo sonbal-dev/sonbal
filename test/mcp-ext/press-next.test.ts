@@ -154,6 +154,19 @@ describe("going on", () => {
     expect(p.done).toEqual(["press node_d"]);
     expect(r).toMatchObject({ done: ["Display"], stopped_at: "Wi-Fi", why: expect.stringMatching(/changed nothing/) });
   });
+  it("on a wide screen a place that is open already is gone on from: what it holds stands beside the list", async () => {
+    // Seen on an unfolded phone: Settings opens where it was left, so the press on its list changes nothing.
+    const list: R = ["node_list", "-", "0,0,747,2184", "on,scr"], left = [...row("u", "Useful features", 700, 0, 740), ...row("w", "Wi-Fi", 300, 0, 740)];
+    const inside = screen([list, ...left, ...row("m", "Motions", 500, 800)], "com.example.app", "1968x2184");
+    const p = phone(inside, {});
+    expect(await goOn(p.hands, ["Useful features", "Motions"])).toMatchObject({ done: ["Useful features", "Motions"] });
+    expect(p.done).toEqual(["press node_u", "press node_m"]);
+    // A name in the list itself stands there for another reason, also here.
+    expect(await goOn(phone(inside, {}).hands, ["Useful features", "Wi-Fi"])).toMatchObject({ done: ["Useful features"], why: expect.stringMatching(/changed nothing/) });
+    // Nearly the name: said, not pressed.
+    expect(await goOn(phone(inside, {}).hands, ["Useful features", "Motion"])).toMatchObject({ done: ["Useful features", "Motions"] });
+    expect(await goOn(phone(inside, {}).hands, ["Useful features", "Motionz"])).toMatchObject({ done: ["Useful features"], why: expect.stringMatching(/nearest name on the screen is "Motions"/) });
+  });
   it("waits for a press to show before it looks for the next name", async () => {
     const p = phone(home, {});
     let looks = 0;

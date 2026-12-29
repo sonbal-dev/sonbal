@@ -218,6 +218,17 @@ describe("captureTab", () => {
     expect((await captureTab(ts, tab, {})).width).toBe(1280);
   });
 
+  it("a capture that Chrome dropped is asked for again; one that failed is not", async () => {
+    let asked = 0;
+    backend.answer("Page.captureScreenshot", () => (++asked === 1 ? new Promise(() => undefined) : { data: png(1280, 900).toString("base64") }));
+    expect((await captureTab(ts, tab, {})).width).toBe(1280);
+    expect(asked).toBe(2);
+    asked = 0;
+    backend.answer("Page.captureScreenshot", () => { asked++; throw new Error("no such tab"); });
+    await expect(captureTab(ts, tab, {})).rejects.toThrow("no such tab");
+    expect(asked).toBe(1);
+  }, 10_000);
+
   it("two captures at once share the screencast; a tab that is being recorded keeps its own", async () => {
     const wait: Array<(v: unknown) => void> = [];
     const casts = (): string[] => backend.sent.map((s) => s.method).filter((m) => m.includes("Screencast"));

@@ -17,7 +17,11 @@ export function menuScreen(cx: AdminContext): Screen {
     if (path === "/approvals") return redirect(res, "/inbox");
     if (path === "/new" || path.startsWith("/new/")) return redirect(res, `/${path.slice(4).replace(/^\/+/, "")}${v.url.search}`);
     if (path === "/services") return html(res, 200, (n) => servicesPage(cx.frame(v, n, "services"), homeData(cx, lang), v.url.searchParams.get("view")));
-    if (path === "/inbox") return safeHtml(res, 200, (n) => inboxPage(cx.frame(v, n, "inbox"), { ...queue(cx), ...homeData(cx, lang), notices: core.notices.list(20), extensions: core.extension.pending().length }));
+    if (path === "/inbox") {
+      const update = core.updates?.waiting();
+      safeHtml(res, 200, (n) => inboxPage(cx.frame(v, n, "inbox"), { ...queue(cx), ...homeData(cx, lang), notices: core.notices.list(20), extensions: core.extension.pending().length, ...(update ? { update } : {}) }));
+      return core.updates?.seen();   // counted in the menu until now
+    }
     return PASS;
   };
 }

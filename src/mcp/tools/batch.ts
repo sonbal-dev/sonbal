@@ -4,7 +4,7 @@ import { bareName } from "../names.js";
 import type { Envelope } from "../../core/types.js";
 import { stepCall, withMain, type ToolSpec, type Toolset } from "../toolset.js";
 import { fail } from "./common.js";
-import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, numbersIn, rowsOf, tabled } from "../../core/envelope.js";
+import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, notAllIn, numbersIn, rowsOf, tabled } from "../../core/envelope.js";
 import { withFormat } from "../../core/save.js";
 import { whereProblem } from "../../core/where.js";
 import { isRecord } from "../../core/util.js";
@@ -188,6 +188,10 @@ export function stepItem(i: number, tool: string, env: Envelope): Record<string,
   const out: Record<string, unknown> = { i, tool, ok: env.ok };
   for (const [k, v] of Object.entries(env)) if (!DROP.has(k) && !Object.hasOwn(out, k) && v !== undefined) out[k] = v;
   if (Array.isArray(env._images) && env._images.length > 0) out.images_note = NO_IMAGES;
+  // What says that more follows, or is missing, is no transport detail: without it the first part looks whole.
+  const upstream = isRecord(env.upstream) ? env.upstream : {}, part = notAllIn(env);
+  for (const k of ["more_follows", "rows_missing"]) if (upstream[k] !== undefined) out[k] = upstream[k];
+  if (part !== undefined) out.not_all = part;
   if (env.data !== undefined) out.data = env.data;
   return out;
 }

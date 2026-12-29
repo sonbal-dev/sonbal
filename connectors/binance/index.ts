@@ -289,7 +289,7 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
     {
       symbol: SYMBOL, market: MARKET_FUT, limit: { type: "integer", description: "At most this many (up to 1000), from the start of the period. Left out: the whole period when start is given, else the latest 100" },
       start: { type: ["string", "number"], description: "YYYY-MM-DD (UTC), ISO date-time or epoch ms" },
-      end: { type: ["string", "number"], description: "YYYY-MM-DD (UTC), ISO date-time or epoch ms" },
+      end: { type: ["string", "number"], description: "YYYY-MM-DD (UTC, that day included), ISO date-time or epoch ms" },
     },
     "Funding rate history of a perpetual, oldest first; with start, the whole period to end or now (a year is about 1,095 rows).",
     async (a, ctx) => {
@@ -297,7 +297,8 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
       const limit = whole ? 1000 : Number(a.limit ?? 100);
       const params: Record<string, unknown> = { symbol: upper(a.symbol), limit };
       if (a.start !== undefined) params.startTime = toMs(a.start as string | number);
-      if (a.end !== undefined) params.endTime = toMs(a.end as string | number);
+      // A day alone as the end is all of that day: 2026-03-20 to 2026-03-20 answered with nothing.
+      if (a.end !== undefined) params.endTime = toMs(a.end as string | number) + (/^\d{4}(-?)\d{2}\1\d{2}$/.test(String(a.end)) ? 86_400_000 - 1 : 0);
       const path = `${FUT[a.market as string]}/fundingRate`;
       let env = await ctx.get("binance", path, { params, cacheTtl: 30 });
       let note: string | undefined;

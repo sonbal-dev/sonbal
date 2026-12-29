@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { urlOpener } from "../admin/open.js";
 import { createAdmin } from "../admin/server.js";
 import { askFilter, askGate, askPieces, attachedLink, checkedKey, HUB_NS, linkCheck, pcCapabilities, pushLoginHosts, pushMcpCatalog, pushToHub, syncLoginHosts } from "../attach/attach.js";
+import { deskHere, deskOfHub, nudgeHere } from "../rooms/nudge/desk.js";
+import { NUDGE_JOB } from "../rooms/nudge/spec.js";
 import { createMcpJobHandlers, hubCatalog } from "../attach/mcp-jobs.js";
 import { notSentToHub } from "../mcp-ext/summary.js";
 import { auditUploader, Fallback } from "../attach/fallback.js";
@@ -282,6 +284,8 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   // at most once a minute while approvals wait, and its needs_approval answer links to it.
   core.approvalUi = admin.approvalUi;
   const stopMirror = hubMode ? startMirrorBroadcast(core, jobs) : undefined;
+  // Who types the line that wakes an AI in its chat: a hub's PCs, or this computer. An attached PC's rooms are its hub's.
+  if (hubMode) core.rooms.waking!.desk = deskOfHub(jobs); else if (!attached) core.rooms.waking!.desk = deskHere(core, toolset, hostname());
   if (hubMode) core.nodeJobs = jobs;
   if (hubMode && nodeStore) core.hubMcp = new HubMcp(core, jobs, nodeStore);   // design 7: attached PCs' external MCP servers   // approvals, key links, saved files and local path reads go to attached PCs
   if (hubMode) {
@@ -568,6 +572,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
         ...createBrowserJobHandlers(core, toolset, { links: admin.links }),
         // Design 7: the hub's calls to this PC's external MCP servers.
         ...createMcpJobHandlers(core),
+        [NUDGE_JOB]: nudgeHere(core, toolset),
         ...createJobHandlers({
         hubOrigin: base, publicOrigin: () => hubPublic, notices: core.notices, openUrl,
         save: (data, name) => saveAnswer({ data, name, paths: p, config: core.config.get(), redactor: core.redactor, route: "local" }),

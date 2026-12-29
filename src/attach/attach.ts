@@ -26,6 +26,7 @@ import type { Core } from "../core/index.js";
 import {
   BROWSER_CAPABILITIES, BROWSER_CONTROL, NODE_CLI_PATH, NODE_FILTER_PATH, NODE_MCP_CATALOG_PATH, NODE_PREFIX, NODE_PUSH_PATH, OWN_BROWSER_CAPABILITY, PUSH_BODY_MAX_BYTES, WEB_CONVERT, PUSH_DOMAINS_MAX, USER_STEP, WEB_FETCH_CAPABILITY, type NodePush,
 } from "../node-link.js";
+import { NUDGE_JOB, NUDGE_WINDOW } from "../rooms/nudge/spec.js";
 import { attachedMode, hubUrl } from "../server/mode.js";
 import { seal, sealContext } from "../server/transport-key.js";
 import { linkVersion, NODE_PROTOCOL } from "../version.js";
@@ -59,6 +60,7 @@ export const PC_CAPABILITIES = ["notify", "save_file", "open_url", "read_file"];
 export function pcCapabilities(
   core: Pick<Core, "config"> & { control?: Core["control"]; clock?: Core["clock"]; extension: { paired(): boolean }; renderers?: Pick<Renderer, "id">[]; registry?: Pick<Core["registry"], "list"> },
   find: (o: { configPath?: string }) => FoundBrowser | undefined = findBrowser,
+  platform: NodeJS.Platform = process.platform,
 ): string[] {
   const out = [...PC_CAPABILITIES, WEB_FETCH_CAPABILITY, WEB_CONVERT];
   const extension = core.extension.paired();
@@ -70,6 +72,12 @@ export function pcCapabilities(
   // browser.control needs a gate (never a hub, never the fake renderer) and a real browser behind it, and the PC's
   // `hub.browser_control` not turned off (M9: the user refuses the hub's sessions this PC's browser).
   if (core.config.get().hub.browser_control && core.clock !== undefined && browserAvailable({ control: core.control, config: core.config, clock: core.clock, extension: core.extension }, find)) out.push(BROWSER_CONTROL, USER_STEP);
+  // Waking an AI by a line in its chat: in the browser (which needs control of it), in a program's window on Windows.
+  if (core.config.get().hub.browser_control) {
+    const windows = platform === "win32";
+    if (windows || out.includes(BROWSER_CONTROL)) out.push(NUDGE_JOB);
+    if (windows) out.push(NUDGE_WINDOW);
+  }
   return out;
 }
 

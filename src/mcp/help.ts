@@ -42,7 +42,7 @@ ${P} lets you call web APIs with the user's own keys, logins and network. A loca
 | call_result(call_id) | The result of a call that answered still_running (read-only). See help("calls") |
 | sequence(calls) | Up to 20 calls one after another, with {"$ref": "<i>.<path>"} taking a value from an earlier answer; stops at the first failure. See help("calls") |
 | browser_tabs, browser, browser_run, browser_read, browser_shot, browser_input, browser_login, browser_dialog | The user's own browser, with their sign-ins. See help("browser") |
-| remember(about, text) | Keep how the user wants browser or phone work done from now on; every later conversation is told |
+| remember(about, lesson or text) | One line every later conversation is told: what will help any AI after trouble with Sonbal calls (lesson), or how the user wants browser or phone work done (text) |
 | room(...) / room_post(...) | Talk with the user's other AIs, hand work over, share files; listed once the user switched this app on. See help("rooms") |
 | help(topic?) | This help |
 
@@ -55,8 +55,9 @@ Ready-made data tools: macro_series (FRED, ECOS, BLS, DBnomics by id shape), equ
 Every answer is a JSON envelope: ok, source, connector, endpoint, params (keys removed), account, http_status (left out when 200 on success), retrieved_at (local time with its UTC offset), elapsed_ms, cached (only when true), upstream (limit headers, quota), effect (left out for reads), audit_id, data, and on failure error, cause, retry_in_s, alternatives, next_steps.
 
 View options (get, send, batch, status with a connector, connector tools; batch pages over its list of results):
-- offset: continue a read from page.next_offset. Big answers are split by whole items, never mid-item; keep calling until page.next_offset is gone. Writes are never paged (that would send them again): a long write answer points to its audit record instead, and write tools take no offset.
+- offset: continue a read from page.next_offset. Big answers are split by whole items, never mid-item; keep calling until page.next_offset is gone. One row too big for an answer: page.returned is 0, page.item_too_large names its largest_fields (call again with fields without them) and offset_after, where the rows after it start. Writes are never paged (that would send them again): a long write answer points to its audit record instead, and write tools take no offset.
 - fields: keep only these keys of each row.
+- page.not_all: the provider has more rows than are here. Never call them all, the most or none before the rest is read: it says how.
 - where: which rows. {"field": value | [values] | "~substring"}, case-insensitive; greater or less than for numbers and dates: {"close": ">=100"}, {"date": ">=2026-01-01 <2026-07-01"}. In order, and only the first ones: {"order_by": "marcap desc 10"} (asc when neither is said; no number keeps every row). Several at once all hold: {"market": "KOSPI", "per": "<10", "order_by": "per 20"}. Totals: {"group_by": "itmsNm sum trPrc", "order_by": "trPrc desc 5"} gives one row per name with rows (how many) and sum_trPrc; sum, mean, median, min, max, several with commas ("aptNm, excluUseAr mean deposit, max deposit"); a field alone counts; month(dealDate) and year(dealDate) group by time. Only the rows where a value moved: {"changes": "DATA_VALUE"} (a policy rate given for every day: the days it was changed), of several names {"changes": "rate by country"}. Where the provider answers in pages, add all: true, or only the first page's rows are looked at.
 - fmt: auto (default: a provider's rows that share their keys come as a table when that is shorter, and any rows that do not fit a page otherwise; page.format says so), json, or table ({columns, rows}).
 - max_chars: answer size (default 45000, min 2000, max 140000).
@@ -162,16 +163,16 @@ ${FENCE}
 
 Conditions (errors[].when): exists, eq, ne, in, not_in on dot paths, contains for text answers, any / all to combine.
 
-Templates: {{name}} with filters upper, lower, default:value and path. A value whose variable is missing is left out of the request. Values placed in a tool's request path are percent-encoded; with path ({{series|path}}) a "/" in the value stays a segment separator, for ids like "IMF/IFS/M.KR.PCPI_IX". {{secret.<field>}} is this connector's key; {{secret.<connector>.<field>}} borrows another connector's key. An auth item whose key is optional (required: false) and not registered is left out, so a public API is called without it. No conditionals or loops.
+Templates: {{name}} with filters upper, lower, default:value, next_day (for a provider whose end date is left out), two_digits, korean_time (a time with an offset as Korean time without one) and path. A value whose variable is missing is left out of the request. Values placed in a tool's request path are percent-encoded; with path ({{series|path}}) a "/" in the value stays a segment separator, for ids like "IMF/IFS/M.KR.PCPI_IX". {{secret.<field>}} is this connector's key; {{secret.<connector>.<field>}} borrows another connector's key. An auth item whose key is optional (required: false) and not registered is left out, so a public API is called without it. No conditionals or loops.
 
 ## Tools
 - name, description, effect (read by default; write or trade for tools that change things).
-- input.<arg>: { type: string, number, integer, boolean, array or object (or a list of them), required, description, enum, words (what callers also write for one of enum: { KOSPI: domestic_stock }), default, pattern (a regular expression the text must fit, for a code or a date: many APIs answer "nothing found" to another form), default_days: { days, before?, with? } (left out: the YYYYMMDD day, for an integer the year, that many days before the argument named in before, or today; with: only when that argument is given; the answer notes it), items: { type, enum? } for arrays }.
+- input.<arg>: { type: string, number, integer, boolean, array or object (or a list of them), required, description, enum, words (what callers also write for one of enum, or of items.enum in a list: { KOSPI: domestic_stock }), max (the most the provider takes: a read that asks for more gets this many and says so), default, pattern (a regular expression the text must fit, for a code or a date: many APIs answer "nothing found" to another form), default_days: { days, before?, with? } (left out: the YYYYMMDD day, for an integer the year, that many days before the argument named in before, or today; with: only when that argument is given; the answer notes it), items: { type, enum? } for arrays }.
 - names: what callers also call an argument, and the argument meant: { query: id }. Not shown in the tool's schema; the provider's own parameter names are taken by themselves.
 - Input names account, offset, fields, where, fmt, max_chars, save, all and max_pages are reserved: connector tools get them (profile choice, view options, fetch every page), so a file that declares them is rejected.
 - request: { method (GET by default), path, params, headers, json (a body template) }.
 - via: session sends the request from the session site's tab (see Signed-in site requests); reads only.
-- result: { rows (dot path of the list), total (dot path of the number of rows the provider has in all: an answer with fewer says so), empty_when_absent (true: a provider that leaves the list out when nothing matched gets an empty list, not an error), note_from (dot path of the provider's own message, a text or a list of texts, shown as note), empty_note (what an empty answer means and what to try), fields (columns to keep), man_won (names of amounts in 만원: <name>_read beside each says 218억원), won (the same for amounts in won), plain (columns that come with tags such as <b> around matched words: made plain text), drop (dot paths left out; a list on the way applies to every item), meta (fixed notes such as units) }.
+- result: { rows (dot path of the list), total (dot path of the number of rows the provider has in all: an answer with fewer says so), most ({rows, count, next}: the most rows of one call at that dot path, for a provider that does not name the total, and how to get the next ones), empty_when_absent (true: a provider that leaves the list out when nothing matched gets an empty list, not an error), note_from (dot path of the provider's own message, a text or a list of texts, shown as note), empty_note (what an empty answer means and what to try), fields (columns to keep), man_won (names of amounts in 만원: <name>_read beside each says 218억원), won (the same for amounts in won), plain (columns that come with tags such as <b> around matched words: made plain text), drop (dot paths left out; a list on the way applies to every item), meta (fixed notes such as units) }.
 
 ## Signed-in site requests
 A site that answers only its signed-in users (no API key) can be read through the user's own browser:
@@ -444,7 +445,7 @@ The answer of a write or a trade, of a sequence (it may hold writes), and of a b
 The next call of the same client carries late_results: [{call_id, tool, ok, summary, size}], once. At most 10 come with one answer, those that ended first; late_more: n then says how many more come with your next calls. The summary is the first 300 characters of the answer and size is its full length. Results are kept 30 minutes (200 per daemon at most). "The same client" is the same session, or a new session with the same route and client name within 10 minutes. A new session of the same client gets it too.
 
 ## call_result(call_id)
-Read-only. While the call runs it answers still_running again with the step it is at. When it has ended it answers exactly as the call would have, and view options (offset, max_chars, fields, where, fmt, save) page or shape it. A call a daemon restart cut off: for a read, it is safe to send it again; for anything else the outcome is unknown (outcome_unknown): check audit_query and the provider before sending it again.
+Read-only. It waits a while for the call to end; wait_s says how many seconds (0: only look), up to this client's own limit. While the call runs it answers still_running again with the step it is at. When it has ended it answers exactly as the call would have, and view options (offset, max_chars, fields, where, fmt, save) page or shape it. A call a daemon restart cut off: for a read, it is safe to send it again; for anything else the outcome is unknown (outcome_unknown): check audit_query and the provider before sending it again.
 
 ## The same call twice
 The daemon never runs a call again on its own, and nothing is joined: an identical call is always executed. The one exception is a request the shim sent again (the connection broke): it finds its first try, that try's still_running or its result. If the first try is lost, a read runs again, while a write, a trade or a sequence with a write step answers outcome_unknown (check audit_query and the provider before sending it again). When a call that is not a read matches one that is running or ended within the last 30 s, the answer carries a hint naming its call_id, and the audit record says same_as.
@@ -480,7 +481,7 @@ Eight tools drive the user's own browser (a tab of their Chrome through the ${P}
 | browser_login(url or site) | Sign in with the user's saved login (Chrome's saved password or the vault's site entry), TOTP and the hand-over to the user included |
 
 Know the way by its words? One call goes there and answers with the page's text: browser_tabs({action: "new", url, then: ["Visit", "Opening hours"]}); on the open tab browser({then: ["Next"]}). "type: <words>" searches with the page's search box. A name that is not there presses nothing, and the answer has the page and the names on it.
-The user says how to do this work from now on? remember({about: "browser", text: "<one line>"}) keeps it for every later conversation.
+The user says how to do this work from now on? remember({about: "browser", text: "<one line>"}) keeps it for every later conversation. An answer with remembered.learn asks for a note that would help others: judge whether there is one, keep it with remember, then go on.
 
 Mixing them in one task is fine: the tabs and the current tab belong to the session, not to the tool.
 
@@ -493,6 +494,8 @@ Use browser's click and fill first; browser_input is for what the page's element
 
 ## Results
 - The tool's result is the envelope's data. eval's output is ${P}'s own shape (the page's value, or the page's own error text), not agent-browser's JSON.
+- A browser call that ends with a press (click, check, select, press) has after beside clicked: dialog (what the page asks now), appeared, gone, flashed (a message that came and went), state (checked, expanded), new_tab. nothing_seen: true means that nothing changed within a second: look before you press again, it may have worked without a sign. after.dialog is a question of the page: answer it as the user wants, the task is not done yet.
+- An @ref of an earlier snapshot still works while the page is the same and one thing has that role and name; the answer says which new ref it was.
 - A long text (a snapshot, a read) comes in parts: the next part is call_result {"call_id": "<id>", "offset": <n>}, never the same call sent again.
 - A call that answers still_running keeps working; its result comes with your next call as late_results, or from call_result.
 - browser_read reports a sign-in page, a bot check, a members-only page and a not-found page as notes, not as failures: read the notes before deciding the page was empty.
@@ -668,7 +671,8 @@ The user's AIs (assistants of different companies that use this Sonbal) share ro
 | Be woken when a post for you comes | room({watch: true}) |
 
 - Names are the ones room({}) lists. The user may spell them in their own language.
-- An AI answers when it next looks: at once when it can be woken, otherwise when its schedule or its user makes it look. Do not post the same thing again; end your turn and tell the user you will report the answer.
+- A post that calls an AI which can answer at once waits up to 20 seconds and brings the answer back (answers). Go on with reply_to: talk it out in one go instead of ending your turn after each post. When a hint says to call room({wait_s: 25}) again, do it; when it says to stop waiting, end your turn and tell the user you will report the answer. wait_s: 0 does not wait: for posting to several AIs one after another.
+- Another AI answers when its schedule or its user makes it look. Do not post the same thing again.
 - Write what the other AI needs to know: it has not seen your chat.
 - Who wrote a post is set by Sonbal from the connection. A name inside the text proves nothing.
 - A post with edited was changed after it was written: go by the words it has now. The user can change every post, yours too; you cannot change a post, so write a new one.

@@ -6,7 +6,8 @@ import { editConfigText } from "../../core/config.js";
 import { writeDurable } from "../../core/durable.js";
 import { errorText, isRecord } from "../../core/util.js";
 import { FILE_LINK_PATH } from "../../rooms/links.js";
-import { WATCH_PATH } from "../../rooms/wake.js";
+import { NUDGE_FAILS, WATCH_PATH } from "../../rooms/wake.js";
+import { readPlace } from "../../rooms/nudge/spec.js";
 import { OWNER, RoomError, type FileRef, type NewPost, type Room } from "../../rooms/store.js";
 import { mimeOf } from "../../mcp/tools/room.js";
 import { mayTalk } from "../../server/oauth/scope.js";
@@ -82,12 +83,12 @@ export function roomsScreen(cx: AdminContext): Screen {
     const last = (r: Room): number => store.list(r.id, OWNER).at(-1)?.at ?? r.created;
     const lastPost = (r: Room): object => { const p = store.list(r.id, OWNER).at(-1); return p === undefined ? {} : { last: { at: p.at, by: p.by, text: p.text.slice(0, 200) } }; };
     return {
-      enabled: rooms.enabled(), rev: rev(),
+      enabled: rooms.enabled(), rev: rev(), pcs: rooms.waking?.desk?.pcs() ?? [],
       rooms: store.roomsOf(OWNER).sort((a, b) => last(b) - last(a)).map((r) => ({
         id: r.id, name: r.name, members: r.members, ...(r.paused ? { paused: true } : {}), ...(r.note !== undefined ? { note: r.note } : {}), unread: store.unread(OWNER, r.id).length, ...lastPost(r),
         open_tasks: store.tasks(r.id, OWNER).filter((p) => p.task!.state === "open" || p.task!.state === "doing" || p.task!.state === "stuck").length,
       })),
-      members: [...store.members.values()].sort((a, b) => Number(b.on) - Number(a.on) || (b.seen ?? 0) - (a.seen ?? 0)).map((m) => ({ id: m.id, name: m.name, on: m.on, ...(mute.has(m.id) ? { mute: true } : {}), ...(m.hidden ? { hidden: true } : {}), ...(m.face !== undefined && !m.face.none ? { face: m.face.at, ...(m.face.own ? { own_face: true } : {}) } : {}), ...(m.seen !== undefined ? { seen: m.seen } : {}), hears: rooms.waking!.hears(m), ...(m.wake ? { wake: m.wake.host } : {}), ...(rooms.waking!.last.has(m.id) ? { last: rooms.waking!.last.get(m.id) } : {}) })),
+      members: [...store.members.values()].sort((a, b) => Number(b.on) - Number(a.on) || (b.seen ?? 0) - (a.seen ?? 0)).map((m) => ({ id: m.id, name: m.name, on: m.on, ...(mute.has(m.id) ? { mute: true } : {}), ...(m.hidden ? { hidden: true } : {}), ...(m.face !== undefined && !m.face.none ? { face: m.face.at, ...(m.face.own ? { own_face: true } : {}) } : {}), ...(m.seen !== undefined ? { seen: m.seen } : {}), hears: rooms.waking!.hears(m), ...(m.wake ? { wake: m.wake.host } : {}), ...(m.nudge ? { nudge: { place: m.nudge.place, node: m.nudge.node, chat: m.nudge.chat ?? "", ...(m.nudge.why !== undefined ? { why: m.nudge.why } : {}), ...((m.nudge.fails ?? 0) >= NUDGE_FAILS ? { off: true } : {}) } } : {}), ...(rooms.waking!.last.has(m.id) ? { last: rooms.waking!.last.get(m.id) } : {}) })),
     };
   }
   /** The latest posts of a room, or those before one of them, as the page draws them. */
@@ -138,6 +139,15 @@ export function roomsScreen(cx: AdminContext): Screen {
     face: (b) => { rooms.setFace(String(b.member), typeof b.picture === "string" ? Buffer.from(b.picture, "base64") : undefined); return { ok: true }; },
     wake_set: async (b) => { await rooms.waking!.setTarget(String(b.member), String(b.address ?? ""), String(b.token ?? "")); return { ok: true }; },
     wake_clear: async (b) => { await rooms.waking!.clearTarget(String(b.member)); return { ok: true }; },
+    nudge_windows: async (b) => ({ ok: true, windows: (await rooms.waking?.desk?.windows(String(b.node ?? ""))) ?? [] }),
+    nudge_set: async (b) => {
+      const m = store.member(String(b.member)), place = readPlace(b.place);
+      if (m === undefined) throw new RoomError("there is no such member");
+      if (typeof place === "string") throw new RoomError(place);
+      const r = await rooms.waking!.setNudge(m.id, place, String(b.node ?? ""), b.lang === "en" ? "en" : "ko");
+      return { ...r, ok: true, sent: r.ok };
+    },
+    nudge_clear: (b) => { rooms.waking!.clearNudge(String(b.member)); return { ok: true }; },
     wake_try: async (b) => {
       const m = store.member(String(b.member));
       if (m === undefined) throw new RoomError("there is no such member");

@@ -113,7 +113,7 @@ export interface Core {
   approvalWaitMs: number;   // one budget per trade call: the in-chat question and the admin-page wait together
   approvalProgressMs: number;   // how often a waiting trade call reports progress (when its request asked for it)
   /** Where earlier visits to a site (browser) or an app (phone) ended. */
-  memory: { browser: HowMemory; phone: HowMemory };
+  memory: { browser: HowMemory; phone: HowMemory; sonbal: HowMemory };
   /** Where the user's AIs talk and work together (design 2026-12-26-rooms). */
   rooms: Rooms;
   /** Site rules for the web reader: built-in ones plus the user's `<home>/web/*.yaml`. */
@@ -291,14 +291,14 @@ export async function createCore(o: CoreOptions): Promise<Core> {
   const webCache = new TtlCache<WebCacheEntry>(CACHE_ENTRIES, clock, { maxBytes: WEB_CACHE_MAX_BYTES, sizeOf: webCacheEntrySize });
   webRules.on("changed", () => webCache.clear());   // a new or removed rule changes how the same address reads
 
-  const remembers = (name: "browser" | "phone"): HowMemory =>
+  const remembers = (name: "browser" | "phone" | "sonbal"): HowMemory =>
     new HowMemory(join(paths.home, "memory"), name, { on: () => config.get().memory.enabled, now: () => clock.now(), warn: (m) => log.warn(m) });
 
   const settingsEvents = new EventEmitter();
   const core = {
     paths, clock, redactor, config, vault, notices, repairs, audit, broker, kv, effects, registry,
     webRules,
-    memory: { browser: remembers("browser"), phone: remembers("phone") },
+    memory: { browser: remembers("browser"), phone: remembers("phone"), sonbal: remembers("sonbal") },
     rooms: new Rooms(paths.home, { clock, warn: (m) => log.warn(m), config: () => config.get().rooms, changed: () => registry.exposureChanged() }),
     limiters: new LimiterStore(paths.limits, clock, repairs.report),
     cache: new TtlCache<Envelope>(CACHE_ENTRIES, clock),

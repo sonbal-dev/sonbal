@@ -9,9 +9,9 @@ export const waitingGrants = (core: Core): Array<{ key: string; id: string; conn
     return { key, id, connector, origin };
   });
 
-/** How many things wait for the user now. */
+/** How many things wait for the user now; a new version counts until they saw it on To do. */
 export function waiting(core: Core): number {
   const plugins = core.config.get().policy.extensions === "confirm" ? core.plugins.store.scan().plugins.filter((p) => p.confirmed_at === undefined).length : 0;
   const servers = core.registry.list().filter((c) => c.def.kind === "mcp" && core.mcpCatalog.needsConfirm(c.def.id)).length;
-  return core.approvals.pending().length + waitingGrants(core).length + plugins + servers + core.extension.pending().length;
+  return core.approvals.pending().length + waitingGrants(core).length + plugins + servers + core.extension.pending().length + (core.updates?.waiting()?.seen === false ? 1 : 0);
 }

@@ -133,7 +133,8 @@ describe("connector API catalogs", () => {
     expect((await top("오늘 급등주"))[0]).toBe("kis_ranking");
     expect((await top("삼성전자 외국인 지분율"))[0]).toBe("kis_quote");
     expect((await top("세계 금 보유량 상위 나라"))[0]).toBe("imf_data");
-    expect((await top("서울 전세가율"))[0]).toBe("rone_data");
+    expect((await top("서울 전세가율"))[0]).toMatch(/^(?:kbland_region_price|rone_data)$/);
+    expect((await top("강남구 평당가 비싼 동"))[0]).toBe("kbland_region_price");
     expect((await top("전국 미분양 주택"))[0]).toBe("kosis_data");
     expect((await top("외국인 순매수"))[0]).toBe("kis_daily");
     expect((await top("한국 무역수지"))[0]).toBe("kosis_data");

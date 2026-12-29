@@ -15,6 +15,7 @@ import {
 } from "./cdp.js";
 import { browserLevel, clearOwnedCookies, countMethod, ownedSites, type BrowserScope } from "./emulate.js";
 import { registrableDomain } from "../login-hosts.js";
+import { withBuiltins } from "./page-builtins.js";
 import type { BackendEvent } from "./types.js";
 
 /** `chrome.debugger` stops answering a DOM read deeper than about 90 levels (design 5 6.2): deeper ones are cut to this. */
@@ -1028,7 +1029,7 @@ export class ClientConn implements ClientState {
       seen.route = route.kind === "browser" ? "browser" : route.child !== undefined ? "child" : "tab";
       if (route.kind === "tab") seen.tab = route.tabId;
     }
-    const params = cmd.params ?? {};
+    const params = withBuiltins(cmd.method, cmd.params ?? {});
     if (route.kind === "browser") return this.browserCommand(cmd.method, params, cmd.sessionId);
     const o: PageCommandOptions = { onAnswer: () => this.arrive(ticket), onWait: () => this.wait(ticket) };
     if (route.separate !== undefined) return this.separateCommand(route.separate, route.tabId, cmd.method, params, ticket, o);

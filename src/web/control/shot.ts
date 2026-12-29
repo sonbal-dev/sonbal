@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { SonbalError } from "../../core/types.js";
 import { fitImageInWorker } from "../convert/index.js";
-import { maskTab } from "./shot-mask.js";
+import { maskTab, unmasked } from "./shot-mask.js";
 import type { ToolSession } from "./tool-session.js";
 import { CommandTimeoutError, untilAborted } from "./types.js";
 
@@ -12,6 +12,8 @@ export const SHOT_MAX_SIDE = 2000;
 export const SHOT_PNG_MAX = 5 * 1024 * 1024;
 export const SHOT_JPEG_QUALITY = 60;
 export const SHOT_TIMEOUT_MS = 15_000;
+/** A page that went to another one while its picture was taken is taken again this often. */
+const SHOT_AGAIN = 3;
 /** A larger area (device px) is scaled by the browser itself: holding it whole would take too much memory. */
 const SHOT_WHOLE_MAX_PX = 24_000_000;
 const SHRINK_MS = 5_000;
@@ -113,10 +115,28 @@ export function imageSize(b: Buffer): { width: number; height: number } | undefi
 
 const mb = (n: number): string => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-/** One Page.captureScreenshot, bounded: past SHOT_TIMEOUT_MS (or the call's end) only this capture fails (P20). */
+/**
+ * Chrome drops a capture, with no answer, when the tab goes to another page just then (Chrome 159, a site whose first page
+ * goes on at once: four of ten). A second one is asked for after this long, and the first answer counts.
+ */
+const CAPTURE_AGAIN_MS = 2_000;
+async function captured(ts: ToolSession, tab: number, params: Record<string, unknown>): Promise<unknown> {
+  const ask = (timeoutMs: number): Promise<unknown> => ts.session.command(tab, "Page.captureScreenshot", params, { timeoutMs });
+  const first = ask(SHOT_TIMEOUT_MS);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<"late">((done) => { timer = setTimeout(() => done("late"), CAPTURE_AGAIN_MS); });
+  try {
+    if (await Promise.race([first, late]) !== "late") return await first;
+  } finally { clearTimeout(timer); }
+  try {
+    return await Promise.any([first, ask(SHOT_TIMEOUT_MS - CAPTURE_AGAIN_MS)]);
+  } catch { return first; }   // both failed: the first one's reason
+}
+
+/** One picture, bounded: past SHOT_TIMEOUT_MS (or the call's end) only this capture fails (P20). */
 async function capture(ts: ToolSession, tab: number, params: Record<string, unknown>, signal: AbortSignal | undefined): Promise<Buffer> {
   try {
-    const r = obj(await untilAborted(ts.session.command(tab, "Page.captureScreenshot", params, { timeoutMs: SHOT_TIMEOUT_MS }), signal));
+    const r = obj(await untilAborted(captured(ts, tab, params), signal));
     if (typeof r?.data !== "string" || r.data === "") throw new SonbalError("engine_failed", "the browser returned no image data");
     return Buffer.from(r.data, "base64");
   } catch (e) {
@@ -148,7 +168,7 @@ async function metricsOf(ts: ToolSession, tab: number): Promise<unknown> {
  * running call's) ends every command of it, the layout metrics first (m1); each is bound by SHOT_TIMEOUT_MS as well, so
  * a tab that does not answer one is not marked unresponsive (P20).
  */
-export async function captureTab(ts: ToolSession, tab: number, o: ShotOptions, bound: { signal?: AbortSignal } = {}): Promise<ShotResult> {
+export async function captureTab(ts: ToolSession, tab: number, o: ShotOptions, bound: { signal?: AbortSignal; again?: number } = {}): Promise<ShotResult> {
   const notes: string[] = [];
   const { signal } = bound;
   const metrics = await untilAborted(metricsOf(ts, tab), signal);
@@ -207,6 +227,7 @@ export async function captureTab(ts: ToolSession, tab: number, o: ShotOptions, b
   // What the user's context filter takes out is painted over while the picture is taken.
   const mask = ts.session.filterCover?.screenshots === false ? undefined : await maskTab(ts, tab, area, signal);
   if (mask !== undefined) notes.push(...mask.notes);
+  let held = true;
   try {
     img = await shoot(scale);
     // An emulated device scale factor (Emulation.setDeviceMetricsOverride) is not in the layout metrics: Chrome 158 keeps the
@@ -235,7 +256,14 @@ export async function captureTab(ts: ToolSession, tab: number, o: ShotOptions, b
     if (img.length > SHOT_PNG_MAX) {
       notes.push(`the ${format.toUpperCase()} is ${mb(img.length)}, over ${mb(SHOT_PNG_MAX)}; capture a smaller part with clip or a smaller scale`);
     }
+    held = mask === undefined || await mask.held();
   } finally { await mask?.restore(); }
+  // The page went to another one after it was painted over: this picture may show what the filter takes out.
+  if (!held) {
+    const again = (bound.again ?? 0) + 1;
+    if (again <= SHOT_AGAIN) return captureTab(ts, tab, o, { ...bound, again });
+    notes.push(unmasked(ts, "it kept going to another page"));
+  }
   // Where the picture is on the page, for a click given in its px (browser_input mouse in: "image").
   shotsOf(ts).set(tab, { x: area.x, y: area.y, perPx: dpr * scale });
   const size = imageSize(img) ?? { width: Math.round(area.width * dpr * scale), height: Math.round(area.height * dpr * scale) };

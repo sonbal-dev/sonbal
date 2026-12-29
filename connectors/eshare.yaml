@@ -26,9 +26,9 @@ tools:
   - name: resources
     description: "Shared public resources (rsrcNo, rsrcNm, zip, addr, daddr, lot longitude, lat, instUrlAddr booking page, imgFileUrlAddr)."
     input:
-      kind: { type: string, description: "rsrcClsCd, e.g. 010100 회의실 (see describe notes)" }
-      sido: { type: string, description: "ctpvCd, e.g. 11" }
-      sigungu: { type: string, description: "sggCd, e.g. 680" }
+      kind: { type: string, description: "문화·숙박, 회의실, 강의실·강당, 체육시설, 주차장, 물품, 연구·실험장비 or 교육·강좌 (or its rsrcClsCd, e.g. 010100)" }
+      sido: { type: string, description: "Province or city by name (서울, 경기), or ctpvCd, e.g. 11" }
+      sigungu: { type: string, description: "District by name (강남구, 수원시), or sggCd, e.g. 680" }
       page: { type: integer, default: 1 }
       rows: { type: integer, default: 100, description: "1-100" }
     request:

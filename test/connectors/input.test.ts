@@ -169,6 +169,18 @@ describe("input validation", () => {
     const l = { markets: { type: "string", description: "Market codes joined with ',', e.g. KRW-BTC,KRW-ETH" }, name: { type: "string" } } as never;
     expect(inTheirCase({ markets: ["KRW-BTC", "KRW-ETH"], name: ["a"] }, l)).toEqual({ markets: "KRW-BTC,KRW-ETH", name: ["a"] });
   });
+
+  it("one value where a list is wanted is a list of it, with the list's own words; a number over the most the provider takes is the most", () => {
+    const s = { trade: { type: "array", items: { type: "string", enum: ["A1", "B1"] }, words: { 매매: "A1" } }, sizes: { type: "array", items: { type: "integer" } }, groups: { type: "array", items: { type: "object" } }, limit: { type: "integer", max: 20 } } as never;
+    for (const [given, list] of [["A1", ["A1"]], ["a1, b1", ["A1", "B1"]], ["매매", ["A1"]], [["매매", "B1"], ["A1", "B1"]], ['["B1"]', ["B1"]]] as const) expect(inTheirCase({ trade: given }, s)).toEqual({ trade: list });
+    expect(inTheirCase({ sizes: 84, limit: 50 }, s)).toEqual({ sizes: [84], limit: 20 });
+    expect(inTheirCase({ sizes: "59,84", limit: "50" }, s)).toEqual({ sizes: [59, 84], limit: 20 });
+    expect(takenAs({ limit: 50 }, { limit: 20 })).toBe("limit 50 as 20");
+    for (const as of [{ trade: ["A1"] }, { groups: "a,b" }, { limit: 20 }]) expect(inTheirCase(as, s)).toEqual(as);
+    expect(validateInput(s, inTheirCase({ trade: "전세" }, s) as object)).toMatchObject({ ok: false });
+    expect(validateInput(s, { trade: "A1" })).toMatchObject({ ok: false });   // the check itself, and with it every order, stays exact
+    expect(validateInput(s, { limit: 50 })).toMatchObject({ ok: false, errors: ['"limit" is at most 20'] });
+  });
 });
 
 describe("what an argument was taken as is told", () => {

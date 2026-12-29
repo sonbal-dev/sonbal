@@ -34,6 +34,11 @@ describe("templates", () => {
     expect(renderTemplate("{{v|path}}", { v: "a/b c" })).toBe("a/b c");          // outside a path: unchanged
     expect(renderTemplate("/m/{{v|path}}", {}, true)).toBeUndefined();
   });
+  it("next_day is for a provider that leaves the end date out; two_digits for a month", () => {
+    expect(renderTemplate("{{d|next_day}}", { d: "20260228" })).toBe("20260301"); expect(renderTemplate("{{d|next_day}}", { d: "2026-12-31" })).toBe("2027-01-01");
+    expect(renderTemplate("{{d|next_day}}", { d: "2026-03-20 15:00:00" })).toBe("2026-03-20 15:00:00"); expect(renderTemplate("{{d|next_day}}", {})).toBeUndefined();
+    expect(renderTemplate("{{m|two_digits}}", { m: 2 })).toBe("02"); expect(renderTemplate("{{m|two_digits}}", { m: "12" })).toBe("12");
+  });
   it("reads dot paths", () => {
     expect(getPath({ a: { b: [1, { c: 2 }] } }, "a.b.1.c")).toBe(2); expect(getPath({ a: 1 }, "a.b")).toBeUndefined();
   });

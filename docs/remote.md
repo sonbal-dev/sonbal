@@ -531,7 +531,7 @@ URL, a `server.lan_hosts` entry (with its port) or `127.0.0.1`/`localhost`. Add 
 ## 8. Backups and updates
 
 - Back up the data volume (`sonbal-data`) and, separately, `sonbal_master_key.txt`.
-- To update: pull the new source, `docker build -f docker/Dockerfile -t sonbal .`, then `docker compose up -d`.
+- **To do** on the admin page says when a newer version is out. To update: pull the new source, `docker build -f docker/Dockerfile -t sonbal .`, then `docker compose up -d`.
 
 ## 9. Attaching your PC
 

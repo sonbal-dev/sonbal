@@ -71,6 +71,23 @@ describe("call_result", () => {
     expect(parsed(await asked)).toMatchObject({ ok: false, cause: "still_running", call_id: id, tool: "slow" });
   });
 
+  it("waits as long as wait_s says, never longer than the client's own limit", async () => {
+    const r = await rig();
+    const s = session("c");
+    const call = r.toolset.call("slow", { ms: 300_000 }, r.ctx(s));
+    await tick(50_000);
+    const id = parsed(await call).call_id as string;
+    const waited = vi.spyOn(r.toolset.calls, "settled").mockResolvedValue();
+    const ms = async (args: Record<string, unknown>): Promise<number> => {
+      expect(parsed(await r.toolset.call("call_result", { call_id: id, ...args }, r.ctx(s)))).toMatchObject({ ok: false, cause: "still_running", call_id: id });
+      return waited.mock.lastCall![1];
+    };
+    const most = await ms({});
+    expect(await ms({ wait_s: 0 })).toBe(0);
+    expect(await ms({ wait_s: 3 })).toBe(3_000);
+    expect(await ms({ wait_s: 600 })).toBe(most);
+  });
+
   it("waits for a call that is about to end instead of answering still_running at once", async () => {
     const r = await rig();
     const s = session("c");

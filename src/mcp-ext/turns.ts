@@ -15,7 +15,14 @@ export interface TurnsDecl {
   /** Acts on what the session saw on the screen (a tap, typing). */
   press: string[];
 }
-export interface TurnTaker { key: string; client: string }
+export interface TurnTaker {
+  key: string; client: string;
+  /**
+   * An app that connects over HTTP, and when this session of it began: such an app may open a new session in the middle
+   * of its work (some do for every few calls), and that session goes on where the one before it stopped.
+   */
+  app?: string; since?: number;
+}
 export interface Turn {
   /** For the answer: another session is using the screen. */
   note?: string;
@@ -39,6 +46,8 @@ interface Screen {
   over?: boolean;
   /** Counts the calls that changed the screen; `actor` made the latest. `seen`: the count each session has seen. */
   acts: number; actor?: string; seen: Map<string, number>;
+  /** The latest session of each app: its calls that still run, when its last one ended, and the count it has seen. */
+  apps: Map<string, { key: string; running: number; last: number; saw: number }>;
   line: object[];
 }
 
@@ -47,6 +56,36 @@ export class Turns {
   constructor(private readonly clock: Clock) {}
 
   async enter(id: string, decl: TurnsDecl, tool: string, who: TurnTaker, o: { signal?: AbortSignal; onWait?: (message: string) => void } = {}): Promise<Turn> {
+    if (who.app === undefined) return this.take(id, decl, tool, who, o);
+    const s = this.screen(id), mine = this.goOn(s, who, who.app);
+    const done = (): void => { mine.running--; mine.last = this.clock.now(); mine.saw = Math.max(mine.saw, s.seen.get(who.key) ?? 0); };
+    mine.running++;
+    try {
+      const turn = await this.take(id, decl, tool, who, o);
+      return { ...turn, leave: (how) => { turn.leave(how); done(); } };
+    } catch (e) { done(); throw e; }
+  }
+
+  /**
+   * The record of `who`'s app. A session that began after the app's session before it had made its last call, and that
+   * was not here yet, takes over that one's turn and what it has seen. Two chats of one app at the same time stay two.
+   */
+  private goOn(s: Screen, who: TurnTaker, app: string): { key: string; running: number; last: number; saw: number } {
+    const old = s.apps.get(app);
+    if (old?.key === who.key) return old;
+    const mine = { key: who.key, running: 0, last: 0, saw: s.seen.get(who.key) ?? 0 };
+    if (old !== undefined && old.running === 0 && who.since !== undefined && who.since >= old.last && !s.seen.has(who.key)) {
+      this.saw(s, who, mine.saw = old.saw);
+      if (s.holder?.key === old.key) { s.holder = who; s.over = false; }
+      if (s.actor === old.key) s.actor = who.key;
+    }
+    s.apps.delete(app);
+    s.apps.set(app, mine);
+    if (s.apps.size > MAX_SEEN) s.apps.delete(s.apps.keys().next().value!);
+    return mine;
+  }
+
+  private async take(id: string, decl: TurnsDecl, tool: string, who: TurnTaker, o: { signal?: AbortSignal; onWait?: (message: string) => void }): Promise<Turn> {
     const s = this.screen(id), idleMs = (decl.idle_s ?? TURN_IDLE_S) * 1000;
     const press = toolMatches(decl.press, tool);
     if (!press && !toolMatches(decl.start, tool)) {
@@ -96,7 +135,7 @@ export class Turns {
 
   private screen(id: string): Screen {
     let s = this.screens.get(id);
-    if (!s) this.screens.set(id, s = { running: 0, last: 0, acts: 0, seen: new Map(), line: [] });
+    if (!s) this.screens.set(id, s = { running: 0, last: 0, acts: 0, seen: new Map(), apps: new Map(), line: [] });
     return s;
   }
 

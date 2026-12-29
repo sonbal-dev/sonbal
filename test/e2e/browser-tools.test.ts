@@ -251,6 +251,40 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     ok(await call(x, "browser_tabs", { action: "end", ...S }), "end");
   }, 120_000);
 
+  it("a press that ends a call says what it brought: nothing, a dialog, words that flashed by, a state, a new tab; an older number still works", async () => {
+    const S = { session: "after" };
+    ok(await b({ cmd: `open ${A}/after`, ...S }), "open");
+    const press = async (id: string): Promise<{ after: any; hints: string[]; ms: number }> => { const r = await b({ cmd: `click "#${id}"`, ...S }), e = ok(r, id); return { after: e.data.output.after, hints: e.hints ?? [], ms: r.ms }; };
+    const dead = await press("dead");
+    expect(dead.after).toEqual({ nothing_seen: true });
+    expect(dead.hints.join()).toMatch(/before you press again/);
+    expect((await press("ask")).after).toEqual({ dialog: ["Delete 3 photos? / Delete all / Keep"] });
+    expect((await press("keep")).after).toMatchObject({ gone: expect.arrayContaining(["Delete 3 photos?"]) });
+    expect((await press("fail")).after).toEqual({ flashed: ["Could not save"] });
+    expect((await press("late")).after).toMatchObject({ appeared: ["Loaded 12 rows"] });
+    expect((await press("box")).after).toMatchObject({ state: { checked: true } });
+    expect((await press("heart")).after).toEqual({ looks_changed: true });
+    expect((await press("twin")).after).toEqual({ appeared: ["Saved"] });
+    expect((await press("drawn")).after).toEqual({ cannot_see: "canvas" });
+    expect((await press("tab")).after).toMatchObject({ new_tab: { tab: expect.any(Number) } });
+    // Only the press that ends the call is told of; one that leads to another page says where.
+    const two = ok(await b({ cmds: ["click '#dead'", "get text '#n'"], ...S }), "two").data.results;
+    expect(two[0].output.after).toBeUndefined();
+    // A list read again gives new numbers: the older one still means its button.
+    const refs = async (): Promise<Record<string, string>> => Object.fromEntries(Object.entries(snapshotRefs(ok(await b({ cmd: "snapshot -i", ...S }), "snapshot"))).map(([k, r]) => [r.name, k]));
+    const first = await refs();
+    ok(await b({ cmd: `click @${first["Add one"]}`, ...S }), "redraw");
+    const second = await refs();
+    expect(second["Add one"]).not.toBe(first["Add one"]);
+    const old = ok(await b({ cmd: `click @${first["Add one"]}`, ...S }), "older number");
+    expect(old.hints.join()).toContain(`is @${second["Add one"]} in the last one`);
+    expect(old.data.output.after).toMatchObject({ appeared: ["3 in the cart"], gone: ["2 in the cart"] });
+    const away = ok(await b({ cmd: "click '#away'", ...S }), "away").data.output;
+    expect(away.now_at).toContain("/way");
+    expect(away.after).toBeUndefined();
+    ok(await call(x, "browser_tabs", { action: "end", ...S }), "end");
+  }, 120_000);
+
   it("find acts on the element meant: the same words before more words, shown before hidden, a control before a sentence; type sends keys", async () => {
     const S = { session: "find" };
     ok(await b({ cmd: `open ${A}/find`, ...S }), "open");
@@ -372,6 +406,20 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
       expect(r.longest).toBeLessThan(4_000);
     } finally { cover.kill(); }
   }, 120_000);
+
+  it("a page that put its own Map in the place of the browser's: lists, objects and finds by role come back whole, and the page keeps its Map", async () => {
+    const S = { session: "old-map" };
+    ok(await tabs({ action: "new", url: `${A}/old-map`, ...S }), "new");
+    const run = ok(await call(x, "browser_run", { ...S, code: `
+      const list = await page.evaluate(() => [1, { a: ["b"] }]);
+      const texts = await page.getByRole("link").allInnerTexts();
+      const n = await page.$$eval("a", (l) => l.map((e) => e.getAttribute("href")));
+      await page.getByRole("link", { name: "Two" }).click();
+      return { list, texts, n, status: await page.locator("#status").innerText(), own: await page.evaluate(() => typeof Map.prototype.put) };` }), "browser_run");
+    expect(run.data).toEqual({ list: [1, { a: ["b"] }], texts: ["One", "Two"], n: ["#1", "#2"], status: "pressed two", own: "function" });
+    const told = ok(await b({ ...S, cmds: ["get text #status", "find text \"One\" click", "get text h1"] }), "browser");
+    expect(JSON.stringify(told.data)).toContain("Old Map");
+  }, 60_000);
 
   it("a two-level cross-origin iframe input: browser sees and fills it by ref (agent-browser 0.45.1), and browser_run fills it too (both engines on one tab)", async () => {
     const S = { session: "frames" };

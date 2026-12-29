@@ -80,6 +80,56 @@ describe("turns on one screen", () => {
     expect(await run(B, "p_tap")).toBeUndefined();
   });
 
+  describe("an app that opens a new session in the middle of its work", () => {
+    const at = (clock: { now(): number }, key: string, app = "g1") => ({ key, client: "Pickle", app, since: clock.now() });
+
+    it("its next session goes on: it neither waits for the one before nor reads the screen again", async () => {
+      const { run, clock } = setup();
+      await run(at(clock, "s1"), "p_open");
+      clock.advance(5_000);
+      await run(at(clock, "s2"), "p_screen");
+      clock.advance(5_000);
+      const from = clock.now();
+      expect(await run(at(clock, "s3"), "p_tap")).toBeUndefined();
+      expect(clock.now()).toBe(from);
+    });
+
+    it("also when the session before has ended", async () => {
+      const { run, clock, turns } = setup();
+      await run(at(clock, "s1"), "p_open");
+      turns.end("s1");
+      clock.advance(1_000);
+      expect(await run(at(clock, "s2"), "p_tap")).toBeUndefined();
+    });
+
+    it("what another app changed since still has to be looked at", async () => {
+      const { run, enter, clock } = setup();
+      await run(at(clock, "s1"), "p_screen");
+      await run(A, "p_open");
+      clock.advance(61_000);
+      await expect(enter(at(clock, "s2"), "p_tap")).rejects.toMatchObject({ cause: "not_executed" });
+    });
+
+    it("two chats of one app at the same time stay two", async () => {
+      const { run, enter, clock } = setup();
+      const one = at(clock, "s1"), two = at(clock, "s2");
+      clock.advance(1_000);
+      await run(two, "p_screen");
+      await run(one, "p_open");
+      clock.advance(61_000);
+      await expect(enter(two, "p_tap")).rejects.toMatchObject({ cause: "not_executed" });
+    });
+
+    it("a session does not take over while a call of the one before still runs, and another app's never does", async () => {
+      const { run, enter, clock } = setup();
+      const open = await enter(at(clock, "s1"), "p_open");
+      clock.advance(1_000);
+      expect(await run(at(clock, "s2"), "p_screen")).toContain("Pickle");
+      open.leave();
+      expect(await run(at(clock, "x1", "g2"), "p_screen")).toContain("Pickle");
+    });
+  });
+
   it("a look is always done, and says another session is using the screen; it does not take the turn", async () => {
     const { run } = setup();
     await run(A, "p_open");

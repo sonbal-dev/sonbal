@@ -58,7 +58,7 @@ const maskDeep = (v: unknown, redact: (s: string) => string): unknown =>
   typeof v === "string" ? redact(v) : Array.isArray(v) ? v.map((x) => maskDeep(x, redact))
     : v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskDeep(x, redact)])) : v;
 
-interface McpCallArgs { connector: string; tool: string; args: Record<string, unknown>; timeout_s?: number; approval_id?: string; session?: { client?: string; id?: string }; /** The call came from a session relayed from this PC (its remote: false servers are allowed). */ own_session?: boolean }
+interface McpCallArgs { connector: string; tool: string; args: Record<string, unknown>; timeout_s?: number; approval_id?: string; session?: { client?: string; id?: string; app?: string; age_ms?: number }; /** The call came from a session relayed from this PC (its remote: false servers are allowed). */ own_session?: boolean }
 
 function argsOf(raw: unknown): McpCallArgs {
   const a = raw as Partial<McpCallArgs> | null;
@@ -88,7 +88,7 @@ export function createMcpJobHandlers(core: Core): { "mcp.call": JobHandler } {
       }
       const session: SessionInfo = { id: `hub-mcp-${a.connector}`, client: a.session?.client ?? "hub", route: "attached", capabilities: {} };
       const started = core.clock.now();
-      const env = await runMcpTool(core, def, entry, a.args, { session, ...(typeof a.session?.id === "string" ? { turnOf: `hub:${a.session.id}` } : {}), ...(effect === "trade" ? { approvedBy: a.approval_id! } : {}) });
+      const env = await runMcpTool(core, def, entry, a.args, { session, ...(typeof a.session?.id === "string" ? { turnOf: `hub:${a.session.id}` } : {}), ...(typeof a.session?.app === "string" && typeof a.session.age_ms === "number" ? { turnApp: { app: `hub:${a.session.app}`, since: core.clock.now() - a.session.age_ms } } : {}), ...(effect === "trade" ? { approvedBy: a.approval_id! } : {}) });
       const rec = await core.audit.write({
         session: { client: session.client, id: session.id, route: "attached" }, tool: mcpToolName(def.id, entry.name), connector: def.id, effect,
         result: { ok: env.ok === true, ...(typeof env.cause === "string" ? { cause: env.cause as Cause } : {}), elapsed_ms: Math.max(0, core.clock.now() - started) },

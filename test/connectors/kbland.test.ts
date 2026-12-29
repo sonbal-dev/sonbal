@@ -90,6 +90,28 @@ describe("kbland_series", () => {
     expect(d.rows[299]![0]).toBe("2013-12-30");
   });
 
+  it("오피스텔 is the officetel file: the JSON's index of apartments was given for it", async () => {
+    const c = await core({ "w1.xlsx": weekly });
+    for (const args of [{ sheet: "오피스텔 매매가격지수" }, { kind: "officetel", sheet: "매매가격지수" }]) {
+      const env = await series(c, args);
+      expect(env.ok, JSON.stringify(args)).toBe(false);   // the officetel file is not there: no answer, not another index
+      expect(c.requests.at(-1)!.url.searchParams.get("urlpath")).toContain("o1.xlsx");
+    }
+  });
+  it("a sheet the weekly file has not is looked for in the monthly one; 매매가격지수 is 매매지수 there; a wrong name lists the sheets and never the JSON", async () => {
+    const c = await core({ "w1.xlsx": weekly, "m1.xlsx": monthly });
+    expect(await series(c, { sheet: "매매APT" })).toMatchObject({ ok: true, frequency: "monthly", note: expect.stringContaining("the weekly file has no such sheet") });
+    expect(await series(c, { sheet: "매매가격지수" })).toMatchObject({ ok: true, sheet: "3.매매지수" });
+    // The product fills in defaults before the handler: cycle has none, or the monthly file was never tried.
+    expect(c.registry.get("kbland")!.module.tools!.series!.input!.cycle!.default).toBeUndefined();
+    expect(await series(c, { sheet: "서울 매매지수" })).toMatchObject({ ok: true, sheet: "3.매매지수", data: { columns: ["date", "서울특별시"] } });
+    expect(await series(c, { sheet: "매매지수", columns: '["전국", "서울특별시"]' })).toMatchObject({ ok: true, data: { columns: ["date", "전국", "서울특별시"] } });
+    expect((await series(c, { sheet: "매매지수" })).note).toContain("columns takes others of this sheet");
+    const none = await series(c, { sheet: "연립 매매지수" });
+    expect(none).toMatchObject({ ok: false, cause: "bad_request" }); expect(none.error).toContain("3.매매지수");
+    expect(c.requests.some((r) => r.url.pathname.startsWith("/bfmstat/"))).toBe(false);
+  });
+
   it("filters by date and keeps the downloaded file for the next call", async () => {
     const c = await core({ "w1.xlsx": weekly });
     await series(c, { columns: "전국" });

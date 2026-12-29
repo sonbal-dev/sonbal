@@ -7,6 +7,10 @@ import { crypto } from "../../connectors/crypto/index.js";
 import { datagokr } from "../../connectors/datagokr.js";
 import { ecb } from "../../connectors/ecb.js";
 import { kakao } from "../../connectors/kakao.js";
+import { bybit as bybitTools } from "../../connectors/bybit.js";
+import { eshare } from "../../connectors/eshare.js";
+import { indexgo } from "../../connectors/indexgo.js";
+import { seibro } from "../../connectors/seibro.js";
 import { kamis } from "../../connectors/kamis.js";
 import { kobus } from "../../connectors/kobus.js";
 import { law } from "../../connectors/law.js";
@@ -16,6 +20,7 @@ import { hyperliquid } from "../../connectors/hyperliquid/index.js";
 import { imf } from "../../connectors/imf/index.js";
 import { kbland } from "../../connectors/kbland/index.js";
 import { naverland } from "../../connectors/naverland/index.js";
+import { naverpresale } from "../../connectors/naverpresale.js";
 import { kis } from "../../connectors/kis/index.js";
 import { kiwoom } from "../../connectors/kiwoom/index.js";
 import { ecos } from "../../connectors/ecos.js";
@@ -39,10 +44,10 @@ import { hmacExchangeModule } from "./broker/hmac-exchange.js";
 import type { ConnectorModule } from "./api.js";
 
 const okx = hmacExchangeModule({ id: "okx", title: "OKX", scheme: "okx", publicPaths: /^\/api\/v5\/(public|market)\// });
-const bybit = hmacExchangeModule({ id: "bybit", title: "Bybit", scheme: "bybit", publicPaths: /^\/v5\/(market|announcements)\// });
+const bybit = { ...hmacExchangeModule({ id: "bybit", title: "Bybit", scheme: "bybit", publicPaths: /^\/v5\/(market|announcements)\// }), ...bybitTools };
 const gateio = hmacExchangeModule({
   id: "gateio", title: "Gate", scheme: "gate",
   publicPaths: /^\/api\/v4\/(spot\/(time|currencies|currency_pairs|tickers|order_book|trades|candlesticks)|futures\/[^/]+\/(contracts|order_book|trades|candlesticks|premium_index|tickers|funding_rate|insurance|contract_stats|index_constituents|liq_orders)|delivery\/[^/]+\/(contracts|order_book|trades|candlesticks|tickers|insurance)|options\/(underlyings|expirations|contracts|settlements|order_book|tickers|candlesticks|underlying\/)|margin\/(currency_pairs|funding_book|uni\/currency_pairs)|wallet\/currency_chains)/,
 });
 
-export const BUILTIN_MODULES: Record<string, ConnectorModule> = { binance, bithumb, bybit, cftc, coingecko, crypto, datagokr, dbsec, defillama, ecb, ecos, egen, equity, gateio, hyperliquid, imf, kakao, kamis, kbland, kis, kiwoom, kobus, kosis, law, krairport, macro, nagerdate, naverland, nhplug, opendart, opinet, openmeteo, okx, rone, seoulair, skopenapi, upbit, yahoo, wikivoyage };
+export const BUILTIN_MODULES: Record<string, ConnectorModule> = { binance, bithumb, bybit, cftc, coingecko, crypto, datagokr, dbsec, defillama, ecb, ecos, egen, equity, eshare, indexgo, seibro, gateio, hyperliquid, imf, kakao, kamis, kbland, kis, kiwoom, kobus, kosis, law, krairport, macro, nagerdate, naverland, naverpresale, nhplug, opendart, opinet, openmeteo, okx, rone, seoulair, skopenapi, upbit, yahoo, wikivoyage };

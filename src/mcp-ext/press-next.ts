@@ -90,6 +90,16 @@ export function regions(s: Screen): Row[] {
   return r.filter((x, i) => !r.some((y, j) => y !== x && inside(y.bounds!, x.bounds!) && (key(y.bounds!) === key(x.bounds!) ? j > i : area(y.bounds!) > 0.5 * area(x.bounds!))));
 }
 
+/**
+ * Whether `name`, or one nearly the same, stands beside the list that `pressed` is in. On a wide screen a list has what it
+ * opens next to it: a place that was open already changes nothing when it is pressed, and what it holds is there.
+ */
+function besideList(s: Screen, pressed: Rect, name: string): boolean {
+  const list = regions(s).find((r) => inside(pressed, r.bounds!)), hits = named(s, name).map((x) => x.row), near = hits.length === 0 ? nearest(s, name) : undefined;
+  const found = near === undefined ? hits : [near];
+  return list !== undefined && found.length > 0 && found.every((r) => r.bounds !== undefined && (r.bounds.left >= list.bounds!.right || r.bounds.right <= list.bounds!.left));
+}
+
 const signature = (s: Screen, within?: Rect): string => rowsOf(s).filter((x) => within === undefined || (x.row.bounds !== undefined && inside(x.row.bounds, within))).map((x) => words(x.row) + (x.row.bounds ? key(x.row.bounds) : "")).join("|");
 
 const pairs = (t: string): Map<string, number> => {
@@ -219,7 +229,7 @@ export async function goOn(h: Hands, names: readonly string[], opened?: string):
     raw = await settled(h, earlier, names[i + 1]);
     text = await h.shown(raw); was = before; now = parseScreen(text);
     // The next name may stand on this same screen for another reason: a press that did nothing ends the way.
-    if (names[i + 1] !== undefined && signature(parseScreen(raw)) === signature(earlier)) return stop(names[i + 1]!, `Pressing "${label(hit.row)}" changed nothing on the screen, so going on was ended.`);
+    if (names[i + 1] !== undefined && signature(parseScreen(raw)) === signature(earlier) && !besideList(now, hit.press.bounds!, names[i + 1]!)) return stop(names[i + 1]!, `Pressing "${label(hit.row)}" changed nothing on the screen, so going on was ended.`);
   }
   return { done, screen: text };
 }

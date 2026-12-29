@@ -19,6 +19,8 @@ export interface RoomsOptions {
 /** How soon the same waiting line may be said again. */
 const SAY_AGAIN_MS = 10 * 60_000;
 const TICK_MS = 60_000;
+/** An AI that waits calls again within this long, or it has left. */
+const BETWEEN_CALLS_MS = 30_000;
 
 /** A program's own name as a person reads it: "claude-code" is "Claude Code". A name with capitals or spaces stays. */
 export function readable(client: string): string {
@@ -61,6 +63,8 @@ export class Rooms {
   private timer?: NodeJS.Timeout;
   /** A document (PDF, DOCX, XLSX, HWPX) as text; undefined when it is none. Set by the core. */
   readDocument?: (f: FileRef, bytes: Uint8Array) => Promise<string | undefined>;
+  /** Who waits in a call of its own right now, and when the last such call ended. */
+  private readonly held = new Map<Who, { calls: number; ended: number }>();
   readonly links = new FileLinks(() => this.o.clock.now());
   /** The ways of waking (wake.ts); set by the core. */
   waking?: Waker;
@@ -71,6 +75,17 @@ export class Rooms {
     this.faces = new FaceFiles(join(home, "rooms", "faces"));
     this.store = new RoomStore(join(home, "rooms"), { now: () => o.clock.now(), warn: o.warn, limits: o.config });
   }
+
+  /** `id` waits in a call until the returned function is run: a post reaches it in that call, so nothing need wake it. */
+  hold(id: Who): () => void {
+    const h = this.held.get(id) ?? { calls: 0, ended: 0 };
+    this.held.set(id, h); h.calls++;
+    return () => { h.calls--; h.ended = this.o.clock.now(); };
+  }
+  /** Whether it stands waiting in a call. */
+  waitsNow(id: Who): boolean { return (this.held.get(id)?.calls ?? 0) > 0; }
+  /** ...or did a moment ago: between two waiting calls an AI is still in the talk. */
+  inTalk(id: Who): boolean { const h = this.held.get(id); return h !== undefined && (h.calls > 0 || this.o.clock.now() - h.ended < BETWEEN_CALLS_MS); }
 
   enabled(): boolean { return this.o.config().enabled; }
   /** Members written down before names were made readable, and the PCs' own connections that were taken for AIs. */

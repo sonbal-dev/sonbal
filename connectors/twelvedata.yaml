@@ -30,16 +30,16 @@ health: { path: /api_usage }
 
 tools:
   - name: time_series
-    description: "OHLCV bars of one symbol, oldest first (rows of values: datetime, open, high, low, close, volume as text). end_date is exclusive."
+    description: "OHLCV bars of one symbol, oldest first (rows of values: datetime, open, high, low, close, volume as text)."
     input:
       symbol: { type: string, required: true, description: "e.g. AAPL, EUR/USD, BTC/USD" }
       interval: { type: string, default: 1day, enum: [1min, 5min, 15min, 30min, 45min, 1h, 2h, 4h, 1day, 1week, 1month] }
       start_date: { type: string, description: "YYYY-MM-DD or YYYY-MM-DD hh:mm:ss" }
-      end_date: { type: string, description: "Exclusive" }
+      end_date: { type: string, description: "Last day, YYYY-MM-DD (inclusive), or YYYY-MM-DD hh:mm:ss (exclusive)" }
       outputsize: { type: integer, default: 5000, description: "1-5000 bars" }
     request:
       path: /time_series
-      params: { symbol: "{{symbol|upper}}", interval: "{{interval}}", start_date: "{{start_date}}", end_date: "{{end_date}}", outputsize: "{{outputsize}}", order: ASC }
+      params: { symbol: "{{symbol|upper}}", interval: "{{interval}}", start_date: "{{start_date}}", end_date: "{{end_date|next_day}}", outputsize: "{{outputsize}}", order: ASC }
     result:
       rows: values
   - name: quote

@@ -95,6 +95,8 @@ export function signJwt(spec: Pick<ExchangeSpec, "alg" | "timestamp">, ctx: Pick
   return `${unsigned}.${sig.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
 }
 
+const ORDERS_A_PAGE = 100, ORDER_PAGES = 10;
+
 export function exchangeModule(spec: ExchangeSpec): ConnectorModule {
   const ID = spec.id;
 
@@ -162,11 +164,24 @@ export function exchangeModule(spec: ExchangeSpec): ConnectorModule {
   };
 
   const balance: Handler = (_a, ctx) => ctx.get(ID, "/v1/accounts");
+  /** Every waiting order: the exchange gives 100 a page and does not say that more follow. */
+  const allOpenOrders = async (ctx: ConnectorContext, params: Record<string, string>): Promise<Envelope> => {
+    const rows: unknown[] = [];
+    for (let page = 1; ; page++) {
+      const env = await ctx.get(ID, spec.openOrders.path, { params: { ...params, limit: String(ORDERS_A_PAGE), page: String(page) } });
+      const list = Array.isArray(env.data) ? env.data : undefined;
+      if (page === 1 && (!env.ok || list === undefined || list.length < ORDERS_A_PAGE)) return env;
+      if (!env.ok || list === undefined) return { ...env, error: `${String(env.error)} (page ${page}; the ${rows.length} orders before it were read and are not all)` };
+      rows.push(...list);
+      if (list.length < ORDERS_A_PAGE) return { ...env, data: rows };
+      if (page === ORDER_PAGES) return { ...env, data: rows, complete: false, note: `NOT all: the first ${rows.length} waiting orders; name a market for the others` };
+    }
+  };
   const orderStatus: Handler = (a, ctx) => {
     if (a.uuid !== undefined || a.identifier !== undefined) {
       return ctx.get(ID, "/v1/order", { params: a.uuid !== undefined ? { uuid: String(a.uuid) } : { identifier: String(a.identifier) } });
     }
-    return ctx.get(ID, spec.openOrders.path, { params: { ...spec.openOrders.params, ...(a.market ? { market: market(a.market) } : {}) } });
+    return allOpenOrders(ctx, { ...spec.openOrders.params, ...(a.market ? { market: market(a.market) } : {}) });
   };
   // ---- Upbit pockets and coin lending ----
   const pockets: Handler = (a, ctx) => (a.uuid !== undefined ? ctx.get(ID, "/v1/pockets/assets", { params: { uuid: String(a.uuid) } }) : ctx.get(ID, "/v1/pockets"));

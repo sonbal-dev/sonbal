@@ -4,13 +4,14 @@
 // trading share one address and the app key decides, so orders are trades on every profile.
 import { dbsecRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
+import { everyPart } from "../../src/connectors/broker/every-page.js";
 import { brokerToken, dropToken } from "../../src/connectors/broker/token.js";
 import { splitPath } from "../../src/connectors/paths.js";
 import type { InputField } from "../../src/connectors/schema.js";
 import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { CAUSES, SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Cause, Envelope, PreparedRequest } from "../../src/core/types.js";
-import { canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
+import { asObject, canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
 
 const ID = "dbsec";
 const OK = "00000";
@@ -147,10 +148,14 @@ const CANCEL_INPUT: Record<string, InputField> = {
 };
 
 const quote: Handler = (a, ctx) => ctx.get(ID, PRICE, { params: { InputCondMrktDivCode: MARKETS[String(a.market ?? "krx")]!, InputIscd1: code6(a.symbol) } });
-const balance: Handler = (_a, ctx) => ctx.get(ID, BALANCE, { params: { QryTpCode0: "0" } });
-const orderStatus: Handler = (a, ctx) => ctx.get(ID, FILLS, {
-  params: { SorTpYn: "2", ExecYn: { all: "0", filled: "1", open: "2" }[String(a.filled ?? "all")]!, TrdMktCode: "0", BnsTpCode: "0", IsuTpCode: "0", QryTp: "0" },
-});
+/** An account's list (Out1) to its end: DB says in the headers cont_yn and cont_key that more follows. */
+const account = (ctx: ConnectorContext, path: string, params: Record<string, unknown>): Promise<Envelope> =>
+  everyPart<string>("Out1", (key) => ctx.get(ID, path, { params, ...(key !== undefined ? { headers: { cont_yn: "Y", cont_key: key } } : {}) }), (env) => {
+    const up = asObject(env.upstream);
+    return up.cont_yn === "Y" && up.cont_key ? String(up.cont_key) : undefined;
+  });
+const balance: Handler = (_a, ctx) => account(ctx, BALANCE, { QryTpCode0: "0" });
+const orderStatus: Handler = (a, ctx) => account(ctx, FILLS, { SorTpYn: "2", ExecYn: { all: "0", filled: "1", open: "2" }[String(a.filled ?? "all")]!, TrdMktCode: "0", BnsTpCode: "0", IsuTpCode: "0", QryTp: "0" });
 const placeOrder: Handler = (a, ctx) => {
   const limit = a.order_type === "limit";
   if (limit && a.price === undefined) throw badArg("a limit order needs price (KRW)");
@@ -215,7 +220,7 @@ export const dbsec: ConnectorModule = {
   upstreamMeta(res) {
     const yn = res.headers.get("cont_yn");
     const key = res.headers.get("cont_key");
-    return { ...(yn ? { cont_yn: yn } : {}), ...(key ? { cont_key: key } : {}) };
+    return { ...(yn ? { cont_yn: yn } : {}), ...(key ? { cont_key: key } : {}), ...(yn === "Y" ? { more_follows: "DB has more rows: the same call again with headers cont_yn Y and cont_key as given here" } : {}) };
   },
   tools: {
     quote: tool(QUOTE_INPUT, "Current price of a domestic stock (KRX, NXT or combined). Needs the app key but no account.", quote),

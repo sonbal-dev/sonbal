@@ -21,7 +21,7 @@ export const RESENT_META = `${BRAND.formatKey}/resent`;
 export const READ_FILE_MAX_BYTES = 1024 * 1024;
 
 /** The kinds of job a hub hands to an attached PC (`browser.*` is for a later browser extension link). */
-export type JobKind = "notify" | "save_file" | "open_url" | "read_file" | `browser.${string}` | "site.request" | "web.fetch" | "web.convert" | "mcp.call";
+export type JobKind = "notify" | "save_file" | "open_url" | "read_file" | `browser.${string}` | "site.request" | "web.fetch" | "web.convert" | "mcp.call" | "room.nudge";
 
 /** Where an attached PC uploads the audit records of a standalone period (design 6.5). */
 export const NODE_AUDIT_PATH = "/node/audit";

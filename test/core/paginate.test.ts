@@ -518,8 +518,11 @@ describe("paginate and all", () => {
     const o = await tc({ fetch: s.fetch });
     const r = parse(await o.call("get", { connector: "paged", path: "/rows", all: true, max_pages: 120, max_chars: 2000 }));
     expect(r.pages).toMatchObject({ complete: true, items: 300 });
-    expect(r.page.next_offset).toBeGreaterThan(0);
-    expect(r.page.hint).toMatch(/pass save/);
+    expect(r.page).toMatchObject({ returned: 0, total: 300 });   // the parameters and pages leave no room for one row
+    expect(r.page.hint).toMatch(/larger max_chars.*pass save/);
+    const some = parse(await o.call("get", { connector: "paged", path: "/rows", all: true, max_pages: 120, max_chars: 4000 }));
+    expect(some.page.next_offset).toBeGreaterThan(0);
+    expect(some.page.hint).toMatch(/pass save/);
     const small = parse(await o.call("get", { connector: "echo2", path: "/a", max_chars: 2000 }));
     expect(small.page?.next_offset).toBeUndefined();
   });

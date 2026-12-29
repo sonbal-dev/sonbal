@@ -74,6 +74,8 @@ export interface Config {
     network_files: "private" | "any" | "off";
     /** Whether browser control may not open this daemon's admin page (B2, 9.4). Off: it may (decision 4, J9). Set by the user only. */
     block_admin: boolean;
+    /** Whether a call that ends with a press says what changed on the page (web/control/after-press.ts). */
+    tell_changes: boolean;
     /** Whether a connector's tab request that finds the site signed out signs in by the connector's session.login and sends again (design 2026-12-19-session-auto-login). */
     site_auto_login: boolean;
     /** Whether a sign-in that waits for the user gets a page on the hub where they finish it by hand from any browser. User only. */
@@ -161,7 +163,7 @@ export const DEFAULT_CONFIG: Config = {
   web: { max_bytes: 52_428_800, browser: { path: "", tabs: 4, downloads_dir: "", use: "auto", exclude: [], launch: true }, block_rest_minutes: 30, renderers: [] },
   browser: {
     dialogs: { timeout_ms: 3000, ask_timeout_ms: 60_000, pre_attach: "report", loop: "blank", alert: "accept", confirm: "accept", prompt: "accept", beforeunload: "accept", sites: {} },
-    popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", network_files: "private", block_admin: false, site_auto_login: true, user_page: true, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false }, sign_in: { default: "allow", allow: [], ask: [], never: [] },
+    popups: "work_sites", page_hook: "work_sites", interstitial: "blank", file_urls: "allow", network_files: "private", block_admin: false, tell_changes: true, site_auto_login: true, user_page: true, engines: { agent_browser: "pinned" }, upload_dirs: [], quiet_sites: [], cert_pass: "normal", run: { permissions: "full" }, trace: false, secrets: { check_origin: false }, sign_in: { default: "allow", allow: [], ask: [], never: [] },
   },
   calls: { budget: { "claude-code": { wait_s: 90, answer_s: 170 }, codex: { wait_s: 90, answer_s: 170 }, default: { wait_s: 20, answer_s: 50 } } },
   memory: { enabled: true },
@@ -289,6 +291,7 @@ const makeSchema = (strict: boolean) => {
       file_urls: z.enum(["allow", "deny"]).optional(),
       network_files: z.enum(["private", "any", "off"]).optional(),
       block_admin: z.boolean().optional(),
+      tell_changes: z.boolean().optional(),
       site_auto_login: z.boolean().optional(),
       user_page: z.boolean().optional(),
       engines: section({ agent_browser: z.enum(["pinned", "latest"]).optional() }),

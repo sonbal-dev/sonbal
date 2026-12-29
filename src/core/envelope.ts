@@ -239,18 +239,29 @@ function ofItsOwnCount(data: unknown, rows: unknown[]): PartOf | undefined {
     if (total !== undefined || depth > 5 || v === rows) return;   // a row's own count is not the answer's
     if (Array.isArray(v)) { if (v.length <= 3) for (const x of v) look(x, depth + 1); return; }
     if (!isObj(v)) return;
+    const beside = Object.values(v).includes(rows);   // a bare "total" is the rows' count only beside them
     for (const [k, x] of Object.entries(v)) {
-      if (COUNT_KEY.test(k) && (typeof x === "number" || (typeof x === "string" && /^\d+$/.test(x)))) { total = Number(x); return; }
+      if ((COUNT_KEY.test(k) || (beside && k === "total")) && (typeof x === "number" || (typeof x === "string" && /^\d+$/.test(x)))) { total = Number(x); return; }
       if (typeof x === "object") look(x, depth + 1);
     }
   };
   look(data, 0);
-  return total !== undefined && total > here && here > 0 ? { here, total, rest: "ask for the next rows with this tool's or API's own page or row-number arguments (describe names them), or for all rows in one call if it allows it" } : undefined;
+  return total !== undefined && total > here && here > 0 ? { here, total, rest: "ask for the next rows with this tool's or API's own page, cursor or row-number arguments (describe names them), or for all rows in one call if it allows it" } : undefined;
 }
 
+/** Of how many of the provider's rows these are some; undefined when they are all, or nothing says so. */
+function partOf(env: Envelope, rows: unknown[]): PartOf | undefined {
+  if (isObj(env.pages)) return undefined;   // its own report says how far it was read
+  const said = (env as { [PART_OF]?: PartOf | null })[PART_OF];
+  return said === null ? undefined : said ?? ofItsOwnCount(env.data, rows);
+}
+/** Said without a filter too: 5 of 2,881 prices of a day were told as "all 5 rows", total 5. */
+function notAll(env: Envelope, rows: unknown[]): Obj {
+  const part = typeof env.endpoint === "string" ? partOf(env, rows) : undefined;
+  return part === undefined ? {} : { not_all: `${part.total !== undefined ? `these are ${part.here} of the ${part.total} rows the provider has` : `these are ${part.here} rows, and the provider may have more`}: ${part.rest}` };
+}
 function partNote(env: Envelope, where: Obj, left: number, rows: unknown[]): Obj {
-  if (isObj(env.pages)) return {};
-  const part = (env as { [PART_OF]?: PartOf })[PART_OF] ?? ofItsOwnCount(env.data, rows);
+  const part = partOf(env, rows);
   if (part === undefined) return {};
   const others = part.total !== undefined ? `NOT at the other ${part.total - part.here} the provider has` : "NOT at any the provider has beyond them";
   return { where_note: `where${groupOf(where) ? " and its groups" : changesOf(where) ? " and its changes" : orderOf(where) ? " and its order" : ""} looked at the ${part.here} rows of this one call only, ${others}${left === 0 ? ', so this does not mean "none"' : ""}: ${part.rest}` };
@@ -285,6 +296,9 @@ function locate(
 ): Path | null {
   const main = given !== undefined && stands(data, given) ? given : undefined;
   let path = main !== undefined && data !== undefined && data !== null ? [...main] : data !== undefined && data !== null ? findMain(data) : null;
+  // An answer's `rows` is its list, also when it holds one or two: a longer list inside a row (the 중개사 of one 매물) was
+  // paged in its place, and which of the two it was changed from call to call.
+  if (main === undefined && path !== null && path[0] === "rows" && typeof path[1] === "number" && isObj(data) && (data.rows as unknown[]).every(isObj)) path = ["rows"];
   // fields / where are about rows: when the main collection is one wide record inside a short list of records
   // (e.g. a one-market ticker), the list is the collection, not that record's keys.
   if (path !== null && path.length > 0 && (fields || where) && typeof path[path.length - 1] === "number") {
@@ -527,11 +541,20 @@ function differentNames(rows: readonly unknown[], where: Obj): Obj {
   return Object.keys(out).length > 0 ? { different_names: out } : {};
 }
 
+/** What a list's numbers are of: "all" only when nothing says that the provider has more. */
+const ofRows = (n: number, some: boolean): string => (some ? `the ${n} rows of this answer only` : `all ${n} rows`);
+
+/** The same for an answer inside a list of answers, which has no page of its own. */
+export function notAllIn(env: Envelope): string | undefined {
+  const rows = env.ok && typeof env.endpoint === "string" ? rowsOf(env) : undefined;
+  return rows === undefined ? undefined : notAll(env, rows).not_all as string | undefined;
+}
+
 /** What `page.numbers` says of a long list, for an answer inside a list of answers (a batch item). */
 export function numbersIn(env: Envelope): Record<string, unknown> | undefined {
   const rows = typeof env.endpoint === "string" ? rowsOf(env) : undefined;
   const numbers = rows !== undefined && rows.length >= NUMBERS_FROM_ROWS ? numbersOf(rows, NUMBER_COLUMNS) : undefined;
-  return numbers === undefined ? undefined : { of: `all ${rows!.length} rows`, ...numbers };
+  return numbers === undefined ? undefined : { of: ofRows(rows!.length, partOf(env, rows!) !== undefined), ...numbers };
 }
 
 /**
@@ -619,7 +642,8 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
     info.fields = fields;
   }
   if (!isDict) Object.assign(info, absentNames(unfiltered, fields, where));
-  const total = items.length;
+  const total = items.length, some = isDict ? {} : notAll(env, coll as unknown[]);   // the list itself: a bare total is known by standing beside it
+  if (!where) Object.assign(info, some);   // with a filter where_note says it
   // The sums of a long list of a provider's: with its first part, of all its rows (also of those not shown).
   // A list told as a table already (an item of a batch) has its names beside its rows.
   const names = path.at(-1) === "rows" ? (getAt(data, path.slice(0, -1)) as Obj | undefined)?.columns : undefined;
@@ -629,7 +653,7 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
   if (!isDict && offset === 0 && total >= NUMBERS_FROM_ROWS && typeof env.endpoint === "string" && named !== undefined) {
     const all = numbersOf(named, NUMBER_COLUMNS), numbers = numbersWithin(all, limit);
     numberColumns = Object.keys(all ?? {});
-    if (numbers !== undefined) info.numbers = { of: `all ${total} rows`, ...numbers };
+    if (numbers !== undefined) info.numbers = { of: ofRows(total, "not_all" in some), ...numbers };
   }
   const rest = items.slice(offset);
   const tabular = !isDict && rest.length > 0 && rest.every(isObj);
@@ -662,7 +686,7 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
         "More items: call again with offset=next_offset, or narrow with where / fields / provider parameters, " +
         `or raise max_chars (up to ${HARD_MAX_CHARS}).`;
     }
-    if (viewRequested || table || others.at.length > 0 || "next_offset" in page || "numbers" in page) out.page = page;   // a table says so (page.format)
+    if (viewRequested || table || others.at.length > 0 || "next_offset" in page || "numbers" in page || "not_all" in page) out.page = page;   // a table says so (page.format)
     return out;
   };
 
@@ -702,6 +726,16 @@ export function render(rawGiven: Envelope, view: ViewOptions, redactor: Redactor
     if (path.length > 0 && offset === 0 && !where && dumps(rest[0]).length < limit / 4 && dumps({ ...env, data: null }).length < limit / 2) {
       return redactor.redact(renderText({ ...env, data }, redactor.redactWhole(dumps(data)), limit, 0, "the answer does not fit max_chars; shown from its start as partial JSON text. fields picks what is needed"));
     }
+    // No whole row is here: nothing counts as returned, and there is no next_offset to walk past it with.
+    const item = isDict ? (rest[0] as [string, unknown])[1] : rest[0], chars = dumps(item).length, after = offset + 1 < total ? offset + 1 : undefined;
+    const largest_fields = isObj(item) ? Object.fromEntries(Object.entries(item).map(([k, v]) => [k, dumps(v).length] as const).sort((a, b) => b[1] - a[1]).slice(0, 3)) : undefined;
+    single.page = chars < limit / 2 ? { ...info, offset, returned: 0, total, hint: `No room for a whole row beside the rest of this answer: call again with a larger max_chars (now ${limit}, up to ${HARD_MAX_CHARS}).` } : {
+      ...info, offset, returned: 0, total,
+      item_too_large: { offset, chars, ...(largest_fields !== undefined ? { largest_fields } : {}), ...(after !== undefined ? { offset_after: after } : {}) },
+      hint: `Row ${offset + 1} of ${total} alone is ${chars} characters, more than fit in one answer: only its first part is here, as text. `
+        + `${largest_fields !== undefined ? "To get it whole, call again with fields: the names you need, without its largest_fields. " : ""}`
+        + (after !== undefined ? `The rows after it: offset=${after}.` : "It is the last row."),
+    };
     return redactor.redact(
       renderText(single, redactor.redactWhole(dumps(getAt(single.data, path))), limit, 0, `one item at ${pathStr(path)} exceeds max_chars; shown as partial JSON text`),
     );

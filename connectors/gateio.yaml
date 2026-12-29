@@ -63,6 +63,9 @@ tools:
     request:
       path: "/api/v4/futures/{{settle|path}}/positions"
   - name: open_orders
-    description: "Open spot orders with keys, grouped by pair (currency_pair, orders[]: id, side, type, price, amount, left)."
+    description: "Open spot orders with keys, grouped by pair (currency_pair, total its number of open orders, orders[]: id, side, type, price, amount, left; at most 100 of each pair in one call). Orders of futures are not here: get gateio /api/v4/futures/usdt/orders with status open."
+    input:
+      page: { type: integer, default: 1, description: "Each page has up to 100 orders of each pair: the next when a pair's total is above 100" }
     request:
       path: /api/v4/spot/open_orders
+      params: { page: "{{page}}", limit: "100" }

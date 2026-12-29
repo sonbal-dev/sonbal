@@ -41,7 +41,7 @@ export interface BrowserJobDeps {
 const bad = (message: string): SonbalError => new SonbalError("bad_request", message);
 
 /** A call handle for a call nobody tracks: it offers a line wait of `waitMs` and never answers `still_running` (the hub does). */
-function untracked(waitMs: number, limitMs: number): CallHandle {
+export function untracked(waitMs: number, limitMs: number): CallHandle {
   const signal = new AbortController().signal;
   const h: CallHandle = {
     id: `job_${randomBytes(6).toString("hex")}`, budget: { waitMs, answerMs: limitMs }, startedAt: Date.now(), signal, answered: false,

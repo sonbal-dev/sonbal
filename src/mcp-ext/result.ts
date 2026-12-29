@@ -17,6 +17,27 @@ function canonical(v: unknown): string {
   return JSON.stringify(v);
 }
 
+/** A text this long takes the room of the data beside it. */
+const TWIN_CHARS = 4_000, TWIN_SHARE = 0.9, TWIN_WORDS = 10;
+/** Whether a long text only wraps the structured content in words: nearly every string of the data stands in it. */
+function wraps(text: string, structured: unknown): boolean {
+  if (text.length < TWIN_CHARS) return false;
+  const bare = (s: string): string => s.replace(/[\\\s]+/g, ""), all = bare(text), words = new Set<string>();
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") { const w = bare(JSON.stringify(v).slice(1, -1)); if (w.length >= 4) words.add(w); }
+    else if (v !== null && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(structured);
+  return words.size >= TWIN_WORDS && [...words].filter((w) => all.includes(w)).length >= words.size * TWIN_SHARE;
+}
+
+/** The reason a server gives in its data beside an empty list, while it calls the answer a success ("0 flights"). */
+function saidError(structured: unknown): string | undefined {
+  if (structured === null || typeof structured !== "object" || Array.isArray(structured)) return undefined;
+  const { error } = structured as { error?: unknown }, lists = Object.values(structured).filter(Array.isArray);
+  return typeof error === "string" && error.trim() !== "" && lists.length > 0 && lists.every((l) => l.length === 0) ? error : undefined;
+}
+
 /** `read`: a long text answer pages by characters (offset calls the tool again, which only a read may). */
 /**
  * What an answer's "call get_flight_results next" is called here: Sonbal lists that tool as letsfg_get_flight_results, and a
@@ -53,10 +74,16 @@ export function toEnvelope(r: CallToolResult, o: { connector: string; tool: stri
   if (r.isError === true) {
     return { ok: false, cause: "upstream_error", error: text || "the server reported an error without a reason", ...source, ...(notes.length ? { notes } : {}) };
   }
-  const data = r.structuredContent !== undefined ? r.structuredContent : text;
+  // Some servers send "" or {} as the structured part and everything in the text: the text is the answer then.
+  const structured = r.structuredContent as unknown, hollow = structured === undefined || structured === null || structured === "" || (typeof structured === "object" && Object.keys(structured).length === 0 && text !== "");
+  const data = hollow ? text : structured;
+  const failed = saidError(structured);
+  if (failed !== undefined) return { ok: false, cause: "upstream_error", error: `the server found nothing because it failed: ${failed}`, ...source, data, ...(notes.length ? { notes } : {}) };
+  const twin = !hollow && wraps(text, structured);
+  if (twin) notes.push(`the server also said the same in a text of ${text.length} characters, left out`);
   return {
     ok: true, ...source, ...(typeof data === "string" && o.read === true ? { paging: "chars" } : {}), data,
-    ...(r.structuredContent !== undefined && text !== "" && !repeats(text, r.structuredContent) ? { text } : {}),
+    ...(!hollow && !twin && text !== "" && !repeats(text, structured) ? { text } : {}),
     ...(resources.length ? { resources } : {}),
     ...(images.length ? { _images: images } : {}),
     ...(notes.length ? { notes } : {}),

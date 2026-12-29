@@ -252,6 +252,7 @@ export function createMcpSessions(o: McpSessionsOptions): McpSessions {
         e.id = id;
         e.registered = true;
         session.info.id = id;
+        session.info.since = core.clock.now();
         entries.set(id, e);
         o.sessions.add(session);
         log.info(`${kindOf(owner)} MCP session ${id} opened for ${session.info.client}`);

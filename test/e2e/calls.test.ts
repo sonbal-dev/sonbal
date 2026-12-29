@@ -21,7 +21,7 @@ afterAll(cleanup);
 describe("call states", () => {
   it("the instructions and help tell what still_running means", async () => {
     const text = instructions;
-    expect(text).toContain("still_running, do not send the call again");
+    expect(text).toContain("On still_running do not resend");
     expect(text.length).toBeLessThanOrEqual(4096);
     const help = await c.tool("help", { topic: "calls" });
     expect(JSON.stringify(help)).toContain("call_result");

@@ -36,6 +36,8 @@ import {
   type BrowserCallCtx, type BrowserCallOptions, type BrowserResult,
 } from "./common.js";
 import { quietRefusal } from "../../../web/control/quiet.js";
+import { watchPress, type After } from "../../../web/control/after-press.js";
+import { keepRefs, refNow } from "../../../web/control/kept-refs.js";
 import { quietOpen, runQuiet } from "../../../web/control/quiet-commands.js";
 import { answerDialog } from "./dialog.js";
 import { closeTab, listTabs, navigationResult, newTab, quietNavigationResult, useTab } from "./tabs.js";
@@ -184,6 +186,8 @@ class Runner {
   private noTab(): boolean {
     return this.pending === undefined && this.x.ts.current() === undefined && this.x.ts.session.ownedTabs().length === 0;
   }
+
+  get tellsChanges(): boolean { return this.core.config.get().browser.tell_changes; }
 
   /** The tab the next command acts on. */
   get next(): number | undefined { return this.pending ?? this.x.ts.current(); }
@@ -367,11 +371,21 @@ class Runner {
     }
   }
 
+  private urlOf(tab: number): string | undefined { return this.x.ts.session.owned().find((t) => t.tabId === tab)?.url; }
+
   /** One engine command on `tab`; a command the engine answered with a failure is upstream_error with its sentence. */
-  private async engine(cx: BrowserCallCtx, argv: string[], tab: number, ms: number): Promise<unknown> {
+  private async engine(cx: BrowserCallCtx, argv: string[], tab: number, ms: number, again = false): Promise<unknown> {
     const left = Math.max(1, Math.min(ms, cx.deadline - cx.ts.session.clock.now()));
     const r = await agentBrowserOf(cx.ts, this.core).run(argv, { timeoutMs: left, tab, signal: this.x.running.signal });
     if (!r.ok) {
+      const gone = again ? undefined : /^(?:Unknown|Stale) ref:? *@?(e\d+)/.exec(r.error ?? "")?.[1];
+      const now = gone === undefined ? undefined : refNow(cx.ts, tab, this.urlOf(tab), gone);
+      if (now !== undefined && "ref" in now) {
+        const out = await this.engine(cx, argv.map((a) => (a === `@${gone}` || a === gone ? `@${now.ref}` : a)), tab, ms, true);
+        this.hints.push(`@${gone} is of an earlier snapshot: the same ${now.what} is @${now.ref} in the last one, and that was used.`);
+        return out;
+      }
+      if (now !== undefined) throw new SonbalError("upstream_error", `${r.error}: ${now.why}`, { next_steps: [REF_STEP] });
       const want = missedText(r.error);
       const field = argv[0] === "find" && (/^(?:label|placeholder)$/.test(argv[1] ?? "") || /^(?:textbox|searchbox|combobox)$/i.test(argv[2] ?? ""));
       const like = want === undefined ? undefined : (field ? await fieldsLine(cx.ts, tab, ALIKE_MS) : undefined) ?? await alike(cx.ts, tab, want, ALIKE_MS);
@@ -386,6 +400,7 @@ class Runner {
     if (NEW_PAGE_VERBS.has(argv[0]!)) framesOf(cx.ts).delete(tab);
     const out = r.data ?? {};
     if (argv[0] === "snapshot" && isRecord(out) && typeof out.snapshot === "string") {
+      keepRefs(cx.ts, tab, this.urlOf(tab), out.refs);
       const page = withoutOverlays(out.snapshot);
       return { ...out, snapshot: argv.some((x) => /^-\w*i|^--interactive$/.test(x)) ? await withRows(cx.ts, tab, page, ALIKE_MS) : page };
     }
@@ -664,6 +679,15 @@ const FIND_AGAIN_MS = 400;
 const JUST_OPENED_MS = 10_000;
 const MAY_LEAVE = new Set(["click", "dblclick", "press", "tap", "find", "dialog"]);
 
+/** Commands that press something: when one ends the call, the answer says what it brought. */
+const PRESS_VERBS = new Set(["click", "dblclick", "tap", "check", "uncheck", "select", "press"]);
+const isPress = (p: Planned): boolean => p.how.kind === "engine" && (PRESS_VERBS.has(p.c.verb) || (p.c.verb === "find" && PRESS_VERBS.has(parseFind(p.c.argv)?.action ?? "")));
+/** What an answer about a press does not say by itself. */
+const saysOf = (a: After): string[] => (a.dialog !== undefined ? ["The press opened a dialog on the page (after.dialog): it waits for an answer."]
+  : a.nothing_seen ? ["Nothing on the page changed within a second of the press. It may have done nothing, or worked without a sign, or still be loading: look (snapshot -i, get text) before you press again or say that it is done."]
+  : a.looks_changed ? ["Only a look changed (a colour, a spinner), no words: it may still be loading. Look again before you say that it is done."]
+  : a.cannot_see !== undefined ? [`What was pressed is a ${a.cannot_see}, where changes cannot be read: screenshot shows it.`] : []);
+
 /** The command run; words it looks for that stand only in what the user's context filter takes out are not found. */
 async function sought(x: BrowserCallCtx, runner: Runner, p: Planned, cx: BrowserCallCtx, ms: number): Promise<Ran> {
   const tab = runner.next, words = tab === undefined || x.ts.session.filterCover?.search !== true ? [] : soughtIn(p.c.argv);
@@ -686,21 +710,31 @@ async function sought(x: BrowserCallCtx, runner: Runner, p: Planned, cx: Browser
 }
 
 /** One command run; when it took the page elsewhere, the new page is there and its address is in the answer (`now_at`). */
-async function runOne(x: BrowserCallCtx, runner: Runner, p: Planned, cx: BrowserCallCtx, ms: number): Promise<Ran> {
+async function runOne(x: BrowserCallCtx, runner: Runner, p: Planned, cx: BrowserCallCtx, ms: number, last = false): Promise<Ran> {
   const tab = x.tab ?? x.ts.current();
   const act = MAY_LEAVE.has(p.c.verb) && p.how.kind === "engine" && tab !== undefined && !x.ts.quiet.isQuiet(tab);
   const leaving = act || (p.how.kind === "dialog" && tab !== undefined) ? watchLeaving(x.ts, tab!) : undefined;
   const chooser = act ? await watchChooser(x.ts, tab!) : undefined;
+  const watch = last && tab !== undefined && isPress(p) && runner.tellsChanges && !x.ts.quiet.isQuiet(tab) ? await watchPress(x.ts, tab) : undefined;
   try {
     const ran = lean(await filtered(x, p, await sought(x, runner, p, cx, ms)));
     const now = await leaving?.arrived({ deadline: cx.deadline, signal: cx.running.signal });
     if (await chooser?.asked() !== undefined && isRecord(ran.output)) {
       return { ...ran, output: { ...ran.output, file_window: "asked for, not opened" }, hints: [...(ran.hints ?? []), "The click asks for a file: give it with upload <the same button> <file> (the file window was kept off the user's screen)."] };
     }
+    // The page it led to is a new one, and now_at says which: there is nothing to compare.
+    if (watch !== undefined && isRecord(ran.output) && !leaving?.newPage()) {
+      const after = await watch.tell(cx.running.signal).catch(() => undefined);
+      if (after !== undefined) {
+        const f = await filterRead(x, tab!, after);
+        ran.output = { ...ran.output, after: f.value };
+        ran.hints = [...(ran.hints ?? []), ...(f.failed !== undefined ? [f.failed] : []), ...saysOf(f.value as After)];
+      }
+    }
     if (now === undefined || !isRecord(ran.output) || ran.output.url !== undefined) return ran;
     const check = leaving!.newPage() && await showsBotCheck(x.ts.session, tab!, BOT_CHECK_MS);
     return { ...ran, output: { ...ran.output, now_at: now }, ...(check ? { hints: [...(ran.hints ?? []), "The page it led to is a bot check: Sonbal does not solve it. The user can pass it in the tab (browser_tabs show), or another source has the same."] } : {}) };
-  } finally { leaving?.stop(); await chooser?.stop(); }
+  } finally { watch?.stop(); leaving?.stop(); await chooser?.stop(); }
 }
 
 /** After an input command: what the page autofilled is read and held (Gap 15), so a later command's output is masked. */
@@ -719,7 +753,7 @@ async function filtered(x: BrowserCallCtx, p: Planned, ran: Ran): Promise<Ran> {
 }
 
 /** The commands, in order; the first failure is the call's failure and stops the list (see the tool's description). */
-async function runCommands(core: Core, x: BrowserCallCtx, planned: Planned[], ms: number): Promise<BrowserResult> {
+async function runCommands(core: Core, x: BrowserCallCtx, planned: Planned[], ms: number, last: boolean): Promise<BrowserResult> {
   const runner = new Runner(core, x);
   const n = planned.length;
   if (n === 1) {
@@ -727,7 +761,7 @@ async function runCommands(core: Core, x: BrowserCallCtx, planned: Planned[], ms
     x.running.step(`step 1/1: ${p.line}`);
     const b = bounded(x, ms);
     try {
-      const ran = await runOne(x, runner, p, b.cx, ms);
+      const ran = await runOne(x, runner, p, b.cx, ms, last);
       await probeAfterInput(x, p);
       return oneAnswer(x, p.line, ran, runner.hints);
     } finally { b.clear(); }
@@ -740,7 +774,7 @@ async function runCommands(core: Core, x: BrowserCallCtx, planned: Planned[], ms
     x.running.step(`step ${i + 1}/${n}: ${p.line}`);
     const b = bounded(x, ms);
     try {
-      const r = await runOne(x, runner, p, b.cx, ms);
+      const r = await runOne(x, runner, p, b.cx, ms, last && i === n - 1);
       await probeAfterInput(x, p);
       if (r.images !== undefined) images.push(...r.images);
       hints.push(...(r.hints ?? []), ...(r.note !== undefined ? [r.note] : []));
@@ -789,7 +823,7 @@ export function browserToolSpec(core: Core): ToolSpec {
     description: "Run agent-browser commands on a tab of the browser session (its current tab, or `tab`), e.g. "
       + '"snapshot -i", "click @e3", "fill @e5 \\"text\\"", "get text body". errors and console list the page\'s script errors and log. A failure in cmds '
       + "fails the call with ran, stopped_at and results. Syntax: agent-browser's own (POSIX-shell quoting); every line is checked before "
-      + "anything runs. Sonbal runs some itself: screenshot (an image), download @ref (clicks, then answers the downloaded file), "
+      + "anything runs. A call that ends with a press (click, check, select, press) says in after what it brought: a dialog, words that appeared, went or flashed by, or nothing_seen. Sonbal runs some itself: screenshot (an image), download @ref (clicks, then answers the downloaded file), "
       + "dialog accept [text] | dismiss (the tab's open dialog; alone it answers at once, even while another call holds the line), "
       + "open/goto <url> (waits out a bot check, never clicks it; a file address answers the file), eval <js> (the value, or the page's own "
       + "error text), set viewport <w> <h> [scale] | set device \"iPhone 14\" | either with reset (phone sizes, this tab only), set offline on|off, scroll until \"<text>\" [--selector <css>] (down a feed until it shows it), upload <file field or button> <file>, tab list | <n> | new [url] | close [n] (this session's tab numbers). Refused: close, connect, install, session, batch, state, auth, "
@@ -824,7 +858,7 @@ export function browserToolSpec(core: Core): ToolSpec {
         // Nothing in this call answers a dialog: its policy answers at once instead of leaving time for a client.
         const alone = !planned.some((p) => p.how.kind === "dialog");
         const all = async (): Promise<BrowserResult> => {
-          const done = planned.length > 0 ? await runCommands(core, x, planned, per) : undefined;
+          const done = planned.length > 0 ? await runCommands(core, x, planned, per, steps.length === 0) : undefined;
           if (steps.length === 0) return done!;
           const tab = planned.length === 0 && x.tab !== undefined ? x.tab : x.ts.resolveTab(x.ts.current() ?? x.tab).tab;
           x.ts.use(tab);

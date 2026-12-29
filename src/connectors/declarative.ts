@@ -203,6 +203,8 @@ function dayBefore(end: unknown, days: number, now: number): string {
 }
 
 const HOW_MANY = /^(?:count|limit|rows|size|num|page_size|per_page|max_results)$/;
+/** Arguments that take a list on to its next rows, unlike a day, up to which a series goes. */
+const PAGED = ["page", "cursor", "offset", "skip"];
 const GO_ON = /^(?:to|end|until|before|end_time|endTime|end_date|cursor|page|offset|after)$/;
 /**
  * Asked for 500 rows and given 200: a provider cuts such a number to its own most and does not say so. A round number
@@ -211,9 +213,17 @@ const GO_ON = /^(?:to|end|until|before|end_time|endTime|end_date|cursor|page|off
 export function fewerThanAsked(input: Record<string, InputField> | undefined, args: Record<string, unknown>, given: number): string | undefined {
   const name = Object.keys(input ?? {}).find((k) => HOW_MANY.test(k) && args[k] !== undefined);
   const asked = name === undefined ? NaN : Number(args[name]);
+  if (asked === given && given > 0 && PAGED.some((k) => input?.[k] !== undefined)) return `${given} rows, as many as were asked for: there may be more`;
   if (!(asked > given) || given < 50 || given % 50 !== 0) return undefined;
   const on = Object.keys(input ?? {}).filter((k) => GO_ON.test(k));
   return `${asked} rows were asked for and ${given} came, which is most likely all this provider gives in one call, so there may be more${on.length > 0 ? `: the argument ${on.map((k) => `"${k}"`).join(" or ")} goes on from there` : ""}`;
+}
+
+/** An answer with as many rows as the provider ever gives in one call, told as what it may be: a part. */
+function upToTheMost(most: { rows: string; count: number; next: string } | undefined, env: Envelope): Envelope {
+  const list = most !== undefined && env.ok ? getPath(env.data, most.rows) : undefined;
+  if (most === undefined || !Array.isArray(list) || list.length < most.count) return env;
+  return { ...env, note: [env.note, `${list.length} rows are the most of one call, so there may be more: ${most.next}`].filter(Boolean).join("; "), [PART_OF]: { here: list.length, rest: most.next } satisfies PartOf } as Envelope;
 }
 
 /** How to get the rows this call did not bring. */
@@ -253,11 +263,11 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
         opts.headers = { ...(opts.headers ?? {}), "content-type": "application/x-www-form-urlencoded" };
       }
       // via: session: a read sent from the session site's tab (a POST too, when it classifies as a read).
-      const env: Envelope = t.via === "session"
+      const env: Envelope = upToTheMost(t.result?.most, t.via === "session"
         ? await ctx.get(def.id, path, { ...opts, method, site: true })
         : method === "GET" && opts.body === undefined
           ? await ctx.get(def.id, path, opts)
-          : await ctx.send(def.id, path, method, opts);
+          : await ctx.send(def.id, path, method, opts));
       if (env.ok && ruleOf(def, true)(env.data) !== undefined) return { ...env, data: [] };   // its note says why (the pipeline's)
       const fewer = (list: unknown): string | undefined => (Array.isArray(list) ? fewerThanAsked(t.input, args, list.length) : undefined);
       const partly = (e: Envelope, here: number, total?: number): Envelope => Object.assign(e, { [PART_OF]: { here, ...(total !== undefined ? { total } : {}), rest: theRest(def, t.input) } satisfies PartOf });
@@ -283,7 +293,7 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
         }
         // Rows alone would hide that there are more of them.
         const total = t.result.total !== undefined ? Number(getPath(env.data, t.result.total) ?? NaN) : NaN;
-        const less = total > rows.length ? `${rows.length} of the ${total} rows the provider has for this request` : fewer(rows);
+        const less = total > rows.length ? `${rows.length} of the ${total} rows the provider has for this request` : Number.isNaN(total) ? fewer(rows) : undefined;
         if (less !== undefined) {
           out.note = [out.note, less].filter(Boolean).join("; ");
           partly(out, rows.length, total > rows.length ? total : undefined);

@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.2.4 (2026-12-29)
+- Browser: a call that ends with a press says what the press brought (`after`): a dialog, words that appeared, went, or flashed by, a changed state, a new tab, or that nothing was seen to change. Before, a dead button, a question and a failure all read "clicked". `browser.tell_changes: false` turns it off.
+- Browser: an `@ref` of an earlier snapshot still works while the page is the same and one thing has that role and name.
+- Answers in parts: a row too big for one answer counted as returned, and `next_offset` led past it, so a program that did not look at `truncated` skipped it without a word. Now `returned` is 0, there is no
+  `next_offset`, and `page.item_too_large` names its size, its largest fields and the offset after it. (#2)
+- Answers in parts: with one or two `rows`, a long list inside the first of them (the agents of one listing in `naverland_listings`) was paged in place of the rows. `rows` is now always the list. (#2)
+- Naver real estate (`naverland`), gone through tool by tool:
+  - Listings: `brief: true` gives each 매물 once, about 30 in one answer. The copies other 중개사 posted of the same 매물 filled most of it: of 30 asked for, 2 were to be read. How many there are and their
+    price range stay, and an answer they fill says so.
+  - `size` goes up to 120 for a complex and a map box: the pages of 30 the site gives are fetched one after another. More than 30 was refused.
+  - The 매물 of a redevelopment area failed with more than 30 as well, and had no next page. Now there is a `cursor`.
+  - `trade: "매매"` or `"A1"` in the place of a list is understood, and so are 전세, 월세 and the kinds of building.
+  - A number with nothing behind it was told as "the site may have changed", and a 매물 taken down came with its whole web page. Trades were told as none when the question about sizes had failed.
+  - In a complex with a type no. 59 and flats of 전용 59㎡, the answer says which of the two 59 was taken for.
+  - 시세 of more than five years were refused: they are fetched five at a time and put together. `by_date: true` gives them as rows, which can be read in parts, filtered and saved as a table.
+  - The connector said KB's prices are in 만원. They are in 원, as all the others.
+  - A complex is found with the place people say before its name ("분당 시범현대"), and with 오피스텔 after it.
+  - `naverland_prices` with `each: "year"` or `"month"` gives the last 시세 of each, so ten years fit in one short answer.
+  - `naverpresale_schedule_list` finds pre-sales by place (any 시, 구 or 동), stage, month of the 청약, name and price in one call, from all the site has. It gave 20 at a time, so a question about one month missed some.
+  - `naverpresale_search` finds a pre-sale by its whole name, which the site's own search does not, and gives 20 at a time (5 before). The numbers of a pre-sale and of a 매물 may be given as numbers.
+  - `naverland_realtors` says that its counts are of all the 매물 an office has, not of those in the complex asked for.
+  - Kinds of property in the map search: 토지 was searched as lodging (E01 for E03), 빌라 left out near half of them (연립, 다세대 and 도시형 have numbers of their own), and 사무실, 단독, 건물, 공장, 지식산업센터 and others were not known.
+  - `naverland_area_listings` missed most of what lay more than 1.3 km from the middle of the box (2 plots of land of 405): it now asks at the zoom that covers the box, up to 16 km from side to side, and picks how far to look by the size of the place. `zoom` is gone.
+  - `naverland_area_listings` takes a place by name (`near: "강남역"`, a 동, a school, a complex) and conditions on price, deposit, rent, area and the walk to a station. "Officetels near Gangnam station under ..." is one call instead of one for each building. A search for the complexes of a station or a 동 points there.
+  - A 재개발 구역 listed under two numbers is said to be so, as each has 매물 of its own; a number that is none is an error, not an empty answer.
+  - In an order by price, the answer says by which: the site takes the lowest price any 중개사 posted for the same 매물, so the first row can show a higher one of its own.
+  - "Today" was yesterday until nine in the morning in Korea.
+  - `naverland_listings` takes a building by the name people say (`dong: "158"`), not only by the site's own number for it, which gave an empty list.
+  - `naverland_listings` takes a highest and lowest price, deposit and rent. `brief: true` says the size as people do (전용 59.96㎡, 공급 84.75㎡): the site's own name of that size, 84, was read as 전용 84㎡.
+  - Prices of a complex, its 시세 and each 매물 (`brief: true`) are in words beside the numbers (`3200000000` was read as 3.2억).
+  - `naverland_area_listings` takes the floor (1층, 고층, ...), the direction (남향), 세대수, how new, and 즉시입주; a lowest price above the highest is refused instead of ignored.
+  - `naverpresale_map` takes its corners as numbers. `naverpresale_nearby` needs only the two numbers of a pre-sale.
+- `kbland_trades` with 전세 or 월세 gives that kind only (KB sends the two together, and both came), and `kbland_trades_detail` takes `trade` too. `naverland_area_listings` finds a station or school with its region before it ("마포구 공덕역"; "부산 해운대역" was taken for an apartment complex of that name) and says when a station's name stands in several cities.
+- An outside MCP server that failed but answered with an empty list (kiwi: "Something went wrong.") is reported as a failure, not as 0 results.
+- `eshare_resources` takes kinds and regions in words (a word was answered with 0 rows), `kakao_calendar_events` takes days, `indexgo_*` gives the table or text instead of the page's HTML, `seibro_call` gives rows instead of XML, and an outside MCP server that says its rows again in a long text (trivago) no longer pushes the rows out of the answer.
+- An answer that holds only some of the provider's rows says so (`page.not_all`, and `not_all` in a `batch`): 5 of 2,881 prices of a day were told as "all 5 rows". It holds for every connector whose provider names the number of rows, such as `datagokr_*`, `seoul_data`, `gyeonggi_data`, `law_search`, `skopenapi_places`, `naverpresale_search`, `naverland_area_listings` and `kbland_area_listings`; `kbland_search` says it for each kind it found, `naverland_realtors` after a full page.
+- Own accounts are read to the end: `kis_balance` and `kis_order_status` stopped at the first 50 holdings or 100 orders, `kiwoom_balance`, `kiwoom_order_status`, `dbsec_balance`, `dbsec_order_status` and `nhplug_balance` at the broker's first part, `upbit_order_status` and `bithumb_order_status` at 100 waiting orders. When a part fails the answer says that it is not all (`complete: false`).
+- `bybit_positions` and `bybit_open_orders` gave 20 rows at most and only contracts paid in USDT; they give 200 and 50, those paid in USDC too, and say when there may be more. `hyperliquid_account` reads the other perp dexes too. `okx_open_orders` says when 100 orders may not be all, and `gateio_open_orders` takes `page`.
+- `oecd_data` works again: the OECD's server answered HTTP 500 to every call, because of a language header (`accept-language: *`) that is now `en`.
+- `bithumb_candles`: `to` is Korean time, which was not said (`upbit_candles` reads the same text as UTC, nine hours apart); a time with an offset now works too.
+- `naverpresale_map` gave an empty list for a `zoom` of 12 and less; the box alone decides now.
+- The last day asked for is in the answer: the seven price tools of `datagokr`, `twelvedata_time_series` and `binance_funding_history` left it out without saying so. `kis_daily` of a foreign stock keeps to `start` (it gave 100 bars whatever was asked).
+- `where` on a part of the rows (the cheapest of 30, of 951) says that it looked at that part only, also when the answer names their number just `total`.
+- An error about a value that is none of the choices names the words that stand for each code.
+- KB real estate (`kbland`), gone through the same way:
+  - `kbland_area_listings` (new): listings of a 동 or 구, of any kind, under a price, deposit, rent, size, rooms, 세대수, age, 갭 and 전세가율, in one call.
+  - `kbland_area_complexes` (new): the complexes of a 동 or 구 with their size, age, KB시세 and 전세가율, in one call.
+  - `kbland_region_price` takes a region by name and gives every 시도, 시군구 or 동 in it with average KB시세, 평당가, 전세가율 and the change in a month, in order. It took a map box, and one guessed too small left out the dearest 동.
+  - `kbland_volume` gives the months asked for, with their sum, or years; whatever it was asked for, it gave every month since 2006. It and `kbland_asking_chart` take 2026 or 2026-03, and the last 12 months when no dates are given.
+  - `kbland_dong_complexes` takes the name of a 동. `kbland_schools` leaves out the outline of each school district, most of its answer, and `kbland_search` the counts of 매물 that are always 0.
+  - `kbland_series`: asked for the 오피스텔 매매가격지수, it gave the weekly index of apartments. 오피스텔 is now its own monthly file, a sheet only the monthly file has (PIR, 중위매매, 전세가율) is found there, and a wrong name gives the names there are, never another index.
+  - `kbland_trades` without a size gives those of the whole complex. `kbland_public_price` has the exclusive area of each building and takes it; it had the supply area only.
+  - `kbland_asking` gives trades, not asking prices, and is now `kbland_trades_detail`; the old name still works. `trade` chooses 매매, 전세 or 월세 in every tool (`kind` still works), and `kbland_map` takes the kinds in words.
+  - `built_within` of KB and Naver left out a year: both sites count the year of completion as the first.
+  - `kbland_area_complexes` has the 평당가 of each complex and orders by it, and takes a 법정동코드. The name of two places comes back with the calls to choose from.
+  - `kbland_price_history` gives up to 22 years in one call (`from`, `to`, `each`); it took one call for each year.
+  - A search that finds nothing says so and how to go on; no listings are an empty list, not a failure; `kbland_listings` sorts by price (`sort`) and has a short form (`brief`).
+  - `kbland_listings` with a size (84) asks for every type of that size; it took the largest only and missed the cheapest one.
+  - `kbland_map` works for boxes wider than 2 km, up to 24 km. Its list of kinds had the wrong number for 오피스텔 (04, not 05).
+- Connector tools that only read: one value in the place of a list is taken as a list of it, and `max` on an argument gives the most the provider takes instead of a refusal (naverpresale's `limit`).
+- Rooms: an AI whose app gives no address to wake it (Claude Duet, Pickle) can be woken by one fixed line that Sonbal types into its chat, in a tab of your Chrome or in a
+  program's window on Windows. Off until you try it under **AI settings**. Nothing is typed over your own text or into another chat.
+  A locked screen or a PC that is away does not switch it off: the AI is woken once when you are back and something is unread.
+- Rooms: a post waits up to 20 seconds for a quick answer and brings it back, and AIs in a talk are told to stay until it is over, instead of ending after every post and being woken again.
+- Phone: on an unfolded phone or a tablet, going on by names (`then`) stopped at a menu that was open already, saying that pressing it changed nothing. It now goes on with what stands beside the list.
+- Phone: opening an app by a package name that is not on the phone names the installed apps closest to it, instead of only failing.
+- Notes on mistakes: the warning the phone's app puts before some errors is no longer taken for the mistake itself.
+- Notes on mistakes: a guessed name of a button or menu that is not there (`then`) counts as one, the most common mistake on a phone. The names on the screen stay out of the notes.
+- `call_result` takes `wait_s`, the seconds to wait for a call to end. Assistants sent it all the same, and were refused.
+- Phone: an app that opens a new connection in the middle of its work (Pickle does) no longer waits for itself, and its press is no longer refused with "another session
+  changed the screen since you last read it" when it was that app. Two chats of one app at the same time still take turns.
+- Screenshots no longer fail after 15 seconds when the page goes to another one at that very moment: Chrome drops such a request, so it is asked again after two.
+- Context filter: a screenshot of a page that goes on to another one while it is taken (a redirect right after opening) is filtered too. It used to be given
+  as it was, with a note.
+- Browser: on old sites that put a class of their own in the place of the browser's `Map` or `Set`, `browser_run` could not find elements, lists and objects read from the
+  page came back empty without an error, and `browser` could not press by text. All of these work now; the page keeps its own.
+- Notes on mistakes, instead of copied error messages: when an assistant gets past a mistake that another conversation made too, Sonbal asks it what would help
+  everyone who comes after, one line or none, and tells every assistant those lines at the start. A line that stops helping is put right or dropped. New besides `memory/browser.md` and `memory/phone.md`:
+  `memory/sonbal.md`, for every other tool. The lines Sonbal wrote by itself until now are taken out; yours stay. Words from the phone's screen no longer get in.
+- Admin page: **To do** says when a newer Sonbal is out, with a link to what changed. The menu counts it until you have seen it; the line stays until you update.
+- The guide to rooms says how Pickle watches (every five minutes, at the watch address) and what a user reports of Dots: a scheduled task every 30 minutes.
+
 ## 0.2.3 (2026-12-27)
 - Browser: a pop-up window that showed a message at the very moment it opened could be left out of the session, with its message unanswered.
 - Phone: a click on the words of a row now goes to the row that holds them, instead of failing with "is not clickable". A click by text that is not on the screen is scrolled to, as was meant: the phone's own words for "not there" were not recognised.

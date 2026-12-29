@@ -5,7 +5,7 @@
 import { BRAND } from "../../brand.js";
 import { evaluateIn, worldsOf, type World } from "./frame-worlds.js";
 import type { ToolSession } from "./tool-session.js";
-import { untilAborted } from "./types.js";
+import { CommandTimeoutError, untilAborted } from "./types.js";
 
 const STEP_TIMEOUT_MS = 10_000;
 /** A page that keeps changing is looked at again this often; what is new after that stays as it is. */
@@ -143,10 +143,38 @@ export const maskScript = {
 
 /** Page coordinates in CSS px. */
 export interface Region { x: number; y: number; width: number; height: number }
-export interface Mask { notes: string[]; restore(): Promise<void> }
+export interface Mask {
+  notes: string[];
+  /** Whether the page is still the one that was painted over: false when it went to another one meanwhile. */
+  held(): Promise<boolean>;
+  restore(): Promise<void>;
+}
+
+/** A page just opened often goes on to another one (a redirect), and what was begun in it is gone: how often it is begun anew. */
+const MASK_TRIES = 5;
+const MASK_AGAIN_MS = 300;
 
 /** Paints over what the user's rules take out of the tab's `region`; nothing is done (undefined) where no rule applies. */
 export async function maskTab(ts: ToolSession, tab: number, region: Region, signal?: AbortSignal): Promise<Mask | undefined> {
+  for (let n = 1; ; n++) {
+    const r = await maskOnce(ts, tab, region, signal);
+    if (r === undefined || "held" in r) return r;
+    if (n < MASK_TRIES && !(r.failed instanceof CommandTimeoutError)) {
+      await untilAborted(new Promise((done) => setTimeout(done, MASK_AGAIN_MS)), signal);
+      continue;
+    }
+    return { notes: [unmasked(ts, r.failed instanceof Error ? r.failed.message : String(r.failed))], held: async () => true, restore: async () => undefined };
+  }
+}
+
+/** What is said with a picture the filter could not look at; it throws where the user wants no picture then. */
+export function unmasked(ts: ToolSession, reason: string): string {
+  const why = `the context filter could not look at this page (${reason})`;
+  if (ts.session.filterHides) throw new Error(`${why}; no image is given (filters.on_error: hide)`);
+  return `${why}; the image is given as it is`;
+}
+
+async function maskOnce(ts: ToolSession, tab: number, region: Region, signal?: AbortSignal): Promise<Mask | { failed: unknown } | undefined> {
   const s = ts.session;
   const run = s.textFilter(tab, signal);
   if (run === undefined) return undefined;
@@ -169,12 +197,11 @@ export async function maskTab(ts: ToolSession, tab: number, region: Region, sign
       if (r.failed !== undefined) notes.add(r.failed);
       add = unknown.map((t, i) => [t, (r.cuts[i] ?? []).map((c): [number, number] => [c.start, c.end]).sort((a, b) => a[0] - b[0])]);
     }
-    return { notes: [...notes], restore };
+    const root = worlds.find((w) => w.root)!;
+    return { notes: [...notes], restore, held: () => evaluate(root, "1").then(() => true, (e: unknown) => e instanceof CommandTimeoutError) };
   } catch (e) {
     await restore();
     if (signal?.aborted) throw e;
-    const why = `the context filter could not look at this page (${e instanceof Error ? e.message : String(e)})`;
-    if (s.filterHides) throw new Error(`${why}; no image is given (filters.on_error: hide)`);
-    return { notes: [`${why}; the image is given as it is`], restore: async () => undefined };
+    return { failed: e };
   }
 }

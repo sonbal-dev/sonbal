@@ -14,6 +14,7 @@ const CSS = `
 export interface InboxView {
   pending: ApprovalRow[]; history: ApprovalRow[]; notices: Notice[]; rows: ConnectorRow[]; plugins: PluginRow[];
   grants: Array<{ key: string; id: string; connector: string; origin: string }>; /** Browser extensions that wait to be accepted. */ extensions: number;
+  /** A newer Sonbal. */ update?: { version: string; current: string; url: string };
 }
 
 export function inboxPage(f: Frame, o: InboxView): string {
@@ -38,6 +39,7 @@ export function inboxPage(f: Frame, o: InboxView): string {
   const row = (name: string, hint: string, acts: string): string => `<div class="row stack">${face(name, true)}<div><b>${esc(name)}</b><span class="hint">${esc(hint)}</span></div><div class="end">${acts}</div></div>`;
   const go = (href: string, name: string, hint: string): string => `<a class="row" href="${esc(href)}">${face(name, true)}<div><b>${esc(name)}</b><span class="hint">${esc(hint)}</span></div>${ICON.next}</a>`;
   const others = [
+    ...(o.update ? [`<a class="row" href="${esc(o.update.url)}" target="_blank" rel="noopener noreferrer"><img class="face sq" src="/apple-touch-icon.png${ICON_V}" alt=""><div><b>${esc(w(`Sonbal 새 버전 ${o.update.version}`, `Sonbal ${o.update.version} is out`))}</b><span class="hint">${esc(w(`지금은 ${o.update.current}입니다. `, `This one is ${o.update.current}. `) + (f.hub ? w("눌러서 바뀐 점을 보고, 홈서버를 먼저 업데이트하세요.", "Press to see what changed. Update the hub first, then the PCs.") : w("눌러서 바뀐 점을 봅니다. 설치 명령을 다시 실행하면 업데이트됩니다.", "Press to see what changed. To update, run the install command again.")))}</span></div>${ICON.next}</a>`] : []),
     ...o.grants.map((g) => row(g.id, (g.origin === "raw" ? w(`${g.connector}에서 이 키를 직접 읽으려고 합니다.`, `${g.connector} wants to read this key itself.`) : w(`${g.connector}에서 이 키를 ${g.origin}에 처음 보내려고 합니다.`, `${g.connector} wants to send this key to ${g.origin} for the first time.`)), `<button type="button" class="no" data-grant="${esc(g.key)}" data-allow="0">${esc(w("거절", "Refuse"))}</button><button type="button" class="main" data-grant="${esc(g.key)}" data-allow="1">${esc(t.grantAllow)}</button>`)),
     ...o.plugins.filter((p) => p.waits).map((p) => row(p.label, w("다른 사람이 만든 페이지 읽기 플러그인입니다. 직접 설치한 것만 켜세요.", "A page reader someone else made. Switch it on only if you installed it."), `<button type="button" class="main" data-plugin="${esc(p.id)}">${esc(w("켜기", "Switch on"))}</button>`)),
     ...o.rows.filter((r) => r.mcp?.waits).map((r) => row(r.title, w("새로 추가된 MCP 서버입니다. 확인하면 AI가 쓸 수 있습니다.", "A new MCP server. The AI can use it once you say yes."), `<button type="button" class="main" data-mcp="${esc(r.id)}">${esc(w("사용", "Use it"))}</button>`)),

@@ -81,6 +81,18 @@ function routes(o: { A: string; B: string; C: string; pages: ToolPages }): Recor
     "/way-visit": () => html("Visit", `<main><h1>Visit</h1><p>How to reach the museum, by bus and by train, and what to see there.</p><a href="/way-map" target="_blank">Map</a>
 <div id="late"></div></main><script>setTimeout(() => { late.innerHTML = '<a href="/way-hours">Hours and fees</a>'; }, 700);</script>`),
     "/way-hours": () => html("Hours", `<main><h1>Opening hours</h1><p>Open from nine to five every day of the week, closed on Mondays.</p></main>`),
+    // Presses that do nothing, ask, fail for a moment, load late, change a state or only a look; a clock runs beside them.
+    "/after": () => html("After", `<h1>After a press</h1><p id="clock">10:00:00</p><button id="dead">Save</button> <button id="ask" onclick="setTimeout(() => { q.hidden = false; }, 200)">Remove</button>
+<div id="q" role="dialog" aria-label="Sure" hidden><p>Delete 3 photos?</p><button>Delete all</button><button id="keep" onclick="q.hidden = true">Keep</button></div>
+<button id="fail" onclick="said.textContent = 'Could not save'; setTimeout(() => { said.textContent = ''; }, 100)">Upload</button><p id="said"></p>
+<button id="late" onclick="setTimeout(() => { rows.innerHTML = '<p>Loaded 12 rows</p>'; }, 600)">Load</button><div id="rows"></div>
+<label><input type="checkbox" id="box"> Gift</label> <button id="heart" onclick="mark.className = 'on'">Like</button><i id="mark"></i>
+<p>Saved</p><button id="twin" onclick="saved.textContent = 'Saved'">Keep it</button><p id="saved"></p> <canvas id="drawn" width="60" height="30"></canvas> <a id="tab" href="/way-map" target="_blank">Map in a tab</a> <a id="away" href="/way">Elsewhere</a> <span id="n">1</span><div id="cart"></div>
+<script>let n = 1; const draw = () => { cart.innerHTML = '<p>' + n + ' in the cart</p><button onclick="n++; draw()">Add one</button>'; }; draw();
+let t = 0; setInterval(() => { t++; clock.textContent = '10:00:' + String(t % 60).padStart(2, '0'); }, 400);</script>`),
+    // An old site's own Map in the place of the browser's (www.nl.go.kr).
+    "/old-map": () => html("Old Map", `<h1>Old Map</h1><ul><li><a href="#1">One</a></li><li><a href="#2" onclick="document.getElementById('status').textContent='pressed two'">Two</a></li></ul>${status}
+      <script>Map = function () { this.map = new Object(); }; Map.prototype = { put: function (k, v) { this.map[k] = v; }, get: function (k) { return this.map[k]; }, containsKey: function (k) { return k in this.map; }, size: function () { return 0; } };</script>`),
     "/way-map": () => html("Map", `<main><h1>Map</h1><p>The map of the museum shows the three halls and the garden behind them.</p></main>`),
     "/way-found": () => html("Found", `<main><h1>Results</h1><p id="r"></p></main><script>r.textContent = "You looked for " + new URLSearchParams(location.search).get("q") + ", and here is what was found.";</script>`),
     "/find": () => html("Find", `<p id="p1">To finish, press Submit below.</p><div style="display:none"><button id="h1">Save</button></div>

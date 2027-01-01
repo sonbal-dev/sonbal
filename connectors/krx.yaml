@@ -35,7 +35,7 @@ tools:
     request:
       path: "/svc/apis/sto/{{market}}_bydd_trd"
       params: { basDd: "{{date}}" }
-    result: { rows: OutBlock_1 }
+    result: { rows: OutBlock_1, empty_note: "no values for that day: KRX gives a day's on the morning of the next trading day, and none for weekends and holidays (31 December too). Ask for the trading day before; the newest close of a stock is in equity_ohlcv or kis_daily" }
   - name: index_daily
     description: "Daily values of the indices of one family for one trading day (rows of OutBlock_1: IDX_NM, CLSPRC_IDX, CMPPREVDD_IDX, FLUC_RT, OPNPRC_IDX, HGPRC_IDX, LWPRC_IDX, ACC_TRDVOL, ACC_TRDVAL, MKTCAP). The API must be approved for the key."
     input:
@@ -44,4 +44,4 @@ tools:
     request:
       path: "/svc/apis/idx/{{family}}_dd_trd"
       params: { basDd: "{{date}}" }
-    result: { rows: OutBlock_1 }
+    result: { rows: OutBlock_1, empty_note: "no values for that day: KRX gives a day's on the morning of the next trading day, and none for weekends and holidays (31 December too). Ask for the trading day before; the newest close of a stock is in equity_ohlcv or kis_daily" }

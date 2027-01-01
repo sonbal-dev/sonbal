@@ -3,7 +3,9 @@
 // each time a page was read or a browser session began (2026-12-25, the user's report). Chrome has no way to ask for the
 // bottom, so a small helper does it: told that a window is about to open, it watches for a new browser window that does
 // not have the focus and sends it to the bottom of the pile at once, without moving the focus. A window the user opens has
-// the focus and is left alone. The helper starts with the first window and ends after a while without one.
+// the focus and is left alone. A link that opens a tab brings the session's window up again when the user is in Chrome too
+// (2026-12-31, the user's report): one sent back before goes back again, unless the user has brought it up themselves.
+// The helper starts with the first window and ends after a while without one.
 import { spawn, type ChildProcess } from "node:child_process";
 
 /** How long a new window is watched for after the word. */
@@ -12,7 +14,9 @@ export const WATCH_MS = 6_000;
 const BACK_MS = 2_500, BACK_WATCH_MS = 2_000;
 /** A new window that keeps the focus this long is the user's: it is left alone. */
 const FRESH_MS = 3_000;
-/** The helper ends by itself after this long without a word. */
+/** A session's window that has the focus this long, with nothing going on, was brought up by the user: it stays where they put it. */
+const THEIRS_MS = 1_000;
+/** The helper ends by itself after this long without a word and without a window it sent back. */
 const IDLE_MS = 600_000;
 /** How long a call waits for the helper to be watching: its first start takes most of a second. */
 export const READY_MS = 1_500;
@@ -40,6 +44,11 @@ public static class BehindKeeper {
   // Each browser window and when it was first seen (0: before the helper started); those already sent back.
   static readonly Dictionary<IntPtr, long> Seen = new Dictionary<IntPtr, long>();
   static readonly HashSet<IntPtr> Sent = new HashSet<IntPtr>();
+  // Windows sent back that a page may just have brought up; those the user brought up; since when one has the focus.
+  static readonly HashSet<IntPtr> Again = new HashSet<IntPtr>();
+  static readonly HashSet<IntPtr> Theirs = new HashSet<IntPtr>();
+  static IntPtr front = IntPtr.Zero;
+  static long frontAt = 0;
   static long until = 0, last = 0, from = 0;
   static long Now() { return DateTime.UtcNow.Ticks / 10000; }
   static bool Browser(uint pid) {
@@ -70,7 +79,7 @@ public static class BehindKeeper {
     List<IntPtr> all = Windows();
     foreach (IntPtr h in all) if (!Seen.ContainsKey(h)) Seen[h] = now;
     // A closed window's handle may be given to a new one.
-    if (Seen.Count > all.Count) foreach (IntPtr h in new List<IntPtr>(Seen.Keys)) if (!all.Contains(h)) { Seen.Remove(h); Sent.Remove(h); }
+    if (Seen.Count > all.Count) foreach (IntPtr h in new List<IntPtr>(Seen.Keys)) if (!all.Contains(h)) { Seen.Remove(h); Sent.Remove(h); Again.Remove(h); Theirs.Remove(h); }
     return all;
   }
   static void Listen() {
@@ -84,7 +93,7 @@ public static class BehindKeeper {
         // A window still on its way from the word before must not pass for one that was there.
         if (now >= until) { Look(now); from = now + 1; }
         // A pop-up that is there already: windows first seen up to this long ago are meant too.
-        if (back > 0) from = Math.Min(from, now - back);
+        if (back > 0) { from = Math.Min(from, now - back); foreach (IntPtr h in Sent) if (!Theirs.Contains(h)) Again.Add(h); }
         until = Math.Max(until, now + ms);
         last = now;
       }
@@ -93,25 +102,37 @@ public static class BehindKeeper {
     }
     Environment.Exit(0);
   }
+  // HWND_BOTTOM; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE.
+  static void Down(IntPtr h) {
+    SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x13);
+    Console.Out.WriteLine("behind");
+    Console.Out.Flush();
+  }
   public static void Run(int idle) {
     last = Now();
     Look(0);
     Thread t = new Thread(Listen);
     t.IsBackground = true;
     t.Start();
-    while (Now() - last < idle) {
+    while (Now() - last < idle || Sent.Count > 0) {
       bool watching;
       lock (Gate) {
         long now = Now();
         watching = now < until;
+        IntPtr fg = GetForegroundWindow();
+        if (fg != front) { front = fg; frontAt = now; }
+        if (!watching) Again.Clear();
         foreach (IntPtr h in Look(now)) {
+          if (Sent.Contains(h)) {
+            // Up again after a page's link: down once it has lost the focus, each time it had it.
+            if (h == fg) { if (!watching && now - frontAt > ${THEIRS_MS}) Theirs.Add(h); else if (watching && !Theirs.Contains(h)) Again.Add(h); }
+            else if (Again.Remove(h)) Down(h);
+            continue;
+          }
           // One that has the focus is looked at again: a pop-up gives it back a moment later, the user's own window keeps it.
-          if (watching && Seen[h] >= from && now - Seen[h] < ${FRESH_MS} && !Sent.Contains(h) && h != GetForegroundWindow()) {
+          if (watching && Seen[h] >= from && now - Seen[h] < ${FRESH_MS} && h != fg) {
             Sent.Add(h);
-            // HWND_BOTTOM; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE.
-            SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x13);
-            Console.Out.WriteLine("behind");
-            Console.Out.Flush();
+            Down(h);
           }
         }
       }

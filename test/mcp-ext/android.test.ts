@@ -32,7 +32,7 @@ async function phone(o: { port?: number; tools?: string[]; token?: string } = {}
       if (m.id === undefined) { r.writeHead(202).end(); return; }
       const answer = (result: unknown): void => { r.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result })); };
       if (m.method === "initialize") return answer({ protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "arc", version: "1.14.0" } });
-      if (m.method === "tools/list") return answer({ tools: (o.tools ?? TOOLS).map((name) => ({ name, description: `Does ${name}`, inputSchema: { type: "object", properties: { x: { type: "integer" } } } })) });
+      if (m.method === "tools/list") return answer({ tools: (o.tools ?? TOOLS).map((name) => ({ name, description: `Does ${name}`, inputSchema: { type: "object", properties: { x: { type: "integer" } }, additionalProperties: true } })) });
       calls.push(m.params);
       if (gone.drop) { q.socket.destroy(); return; }
       if (gone.screen === true && m.params.name.endsWith("get_screen_state")) return answer({ isError: true, content: [{ type: "text", text: "the screen is off" }] });

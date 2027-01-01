@@ -36,7 +36,7 @@ import {
   type BrowserCallCtx, type BrowserCallOptions, type BrowserResult,
 } from "./common.js";
 import { quietRefusal } from "../../../web/control/quiet.js";
-import { watchPress, type After } from "../../../web/control/after-press.js";
+import { watchPress, type After, type PressWatch } from "../../../web/control/after-press.js";
 import { keepRefs, refNow } from "../../../web/control/kept-refs.js";
 import { quietOpen, runQuiet } from "../../../web/control/quiet-commands.js";
 import { answerDialog } from "./dialog.js";
@@ -683,7 +683,9 @@ const MAY_LEAVE = new Set(["click", "dblclick", "press", "tap", "find", "dialog"
 const PRESS_VERBS = new Set(["click", "dblclick", "tap", "check", "uncheck", "select", "press"]);
 const isPress = (p: Planned): boolean => p.how.kind === "engine" && (PRESS_VERBS.has(p.c.verb) || (p.c.verb === "find" && PRESS_VERBS.has(parseFind(p.c.argv)?.action ?? "")));
 /** What an answer about a press does not say by itself. */
-const saysOf = (a: After): string[] => (a.dialog !== undefined ? ["The press opened a dialog on the page (after.dialog): it waits for an answer."]
+export const saysOf = (a: After): string[] => (a.dialog !== undefined ? ["The press opened a dialog on the page (after.dialog): it waits for an answer."]
+  : a.not_reached ? ["The press never came to the page: no press or key arrived there. A window of the browser itself may lie over it (change your password, save password, a permission): it is not in the page, so snapshot does not show it. Do not repeat the press. Ask the user to close that window, or press by the page's own script: eval \"document.querySelector('<css>').click()\". (check of a box that was already checked sends no press either.)"]
+  : a.nothing_seen && a.left_out !== undefined ? ["Nothing changed within a second of the press but what keeps changing by itself (after.left_out: prices, a banner, a chat). It may have done nothing, or worked without a sign, or show its answer there: look (snapshot -i, get text) before you press again or say that it is done."]
   : a.nothing_seen ? ["Nothing on the page changed within a second of the press. It may have done nothing, or worked without a sign, or still be loading: look (snapshot -i, get text) before you press again or say that it is done."]
   : a.looks_changed ? ["Only a look changed (a colour, a spinner), no words: it may still be loading. Look again before you say that it is done."]
   : a.cannot_see !== undefined ? [`What was pressed is a ${a.cannot_see}, where changes cannot be read: screenshot shows it.`] : []);
@@ -770,17 +772,36 @@ async function runCommands(core: Core, x: BrowserCallCtx, planned: Planned[], ms
   const images: NonNullable<BrowserResult["images"]> = [];
   const hints: string[] = [];
   const next: string[] = [];
+  // Each press before the last is watched as well: a failure between two that work would be missed.
+  let open: { watch: PressWatch; tab: number; i: number } | undefined;
+  const gather = async (cx: BrowserCallCtx, flashedOnly = false): Promise<void> => {
+    if (open === undefined) return;
+    const o = open;
+    open = undefined;
+    const told = await o.watch.tell(cx.running.signal, true).catch(() => undefined);
+    o.watch.stop();
+    const { nothing_seen: _n, not_reached: _r, looks_changed: _l, cannot_see: _c, left_out: _o, gone: _g, ...rest } = told ?? {};
+    const after = flashedOnly ? (rest.flashed !== undefined ? { flashed: rest.flashed } : {}) : rest;
+    const at = results[o.i];
+    if (Object.keys(after).length > 0 && at !== undefined && isRecord(at.output)) at.output = { ...at.output, after: (await filterRead(x, o.tab, after)).value };
+  };
   for (const [i, p] of planned.entries()) {
     x.running.step(`step ${i + 1}/${n}: ${p.line}`);
     const b = bounded(x, ms);
     try {
+      if (isPress(p)) await gather(b.cx);
+      const tab = x.ts.current() ?? x.tab;
+      const watch = last && i < n - 1 && isPress(p) && tab !== undefined && runner.tellsChanges && !x.ts.quiet.isQuiet(tab) ? await watchPress(x.ts, tab) : undefined;
+      if (watch !== undefined) open = { watch, tab: tab!, i };
       const r = await runOne(x, runner, p, b.cx, ms, last && i === n - 1);
       await probeAfterInput(x, p);
       if (r.images !== undefined) images.push(...r.images);
       hints.push(...(r.hints ?? []), ...(r.note !== undefined ? [r.note] : []));
       next.push(...(r.next_steps ?? []));
       results.push({ i, cmd: p.line, ok: true, output: r.output, ...(r.images !== undefined ? { images: r.images.length } : {}) });
+      if (i === n - 1) await gather(b.cx, true);
     } catch (e) {
+      await gather(b.cx).catch(() => undefined);
       // The first failure fails the call (a sequence stops at it too), with what ran before it and the failed command's
       // result; the commands after it were not run.
       const err = toolError(e, x.ts);
@@ -823,7 +844,7 @@ export function browserToolSpec(core: Core): ToolSpec {
     description: "Run agent-browser commands on a tab of the browser session (its current tab, or `tab`), e.g. "
       + '"snapshot -i", "click @e3", "fill @e5 \\"text\\"", "get text body". errors and console list the page\'s script errors and log. A failure in cmds '
       + "fails the call with ran, stopped_at and results. Syntax: agent-browser's own (POSIX-shell quoting); every line is checked before "
-      + "anything runs. A call that ends with a press (click, check, select, press) says in after what it brought: a dialog, words that appeared, went or flashed by, or nothing_seen. Sonbal runs some itself: screenshot (an image), download @ref (clicks, then answers the downloaded file), "
+      + "anything runs. A call that ends with a press (click, check, select, press) says in after what it brought: a dialog, words that appeared, went or flashed by, or nothing_seen (left_out: places that change by themselves); presses before it say what they brought too. Sonbal runs some itself: screenshot (an image), download @ref (clicks, then answers the downloaded file), "
       + "dialog accept [text] | dismiss (the tab's open dialog; alone it answers at once, even while another call holds the line), "
       + "open/goto <url> (waits out a bot check, never clicks it; a file address answers the file), eval <js> (the value, or the page's own "
       + "error text), set viewport <w> <h> [scale] | set device \"iPhone 14\" | either with reset (phone sizes, this tab only), set offline on|off, scroll until \"<text>\" [--selector <css>] (down a feed until it shows it), upload <file field or button> <file>, tab list | <n> | new [url] | close [n] (this session's tab numbers). Refused: close, connect, install, session, batch, state, auth, "

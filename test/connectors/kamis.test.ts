@@ -38,3 +38,19 @@ it("kamis_prices falls back to the last survey day, finds items by the names peo
   expect(String((await ask({ date: "2026-12-25" })).hints)).toContain("the last one is 2026-12-24");
   expect(await ask({ date: "2999-01-01" })).toMatchObject({ ok: false });
 });
+
+it("a holiday's page, and that of a week after one, lack a column: every price keeps its own day", async () => {
+  const page = (heads: string[], rows: string[][]) => `<table id="itemTable_1"><thead><tr>${heads.map((h) => `<th>${h}<button>x</button></th>`).join("")}</tr></thead>${rows.map((r) => `<tr>${r.map(td).join("")}</tr>`).join("")}</table>`;
+  const fish = (heads: string[], row: string[]) => `<table id="itemTable_1"><tr><th colspan="3">구분</th>${heads.map((h) => `<th>${h}</th>`).join("")}</tr><tr>${row.map(td).join("")}</tr></table>`;
+  const four = ["품목", "품종", "단위", "등급"], apple = ["사과", "후지", "10개", "상품"], mackerel = ["고등어", "국산(냉장)(1마리)", "大"], days: string[] = [];
+  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, respond: (q) => {
+    const day = q.url.searchParams.get("regday")!, sea = q.url.pathname.includes("fisheries"); days.push(day);
+    const text = day === "2023-01-01" ? (sea ? fish(["1일전 (12/31)", "2주일전 (12/18)", "일평년"], [...mackerel, "4,598", "4,736", "-"]) : page([...four, "1일전 (12/31)", "2주일전 (12/18)", "1년전", "평년"], [[...apple, "17,265", "19,288", "27,923", "26,845"]]))
+      : sea ? fish(["당일 (12/31)", "1일전 (12/30)", "2주일전 (12/17)", "일평년"], [...mackerel, "4,598", "4,635", "4,688", "-"]) : page([...four, "당일 (12/31)", "1일전 (12/30)", "2주일전 (12/17)", "1년전", "평년"], [[...apple, "17,265", "19,716", "19,335", "27,823", "26,771"]]);
+    return { status: 200, headers: { "content-type": "text/html" }, text };
+  } });
+  const ask = (args: Record<string, unknown>) => core.registry.get("kamis")!.module.tools!.prices!.handler(args, core.pipeline.context("kamis", undefined, GET));
+  const r = await ask({ item: "사과, 고등어", date: "2022-12-31" });
+  expect(r.data).toMatchObject([{ won: 17265, day_before: 19716, week_ago: null, two_weeks_ago: 19335, year_ago: 27823, usual_year: 26771 }, { grade: "大", won: 4598, day_before: 4635, week_ago: null, two_weeks_ago: 4688, usual_year: null }]);
+  const h = await ask({ item: "사과", date: "2023-01-01" }); expect(h.data).toEqual([]); expect(String(h.hints)).toContain("the last one is 2022-12-31");
+});

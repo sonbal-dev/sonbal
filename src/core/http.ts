@@ -68,6 +68,18 @@ function percentBytes(s: string): Uint8Array {
   return new Uint8Array(out);
 }
 
+/**
+ * A name put into the header as it is, without saying its encoding (korea.kr sends UTF-8, older offices EUC-KR), comes one
+ * character a byte. Names of Western letters stay: their bytes are no UTF-8, and no Korean pairs.
+ */
+function rawName(s: string): string {
+  if (!/[\x80-\xff]/.test(s) || /[^\x00-\xff]/.test(s)) return s;
+  const bytes = Uint8Array.from(s, (c) => c.charCodeAt(0));
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* not UTF-8 */ }
+  if (!/^(?:[\x00-\x7f]|[\xb0-\xc8][\xa1-\xfe]|[\xa1-\xaf][\xa1-\xfe])+$/.test(s)) return s;
+  try { return new TextDecoder("euc-kr", { fatal: true }).decode(bytes); } catch { return s; }
+}
+
 /** `filename*` (RFC 5987) first, then `filename`. */
 export function dispositionFilename(header: string | null): string | undefined {
   if (!header) return undefined;
@@ -80,7 +92,7 @@ export function dispositionFilename(header: string | null): string | undefined {
   const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))/i.exec(header);
   if (!plain) return undefined;
   const name = plain[1] !== undefined ? plain[1].replace(/\\(.)/g, "$1") : plain[2]!.trim();
-  return name || undefined;
+  return name ? rawName(name) : undefined;
 }
 
 export function readBody(bytes: Uint8Array, headers: { get(name: string): string | null }): Body {

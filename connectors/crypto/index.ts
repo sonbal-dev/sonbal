@@ -41,16 +41,41 @@ function failedCall(env: Envelope): Found {
 
 const unexpected = (venue: Venue, what: string): Found => failure("upstream_error", `${venue} answered without ${what}`);
 
+/**
+ * A venue's own name of a coin it lists by the thousand, as it is worth too little by one: 1000PEPEUSDT and 1MBABYDOGEUSDT
+ * at Binance, SHIB1000USDT at Bybit, kPEPE at Hyperliquid. Only asked when the plain name is not there; without it the
+ * answer read as if Binance, Bybit and Hyperliquid had no PEPE (2027-01-01).
+ */
+function byTheThousand(names: unknown[], base: string, quote: string): { name: string; coins: number } | undefined {
+  const esc = (x: string): string => x.replace(/[^A-Za-z0-9]/g, "\\$&");
+  const before = new RegExp(`^(10{3,}|1M|k)${esc(base)}${esc(quote)}$`), after = new RegExp(`^${esc(base)}(10{3,})${esc(quote)}$`);
+  const found = names.flatMap((n) => {
+    const m = typeof n === "string" ? before.exec(n) ?? after.exec(n) : null;
+    return m ? [{ name: n as string, coins: m[1] === "k" ? 1000 : m[1] === "1M" ? 1_000_000 : Number(m[1]) }] : [];
+  });
+  return found.length === 1 ? found[0] : undefined;
+}
+/** The row of such a contract with its price and open interest for one coin, so it compares with the other venues. */
+function perCoin(found: Found, coins: number): Found {
+  if (!found.ok || coins === 1) return found;
+  const exact = (x: number): number => Number(x.toPrecision(12)), { mark_price: m, open_interest: oi } = found.row, price = num(m), open = num(oi);
+  return { ok: true, row: { ...found.row, ...(price !== null ? { mark_price: exact(price / coins) } : {}), ...(open !== null ? { open_interest: String(exact(open * coins)) } : {}), contract_note: `this venue lists ${coins.toLocaleString("en-US")} coins as one unit; mark_price${open !== null ? " and open_interest" : ""} here are for one coin` } };
+}
+const THOUSAND_TRIES = 1;
+
 /** A note for a row whose interval could not be read and fell back to the usual 8 hours. */
 const assumed = (why: string): Record<string, unknown> => ({ interval_note: `${why}; ${DEFAULT_INTERVAL_H} h assumed` });
 
-async function binance(base: string, ctx: ConnectorContext): Promise<Found> {
-  const symbol = `${base}USDT`;
+async function binance(base: string, ctx: ConnectorContext, symbol = `${base}USDT`, tries = THOUSAND_TRIES): Promise<Found> {
   const [env, info] = await Promise.all([
     ctx.get("binance", "/fapi/v1/premiumIndex", { params: { symbol } }),
     ctx.get("binance", "/fapi/v1/fundingInfo", { cacheTtl: INTERVAL_TTL_S }),
   ]);
-  if (!env.ok) return failedCall(env);
+  if (!env.ok) {
+    const all = tries > 0 && env.http_status === 400 ? await ctx.get("binance", "/fapi/v1/premiumIndex") : undefined;
+    const theirs = all?.ok ? byTheThousand(asArray(all.data).map((x) => asObject(x).symbol), base, "USDT") : undefined;
+    return theirs ? perCoin(await binance(base, ctx, theirs.name, tries - 1), theirs.coins) : failedCall(env);
+  }
   const d = asObject(env.data);
   const rate = num(d.lastFundingRate);
   if (rate === null) return unexpected("binance", "lastFundingRate");
@@ -68,13 +93,16 @@ async function binance(base: string, ctx: ConnectorContext): Promise<Found> {
   };
 }
 
-async function bybit(base: string, ctx: ConnectorContext): Promise<Found> {
-  const symbol = `${base}USDT`;
+async function bybit(base: string, ctx: ConnectorContext, symbol = `${base}USDT`, tries = THOUSAND_TRIES): Promise<Found> {
   const [env, info] = await Promise.all([
     ctx.get("bybit", "/v5/market/tickers", { params: { category: "linear", symbol } }),
     ctx.get("bybit", "/v5/market/instruments-info", { params: { category: "linear", symbol }, cacheTtl: INTERVAL_TTL_S }),
   ]);
-  if (!env.ok) return failedCall(env);
+  if (!env.ok) {
+    const all = tries > 0 && /symbol/i.test(String(env.error)) ? await ctx.get("bybit", "/v5/market/tickers", { params: { category: "linear" } }) : undefined;
+    const theirs = all?.ok ? byTheThousand(asArray(asObject(asObject(all.data).result).list).map((x) => asObject(x).symbol), base, "USDT") : undefined;
+    return theirs ? perCoin(await bybit(base, ctx, theirs.name, tries - 1), theirs.coins) : failedCall(env);
+  }
   const t = asObject(asArray(asObject(asObject(env.data).result).list)[0]);
   if (Object.keys(t).length === 0) return failure("bad_request", `${symbol} not found at bybit (linear)`);
   const rate = num(t.fundingRate);
@@ -85,7 +113,8 @@ async function bybit(base: string, ctx: ConnectorContext): Promise<Found> {
     row: {
       exchange: "bybit", symbol: t.symbol ?? symbol, funding_rate: rate, interval_hours: positive(minutes) ? minutes / 60 : DEFAULT_INTERVAL_H,
       next_funding_time: msStamp(num(t.nextFundingTime) ?? undefined, ctx.timeZone()) ?? null, mark_price: num(t.markPrice),
-      open_interest: t.openInterest ?? null, semantics: "fundingRate = estimate for the current period",
+      // Bybit's openInterest adds longs and shorts, twice what the other venues call open interest.
+      open_interest: t.singleOpenInterest ?? (num(t.openInterest) === null ? null : String(num(t.openInterest)! / 2)), semantics: "fundingRate = estimate for the current period",
       ...(positive(minutes) ? {} : assumed(info.ok ? "instruments-info has no fundingInterval" : "instruments-info could not be read")),
     },
   };
@@ -135,18 +164,19 @@ async function hyperliquid(base: string, ctx: ConnectorContext): Promise<Found> 
   if (!env.ok) return failedCall(env);
   const [meta, ctxs] = asArray(env.data);
   const names = asArray(asObject(meta).universe).map((u) => asObject(u).name);
-  const i = names.indexOf(base);
+  const theirs = names.includes(base) ? undefined : byTheThousand(names, base, "");
+  const i = names.indexOf(theirs?.name ?? base);
   if (i < 0) return failure("bad_request", `${base} not listed`);
   const c = asObject(asArray(ctxs)[i]);
   const rate = num(c.funding);
   if (rate === null) return unexpected("hyperliquid", "funding");
-  return {
+  return perCoin({
     ok: true,
     row: {
-      exchange: "hyperliquid", symbol: `${base}-PERP (USDC)`, funding_rate: rate, interval_hours: 1, mark_price: num(c.markPx),
+      exchange: "hyperliquid", symbol: `${theirs?.name ?? base}-PERP (USDC)`, funding_rate: rate, interval_hours: 1, mark_price: num(c.markPx),
       open_interest: c.openInterest ?? null, semantics: "funding = current hourly rate",
     },
-  };
+  }, theirs?.coins ?? 1);
 }
 
 const RUN: Record<Venue, (base: string, ctx: ConnectorContext) => Promise<Found>> = { binance, bybit, okx, gateio, hyperliquid };
@@ -177,7 +207,7 @@ export const crypto: ConnectorModule = {
   },
   tools: {
     ohlcv: {
-      description: "Price history (candles) of one coin over any span as plain rows {time, open, high, low, close, volume, quote_volume}, oldest first: Binance in USDT or Upbit in won. All pages are fetched. With save: \"<name>.csv\" the whole history goes to one file.",
+      description: "Price history (candles) of one coin over any span as plain rows {time, open, high, low, close, volume, quote_volume}, oldest first: Binance, OKX, Bybit or Gate.io in USDT, Upbit or Bithumb in won (exchange). All pages are fetched. With save: \"<name>.csv\" the whole history goes to one file.",
       input: OHLCV_INPUT,
       handler: ohlcv,
     },
@@ -187,11 +217,13 @@ export const crypto: ConnectorModule = {
       async handler(args, ctx) {
         const v = validateInput(INPUT, args);
         if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
-        const base = String(v.value.base ?? "BTC").trim().toUpperCase();
+        const base = String(v.value.base ?? "BTC").trim().replace(/^(?:10{3,}|1M|k)(?=[A-Z]{2})/, "").toUpperCase();   // 1000PEPE, kPEPE: PEPE
         if (base === "") return { ok: false, cause: "bad_request", error: "base is empty", next_steps: ['Give a coin such as "BTC" or "ETH".'] };
         const data = await Promise.all(VENUES.map((venue) => venueRow(venue, base, ctx)));
+        const none = !data.some((r) => r.ok === true);
         return {
-          ok: data.some((r) => r.ok === true), source: "Binance, Bybit, OKX, Gate.io, Hyperliquid", retrieved_at: stamp(ctx.now(), ctx.timeZone()),
+          ok: !none, ...(none ? { cause: data[0]!.cause ?? "upstream_error", error: `none of the ${data.length} venues has a perpetual of ${base}, or none could be read: each one's reason is in data`, next_steps: ["Check the coin's ticker (BTC, ETH, SOL): coingecko_price or get(\"coingecko\", \"/api/v3/search\", {query: \"<name>\"}) finds it."] } : {}),
+          source: "Binance, Bybit, OKX, Gate.io, Hyperliquid", retrieved_at: stamp(ctx.now(), ctx.timeZone()),
           base, frequency: "snapshot",
           unit: "funding_rate = fraction per interval (0.0001 = 0.01%); computed fields are calculations by this gateway",
           data,

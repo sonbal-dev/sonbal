@@ -22,11 +22,12 @@ export const INVESTOR_RANKING: Record<string, InputField> = {
   to: { type: "string", pattern: "^\\d{8}$", description: "Last day, YYYYMMDD; today when left out" },
   market: { type: "string", default: "all", enum: Object.keys(MARKETS), description: "all 코스피 and 코스닥, kospi 코스피, kosdaq 코스닥" },
   side: { type: "string", default: "buy", enum: ["buy", "sell"], description: "buy: bought most, net (순매수). sell: sold most, net (순매도)." },
+  venue: { type: "string", default: "all", enum: ["all", "krx"], description: "all: trades on KRX and on Nextrade (넥스트레이드, NXT) together. krx: KRX alone, as KIS, Naver and most news count" },
   funds: { type: "boolean", default: false, description: "true: ETFs and ETNs too. Left out, only companies' shares are ranked." },
   count: { type: "integer", default: 10, description: "How many stocks, 1 to 100 (fewer when many of the first 100 are ETFs)" },
 };
 export const INVESTOR_RANKING_SAYS = "Which stocks foreigners, institutions, individuals or pension funds bought or sold most, net, over any period: 외국인 순매수 상위, 기관이 많이 산 종목, 연기금 순매도 순위 (a day, this week, a month, this year). "
-  + 'Example: {"investor": "foreign", "from": "20261221", "to": "20261224", "market": "kospi"}. Rows: rank, code, name, net_shares, net_krw (won), net_amount (the same in words), average_price (Kiwoom\'s estimate of what they paid), price. For one stock day by day use kis_daily or get kiwoom ka10059.';
+  + 'Example: {"investor": "foreign", "from": "20261221", "to": "20261224", "market": "kospi"}. Rows: rank, code, name, net_shares, net_krw (won), net_amount (the same in words), average_price (Kiwoom\'s estimate of what they paid), price. For one stock day by day (30 days, KRX alone): get({"connector": "kis", "path": "/uapi/domestic-stock/v1/quotations/inquire-investor", "params": {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": "005930"}, "headers": {"tr_id": "FHKST01010900"}}): frgn_ntby_qty foreign, orgn_ntby_qty institutions, prsn_ntby_qty individuals.';
 
 type Row = Record<string, unknown>;
 const num = (v: unknown): number => Number(String(v ?? "").replace(/^\+/, ""));
@@ -45,7 +46,7 @@ export async function investorRanking(a: Record<string, unknown>, ctx: Connector
   const ask = (id: string, params: Record<string, string>): Promise<Envelope> => ctx.get("kiwoom", "/api/dostk/stkinfo", { headers: { "api-id": id }, params });
   const market = a.market as keyof typeof MARKETS, companiesOnly = a.funds !== true;
   const [env, listed] = await Promise.all([
-    ask("ka10058", { strt_dt: from, end_dt: to, trde_tp: a.side === "sell" ? "1" : "2", mrkt_tp: MARKETS[market], invsr_tp: INVESTORS[a.investor as keyof typeof INVESTORS], stex_tp: "3" }),
+    ask("ka10058", { strt_dt: from, end_dt: to, trde_tp: a.side === "sell" ? "1" : "2", mrkt_tp: MARKETS[market], invsr_tp: INVESTORS[a.investor as keyof typeof INVESTORS], stex_tp: a.venue === "krx" ? "1" : "3" }),
     // Every listing of the KOSPI market with its kind; ETFs and ETNs are listed only there.
     companiesOnly && market !== "kosdaq" ? ask("ka10099", { mrkt_tp: "0" }) : undefined,
   ]);
@@ -58,7 +59,7 @@ export async function investorRanking(a: Record<string, unknown>, ctx: Connector
     return { rank: i + 1, code: code(r), name: r.stk_nm, net_shares: num(r.netslmt_qty) * 100, net_krw: krw, net_amount: wonInWords(krw), average_price: num(r.prsm_avg_pric), price: Math.abs(num(r.cur_prc)) };
   });
   const note = [
-    `Most ${a.side === "sell" ? "sold" : "bought"}, net, by ${String(a.investor)} (${KOREAN[a.investor as keyof typeof INVESTORS]}), ${from} to ${to}, days without trading not counted; a period with no trading day at all gives the last trading day before it`,
+    `Most ${a.side === "sell" ? "sold" : "bought"}, net, by ${String(a.investor)} (${KOREAN[a.investor as keyof typeof INVESTORS]}), ${from} to ${to}, days without trading not counted; ${a.venue === "krx" ? "trades on KRX alone" : "trades on KRX and Nextrade (NXT) together, so not the same numbers as a source that counts KRX alone (venue: krx)"}; a period with no trading day at all gives the last trading day before it`,
     ...(listed !== undefined && !listed.ok ? ["the list of ETFs could not be read, so ETFs and ETNs are among these"] : all.length > kept.length ? [`${all.length - kept.length} ETFs and ETNs left out (funds: true keeps them)`] : []),
   ].join("; ");
   return { ...env, data, note };

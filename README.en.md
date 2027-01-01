@@ -17,8 +17,8 @@ Your AI is smart, but it has no hands. It cannot see your brokerage account or o
 
 <table align="center">
   <tr>
-    <td align="center" width="130"><b>70</b><br>services</td>
-    <td align="center" width="130"><b>33</b><br>keyless</td>
+    <td align="center" width="130"><b>76</b><br>services</td>
+    <td align="center" width="130"><b>39</b><br>keyless</td>
     <td align="center" width="130"><b>10</b><br>accounts</td>
     <td align="center" width="130"><b>$0</b><br>price</td>
   </tr>
@@ -59,7 +59,7 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 
 - **Only the Claude app's chat?** Open `sonbal.mcpb` from the [latest release](https://github.com/sonbal-dev/sonbal/releases/latest).
 - **Update** by running the install command again. **Remove** with `sonbal uninstall`.
-- Tried on Windows 11 and Linux. macOS has not been tried on a real Mac yet.
+- Tried on Windows 11 and Linux. On macOS only the installation, a price lookup and the automatic tests were tried (on GitHub's Macs), not control of your own Chrome or pasting.
 
 </details>
 
@@ -72,7 +72,7 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 | "Compare Bitcoin funding rates across exchanges" | asks Binance, Bybit, OKX and Hyperliquid at once |
 | "How do the S&P 500, gold and Bitcoin move together, month by month?" | puts them on the same dates in one table and works out the correlations |
 | "Are apples in Korea dearer than last year?" | compares shop prices of food with yesterday, last week and last year |
-| "Read this PDF and list the deadlines" | turns PDF, DOCX, XLSX, HWP and HWPX into text |
+| "Read this PDF and list the deadlines" | turns PDF, DOCX, ODT, PPTX, XLSX, XLS, HWP and HWPX into text |
 | "Pull the tables from this page" | opens pages that only fill in with scripts in a browser |
 | "What is the going price of this Seoul apartment?" | reads KB and Naver real estate together |
 
@@ -113,7 +113,7 @@ Not on the list? Say "connect this API too": the AI reads its documentation and 
 | **World economy** | FRED, IMF, OECD, World Bank, ECB, BLS, BEA, US Treasury, CFTC |
 | **Prices** | Yahoo, Finnhub, Tiingo, Twelve Data, CoinGecko, CoinMarketCap |
 | **Korean data** | data.go.kr, KOSIS, Bank of Korea ECOS, OpenDART, KSD SEIBro, statutes, Seoul and Gyeonggi |
-| **Real estate** | KB, Naver, Korea Real Estate Board (R-ONE) |
+| **Real estate** | KB, Naver, Asil, Hogangnono, Richgo, ValueMap, Disco, Cheongyak Home (new apartment subscriptions), Korea Real Estate Board (R-ONE) |
 | **Everyday** | Kakao, Naver Calendar, TMAP, flight and hotel search, express buses, flights at Korean airports, weather and air, petrol stations, pharmacies open now, food prices |
 | **AI models** | Claude API, OpenRouter |
 | **Your devices** | the Chrome or Edge you already use, an Android phone |
@@ -126,7 +126,7 @@ You need not use them all: add a key only for those you want. [Connectors](docs/
 - Trade approval stops the AI from trading on its own. It does not stop other programs running on the same PC, so for real money keep approval on "confirm" and look at the screen yourself.
 - Sonbal allows by default. Choose how far the AI may go with files, the browser and your home network with `sonbal open allow`.
 - The filter does nothing until you write a rule. Then the text of the pages it applies to goes to OpenRouter and the model's provider to be judged.
-- KB, Naver real estate, Yahoo and a few others use unofficial endpoints; their answers say so.
+- KB, Naver, Asil, Hogangnono, Richgo, ValueMap, Disco, Yahoo and a few others use unofficial endpoints; their answers say so.
 
 ## Help and documents
 

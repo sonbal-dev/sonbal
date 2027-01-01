@@ -6,20 +6,38 @@ category: travel-info
 docs: https://open-meteo.com/en/docs
 notes: "No key (free for non-commercial use, open-meteo.com/en/terms). GET /v1/forecast?latitude&longitude&daily=...&hourly=...&timezone=auto&forecast_days=1-16 (forecast; combines national weather models, KMA included), /v1/archive?latitude&longitude&start_date&end_date&daily=... (history from 1940, archive host; a weather model's values for an area, not a station's: say so. What Korean stations measured, by month: find('서울 과거 기온') gives the kosis_data call), /v1/search?name=&count=&language=ko (place name to coordinates, geocoding host; Korean cities only by their full names, e.g. 부산광역시, 강릉시: openmeteo_place tries those too), /v1/air-quality?latitude&longitude&hourly=pm10,pm2_5 (air quality host). Daily variables: temperature_2m_max, temperature_2m_min, precipitation_sum, precipitation_probability_max, weather_code (WMO code), wind_speed_10m_max, sunrise, sunset, uv_index_max. Errors are {error: true, reason}."
 
+takes:
+  - { path: "/v1/*", names: [latitude, longitude, hourly, daily, current, timezone, start_date, end_date, forecast_days, past_days, start_hour, end_hour, models] }
+times:
+  - { path: "/v1/*", day: [start_date, end_date] }
 hosts:
   default: https://api.open-meteo.com
   geocoding: https://geocoding-api.open-meteo.com
   archive: https://archive-api.open-meteo.com
   air: https://air-quality-api.open-meteo.com
+  # Korean names of places (src/connectors/place-name.ts).
+  names: https://ko.wikipedia.org
+  items: https://www.wikidata.org
+  # The air as stations measured it, by 동 (openmeteo_air in Korea).
+  kma: https://www.weather.go.kr
 routes:
   - { prefix: /v1/search, host: geocoding }
   - { prefix: /v1/archive, host: archive }
   - { prefix: /v1/air-quality, host: air }
+  - { prefix: /w/api.php, host: names }
+  - { prefix: /w/rest.php/, host: items }
+  - { prefix: /w/rest/zone/, host: kma }
+  - { prefix: /w/wnuri-fct2021/, host: kma }
 
 headers_allowed: []
 cache: { ttl: 900 }
 limits:
   enforce: "5/s"
+  # Wikimedia refused after some ten requests in a minute (429, 2027-01-01).
+  groups:
+    - { name: kma-zones, match: { path: "/w/rest/zone/*" }, enforce: "3/s, 60/min" }
+    - { name: kma, match: { path: "/w/wnuri-fct2021/*" }, enforce: "2/s, 30/min" }
+    - { name: names, match: { path: "/w/*" }, enforce: "10/min" }
   documented: "Free API: under 10,000 calls a day, 5,000 an hour, 600 a minute, non-commercial use (open-meteo.com/en/terms, checked 2026-12-19)."
 errors:
   - { when: { exists: reason }, message: "Open-Meteo: {{reason}}" }

@@ -6,7 +6,7 @@ import { appIcon, dialog, face, ICON, words, type Frame } from "./frame.js";
 import { settingsPage, type Shell } from "./settings.js";
 
 export const LIMIT_CSS = `fieldset.lim{display:grid;gap:1rem;min-width:0}fieldset.lim legend{padding:0;margin-bottom:.5rem;font-weight:600}fieldset.lim [data-list]{display:grid;gap:.5rem}fieldset.lim label:not(.seg label){font-weight:600}fieldset.lim textarea{font-weight:400;font-family:ui-monospace,Consolas,monospace;font-size:.875rem}.chips{display:flex;flex-wrap:wrap;gap:.5rem}.chips button{min-height:var(--ctl-s);padding:.125rem .75rem;font-size:.875rem;border-radius:99px}fieldset.lim+label{display:block;font-weight:600;margin-bottom:-.5rem}`;
-const CSS = `${LIMIT_CSS}dialog form{display:grid;gap:1.25rem}dl.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.25rem 1.25rem}dl.kv dt{color:var(--dim)}#codevalue{display:block;font-size:2rem;font-weight:700;letter-spacing:.12em;text-align:center;padding:.5rem 0}.addr{display:flex;gap:.5rem}.addr input{flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:.875rem}.row .off{color:var(--dim)}`;
+const CSS = `${LIMIT_CSS}dialog form{display:grid;gap:1.25rem}dl.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.25rem 1.25rem}dl.kv dt{color:var(--dim)}#codevalue{display:block;font-size:2rem;font-weight:700;letter-spacing:.12em;text-align:center;padding:.5rem 0}.addr{display:flex;gap:.5rem}.addr input{flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:.875rem}.row .off{color:var(--dim)}.ret{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-top:.5rem}.ret span{min-width:0;overflow-wrap:anywhere}.ret button{flex:none}`;
 
 const SCRIPT = `
 const R = document.getElementById("r").dataset;
@@ -29,6 +29,12 @@ for (const f of document.querySelectorAll("form[data-app]")) {
   sure(f.querySelector("[data-cut]"), async () => { const r = await post("/api/remote/revoke", { grant: f.dataset.app }); if (r.ok) location.reload(); else bad(r.error); });
 }
 for (const b of document.querySelectorAll("[data-node]")) sure(b, async () => { const r = await post("/api/nodes/revoke", { id: b.dataset.node }); if (r.ok) location.reload(); else say(R.failed + ": " + r.error, true); });
+for (const b of document.querySelectorAll("[data-allow]")) b.addEventListener("click", async () => {
+  b.disabled = true; const r = await post("/api/remote/return", { allow: b.dataset.allow }), box = b.closest("dialog");
+  if (!r.ok) { b.disabled = false; const st = box.querySelector(".st"); st.className = "st bad"; st.textContent = R.failed + ": " + r.error; return; }
+  const done = box.querySelector("[data-done]"); box.querySelector("[data-ask]").style.display = "none"; done.hidden = false; box.querySelector("h2").textContent = done.dataset.done; box.addEventListener("close", () => location.reload());
+});
+for (const b of document.querySelectorAll("[data-unallow]")) sure(b, async () => { const r = await post("/api/remote/return", { remove: b.dataset.unallow }); if (r.ok) location.reload(); else say(R.failed + ": " + r.error, true); });
 const all = document.getElementById("all"); if (all) sure(all, async () => { const r = await post("/api/remote/revoke", { all: true }); if (r.ok) location.reload(); else say(R.failed + ": " + r.error, true); });
 document.getElementById("make")?.addEventListener("click", async (e) => {
   const r = await post("/api/nodes/pair-code", {}); if (!r.ok) { say(R.failed + ": " + r.error, true); return; }
@@ -65,23 +71,36 @@ export function connectionsPage(f: Frame, s: Shell, v: RemoteView, pcs: NodesVie
   };
   const pc = (n: NodesView["nodes"][number]): { row: string; box: string } => {
     const id = `pc-${esc(n.id)}`, facts: Array<[string, string]> = [[t.nodeSignal, n.last_signal ? timeTag(n.last_signal) : esc(t.nodeNever)], [t.nodePaired, timeTag(n.paired, true)], [t.nodeVersion, esc(n.version)]];
+    const through = n.programs.length === 0 ? "" : `<h3>${esc(w("이 PC를 거쳐 쓰는 프로그램", "Programs that use this PC's connection"))}</h3><div class="rows">${n.programs.map((p) => `<div class="row"><div><b>${esc(appName(p.name).name)}</b><span class="hint">${esc(t.lastUsed)} ${timeTag(p.last)}</span></div></div>`).join("")}</div>`
+      + `<p class="mut">${esc(w("프로그램이 스스로 밝힌 이름입니다. 이 PC의 연결을 함께 쓰므로 하나씩 승인하거나 끊을 수 없습니다. 그러려면 '앱 연결하기'로 홈서버에 바로 연결하세요.", "The names are what the programs call themselves. They share this PC's connection, so one cannot be approved or disconnected on its own. For that, connect it to the home server itself with Connect an app."))}</p>`;
     return {
-      row: `<button type="button" class="row" data-open="${id}">${face(n.name, true)}<div><b>${esc(n.name)}</b><span class="hint">${n.connected ? `<span class="on">${esc(t.nodeOn)}</span>` : `${esc(t.nodeOff)}${n.last_signal ? `, ${esc(t.nodeSignal)} ${timeTag(n.last_signal)}` : ""}`}</span></div>${ICON.next}</button>`,
-      box: dialog(f.lang, id, n.name, `<dl class="kv">${facts.map(([k, x]) => `<dt>${esc(k)}</dt><dd>${x}</dd>`).join("")}</dl><p class="mut">${esc(t.nodeHint)}</p><div class="foot"><button type="button" class="no" data-node="${esc(n.id)}" data-sure="${esc(w("한 번 더 누르면 끊깁니다", "Press again to disconnect"))}">${esc(w("연결 끊기", "Disconnect"))}</button></div>`),
+      row: `<button type="button" class="row" data-open="${id}">${face(n.name, true)}<div><b>${esc(n.name)}</b><span class="hint">${n.connected ? `<span class="on">${esc(t.nodeOn)}</span>` : `${esc(t.nodeOff)}${n.last_signal ? `, ${esc(t.nodeSignal)} ${timeTag(n.last_signal)}` : ""}`}${n.programs.length ? `, ${esc(w(`프로그램 ${n.programs.length}개가 거쳐 씀`, n.programs.length === 1 ? "1 program uses it" : `${n.programs.length} programs use it`))}` : ""}</span></div>${ICON.next}</button>`,
+      box: dialog(f.lang, id, n.name, `<dl class="kv">${facts.map(([k, x]) => `<dt>${esc(k)}</dt><dd>${x}</dd>`).join("")}</dl>${through}<p class="mut">${esc(t.nodeHint)}</p><div class="foot"><button type="button" class="no" data-node="${esc(n.id)}" data-sure="${esc(w("한 번 더 누르면 끊깁니다", "Press again to disconnect"))}">${esc(w("연결 끊기", "Disconnect"))}</button></div>`),
     };
   };
-  const apps = v.apps.map(app), nodes = pcs.nodes.map(pc);
+  // An app that was turned away a moment ago. Anyone can send one, so the host is what counts, never the name.
+  const waiting = (r: RemoteView["refused_returns"][number], i: number): { row: string; box: string } => {
+    const id = `ret-${i}`, says = r.name ?? w("이름 없음", "No name");
+    return {
+      row: `<button type="button" class="row" data-open="${id}">${face(r.host)}<div><b>${esc(r.host)}</b><span class="hint">${esc(says)}, ${timeTag(r.at)}</span></div>${ICON.next}</button>`,
+      box: dialog(f.lang, id, w("이 주소를 허용할까요?", "Allow this address?"), `<div data-ask style="display:grid;gap:1.25rem"><dl class="kv"><dt>${esc(w("사이트", "Site"))}</dt><dd><b>${esc(r.host)}</b></dd><dt>${esc(w("전체 주소", "Full address"))}</dt><dd style="overflow-wrap:anywhere"><code>${esc(r.uri)}</code></dd><dt>${esc(w("앱이 밝힌 이름", "Name it gives"))}</dt><dd>${esc(says)}</dd></dl>`
+        + `<p>${esc(w("방금 연결하려던 앱의 사이트가 맞을 때만 허용하세요. 로그인을 마치면 이 주소로 연결 권한을 보냅니다. 앱의 연결은 그때 따로 승인합니다.", "Allow it only when this is the site of the app you have just tried to connect. After a sign-in, access is sent to this address. You still approve the app itself then."))}</p><p class="st" role="status"></p><div class="foot"><button type="button" class="main" data-allow="${esc(r.uri)}">${esc(w("허용", "Allow"))}</button></div></div>`
+        + `<p data-done="${esc(w("허용했습니다", "Allowed"))}" role="status" hidden>${esc(w("앱으로 돌아가 연결을 다시 누르세요.", "Go back to the app and connect again."))}</p>`),
+    };
+  };
+  const apps = v.apps.map(app), nodes = pcs.nodes.map(pc), turned = v.refused_returns.map(waiting);
   const set: Array<[string, string]> = [
     ...(v.public_url === undefined ? [] : [[w("공개 주소", "Public address"), `<code>${esc(v.public_url)}</code>`] as [string, string]]), [w("내부망 주소", "Home network addresses"), v.lan_hosts.length ? v.lan_hosts.map((h) => `<code>${esc(h)}</code>`).join(" ") : esc(w("없음", "None"))],
     [w("키 입력", "Key entry"), esc(v.secret_entry === "lan_only" ? t.se_lan_only : t.se_any)], [t.lifetimes, `${esc(t.accessLife.replace("{n}", String(v.token_lifetimes.access_s)))}<br>${esc(t.refreshLife.replace("{n}", String(v.token_lifetimes.refresh_days)))}`],
-    [w("로그인 뒤 돌아가는 주소", "Return addresses"), `${esc(t.redirectsBuiltIn)}${v.extra_redirects.map((r) => `<br><code>${esc(r.uri)}</code>${r.usable ? "" : ` <span class="bad">${esc(t.redirectUnusable)}</span>`}`).join("")}`],
+    [w("로그인 뒤 돌아가는 주소", "Return addresses"), `${esc(t.redirectsBuiltIn)}${v.extra_redirects.map((r) => `<div class="ret"><span><code>${esc(r.uri)}</code>${r.usable ? "" : ` <span class="bad">${esc(t.redirectUnusable)}</span>`}</span><button type="button" class="no" data-unallow="${esc(r.uri)}" data-sure="${esc(w("한 번 더 누르면 뺍니다", "Press again to remove"))}">${esc(w("빼기", "Remove"))}</button></div>`).join("")}`],
   ];
   const body = `<header class="top"><h1>${esc(title)}</h1></header>${trouble(f, v, pcs)}<div id="r" style="display:grid;gap:2.5rem"${data(f)}>`
+    + (turned.length ? `<section><header><h2>${esc(w("허용을 기다리는 앱", "Apps waiting to be allowed"))}</h2></header><p class="mut">${esc(w("처음 보는 주소라 연결을 막았습니다. 1시간 뒤 목록에서 사라집니다.", "They were turned away because their address is new here. They leave this list after an hour."))}</p><div class="rows">${turned.map((x) => x.row).join("")}</div></section>` : "")
     + `<section><header><h2>${esc(w("앱", "Apps"))}</h2>${v.mcp_url === undefined ? "" : `<a class="btn${apps.length ? "" : " main"}" href="/remote/add">${ICON.plus}${esc(w("앱 연결하기", "Connect an app"))}</a>`}</header>${apps.length ? `<div class="rows">${apps.map((a) => a.row).join("")}</div>` : `<p class="mut">${esc(w("claude.ai나 휴대폰 앱을 연결하면 어디서든 같은 키와 도구를 씁니다.", "Connect claude.ai or a phone app and it uses the same keys and tools from anywhere."))}</p>`}</section>`
     + `<section id="pcs"><header><h2>PC</h2><button type="button" data-open="addpc"${pcs.store.available ? "" : " disabled"}>${ICON.plus}${esc(w("PC 연결하기", "Connect a PC"))}</button></header>${nodes.length ? `<div class="rows">${nodes.map((n) => n.row).join("")}</div>` : `<p class="mut">${esc(w("PC를 연결하면 그 PC의 브라우저와 파일을 어디서든 쓸 수 있습니다.", "Connect a PC and its browser and files can be used from anywhere."))}</p>`}</section>`
     + `<div class="folds"><details><summary>${esc(w("홈서버 주소와 토큰 설정", "Addresses and token settings"))}</summary><div class="in2"><dl class="kv" style="grid-template-columns:1fr;gap:.125rem">${set.map(([k, x]) => `<dt>${esc(k)}</dt><dd style="margin-bottom:.75rem">${x}</dd>`).join("")}</dl><p class="hint">${esc(t.readOnly)}</p></div></details>`
     + (apps.length ? `<details><summary>${esc(t.disconnectAll)}</summary><div class="in2"><p class="mut">${esc(w("모든 앱이 끊깁니다. 앱마다 다시 로그인하고 승인해야 합니다. PC는 그대로 둡니다.", "Every app is disconnected and has to sign in and be approved again. PCs stay."))}</p><div class="acts"><button type="button" class="no" id="all" data-sure="${esc(w("한 번 더 누르면 모두 끊깁니다", "Press again to disconnect all"))}">${esc(t.disconnectAll)}</button></div></div></details>` : "") + `</div></div>`
-    + apps.map((a) => a.box).join("") + nodes.map((n) => n.box).join("")
+    + turned.map((x) => x.box).join("") + apps.map((a) => a.box).join("") + nodes.map((n) => n.box).join("")
     + dialog(f.lang, "addpc", w("PC 연결하기", "Connect a PC"), `<ol class="dots"><li>${esc(w(`연결할 PC에 ${BRAND.product}을 설치하고 아래 명령을 실행합니다.`, `Install ${BRAND.product} on that PC and run this there.`))}<pre style="margin-top:.5rem">${esc(`${BRAND.cli} attach ${v.public_url ?? "<address>"}`)}</pre></li><li>${esc(w("PC가 코드를 물으면 아래 코드를 넣습니다.", "Enter this code when it asks."))}</li></ol><div id="code" class="panel" hidden><strong class="mono" id="codevalue"></strong><p class="mut" id="codeexp"></p></div><div class="acts"><button type="button" class="main" id="make">${esc(w("코드 만들기", "Make a code"))}</button></div>`);
   return settingsPage(f, s, "remote", title, body, { css: CSS, script: SCRIPT });
 }

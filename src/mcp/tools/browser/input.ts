@@ -9,8 +9,10 @@ import { sendKeys, sendMouse, type KeysInput, type MouseInput } from "../../../w
 import { hasPlaceholder } from "../../../web/control/secret-text.js";
 import { enterSecret } from "../../../web/control/secret-input.js";
 import type { ToolSpec } from "../../toolset.js";
-import { BROWSER_COMMON_INPUT, noSessionError, runBrowserCall, type BrowserCallCtx, type BrowserResult } from "./common.js";
+import { BROWSER_COMMON_INPUT, filterRead, noSessionError, runBrowserCall, type BrowserCallCtx, type BrowserResult } from "./common.js";
 import { isRecord } from "../../../core/util.js";
+import { hitAt, watchPress, type After } from "../../../web/control/after-press.js";
+import { saysOf } from "./browser.js";
 
 const bad = (message: string): SonbalError => new SonbalError("bad_request", `${message}; nothing was done.`);
 
@@ -54,7 +56,7 @@ async function fromImage(x: BrowserCallCtx, tab: number, m: MouseInput, deadline
  * One input send on `tab`, the answer both browser_input and browser_run's helpers give. Errors are the gate's own
  * (the caller maps them with toolError); the arguments are checked here as well, so a helper cannot skip the rules.
  */
-export async function runInput(core: Core, x: BrowserCallCtx, tab: number, args: InputArgs, cx: { signal?: AbortSignal; deadline: number }): Promise<BrowserResult> {
+export async function runInput(core: Core, x: BrowserCallCtx, tab: number, args: InputArgs, cx: { signal?: AbortSignal; deadline: number; tells?: true }): Promise<BrowserResult> {
   checkInput(args);
   const ts = x.ts;
   const route = x.t.session.info.route;
@@ -62,12 +64,38 @@ export async function runInput(core: Core, x: BrowserCallCtx, tab: number, args:
   const hints: string[] = [];
   let data: Record<string, unknown>;
   if (args.mouse !== undefined) {
-    const { in: space, ...given } = args.mouse as unknown as MouseInput & { in?: unknown };
+    const { in: space, expect, ...given } = args.mouse as unknown as MouseInput & { in?: unknown; expect?: unknown };
+    if (expect !== undefined && (typeof expect !== "string" || expect.trim() === "" || given.action !== "click")) throw bad("mouse.expect is the name of what a click is meant for, with action click");
     if (space !== undefined && space !== "image" && space !== "css") throw bad('mouse.in must be "image" (px of the last screenshot) or "css"');
     const m = space === "image" ? await fromImage(x, tab, given, cx.deadline) : given;
-    const r = await sendMouse(ts, tab, m, opts);
-    hints.push(...r.hints);
-    data = { sent: "mouse", action: m.action, ...(space === "image" ? { at: { x: m.x, y: m.y } } : {}), events: r.events };
+    const reads = m.action === "click" && !ts.quiet.isQuiet(tab);
+    const tells = cx.tells === true && core.config.get().browser.tell_changes;
+    const hit = reads && (tells || expect !== undefined) ? await hitAt(ts, tab, m.x, m.y, expect as string | undefined) : undefined;
+    const what = hit === undefined ? undefined : `${hit.role}${hit.name === "" ? "" : ` ${JSON.stringify(hit.name)}`}`;
+    if (typeof expect === "string") {
+      const low = (t: string): string => t.replace(/\s+/g, " ").trim().toLowerCase();
+      if (hit === undefined || hit.drawn || hit.name === "") hints.push(`What is at ${m.x}, ${m.y} has no name to read${what === undefined ? "" : ` (${what})`}: it was clicked, and whether it is ${JSON.stringify(expect)} is not known. browser_shot shows it.`);
+      else if (!low(hit.full).includes(low(expect))) {
+        const seen = await filterRead(x, tab, { what, near: hit.near }) as { value: { what: string; near: typeof hit.near } };
+        throw new SonbalError("bad_request", `at ${m.x}, ${m.y} is ${seen.value.what}, not ${JSON.stringify(expect)}; nothing was clicked.`, {
+          next_steps: seen.value.near.length > 0
+            ? seen.value.near.map((c) => `${JSON.stringify(c.name)} is at CSS px ${c.x}, ${c.y}: browser_input mouse {"x": ${c.x}, "y": ${c.y}, "action": "click"}.`)
+            : [`Nothing named ${JSON.stringify(expect)} is in the visible part of the page: scroll, or take browser_shot again.`],
+        });
+      }
+    }
+    // Of a picture (a remote desktop, a game) nothing can be read: it is not waited on.
+    const watch = tells && reads && hit !== undefined && !hit.drawn ? await watchPress(ts, tab) : undefined;
+    try {
+      const r = await sendMouse(ts, tab, m, opts);
+      hints.push(...r.hints);
+      const after = await watch?.tell(cx.signal).catch(() => undefined);
+      const read = { ...(what !== undefined ? { hit: what } : {}), ...(after !== undefined ? { after } : {}) };
+      const f = Object.keys(read).length === 0 ? { value: read } : await filterRead(x, tab, read);
+      if ("failed" in f && f.failed !== undefined) hints.push(f.failed);
+      if (after !== undefined) hints.push(...saysOf((f.value as { after: After }).after));
+      data = { sent: "mouse", action: m.action, ...(space === "image" ? { at: { x: m.x, y: m.y } } : {}), events: r.events, ...(f.value as Record<string, unknown>) };
+    } finally { watch?.stop(); }
   } else if (args.keys !== undefined) {
     const k = args.keys as unknown as KeysInput;
     if (typeof k.text === "string" && hasPlaceholder(k.text)) {
@@ -114,7 +142,7 @@ export function inputSpec(core: Core): ToolSpec {
     readOnly: false,
     input: {
       ...BROWSER_COMMON_INPUT,
-      mouse: { type: "object", description: "{x, y, in?: image|css, action: click|down|up|move|wheel|drag, button?, clicks?, hold_ms?, to?: {x, y}, dx?, dy?, steps?}" },
+      mouse: { type: "object", description: "{x, y, in?: image|css, action: click|down|up|move|wheel|drag, button?, clicks?, hold_ms?, to?: {x, y}, dx?, dy?, steps?, expect?}. A click answers hit (what stood there) and after (what it brought). expect: the name of what you mean to click; when another thing is there nothing is clicked and the answer says where it is." },
       keys: { type: "object", description: "{text | combo, mode: text|physical, korean?: 2beolsik, assume?: english|korean, delay_ms?, commands?}" },
       paste: { type: "object", description: "{text}: pasted through the clipboard." },
     },
@@ -122,6 +150,6 @@ export function inputSpec(core: Core): ToolSpec {
       label: "browser_input", line: true, needsTab: true,
       check: () => checkInput(a),
       whenMissing: () => { throw noSessionError("browser_input"); },
-    }, (x) => runInput(core, x, x.tab!, a, { signal: x.running.signal, deadline: x.deadline })),
+    }, (x) => runInput(core, x, x.tab!, a, { signal: x.running.signal, deadline: x.deadline, tells: true })),
   };
 }

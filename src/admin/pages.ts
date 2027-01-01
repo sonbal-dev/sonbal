@@ -94,14 +94,14 @@ const T = {
     disconnectHint: "A disconnected app reconnects only by signing in and being approved again.",
     lifetimes: "Token lifetimes", accessLife: "Access token: {n} s", refreshLife: "Refresh token: {n} days, renewed and replaced on each use",
     redirects: "Extra redirect URIs (server.oauth.extra_redirects)",
-    redirectsBuiltIn: "Always allowed: the claude.ai callback and the loopback callback of Claude Code and Codex (http://localhost/callback or http://127.0.0.1/callback, any port).",
+    redirectsBuiltIn: "Always allowed: the claude.ai callback, and programs on the computer you sign in on (http on localhost, 127.0.0.1 or [::1], any port and path).",
     redirectUnusable: "ignored: must be https, or http on localhost/127.0.0.1/[::1], with no user name or fragment",
     se_any: "Keys can be entered on the public address (encrypted in the browser before they cross the tunnel) and on LAN hosts.",
     se_lan_only: "Keys can be entered only on a LAN host (server.lan_hosts), never through the public address.",
     lanHosts: "LAN hosts (server.lan_hosts)",
     storeDown: "Sign-in for apps is unavailable: {why}. It works again once the vault opens and the hub restarts.",
     restartToApply: "config.yaml has changed {keys} since the hub started; restart the hub to apply it.",
-    readOnly: "Change these in config.yaml on the hub; an assistant's config tool cannot change server.* settings.",
+    readOnly: "Change the others in config.yaml on the hub; an assistant's config tool cannot change server.* settings.",
     signOut: "Sign out", signOutFailed: "Sign-out failed, try again",
     locks: "Locks", locksTitle: "Locks", grantsHint: "A key waits here before it goes to another connector or a new address for the first time. Once allowed, the call can be made again.",
     grantAllow: "Allow",
@@ -199,14 +199,14 @@ const T = {
     disconnectHint: "끊은 앱은 다시 로그인하고 승인을 받아야만 다시 연결됩니다.",
     lifetimes: "토큰 수명", accessLife: "접근 토큰: {n}초", refreshLife: "갱신 토큰: {n}일, 쓸 때마다 새로 바뀌고 기간이 늘어남",
     redirects: "추가 되돌아오는 주소(server.oauth.extra_redirects)",
-    redirectsBuiltIn: "항상 허용: claude.ai 콜백과 Claude Code, Codex의 루프백 콜백(http://localhost/callback 또는 http://127.0.0.1/callback, 포트 무관).",
+    redirectsBuiltIn: "항상 허용: claude.ai의 주소와, 로그인하는 컴퓨터에 있는 프로그램의 주소(http, localhost·127.0.0.1·[::1], 포트와 경로는 무관).",
     redirectUnusable: "무시됨: https이거나 localhost/127.0.0.1/[::1]의 http여야 하고, 사용자 이름이나 # 조각이 없어야 합니다",
     se_any: "공개 주소(터널을 지나기 전에 브라우저에서 암호화)와 내부망 주소 모두에서 키를 입력할 수 있습니다.",
     se_lan_only: "키는 내부망 주소(server.lan_hosts)에서만 입력할 수 있고, 공개 주소로는 입력할 수 없습니다.",
     lanHosts: "내부망 주소(server.lan_hosts)",
     storeDown: "앱 로그인을 쓸 수 없습니다: {why}. 금고가 열리고 홈서버를 다시 시작하면 다시 됩니다.",
     restartToApply: "홈서버가 시작된 뒤 config.yaml의 {keys} 값이 바뀌었습니다. 적용하려면 홈서버를 다시 시작하세요.",
-    readOnly: "이 값들은 홈서버의 config.yaml에서 바꿉니다. 어시스턴트의 config 도구로는 server.* 설정을 바꿀 수 없습니다.",
+    readOnly: "나머지 값은 홈서버의 config.yaml에서 바꿉니다. 어시스턴트의 config 도구로는 server.* 설정을 바꿀 수 없습니다.",
     signOut: "로그아웃", signOutFailed: "로그아웃하지 못했습니다. 다시 누르세요",
     locks: "잠금", locksTitle: "잠금", grantsHint: "키를 처음으로 다른 커넥터나 새 주소에 쓰려는 요청입니다. 허가하면 그 호출을 다시 할 수 있습니다.",
     grantAllow: "허가",
@@ -618,6 +618,8 @@ export interface RemoteView {
   token_lifetimes: { access_s: number; refresh_days: number };
   /** server.oauth.extra_redirects; `usable` false for an entry the redirect rule ignores. */
   extra_redirects: Array<{ uri: string; usable: boolean }>;
+  /** Return addresses refused in the last hour, which the owner may allow; `name` is what the app calls itself. */
+  refused_returns: Array<{ uri: string; host: string; name?: string; at: string }>;
   /** The token store; `reason` (a classified one) when it did not open. */
   store: { available: true } | { available: false; reason: string };
   /** `personal` marks a personal token (issued by hand, no OAuth sign-in) and `expires` when it stops working. */
@@ -682,7 +684,7 @@ export function appName(client: string): { name: string; id?: string } {
 export interface NodesView {
   /** The node store; `reason` (a classified one) when it did not open. */
   store: { available: true } | { available: false; reason: string };
-  nodes: Array<{ id: string; name: string; version: string; paired: string; last_signal?: string; connected: boolean }>;
+  nodes: Array<{ id: string; name: string; version: string; paired: string; last_signal?: string; connected: boolean; /** The programs on it that use the hub through it, the one used last first. */ programs: Array<{ name: string; last: string }> }>;
 }
 
 // ---- the browser extension (local mode, design 4, 7) ------------------------------------------------------------------

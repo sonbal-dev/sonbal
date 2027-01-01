@@ -1,7 +1,22 @@
 // get: a read request to a connector's API through the pipeline (a POST only when it classifies as a read).
 import type { Core } from "../../core/index.js";
+import { catalogEntryFor } from "../../connectors/catalog.js";
+import { likelyCut } from "../../connectors/param-names.js";
+import { ofItsOwnCount, rowsIn } from "../../core/envelope.js";
+import { PART_OF, type Envelope, type PartOf } from "../../core/types.js";
 import type { ToolSpec } from "../toolset.js";
+import { withNotes } from "./get-notes.js";
+import { withRowNames } from "./row-names.js";
 import { ACCOUNT_FIELD, callOption, FROM_FIELD, fromSession, requestOf } from "./common.js";
+
+/** Marks a list that ends at the number of rows the address gives at once. What the provider or the connector says of it goes first. */
+function cutShort(core: Core, req: { connector: string; path: string; params?: Record<string, unknown> }, env: Envelope): Envelope {
+  const c = core.registry.get(req.connector), rows = rowsIn(env);
+  if (c === undefined || rows === undefined || !env.ok || (env as { [PART_OF]?: unknown })[PART_OF] !== undefined || ofItsOwnCount(env.data, rows) !== undefined) return env;
+  const path = req.path.split("?")[0]!, sent = typeof env.params === "object" && env.params !== null ? env.params as Record<string, string> : {};
+  const rest = likelyCut(c.def, c.module.catalog?.length ? catalogEntryFor(c.module.catalog, "GET", path) : undefined, path, sent, rows.length);
+  return rest === undefined ? env : { ...env, [PART_OF]: { here: rows.length, rest } satisfies PartOf } as Envelope;
+}
 
 export function getTool(core: Core): ToolSpec {
   return {
@@ -28,7 +43,7 @@ export function getTool(core: Core): ToolSpec {
       const req = { ...requestOf(a, typeof a.method === "string" ? a.method : "GET"), ...(a.fresh === true ? { cacheTtl: 0 } : {}) };
       const o = { tool: "get", session: t.session.info, mode: "get" as const, resent: t.resent, ...(t.via !== undefined ? { via: t.via } : {}), ...fromSession(core, a), ...callOption(t) };
       // all: true follows the connector's declared paging, one pipeline call per page.
-      return t.pages ? core.pipeline.callAll(req, { ...o, pages: t.pages }) : core.pipeline.call(req, o);
+      return t.pages ? core.pipeline.callAll(req, { ...o, pages: t.pages }) : core.pipeline.call(req, o).then((env) => cutShort(core, req, withRowNames(withNotes(env, String(a.path), a.params), String(a.path), core.registry.get(String(a.connector))?.def, t.view)));
     },
   };
 }

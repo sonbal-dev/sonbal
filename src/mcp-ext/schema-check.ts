@@ -59,3 +59,30 @@ export function schemaProperties(schema: object): string[] {
   const p = (schema as { properties?: unknown }).properties;
   return p !== null && typeof p === "object" ? Object.keys(p) : [];
 }
+
+type Shape = { properties?: Record<string, unknown>; additionalProperties?: unknown; patternProperties?: unknown; anyOf?: unknown; oneOf?: unknown; allOf?: unknown; $ref?: unknown };
+/**
+ * Arguments a tool does not have, when its schema names all it has. Most servers leave additionalProperties out and drop
+ * such a name without a word: check_in_date where the tool takes check_in gave hotels for no date at all (2027-01-01).
+ */
+export function strangers(schema: object, args: Record<string, unknown>): string[] {
+  const s = schema as Shape, props = Object.keys(s.properties ?? {});
+  if (props.length === 0 || s.additionalProperties !== undefined || s.patternProperties !== undefined || s.anyOf !== undefined || s.oneOf !== undefined || s.allOf !== undefined || s.$ref !== undefined) return [];
+  return Object.keys(args).filter((k) => !props.includes(k));
+}
+
+/** Words that add nothing to the name before them: check_in_date, adults_count. */
+const SAME = /^(?:date|day|count|number|num|code|name|id)$/;
+const words = (name: string): string[] => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[_\s-]+/).filter(Boolean);
+/** The same arguments with a stranger under the one input it can only mean: the same words, or those and one of SAME. */
+export function inSchemaNames(schema: object, args: Record<string, unknown>, leave: readonly string[] = []): Record<string, unknown> {
+  const odd = strangers(schema, args).filter((k) => !leave.includes(k));
+  if (odd.length === 0) return args;
+  const free = Object.keys((schema as Shape).properties ?? {}).filter((p) => args[p] === undefined), to = new Map<string, string>();
+  for (const k of odd) {
+    const w = words(k), same = free.filter((p) => words(p).join("_") === w.join("_"));
+    const meant = same.length > 0 ? same : free.filter((p) => { const o = words(p), [long, short] = w.length > o.length ? [w, o] : [o, w]; return long.length === short.length + 1 && SAME.test(long.at(-1)!) && short.every((x, i) => x === long[i]); });
+    if (meant.length === 1 && ![...to.values()].includes(meant[0]!)) to.set(k, meant[0]!);
+  }
+  return Object.fromEntries(Object.entries(args).map(([k, v]) => [to.get(k) ?? k, v]));
+}

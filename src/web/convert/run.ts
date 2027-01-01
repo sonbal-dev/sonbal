@@ -5,7 +5,10 @@ import type { WebFormat } from "../sniff.js";
 import { docxToMarkdown } from "./docx.js";
 import { htmlToMarkdown } from "./html.js";
 import { hwpxToMarkdown } from "./hwpx.js";
+import { odtToMarkdown } from "./odt.js";
 import { pdfToMarkdown } from "./pdf.js";
+import { pptxToMarkdown } from "./pptx.js";
+import { xlsToMarkdown } from "./xls.js";
 import { xlsxSheet, xlsxToMarkdown } from "./xlsx.js";
 import { isBotCheck, isLoginPage, isLoginUrl, isNotFoundPage, isSignInRedirect, metaRefresh } from "../detect.js";
 import { MEMBERS_ONLY_MAX_CHARS } from "../render-need.js";
@@ -42,6 +45,9 @@ export async function runConverter(format: WebFormat, bytes: Uint8Array, o: Conv
     case "pdf": return pdfToMarkdown(bytes);
     case "hwpx": return hwpxToMarkdown(bytes);
     case "docx": return docxToMarkdown(bytes);
+    case "odt": return odtToMarkdown(bytes);
+    case "pptx": return pptxToMarkdown(bytes);
+    case "xls": return xlsToMarkdown(bytes);
     case "xlsx": {
       if (o.sheet === undefined) return xlsxToMarkdown(bytes);
       const want = o.sheet.replace(/\s/g, "");

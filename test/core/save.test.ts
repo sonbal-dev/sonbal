@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -89,6 +89,16 @@ describe("saveData", () => {
     expect(readdirSync(paths.workspace).sort()).toEqual(["r-1.csv", "r-2.csv", "r.csv"]);   // no temp file left behind
   });
 
+  it("the next number of a name with many files is found without trying each, and no file is replaced", () => {
+    const { paths, save } = setup();
+    mkdirSync(paths.workspace, { recursive: true });
+    for (const n of ["m.csv", "m-1.csv", "m-2.csv", "m-3.csv", "m-4.csv", "m-5.csv", "m-6.csv", "m-900.csv", "m-x.csv", "m-77.json", "mm-950.csv"]) writeFileSync(join(paths.workspace, n), "old");
+    expect(save("m.csv", [{ a: 1 }]).saved).toBe(join(paths.workspace, "m-901.csv"));
+    writeFileSync(join(paths.workspace, "m-902.csv"), "old");   // someone else's, after ours
+    expect(save("m.csv", [{ a: 2 }]).saved).toBe(join(paths.workspace, "m-903.csv"));
+    expect(readFileSync(join(paths.workspace, "m-902.csv"), "utf8")).toBe("old");
+  });
+
   it("refuses a relative name that leaves the workspace", () => {
     const { paths, save } = setup();
     expect(failure(() => save("../x.csv", ROWS)).cause).toBe("bad_request");
@@ -134,6 +144,20 @@ describe("saveData", () => {
     expect(failure(() => save("x.txt", ROWS)).cause).toBe("bad_request");
     expect(failure(() => save("noext", ROWS)).cause).toBe("bad_request");
     expect(save("x.json", { a: 1 })).toMatchObject({ rows: 0, columns: [], head: [] });
+  });
+
+  it(".jsonl is .ndjson by its other name; .xlsx is refused with the name to use", () => {
+    const { save } = setup();
+    expect(readFileSync(save("r.jsonl", ROWS).saved, "utf8").trim().split("\n").map((l) => JSON.parse(l) as unknown)).toEqual(ROWS);
+    expect(failure(() => save("r.xlsx", ROWS)).extra.next_steps?.[0]).toBe("For Excel name it .csv: Excel opens that.");
+  });
+
+  it("says how Excel opens a .csv with letters it may garble, and only then", () => {
+    const { save } = setup(), ko = save("ko.csv", [{ name: "삼성전자" }]);
+    expect(ko.in_excel).toContain("65001");
+    expect(readFileSync(ko.saved)[0]).toBe("n".charCodeAt(0));
+    expect(save("en.csv", [{ name: "Nestlé – 5 €" }]).in_excel).toBeUndefined();
+    expect(save("ko.json", [{ name: "삼성전자" }]).in_excel).toBeUndefined();
   });
 
   it("uses the given main list instead of the largest one", () => {

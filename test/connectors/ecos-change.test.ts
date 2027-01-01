@@ -11,9 +11,9 @@ const months = (from: string, to: string): string[] => {
   for (let n = Number(from.slice(0, 4)) * 12 + Number(from.slice(4)) - 1; n <= Number(to.slice(0, 4)) * 12 + Number(to.slice(4)) - 1; n++) out.push(`${Math.floor(n / 12)}${String(n % 12 + 1).padStart(2, "0")}`);
   return out;
 };
-async function ecos(args: Record<string, unknown>) {
+async function ecos(args: Record<string, unknown>, now = Date.UTC(2026, 11, 25, 3)) {
   const asked: string[] = [];
-  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "ecos.default.api_key": "fakeEcosKey123456" }, clock: fakeClock(Date.UTC(2026, 11, 25, 3)), respond: (r) => {
+  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "ecos.default.api_key": "fakeEcosKey123456" }, clock: fakeClock(now), respond: (r) => {
     const p = decodeURIComponent(r.url.pathname).split("/");
     if (p[2] === "StatisticItemList") return { status: 200, json: { StatisticItemList: { list_total_count: 5, row: Object.entries(NAMES).map(([c, [n, up]]) => ({ ITEM_CODE: c, ITEM_NAME: n, P_ITEM_CODE: up || null, P_ITEM_NAME: NAMES[up]?.[0] ?? null })) } } };
     const [from, to] = [p[10]!, p[11]!];
@@ -59,4 +59,12 @@ describe("ecos_change", () => {
 it("items it could not compare are counted", async () => {
   const { env } = await ecos({ stat_code: "403y001" });
   expect(env.note).toMatch(/1 item.*(?:no value|not compared)/);
+});
+
+it("in January, before any figure of the year is out, the year before is compared; end alone begins with its own year", async () => {
+  const jan = Date.UTC(2027, 0, 1, 3), { env, asked } = await ecos({ stat_code: "403Y001" }, jan);
+  expect(env).toMatchObject({ ok: true, compared: "202601 to 202611 with 202501 to 202511", items: 2 });
+  expect(env.note).toMatch(/^no figures of 2027 are out yet/); expect(asked).toContain("202601-202612");
+  expect((await ecos({ stat_code: "403Y001", end: "202611" }, jan)).env).toMatchObject({ compared: "202601 to 202611 with 202501 to 202511" });
+  expect((await ecos({ stat_code: "403Y001", start: "202701" }, jan)).env).toMatchObject({ data: [] });
 });

@@ -32,11 +32,17 @@ const list = (v: unknown): Rec[] => (Array.isArray(v) ? v.map(obj) : []);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const minutes = (s: unknown): number => Math.round(num(s) / 60);
 
-/** The place the name means: the search's first, which is the best known one. */
-async function find(ctx: ConnectorContext, name: string): Promise<Spot | { failed: Envelope }> {
-  const r = await ctx.get("skopenapi", "/tmap/pois", { params: { version: "1", searchKeyword: name, count: "1", page: "1" } });
+const plain = (p: Rec | undefined): string => String(p?.name ?? "").replace(/\[.*$/, "").trim();
+/**
+ * The place the name means: the search's first, which is the best known one. For public transit a railway station that is an
+ * underground one too is the underground one: from the point of 서울역's trains the router walked 1.2 km around the tracks, and
+ * said 63 minutes to 잠실 for a way of 50.
+ */
+async function find(ctx: ConnectorContext, name: string, transit: boolean): Promise<Spot | { failed: Envelope }> {
+  const r = await ctx.get("skopenapi", "/tmap/pois", { params: { version: "1", searchKeyword: name, count: transit ? "8" : "1", page: "1" } });
   if (!r.ok) return { failed: r };
-  const p = list(obj(obj(obj(r.data).searchPoiInfo).pois).poi)[0];
+  const all = list(obj(obj(obj(r.data).searchPoiInfo).pois).poi), first = all[0];
+  const p = transit && first?.lowerBizName === "기차역" && !/KTX|SRT/i.test(name) ? all.find((x) => x.lowerBizName === "지하철역" && plain(x) === plain(first)) ?? first : first;
   if (p === undefined || !p.frontLat || !p.frontLon) return { failed: { ...bad(`no place in Korea was found under "${name}"; no route was asked for`), next_steps: ["Call again with the name as a map has it, with its city (부산 서면), or with an address.", `kakao_places({ query: ${JSON.stringify(name)} }) searches another map; its x is the longitude and y the latitude.`] } };
   const address = [p.upperAddrName, p.middleAddrName, p.lowerAddrName].filter((x) => typeof x === "string" && x !== "").join(" ");
   return { lon: String(p.frontLon), lat: String(p.frontLat), name: String(p.name ?? name), ...(address ? { address } : {}) };
@@ -60,10 +66,11 @@ function leg(l: Rec): Rec {
 
 /** Both ends of the way asked for, or the answer that says which is missing or not found. */
 async function endsOf(a: Rec, ctx: ConnectorContext, name: string): Promise<[Spot, Spot] | { failed: Envelope }> {
+  const transit = name === "transit_routes";
   const ends: Spot[] = [];
   const wanted = [[a.from, a.start_lon, a.start_lat, "from (the start's name)"], [a.to, a.end_lon, a.end_lat, "to (the destination's name)"]] as const;
   for (const [name, lon, lat, says] of wanted) if ((lon === undefined || lat === undefined) && !String(name ?? "").trim()) return { failed: { ...bad(`${says} is missing; nothing was sent`), next_steps: [`Call skopenapi_${name} again with both names, e.g. { from: "강남역", to: "서울역" }.`] } };
-  const found = await Promise.all(wanted.map(([name, lon, lat]) => (lon !== undefined && lat !== undefined ? { lon: String(lon), lat: String(lat), name: `${lat}, ${lon}` } : find(ctx, String(name).trim()))));
+  const found = await Promise.all(wanted.map(([name, lon, lat]) => (lon !== undefined && lat !== undefined ? { lon: String(lon), lat: String(lat), name: `${lat}, ${lon}` } : find(ctx, String(name).trim(), transit))));
   for (const f of found) if ("failed" in f) return f; else ends.push(f);
   return ends as [Spot, Spot];
 }

@@ -81,7 +81,7 @@ export async function nodeHub(o: { core?: TestCoreOptions } = {}): Promise<NodeH
   const startMcp = (): void => {
     pool = createMcpSessions({ core, toolset, sessions, track: (p) => p, every });
     remote = createRemoteMcp({ core, toolset, sessions, track: (p) => p, every, store: oauth, base: () => PUBLIC, pool });
-    serveNode = nodeMcp(pool, (id) => nodes.list().some((n) => n.id === id));
+    serveNode = nodeMcp(pool, (id) => nodes.list().some((n) => n.id === id), (id, program, called) => nodes.used(id, program, called));
   };
   startMcp();
   const transportKey = (): Promise<TransportKey> => TransportKey.open(core.vault, core.redactor);

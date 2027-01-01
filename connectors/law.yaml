@@ -42,7 +42,7 @@ tools:
       path: /DRF/lawSearch.do
       params: { target: "{{target}}", query: "{{query}}", search: "{{search}}", page: "{{page}}", display: "{{display}}", ancYd: "{{promulgated}}", efYd: "{{in_force_from}}", knd: "{{level}}" }
   - name: articles
-    description: "Articles of the laws in force that answer a question in plain words (법제처 지능형 검색): the text of each article (조문내용) with the law's name (법령명), its number (조문번호 0008 = 제8조, 조문가지번호 03 = 의3) and since when it is in force (시행일자). Use it first for \"what does the law say about ...\": the amount, the period, the penalty stand in the text itself. The supplementary rules (부칙) are not searched: until when a law applies (유효기간), since when, or whom a change covers stands there, so read read_url({url: \"https://www.law.go.kr/법령/<법령명 without spaces>\", search: \"유효기간\"})."
+    description: "Articles of the laws in force that answer a question in plain words (법제처 지능형 검색): the text of each article (조문내용) with the law's name (법령명), its number (조문번호 0008 = 제8조, 조문가지번호 03 = 의3) and since when it is in force (시행일자). An article whose number is known (도시정비법 제39조) is not found by its number here: read_url({url: \"https://www.law.go.kr/법령/도시정비법/제39조\"}). Use it first for \"what does the law say about ...\": the amount, the period, the penalty stand in the text itself. The supplementary rules (부칙) are not searched: until when a law applies (유효기간), since when, or whom a change covers stands there, so read read_url({url: \"https://www.law.go.kr/법령/<법령명 without spaces>\", search: \"유효기간\"})."
     input:
       query: { type: string, required: true, description: "The question's words in Korean, e.g. 종합부동산세 공제 금액, 계약갱신요구권 거절 사유, 연차휴가 일수" }
     request:

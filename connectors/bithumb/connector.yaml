@@ -9,6 +9,8 @@ notes: "Public quotation paths need no key. GET /v1/market/all, /v1/ticker?marke
 hosts:
   default: https://api.bithumb.com
 
+times:
+  - { path: "/v1/candles/*", until: [to], bare: true }
 credentials:
   access_key:
     label: Access key
@@ -27,14 +29,17 @@ key_expiry:
 money: true
 headers_allowed: []
 cache: { ttl: 2 }
+row_names:
+  - { paths: ["/public/candlestick/*"], names: [time, open, close, high, low, volume] }
 limits:
+  back_off_s: 2
   enforce: "20/s"
   documented: "Public: 150/s per category per IP. apidocs.bithumb.com (checked 2026-11-17)"
 health: { path: /v1/ticker, params: { markets: KRW-BTC } }
 
 tools:
   - name: ticker
-    description: "Bithumb: current price, 24 h change and volume of the markets you name. For the most traded or the biggest movers of all markets: bithumb_ranking."
+    description: "Bithumb: current price, change since 00:00 Korean time and 24 h volume of the markets you name. For the most traded or the biggest movers of all markets: bithumb_ranking."
     input:
       markets: { type: string, required: true, description: "Market codes joined with ',', e.g. KRW-BTC,KRW-ETH" }
     request:
@@ -46,7 +51,7 @@ tools:
       market: { type: string, required: true, description: "e.g. KRW-BTC" }
       interval: { type: string, default: days, enum: [days, weeks, months, minutes/1, minutes/3, minutes/5, minutes/10, minutes/15, minutes/30, minutes/60, minutes/240] }
       count: { type: integer, default: 200, description: "1-200" }
-      to: { type: string, description: "Candles before this time, KOREAN time when no offset is given: 2026-11-01 00:00:00 (upbit_candles reads the same text as UTC). With an offset (2026-11-01T00:00:00Z) it means the same for both" }
+      to: { type: string, description: "A day (2026-11-01: up to the end of that day in Korea), or a time before which the candles begin, KOREAN time when no offset is given: 2026-11-01 00:00:00 (upbit_candles reads the same text as UTC). With an offset (2026-11-01T00:00:00Z) it means the same for both" }
     request:
       path: "/v1/candles/{{interval|path}}"
-      params: { market: "{{market|upper}}", count: "{{count}}", to: "{{to|korean_time}}" }
+      params: { market: "{{market|upper}}", count: "{{count}}", to: "{{to|korean_day_end|korean_time}}" }

@@ -2,6 +2,7 @@
 // "배당률 상위" counts against the par value (Samsung 4,601%), and a model that asked company by company compared 35.
 import type { ConnectorContext } from "../../src/connectors/api.js";
 import type { InputField } from "../../src/connectors/schema.js";
+import { stockCodeOf } from "../../src/connectors/stock-name.js";
 import type { Envelope } from "../../src/core/types.js";
 
 type Row = Record<string, unknown>;
@@ -102,7 +103,7 @@ export async function dividendYield(a: Record<string, unknown>, ctx: ConnectorCo
 // ---- One stock's dividends ----
 
 export const DIVIDENDS: Record<string, InputField> = {
-  symbol: { type: "string", required: true, pattern: "^[0-9A-Z]{6}$", description: "6-digit stock code: 005930. A preferred share has its own (삼성전자우 005935)" },
+  symbol: { type: "string", required: true, description: "6-digit stock code: 005930, or the company's name. A preferred share has its own (삼성전자우 005935)" },
   start: { type: "string", description: "First record date, YYYY-MM-DD. Default: 1 January of last year" },
   end: { type: "string", description: "Last record date, YYYY-MM-DD. Default: 31 December of this year" },
 };
@@ -124,7 +125,10 @@ export async function dividends(a: Record<string, unknown>, ctx: ConnectorContex
   const day = (v: unknown, otherwise: string): string => (v === undefined ? otherwise : String(v).replace(/\D/g, ""));
   const from = day(a.start, `${Number(today.slice(0, 4)) - 1}0101`), to = day(a.end, `${today.slice(0, 4)}1231`);
   if (from.length !== 8 || to.length !== 8 || from > to) return { ok: false, cause: "bad_request", error: "start and end are days, YYYY-MM-DD, start first; nothing was sent" };
-  const env = await ctx.get("kis", PATH, { headers: { tr_id: TR }, params: { CTS: "", GB1: "0", F_DT: from, T_DT: to, SHT_CD: String(a.symbol), HIGH_GB: "" } });
+  const at = await stockCodeOf(ctx, String(a.symbol).trim());
+  if ("error" in at) return { ok: false, cause: "bad_request", ...at };
+  a = { ...a, symbol: at.code };
+  const env = await ctx.get("kis", PATH, { headers: { tr_id: TR }, params: { CTS: "", GB1: "0", F_DT: from, T_DT: to, SHT_CD: at.code, HIGH_GB: "" } });
   if (!env.ok) return env;
   const list = (env.data as Row | null)?.output1;
   const data = (Array.isArray(list) ? list as Row[] : []).map((r) => {

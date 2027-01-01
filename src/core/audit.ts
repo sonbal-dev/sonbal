@@ -3,7 +3,7 @@
 
 import type { Phases } from "./phases.js";
 import { createHash } from "node:crypto";
-import { mkdir, open, readdir, readFile, stat, unlink } from "node:fs/promises";
+import { type FileHandle, mkdir, open, readdir, readFile, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Config } from "./config.js";
 import { corruptName, syncDir, testsSkipSync } from "./durable.js";
@@ -150,6 +150,36 @@ async function keepCut(file: string, bytes: Uint8Array, now: number): Promise<st
     try { await put(name, bytes, "wx", true); return name; } catch (e) {
       if ((e as { code?: unknown }).code !== "EEXIST" || i >= 100) throw e;
     }
+  }
+}
+
+const TS_FIRST = '{"ts":"', CHUNK_BYTES = 1 << 20, TURN_MS = 10;
+/**
+ * The lines of a day's file, read in parts. In between, everything else gets its turn: on 2027-01-01 a day held 200,000
+ * records, and a query that read it whole made every other call of the hub wait up to 10 s. A file that cannot be read has no lines.
+ */
+async function* linesOf(file: string): AsyncGenerator<string> {
+  let f: FileHandle;
+  try { f = await open(file, "r"); } catch { return; }
+  try {
+    const buf = Buffer.allocUnsafe(CHUNK_BYTES);
+    let rest: Buffer[] = [], since = performance.now();
+    for (;;) {
+      const { bytesRead } = await f.read(buf, 0, CHUNK_BYTES);
+      if (bytesRead === 0) break;
+      const part = buf.subarray(0, bytesRead), end = part.lastIndexOf(10);   // cut at a newline, never inside a letter of several bytes
+      if (end < 0) { rest.push(Buffer.from(part)); continue; }
+      const text = Buffer.concat([...rest, part.subarray(0, end)]).toString("utf8");
+      rest = [Buffer.from(part.subarray(end + 1))];
+      for (const line of text.split("\n")) {
+        if (performance.now() - since > TURN_MS) { await new Promise((r) => setImmediate(r)); since = performance.now(); }
+        if (line !== "") yield line;
+      }
+    }
+    const last = Buffer.concat(rest).toString("utf8");
+    if (last !== "") yield last;
+  } finally {
+    await f.close();
   }
 }
 
@@ -372,10 +402,7 @@ export class AuditLog {
         if (ids) return ids;
         ids = new Set();
         known.set(day, ids);
-        let text = "";
-        try { text = await readFile(join(this.p.audit, `${day}.jsonl`), "utf8"); } catch { return ids; }
-        for (const line of text.split("\n")) {
-          if (!line) continue;
+        for await (const line of linesOf(join(this.p.audit, `${day}.jsonl`))) {
           const lead = LEADING_ID.exec(line)?.[1];
           if (lead !== undefined) { ids.add(lead); continue; }
           try { const id = (JSON.parse(line) as { id?: unknown }).id; if (typeof id === "string") ids.add(id); } catch { /* a damaged line */ }
@@ -451,10 +478,7 @@ export class AuditLog {
     const out: AuditRecord[] = [];
     for (const name of (await this.dayFiles()).reverse()) {
       if (name.slice(0, 10) < first) continue;
-      let text: string;
-      try { text = await readFile(join(this.p.audit, name), "utf8"); } catch { continue; }
-      for (const line of text.split("\n")) {
-        if (!line) continue;
+      for await (const line of linesOf(join(this.p.audit, name))) {
         let rec: AuditRecord;
         try { rec = JSON.parse(line) as AuditRecord; } catch { continue; }
         const at = Date.parse(rec.ts);
@@ -494,8 +518,10 @@ export class AuditLog {
       if (out.length >= limit || (from !== undefined && name.slice(0, 10) < from)) break;
       // A day file is in write order, and records a PC uploaded come later than their time: newest first by ts.
       const day: AuditRecord[] = [];
-      for (const line of (await readFile(join(this.p.audit, name), "utf8")).split("\n")) {
-        if (!line) continue;
+      for await (const line of linesOf(join(this.p.audit, name))) {
+        // Nearly every line of a busy day is outside the hours asked for: its time is read without parsing it.
+        const ts = line.startsWith(TS_FIRST) ? line.slice(TS_FIRST.length, line.indexOf('"', TS_FIRST.length)) : undefined;
+        if (ts !== undefined && ((q.since && ts < q.since) || (q.until && ts > q.until))) continue;
         if (needs.some((n) => !line.includes(n))) continue;
         if (text && !line.toLowerCase().includes(text)) continue;
         let rec: AuditRecord;
@@ -515,7 +541,8 @@ export class AuditLog {
       }
       // Stable: records of the same instant keep their newest-written-first order.
       day.reverse().sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
-      out.push(...day.slice(0, limit - out.length));
+      // One by one: a day of 130,000 records handed to push in one call is more arguments than the stack holds.
+      for (let i = 0; i < day.length && out.length < limit; i++) out.push(day[i]!);
     }
     return out;
   }
@@ -525,9 +552,7 @@ export class AuditLog {
     if (!/^[A-Za-z0-9_]+$/.test(id)) return undefined;
     const needle = `"id":"${id}"`;
     for (const name of await this.dayFiles()) {
-      let text: string;
-      try { text = await readFile(join(this.p.audit, name), "utf8"); } catch { continue; }
-      for (const line of text.split("\n")) {
+      for await (const line of linesOf(join(this.p.audit, name))) {
         if (!line.includes(needle)) continue;
         let rec: AuditRecord;
         try { rec = JSON.parse(line) as AuditRecord; } catch { continue; }
@@ -553,7 +578,7 @@ export class AuditLog {
       if (name.slice(0, 10) >= cutoff) continue;
       const file = join(this.p.audit, name);
       try {
-        for (const line of (await readFile(file, "utf8")).split("\n")) {
+        for await (const line of linesOf(file)) {
           const ref = /"body_ref":"blobs\/([^"\/\\]+)\.json"/.exec(line)?.[1];
           if (ref) await unlink(join(this.p.auditBlobs, `${ref}.json`)).catch(() => undefined);
         }

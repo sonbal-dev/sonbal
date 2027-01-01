@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { describeTool } from "../../src/mcp/tools/describe.js";
+import { usageOf } from "../../src/mcp/tools/common.js";
 import { fakeClock } from "../helpers/clock.js";
+import { SonbalError } from "../../src/core/types.js";
 import { GET, TEST_SESSION, testCore } from "../helpers/test-core.js";
 
 // Design: docs/design/2026-12-21-even-pacing-and-per-api-limits.md (groups in limits, per-API limits in apis.json).
@@ -38,6 +40,31 @@ describe("limits.groups", () => {
     await core.pipeline.call({ connector: "grp", method: "GET", path: "/v1/ticker" }, GET);
     await core.pipeline.call({ connector: "grp", method: "GET", path: "/v1/ticker", params: { b: "1" } }, GET);
     expect(clock.slept.every((ms) => ms <= 20)).toBe(true);
+    await core.close();
+  });
+
+  it("timeout_s gives a slow service its own time, and one that let it pass is not asked again", async () => {
+    const core = await testCore({ clock: fakeClock(), user: { "grp.yaml": CONN(`limits:\n  groups:\n    - { name: slow, match: { path: "/slow/*" }, enforce: "100/s", timeout_s: 60 }\n`) } });
+    const given: Array<number | undefined> = [];
+    core.http.send = (async (...a: unknown[]) => {
+      given.push((a[5] as { timeoutMs?: number } | undefined)?.timeoutMs);
+      throw new SonbalError("unreachable", "TimeoutError: no answer", { net: { kind: "timeout", code: "TIMEOUT" } });
+    }) as typeof core.http.send;
+    expect(await core.pipeline.call({ connector: "grp", method: "GET", path: "/slow/people" }, GET)).toMatchObject({ ok: false, cause: "unreachable" });
+    expect(given).toEqual([60_000]);
+    given.length = 0;
+    await core.pipeline.call({ connector: "grp", method: "GET", path: "/quick" }, GET);
+    expect(given).toEqual([undefined, undefined]);
+    await core.close();
+  });
+
+  it("each counts the services of a portal apart, new ones too, and still paces them together", async () => {
+    const clock = fakeClock(), core = await testCore({ clock, user: { "grp.yaml": CONN(`limits:\n  enforce: "100/s"\n  groups:\n    - { name: other, match: {}, enforce: "2/d", each: 2 }\n`) } });
+    const call = (path: string, n: number) => core.pipeline.call({ connector: "grp", method: "GET", path, params: { n: String(n) } }, GET);
+    for (const s of ["/1741000/A/list", "/1741000/B/list", "/B553077/api/open"]) for (const n of [1, 2]) expect((await call(s, n)).ok, s + n).toBe(true);
+    expect(await call("/1741000/A/other", 3)).toMatchObject({ ok: false, cause: "rate_limited" });   // the same service by another function
+    expect((await call("/1741000/C/list", 1)).ok).toBe(true); expect(clock.slept.length).toBeGreaterThan(0);
+    const said = usageOf(core, "grp"); expect(said["default other:/1741000/A"]).toMatchObject([{ used: 2, remaining: 0 }]); expect(said["default other:/1741000/C"]).toMatchObject([{ used: 1 }]); expect(said).not.toHaveProperty("default other");
     await core.close();
   });
 
@@ -80,6 +107,15 @@ describe("limits.groups", () => {
     expect(d.data.limits.groups.map((g) => g.name)).toEqual(["daily"]);
     expect(d.data.limits.usage["default daily"]![0]).toMatchObject({ limit: "2/day", used: 2 });
     await core.close();
+  });
+
+  it("a read waits its turn beyond half a minute; a write does not", async () => {
+    const clock = fakeClock(), slow = `limits:\n  enforce: "1/50s"\n  documented: "test"\n`;
+    const core = await testCore({ clock, user: { "grp.yaml": CONN(slow) } });
+    for (let i = 0; i < 2; i++) expect(await core.pipeline.call({ connector: "grp", method: "GET", path: "/v1/x", params: { n: String(i) } }, GET)).toMatchObject({ ok: true });
+    expect(clock.slept.reduce((a, b) => a + b, 0)).toBe(50_000);
+    expect(await core.pipeline.call({ connector: "grp", method: "PUT", path: "/v1/x" }, { ...GET, mode: "send" })).toMatchObject({ ok: false, cause: "rate_limited" });
+    expect(core.requests).toHaveLength(2); await core.close();
   });
 
   it("refuses a group with a bad window, one name with two limits or an unknown host", async () => {

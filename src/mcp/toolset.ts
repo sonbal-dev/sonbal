@@ -15,7 +15,7 @@ import { PHASES_OF, PhaseRecorder, timed, withPhases, type Phases } from "../cor
 import { toJsonSchema, inTheirCase, takenAs, underNearName, underOwnNames, validateInput, withoutRowCount } from "../connectors/input.js";
 import { RESERVED_INPUT_NAMES, type InputField, type PaginateDecl } from "../connectors/schema.js";
 import { getPath } from "../connectors/template.js";
-import { standaloneNotice } from "../attach/fallback.js";
+import { keyIsOnHub, standaloneNotice } from "../attach/fallback.js";
 import { auditSession } from "../core/audit.js";
 import { documentPart, filtered, getAt, HARD_MAX_CHARS, render, renderSafe, rowsForSave } from "../core/envelope.js";
 import { narrowTables } from "../core/text-rows.js";
@@ -31,11 +31,12 @@ import type { Core } from "../core/index.js";
 import type { Config } from "../core/config.js";
 import { MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, type PagesInfo } from "../core/pages.js";
 import type { CallOptions, PagesRequest } from "../core/pipeline.js";
+import type { ConnectorDef } from "../connectors/schema.js";
 import { CAUSES, PART_OF, PROFILE_PATTERN, SonbalError, type Cause, type Effect, type Envelope, type PartOf, type ViewOptions } from "../core/types.js";
 import { Session } from "./session.js";
 import { alwaysRefused, CallCounter, SCOPE_WRAPPERS, denyBlocks, scopeBlocks, scopeConnectors, type ParsedScope, type ScopeKnown } from "../server/oauth/scope.js";
 import { runMcpTool } from "../mcp-ext/call.js";
-import { checkArgs, inSchemaTypes, takes, schemaProperties } from "../mcp-ext/schema-check.js";
+import { checkArgs, inSchemaNames, inSchemaTypes, strangers, takes, schemaProperties } from "../mcp-ext/schema-check.js";
 import type { SessionKey } from "../web/control/session.js";
 import { BROWSER_CONTROL_TOOLS } from "../node-link.js";
 import { errorText, isRecord } from "../core/util.js";
@@ -736,7 +737,7 @@ export class Toolset extends EventEmitter {
   private withNotice(env: Envelope, t: ToolCtx): Envelope {
     const cause = t.session.info.standalone;
     if (cause === undefined) return env;
-    const { ok, ...rest } = env;
+    const { ok, ...rest } = keyIsOnHub(env, cause);
     return { ok, notice: t.session.info.hubNotice?.() ?? standaloneNotice(cause), ...rest };
   }
 
@@ -756,7 +757,7 @@ export class Toolset extends EventEmitter {
   /** The answer with its data replaced by the summary of the file; when the file cannot be written, the answer plus save_error. */
   private async save(env: Envelope, view: ViewOptions, main: ReadonlyArray<string | number> | undefined, t: ToolCtx): Promise<Envelope> {
     try {
-      const rows = rowsForSave(env, view, main);
+      const rows = rowsForSave(env, view, main, /\.(?:csv|ndjson|jsonl)$/i.test(String(view.save)));
       if (t.session.info.route === "attached") {
         const out: Envelope = { ...env, data: await this.saveOnPc(env, view.save as string, rows, t) };
         delete out.page; delete out.truncated;
@@ -821,6 +822,8 @@ export class Toolset extends EventEmitter {
     const { endpoint, ...rest } = JSON.parse(render({ endpoint: "item", ...pickedRows(item) } as unknown as Envelope, { max_chars: max }, this.core.redactor)) as Record<string, unknown>;
     return endpoint === "item" ? rest : { endpoint, ...rest };
   }
+
+  connectorDef(id: string): ConnectorDef | undefined { return this.core.registry.get(id)?.def; }
 
   /** The arguments that bring the rest of a read's rows for a where, when that is a few pages more; undefined when nothing is to do. */
   forWhere(name: string, env: Envelope, where: unknown, args: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -907,6 +910,11 @@ export class Toolset extends EventEmitter {
       tool: (n) => { const r = this.readOnlyOf(n); return r === undefined ? undefined : { readOnly: r }; },
       connector: (id) => this.core.registry.get(id) !== undefined,
     };
+  }
+
+  /** One of Sonbal's own tools (align, batch ...), which belong to no connector. */
+  own(name: string): Pick<ToolSpec, "name" | "description" | "input" | "readOnly"> | undefined {
+    return this.specs.get(name);
   }
 
   readOnlyOf(name: string): boolean | undefined {
@@ -1042,7 +1050,9 @@ export class Toolset extends EventEmitter {
       const typed = inSchemaTypes(target.schema!, rest), again = checkArgs(target.schema!, typed);
       if (again.ok) { Object.assign(rest, typed); own = again; }
     }
-    const errors = [...(ex.ok ? [] : ex.errors), ...(own.ok ? [] : [...own.errors, takes(target.schema!, rest)].filter(Boolean))];
+    // A name the tool does not have is dropped by most servers without a word: told here, before anything is sent.
+    const odd = own.ok && strangers(target.schema!, rest).length > 0;
+    const errors = [...(ex.ok ? [] : ex.errors), ...(own.ok && !odd ? [] : [...(own.ok ? [] : own.errors), takes(target.schema!, rest)].filter(Boolean))];
     return errors.length ? { ok: false, errors } : { ok: true, value: { ...rest, ...(ex.ok ? ex.value : {}) } };
   }
 
@@ -1151,11 +1161,12 @@ export class Toolset extends EventEmitter {
           taken = takenAs(asGiven, args);
           if (target.connector !== undefined) ({ args, dropped: noCount } = withoutRowCount(args, target.input));
         }
+        if (target.readOnly && target.schema !== undefined && isRecord(args)) { const asGiven = args; args = inSchemaNames(target.schema, asGiven, target.extras); taken = takenAs(asGiven, args); }
         const v = target.schema !== undefined ? this.checkMcpArgs(target, args) : validateInput(target.input, args);
         if (!v.ok) {
           env = fail(`Invalid arguments for ${name}: ${v.errors.join("; ")}.`, "bad_request", {
             next_steps: [
-              target.connector !== undefined ? `Correct the arguments as the error says and call ${name} again; describe("${target.connector}") lists its tools and their inputs.`
+              target.connector !== undefined ? `Correct the arguments as the error says and call ${name} again; ${target.schema !== undefined ? `describe("${target.connector}", "${name}") shows what each of its inputs means` : `describe("${target.connector}") lists its tools and their inputs`}.`
                 : (name === "get" || name === "send") && isRecord(args) && typeof args.connector === "string" ? `describe("${args.connector}") shows that connector's paths with examples; then call ${name} again with one.`
                 : `Correct the arguments as the error says and call ${name} again.`,
               FEEDBACK_HINT,

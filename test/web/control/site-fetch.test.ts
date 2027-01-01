@@ -236,6 +236,11 @@ describe("TabSiteSender", () => {
     });
   });
 
+  it("a 401 for a site without login steps asks the user to sign in there", async () => {
+    tabAnswer = () => answer({ status: 401, headers: {}, body: "", url: REQ.url, ms: 1 });
+    expect(await failure(sender().send({ ...REQ, connector: "k401n" }))).toMatchObject({ cause: "needs_user", extra: { next_steps: expect.arrayContaining([expect.stringContaining("Ask the user to sign in")]) } });
+  });
+
   it("the browser's fetch error is unreachable, a big body bad_request with the setting, a script error upstream_error", async () => {
     tabAnswer = () => answer({ error: "Failed to fetch" });
     expect(await failure(sender().send(REQ))).toMatchObject({ cause: "unreachable", message: expect.stringMatching(/Failed to fetch.*connection/) });

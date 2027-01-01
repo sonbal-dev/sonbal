@@ -23,8 +23,8 @@ describe("what a tool leaves of an answer", () => {
   it("a bare number says its unit; treasury says its order", async () => {
     expect((await run("defillama", "tvl", { protocol: "aave" }, 12.5)).env).toMatchObject({ ok: true, data: 12.5, unit: "USD" });
     const { core, env } = await run("treasury", "dataset", { endpoint: "v2/a/b" }, { data: [{ record_date: "2001-01-31" }] });
-    expect(env.order).toContain("oldest first");
-    expect(core.requests[0]!.url.searchParams.has("sort")).toBe(false);
+    expect(env.order).toContain("newest first");
+    expect(core.requests[0]!.url.searchParams.get("sort")).toBe("-record_date");
   });
 
   it("kbland_search keeps a complex's number, name and place, not the site's own search columns", async () => {

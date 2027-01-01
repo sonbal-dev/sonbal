@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import type { AuditLog, AuditRecord, ImportResult } from "../core/audit.js";
 import { AsideHold, readDurable, writeDurable, type RepairReporter } from "../core/durable.js";
 import type { Paths } from "../core/paths.js";
-import type { Clock } from "../core/types.js";
+import type { Clock, Envelope } from "../core/types.js";
 import { AUDIT_UPLOAD_BYTES, AUDIT_UPLOAD_RECORDS, NODE_AUDIT_PATH } from "../node-link.js";
 import { errorText } from "../core/util.js";
 
@@ -25,6 +25,19 @@ const UPLOAD_TIMEOUT_MS = 30_000;
 const RECORD_MAX_BYTES = 256 * 1024;
 /** After a failed upload, it is tried again this long after (while the hub stays reachable). */
 const RETRY_UPLOAD_MS = 30_000;
+
+/**
+ * An answer that asks the user for a key or a sign-in while the hub that holds them is away: whichever way it came about
+ * (an MCP server's sign-in, a tool's own check), the reason is the hub, and nobody is to be asked for anything.
+ */
+export function keyIsOnHub(env: Envelope, cause: string): Envelope {
+  const steps = Array.isArray(env.next_steps) ? env.next_steps.map(String) : [];
+  if (env.ok || env.cause !== "not_configured" || !steps.some((s) => /\b(?:secret_request|oauth_connect)\(/.test(s))) return env;
+  return {
+    ...env, cause: "unreachable", error: `The keys and sign-ins are on the hub, which cannot be reached right now (${cause}); nothing is missing and nothing was sent.`,
+    next_steps: ["Call again in half a minute: the hub is usually back by then."],
+  };
+}
 
 /** The notice every tool answer carries while standalone. */
 export function standaloneNotice(cause: string): string {

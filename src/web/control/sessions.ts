@@ -86,7 +86,7 @@ const secs = (ms: number): string => `${Math.round(ms / 1000)} s`;
 const STATUS_STEP = `\`${BRAND.cli} browser status\` shows whether the extension is paired and connected.`;
 
 /** Why the user's browser could not be had for a session: the message and next steps of its no_browser. */
-export interface NoBrowserReason { readonly why: string; readonly next_steps: readonly string[] }
+export interface NoBrowserReason { readonly why: string; readonly next_steps: readonly string[]; readonly late?: true }
 
 /** The reasons a session finds no browser. */
 export const NO_BROWSER = {
@@ -112,7 +112,9 @@ export const NO_BROWSER = {
     next_steps: ["Check that the extension is turned on in your browser's extensions page, or reload it there.", STATUS_STEP],
   },
   stopped: { why: "the daemon is stopping", next_steps: ["Call the tool again once the daemon runs."] },
+  /** `late`: a paired browser whose extension was waited for in vain; it may come yet. */
   timedOut: (started: boolean): NoBrowserReason => ({
+    late: true,
     why: started
       ? `the browser was started but the extension did not connect within ${secs(CONNECT_WAIT_MS)}`
       : `the extension did not connect within ${secs(CONNECT_WAIT_MS)}`,
@@ -126,6 +128,20 @@ export const NO_BROWSER = {
     next_steps: ["Call the tool again; if this keeps happening, install Chrome or Edge or set web.browser.path, or set web.browser.use to auto or extension to use your own browser.", STATUS_STEP],
   },
 } as const;
+
+/** How long a wait in vain is remembered: a second one within it goes on in the dedicated window. */
+export const LATE_MEMORY_MS = 10 * 60_000;
+/** The first wait in vain opens no other profile (2026-12-31: on a PC at full load the extension came after five minutes, and a window without the user's sign-ins had opened meanwhile). */
+const late = (r: NoBrowserReason): NoBrowserReason => ({
+  why: `${r.why}. No other browser was opened`,
+  next_steps: [
+    "Call the same tool again in 30 seconds: the extension tries to connect every 30 seconds, and a busy computer makes it late.",
+    `If it does not come then either, ${BRAND.product}'s own browser window opens: another profile, without the user's sign-ins.`,
+    ...r.next_steps,
+  ],
+});
+/** The note of a session that runs in the dedicated window because the user's own browser did not connect. */
+export const OTHER_PROFILE_NOTE = `This is NOT the user's own Chrome: its ${BRAND.product} extension did not connect, so this session runs in ${BRAND.product}'s own browser window, another profile without their sign-ins. A sign-in page here does not mean they are signed out. Do not ask them to sign in here: end this session (browser_tabs, action: "end") and open a new one to try their Chrome again.`;
 
 const noBrowser = (r: NoBrowserReason): SonbalError =>
   new SonbalError("no_browser", `no browser for browser control: ${r.why}`, { next_steps: [...r.next_steps] });
@@ -317,7 +333,7 @@ export class ControlSessions {
     // A session of the same key still ending finishes first: its end must not drop the new session's record.
     await this.endings.get(id)?.wait;
     if (this.closed) throw new SonbalError("unreachable", "the daemon is stopping");
-    let { backend, front, pid } = await this.chooseBackend(steps, id);
+    let { backend, front, pid, otherProfile } = await this.chooseBackend(steps, id);
     // Task 26: a window launched in front goes behind the user's windows at once, before anything else waits.
     const behind = front && pid !== undefined && this.o.sendBehind ? await this.trySendBehind(pid) : undefined;
     if (isClosed(backend)) {
@@ -340,6 +356,7 @@ export class ControlSessions {
       s.report("window.launched", { window: "dedicated", front: true });
       s.addNote(LAUNCHED_IN_FRONT_NOTE);
     }
+    if (otherProfile) s.addNote(OTHER_PROFILE_NOTE);
     const pass = this.o.warningPasser?.(s);
     if (pass) s.warningPass = pass;
     this.live.set(id, s);
@@ -532,8 +549,11 @@ export class ControlSessions {
     }
   }
 
+  /** When a paired browser's extension was last waited for in vain. */
+  private lateAt: number | undefined;
+
   /** 10.1, local: a connected extension, else the user's browser started (as reads do), else the dedicated window. */
-  private async chooseBackend(steps: Steps, id: string): Promise<{ backend: Backend; front: boolean; pid?: number }> {
+  private async chooseBackend(steps: Steps, id: string): Promise<{ backend: Backend; front: boolean; pid?: number; otherProfile?: true }> {
     const use = this.o.dedicatedOnly?.() ? "dedicated" : this.core.config.get().web.browser.use;
     let reason: NoBrowserReason = NO_BROWSER.notConnected;
     if (use !== "dedicated") {
@@ -548,6 +568,10 @@ export class ControlSessions {
         }
         if ("backend" in r) return { backend: r.backend, front: false };
         reason = r.reason;
+        if (reason.late && use !== "extension") {
+          const before = this.lateAt; this.lateAt = this.core.clock.now();
+          if (before === undefined || this.lateAt - before > LATE_MEMORY_MS) throw noBrowser(late(reason));
+        }
       }
     } else reason = NO_BROWSER.dedicated;
     if (use !== "extension" && this.o.dedicated) {
@@ -562,9 +586,10 @@ export class ControlSessions {
       }
       if (fallback) {
         if (release) { this.holds.get(id)?.(); this.holds.set(id, release); }
+        const other = reason.late ? { otherProfile: true as const } : {};
         return isPick(fallback)
-          ? { backend: fallback.backend, front: fallback.front, ...(fallback.pid !== undefined ? { pid: fallback.pid } : {}) }
-          : { backend: fallback, front: false };
+          ? { backend: fallback.backend, front: fallback.front, ...(fallback.pid !== undefined ? { pid: fallback.pid } : {}), ...other }
+          : { backend: fallback, front: false, ...other };
       }
       release?.();
     }

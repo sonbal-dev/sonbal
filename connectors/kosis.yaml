@@ -68,10 +68,14 @@ tools:
       obj2: { type: string, description: "objL2" }
       obj3: { type: string, description: "objL3" }
       obj4: { type: string, description: "objL4" }
+      obj5: { type: string, description: "objL5" }
+      obj6: { type: string, description: "objL6" }
+      obj7: { type: string, description: "objL7" }
+      obj8: { type: string, description: "objL8" }
       cycle: { type: string, required: true, enum: [Y, H, Q, M, D, IR], description: "prdSe: Y year, H half, Q quarter, M month, D day, IR irregular" }
       start: { type: string, description: "startPrdDe: 2024, a month 202401, a quarter 202401 to 202404 (or 2024Q4)" }
       end: { type: string, description: "endPrdDe" }
       latest: { type: integer, description: "newEstPrdCnt: the latest N periods instead of start/end" }
     request:
       path: /openapi/Param/statisticsParameterData.do
-      params: { orgId: "{{org}}", tblId: "{{table}}", itmId: "{{items}}", objL1: "{{obj1}}", objL2: "{{obj2}}", objL3: "{{obj3}}", objL4: "{{obj4}}", prdSe: "{{cycle}}", startPrdDe: "{{start}}", endPrdDe: "{{end}}", newEstPrdCnt: "{{latest}}" }
+      params: { orgId: "{{org}}", tblId: "{{table}}", itmId: "{{items}}", objL1: "{{obj1}}", objL2: "{{obj2}}", objL3: "{{obj3}}", objL4: "{{obj4}}", objL5: "{{obj5}}", objL6: "{{obj6}}", objL7: "{{obj7}}", objL8: "{{obj8}}", prdSe: "{{cycle}}", startPrdDe: "{{start}}", endPrdDe: "{{end}}", newEstPrdCnt: "{{latest}}" }

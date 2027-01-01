@@ -4,7 +4,7 @@ kind: http
 title: "Gyeonggi Data Dream (경기데이터드림)"
 category: korea-public
 docs: https://data.gg.go.kr/portal/openapi/introPage.do
-notes: "GET /<service>?pIndex=<page>&pSize=<rows, at most 1000>&<filters>, e.g. /RegionMnyFacltStus?SIGUN_NM=수원시 (지역화폐 가맹점). Service names and their filter parameters (SIGUN_NM, SIGUN_CD, ...) are on each dataset's Open API tab on data.gg.go.kr. The answer is {<service>: [{head: [{list_total_count}, {RESULT: {CODE, MESSAGE}}, {api_version}]}, {row: [...]}]}; raise pIndex while pIndex*pSize < list_total_count. A top-level RESULT (INFO-200 no data, ERROR-290 bad key, ERROR-300 missing argument, ...) is reported as an error. Type=json is added to every call. Without a key the site answers only a few sample rows, so register the key."
+notes: "GET /<service>?pIndex=<page>&pSize=<rows, at most 1000>&<filters>, e.g. /RegionMnyFacltStus?SIGUN_NM=수원시 (지역화폐 가맹점). Service names and their filter parameters (SIGUN_NM, SIGUN_CD, ...) are on each dataset's Open API tab on data.gg.go.kr. The answer is {<service>: [{head: [{list_total_count}, {RESULT: {CODE, MESSAGE}}, {api_version}]}, {row: [...]}]}; raise pIndex while pIndex*pSize < list_total_count. A top-level RESULT (INFO-200 no data, ERROR-290 bad key, ERROR-300 missing argument, ...) is reported as an error. Type=json is added to every call. Without a key the site answers only a few sample rows, so register the key. GenrlimprvBizpropls is the 재개발 and 재건축 of every 시 (일반 정비사업 추진 현황): IMPRV_ZONE_NM, BIZ_STEP_NM (예정구역, 정비구역, 추진위원회, 조합설립, 사업시행, 관리처분, 착공, 준공, 청산) and the day of each 인가 (MANAGE_DISPOSIT_CONFMTN_DE)."
 
 hosts:
   default: https://openapi.gg.go.kr
@@ -29,13 +29,15 @@ limits:
 errors:
   - { when: { eq: { RESULT.CODE: "INFO-200" } }, no_data: true, message: "Gyeonggi {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
   - { when: { exists: RESULT.CODE }, message: "Gyeonggi {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
+# The answer stands under the name of the service asked for, whichever it is: *.
+paginate: { type: page, param: pIndex, size_param: pSize, size: 1000, start: 1, items: "*.1.row", total: "*.0.head.0.list_total_count" }
 health: { path: /RegionMnyFacltStus, params: { pIndex: "1", pSize: "1" } }
 
 tools:
   - name: data
     description: "Rows of one Gyeonggi Open API service ({service}[0].head has list_total_count and RESULT; {service}[1].row the rows)."
     input:
-      service: { type: string, required: true, description: "Service name, case-sensitive, e.g. RegionMnyFacltStus" }
+      service: { type: string, required: true, description: "Service name, case-sensitive, e.g. RegionMnyFacltStus (지역화폐 가맹점), GenrlimprvBizpropls (재개발·재건축 추진 현황)" }
       page: { type: integer, default: 1, description: "pIndex" }
       rows: { type: integer, default: 100, description: "pSize, at most 1000" }
       sigun: { type: string, description: "SIGUN_NM filter (시군명, e.g. 수원시), when the service has it" }

@@ -7,14 +7,17 @@ import { markdownTable } from "./table.js";
 import { centralDirectory, childElements, inflateHead, local, MAX_INFLATED_BYTES, parseXml, xmlAttr, readZip, type CentralEntry, type XmlEl } from "./zip.js";
 import type { Converted } from "./index.js";
 
-/** Rows of a sheet that are shown: the answer comes in parts, so a long table can be read to its end. */
-const MAX_ROWS = 5_000;
+/**
+ * Rows of a sheet that are shown: the answer comes in parts, so a long table can be read to its end. MAX_CELLS holds wide sheets;
+ * this lets a daily series of forty years (oldest first) reach today.
+ */
+export const MAX_ROWS = 30_000;
 /** Cells shown of a workbook in all; a sheet that comes after they are used up still shows its first MIN_ROWS rows. */
-const MAX_CELLS = 200_000;
-const MIN_ROWS = 200;
+export const MAX_CELLS = 200_000;
+export const MIN_ROWS = 200;
 /** With more rows than this in one sheet the sheets are named with their rows: the next one starts far down. */
-const LONG_ROWS = 200;
-const MAX_COLS = 500;
+export const LONG_ROWS = 200;
+export const MAX_COLS = 500;
 const MB = 1048576;
 /** A sheet whose XML is up to this size is inflated whole. */
 const SHEET_WHOLE_BYTES = 8 * MB;
@@ -24,13 +27,13 @@ const SHEET_HEAD_BYTES = 8 * MB;
 const META = new Set(["xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/sharedStrings.xml", "xl/styles.xml"]);
 const thousands = (n: number): string => n.toLocaleString("en-US");
 
-type Kind = "date" | "datetime" | "datetimesec" | "time" | "timesec" | "percent" | "plain";
+export type Kind = "date" | "datetime" | "datetimesec" | "time" | "timesec" | "percent" | "plain";
 
 const BUILTIN_DATE = new Set([14, 15, 16, 17, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
 const BUILTIN_TIME = new Set([18, 20]);
 const BUILTIN_TIME_SEC = new Set([19, 21, 45, 46, 47]); // 45 is mm:ss
 
-function kindOfBuiltin(id: number): Kind {
+export function kindOfBuiltin(id: number): Kind {
   if (id === 22) return "datetime";
   if (BUILTIN_DATE.has(id)) return "date";
   if (BUILTIN_TIME.has(id)) return "time";
@@ -39,7 +42,7 @@ function kindOfBuiltin(id: number): Kind {
   return "plain";
 }
 
-function kindOfCode(code: string): Kind {
+export function kindOfCode(code: string): Kind {
   // Elapsed-time brackets ([h], [mm], [ss]) keep their letter; other [colour]/[locale] sections, quoted text
   // and escaped characters never carry date tokens.
   // AM/PM and A/P are the 12-hour markers (shown as 24-hour time here); their letters are no date tokens.
@@ -80,7 +83,7 @@ function formatDate(serial: number, kind: Kind, date1904: boolean): string {
 
 const trimFloat = (v: number) => String(Number(v.toPrecision(15)));
 
-function formatNumber(raw: string, kind: Kind, date1904: boolean): string {
+export function formatNumber(raw: string, kind: Kind, date1904: boolean): string {
   const v = Number(raw);
   if (raw.trim() === "" || !Number.isFinite(v)) return raw;
   if (kind !== "percent" && kind !== "plain") return formatDate(v, kind, date1904);

@@ -95,6 +95,29 @@ describe("built-in connector nhplug", () => {
     expect(tokens(limited)).toHaveLength(1);
   });
 
+  it("an input error NH sends as HTTP 200 without any output is a failure", async () => {
+    const say = async (json: Record<string, unknown>) => (await nh({ respond: (r) => (r.url.pathname === PRICE ? { status: 200, json } : ok(r)) })).pipeline.call({ connector: "nhplug", method: "GET", path: PRICE, params: { iem_cd: "999998" } }, GET);
+    expect(await say({ rsp_cd: "00200", rsp_msg: "입력정보 오류입니다." })).toMatchObject({ ok: false, error: expect.stringContaining("nhplug 00200: 입력정보 오류입니다.") });
+    expect(await say({ rsp_cd: "00000", rsp_msg: "조회가 완료되었습니다.", Output_0: {} })).toMatchObject({ ok: true });
+    expect(await say({ rsp_cd: "00310", rsp_msg: "조회할 자료가 없습니다." })).toMatchObject({ ok: true });
+  });
+
+  it("a 429 for too many calls in a second holds the account for a second, not a minute", async () => {
+    let n = 0;
+    const core = await nh({ respond: (r) => (r.url.pathname === PRICE && ++n === 1 ? { status: 429, json: { error_code: "IGW42902", error_description: "too many" } } : ok(r)) });
+    const ask = () => core.pipeline.call({ connector: "nhplug", method: "GET", path: PRICE, params: { iem_cd: "000660" } }, GET);
+    expect(await ask()).toMatchObject({ ok: false, cause: "rate_limited", retry_in_s: 1 });
+    (core.clock as unknown as { advance(ms: number): void }).advance(1100);
+    expect(await ask()).toMatchObject({ ok: true });
+  });
+
+  it("a fall is negative: NH sends the change without its sign", async () => {
+    const say = async (d: Record<string, unknown>) => { const core = await nh({ respond: (r) => (r.url.pathname === PRICE ? { status: 200, json: { rsp_cd: "00000", Output_0: d } } : ok(r)) }); return tool(core, "quote", { symbol: "005930" }); };
+    const fell = await say({ stck_prpr: 176500, prdy_vrss_sign: "", prdy_vrss: 4600, prdy_ctrt: 2.54, stck_prdy_clpr: 181100 });
+    expect(fell.data).toMatchObject({ Output_0: { prdy_vrss: -4600, prdy_ctrt: -2.54 } }); expect(fell.note).toContain("negative for a fall");
+    expect((await say({ stck_prpr: 311500, prdy_vrss: 500, prdy_ctrt: 0.16, stck_prdy_clpr: 311000 })).data).toMatchObject({ Output_0: { prdy_vrss: 500, prdy_ctrt: 0.16 } });
+  });
+
   it("refuses the token path from callers", async () => {
     const core = await nh();
     expect(await core.pipeline.call({ connector: "nhplug", method: "POST", path: "/oauth2/token" }, SEND)).toMatchObject({ cause: "bad_request" });

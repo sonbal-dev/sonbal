@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { koreanDays, koreanFeasts } from "../../connectors/nagerdate/index.js";
+import { calendarDays, japaneseDays, koreanDays, koreanFeasts, longRests } from "../../connectors/nagerdate/index.js";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import { GET, REPO_CONNECTORS, testCore } from "../helpers/test-core.js";
 
@@ -22,6 +22,42 @@ describe("Korean holidays: what the source leaves out is put back", () => {
   it("says which day is the feast itself and how long the days off run", () => {
     const rows = koreanDays([row("2027-02-06", "설날"), row("2027-02-09", "설날"), row("2027-02-08", "설날")], 2027);
     expect(koreanFeasts(rows, 2027)).toBe("설날 itself is 2027-02-07 (일); days off 2027-02-06 (토) to 2027-02-09 (화)");
+  });
+});
+
+describe("Japan: the days off its law makes are added", () => {
+  const off = (rows: ReturnType<typeof row>[], year: number) => japaneseDays(rows, year).map((r) => `${String(r.date).slice(5)} ${String(r.localName)}`);
+  it("the Monday after a holiday on a Sunday (22 March 2027)", () => {
+    expect(off([row("2027-03-21", "春分の日")], 2027)).toEqual(["03-21 春分の日", "03-22 休日"]);
+  });
+  it("the source's 6 May for 憲法記念日 is the day in lieu, and a day between two holidays is off (2026)", () => {
+    expect(off([row("2026-05-04", "みどりの日"), row("2026-05-05", "こどもの日"), row("2026-05-06", "憲法記念日"), row("2026-09-21", "敬老の日"), row("2026-09-23", "秋分の日")], 2026))
+      .toEqual(["05-03 憲法記念日", "05-04 みどりの日", "05-05 こどもの日", "05-06 休日", "09-21 敬老の日", "09-22 休日", "09-23 秋分の日"]);
+  });
+});
+
+it("long rests are counted from the days off, with the day of leave that joins two", () => {
+  expect(longRests(["2027-03-21", "2027-03-22", "2027-04-29", "2027-05-03", "2027-05-04", "2027-05-05", "2027-08-11"], 2027)).toEqual([
+    { startDate: "2027-03-20", endDate: "2027-03-22", dayCount: 3, needBridgeDay: false, bridgeDays: [] },
+    { startDate: "2027-04-29", endDate: "2027-05-05", dayCount: 7, needBridgeDay: true, bridgeDays: ["2027-04-30"] },
+    { startDate: "2027-05-01", endDate: "2027-05-05", dayCount: 5, needBridgeDay: false, bridgeDays: [] },
+  ]);
+});
+
+describe("a country the first source does not have", () => {
+  const ICS = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART;VALUE=DATE:20270413", "DESCRIPTION:Public holiday", "SUMMARY:Song", " kran", "END:VEVENT", "BEGIN:VEVENT", "DTSTART;VALUE=DATE:20270214",
+    "DESCRIPTION:Observance\\nTo hide observances\\, go to Google", "SUMMARY:Valentine's Day", "END:VEVENT", "BEGIN:VEVENT", "DTSTART;VALUE=DATE:20260413", "SUMMARY:Songkran", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const ask = async (country: string, ics = ICS) => {
+    const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, respond: (r) => (r.url.hostname === "calendar.google.com" ? { status: 200, text: ics, headers: { "content-type": "text/calendar; charset=UTF-8" } } : { status: 204, text: "" }) });
+    return core.registry.get("nagerdate")!.module.tools!.holidays!.handler({ country, year: 2027 }, core.pipeline.context("nagerdate", undefined, GET));
+  };
+  it("comes from Google's holiday calendar, with what is a day off and what is not", async () => {
+    expect(calendarDays(ICS, 2027)).toHaveLength(2);
+    expect(await ask("TH")).toMatchObject({ ok: true, data: [{ date: "2027-02-14", name: "Valentine's Day", day_off: false }, { date: "2027-04-13", name: "Songkran", day_off: true }] });
+  });
+  it("is told when neither has it, instead of an empty answer", async () => {
+    expect(await ask("NP")).toMatchObject({ ok: false, cause: "not_found" });
+    expect(await ask("TH", "BEGIN:VCALENDAR")).toMatchObject({ ok: false, cause: "not_found" });
   });
 });
 

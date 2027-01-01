@@ -4,11 +4,13 @@ kind: http
 title: Upbit
 category: crypto
 docs: https://docs.upbit.com/kr/reference
-notes: "Public quotation paths need no key. GET /v1/market/all (markets), /v1/ticker?markets=KRW-BTC,KRW-ETH, /v1/orderbook?markets=KRW-BTC, /v1/trades/ticks?market=KRW-BTC, /v1/candles/days?market=KRW-BTC&count=200 (also minutes/<1|3|5|10|15|30|60|240>, weeks, months; 'to' pages back in time; at most 200 per call). Times are given in UTC and KST fields. Private API (with the access key and secret key; a JWT is signed for every request): GET /v1/accounts (balances), /v1/order?uuid= or identifier=, /v1/orders/open, POST /v1/orders (order) and DELETE /v1/order (cancel), which are trades: they wait for the user's approval and are sent once. POST /v1/deposits/krw {amount, two_factor_type} (a KRW deposit from the registered bank account; the exchange asks for the second factor on the phone) and POST /v1/deposits/generate_coin_address {currency, net_type} are trades too. Withdrawals (non-GET /v1/withdraws) are refused. Tools upbit_balance, upbit_order_status (reads), upbit_order and upbit_cancel (trades; orders carry an identifier to look them up). Pockets (포켓): upbit_pockets (GET /v1/pockets, /v1/pockets/assets?uuid=) and upbit_pocket_transfer (POST /v1/pockets/universal_transfers with the main pocket's key, /v1/pockets/transfers with a sub-pocket's; trades); history GET /v1/pockets/universal_transfers, /v1/pockets/transfers. Coin lending (코인빌리기, main pocket key with the lending permission): upbit_lendings (views chance, ongoing, closed, one, request, transactions) and upbit_lending (test creates nothing; borrow, borrow_more, add_collateral, repay, repay_with_collateral are trades). POST /v1/orders/test and /v1/lendings/test are reads."
+notes: "Public quotation paths need no key. GET /v1/market/all (markets), /v1/ticker?markets=KRW-BTC,KRW-ETH, /v1/orderbook?markets=KRW-BTC, /v1/trades/ticks?market=KRW-BTC, /v1/candles/days?market=KRW-BTC&count=200 (also minutes/<1|3|5|10|15|30|60|240>, weeks, months; 'to' pages back in time; at most 200 per call). Times are given in UTC and KST fields. Private API (with the access key and secret key; a JWT is signed for every request): GET /v1/accounts (balances), /v1/order?uuid= or identifier=, /v1/orders/open, POST /v1/orders (order) and DELETE /v1/order (cancel), which are trades: they wait for the user's approval and are sent once. A deposit that has not come in: GET /v1/deposits (or /v1/deposit?uuid=): required_action submit_travel_rule means its sender must be confirmed (계정주 검증, 트래블룰): GET /v1/travel_rule/vasps for the exchange it came from, then POST /v1/travel_rule/deposit/uuid {deposit_uuid, vasp_uuid}, and look again until state is ACCEPTED; state_reason says why it waits, and null in required_action means nothing is to be done through the API. Go by required_action and not by state: from 2027-01-14 such a deposit has state SCREENING in place of TRAVEL_RULE_SUSPECTED, WAITING_REFUND is one to be sent back, and state=WAITING_DEPOSIT lists all that wait (a 400 before that day). POST /v1/deposits/krw {amount, two_factor_type} (a KRW deposit from the registered bank account; the exchange asks for the second factor on the phone) and POST /v1/deposits/generate_coin_address {currency, net_type} are trades too. Withdrawals (non-GET /v1/withdraws) are refused. Tools upbit_balance, upbit_order_status (reads), upbit_order and upbit_cancel (trades; orders carry an identifier to look them up). Pockets (포켓): upbit_pockets (GET /v1/pockets, /v1/pockets/assets?uuid=) and upbit_pocket_transfer (POST /v1/pockets/universal_transfers with the main pocket's key, /v1/pockets/transfers with a sub-pocket's; trades); history GET /v1/pockets/universal_transfers, /v1/pockets/transfers. Coin lending (코인빌리기, main pocket key with the lending permission): upbit_lendings (views chance, ongoing, closed, one, request, transactions) and upbit_lending (test creates nothing; borrow, borrow_more, add_collateral, repay, repay_with_collateral are trades). POST /v1/orders/test and /v1/lendings/test are reads."
 
 hosts:
   default: https://api.upbit.com
 
+times:
+  - { path: "/v1/candles/*", until: [to] }
 credentials:
   access_key:
     label: Access key
@@ -28,11 +30,13 @@ money: true
 headers_allowed: []
 cache: { ttl: 2 }
 limits:
+  # One 429 stopped all candles for a minute, while Upbit counts anew every second (2027-01-01).
+  back_off_s: 2
   # Upbit counts per group (docs.upbit.com/kr/reference/rate-limits): quotation groups per IP, exchange groups per
   # pocket (API key). The first group a request matches applies; there is no limit over all of them.
   groups:
     - { name: market, match: { path: "/v1/market/*" }, enforce: "10/s" }
-    - { name: candle, match: { path: "/v1/candles/*" }, enforce: "10/s" }
+    - { name: candle, match: { path: "/v1/candles/*" }, enforce: "8/s" }
     - { name: trade, match: { path: "/v1/trades/*" }, enforce: "10/s" }
     - { name: ticker, match: { path: "/v1/ticker*" }, enforce: "10/s" }
     - { name: orderbook, match: { path: "/v1/orderbook*" }, enforce: "10/s" }
@@ -53,7 +57,7 @@ effects:
 
 tools:
   - name: ticker
-    description: "Upbit: current price, 24 h change and volume of the markets you name. For the most traded or the biggest movers of all markets: upbit_ranking."
+    description: "Upbit: current price, change since 09:00 Korean time and 24 h volume of the markets you name. For the most traded or the biggest movers of all markets: upbit_ranking."
     input:
       markets: { type: string, required: true, description: "Market codes joined with ',', e.g. KRW-BTC,KRW-ETH" }
     request:
@@ -65,10 +69,10 @@ tools:
       market: { type: string, required: true, description: "e.g. KRW-BTC" }
       interval: { type: string, default: days, enum: [days, weeks, months, minutes/1, minutes/3, minutes/5, minutes/10, minutes/15, minutes/30, minutes/60, minutes/240] }
       count: { type: integer, default: 200, description: "1-200" }
-      to: { type: string, description: "Last candle time (exclusive), e.g. 2026-11-01T00:00:00+09:00 or 2026-11-01 00:00:00 (UTC)" }
+      to: { type: string, description: "A day (2026-11-01: up to the end of that day in Korea), or a time before which the candles begin: 2026-11-01T00:00:00+09:00, or 2026-11-01 00:00:00 (UTC)" }
     request:
       path: "/v1/candles/{{interval|path}}"
-      params: { market: "{{market|upper}}", count: "{{count}}", to: "{{to}}" }
+      params: { market: "{{market|upper}}", count: "{{count}}", to: "{{to|korean_day_end}}" }
   - name: orderbook
     description: "Upbit: order book (best bids and asks) of one or more markets."
     input:

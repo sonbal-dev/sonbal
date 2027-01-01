@@ -29,7 +29,7 @@ export interface InputField {
   items?: InputItems;      // element type of an array argument (any element when omitted)
 }
 /** A rate limit of one group of a provider's functions (design 2026-12-21): the first group whose match fits a request applies. */
-export interface LimitGroup { name: string; match: EffectRule["match"]; enforce: string }
+export interface LimitGroup { name: string; match: EffectRule["match"]; enforce: string; /** Counts apart what differs in the first N parts of the path: a portal's services, each with its own quota. */ each?: number; /** Seconds one request of these may take, over the connector's: one slow service of a portal. */ timeout_s?: number }
 
 export interface EffectRule {
   match: { host?: string; method?: string; path?: string; header?: Record<string, string>; param?: Record<string, string>; tool?: string };
@@ -76,11 +76,19 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
     paths?: string[]; header?: string; prefix?: string; expired_status?: number[];
   };
   defaults?: { params?: Record<string, string>; headers?: Record<string, string> }; headers_allowed?: string[];
-  cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string>; groups?: LimitGroup[]; back_off_by?: string }; errors?: Array<{ when: Cond; message: string; no_data?: boolean }>;
+  cache?: { ttl: number }; limits?: { enforce?: string; documented?: string; hosts?: Record<string, string>; groups?: LimitGroup[]; back_off_by?: string; /** Seconds to rest after a 429 that says nothing of it (60 when left out), for a provider that counts by the second. */ back_off_s?: number }; errors?: Array<{ when: Cond; message: string; no_data?: boolean }>;
   /** Addresses the provider retired: an answer from one says so and gives the new address (`to`: method, path, what differs). */
   moved?: Array<{ from: string; to: string; since?: string }>;
+  /** The query parameters an address takes ("*" at its end: every address that begins so), where no API list beside the definition says; only: it takes no others. */
+  takes?: Array<{ path: string; names: string[]; only?: boolean }>;
+  /** Query parameters that hold a moment: in Unix milliseconds (ms), Unix seconds (s) or as YYYY-MM-DD (day). path may have "*" in it; without one it is every address. */
+  times?: Array<{ path?: string; ms?: string[]; s?: string[]; day?: string[]; /** The moment before which rows come, where a day alone is refused: the end of that day in Korea. */ until?: string[]; /** until is Korean time written without an offset. */ bare?: boolean }>;
   health?: { path: string; params?: Record<string, string>; headers?: Record<string, string>; method?: string; account?: string; json?: unknown };
   effects?: EffectRule[]; money?: boolean; redirects?: "none" | "same_host"; tools?: ToolDecl[]; paginate?: PaginateDecl;
+  /** The columns of answers whose rows are bare lists of values (candles): get names them for fields, where and a saved table. */
+  row_names?: Array<{ paths: string[]; names: string[] }>;
+  /** What the values of an address are, where its answer does not say (a currency, the hour a day's value is from): told as unit. */
+  units?: Array<{ paths: string[]; unit: string }>;
   /** Requests sent from a tab of the user's own browser on this site (design 2026-12-18-browser-session-requests). */
   session?: SiteSessionDecl;
   runtime?: "node" | "python"; entry?: string; uses?: Record<string, unknown>;                     // kind: plugin
@@ -94,6 +102,8 @@ export interface ConnectorDef extends Record<typeof BRAND.formatKey, 1> {
   screen_after?: { look: string; args?: Record<string, unknown>; wait?: string; wait_args?: Record<string, unknown> };
   /** Tools that take `then` (names to press next in the same call), and the tools that press by node_id, tap at x and y, and scroll. */
   press_next?: { on: string[]; press: string; tap?: string; scroll?: string };
+  /** Inputs ("tool.input") the server reads wrongly in Korean letters: refused before sending, or sent with a note. */
+  hangul?: { refuse?: string[]; note?: string[] };
   /** http only: the OAuth sign-in (design 2026-12-18-mcp-oauth); false turns it off. */
   oauth?: false | { required?: boolean; scopes?: string[]; client_id?: string; client_secret?: string };
   members?: string[];                                                                             // kind: bundle
@@ -152,7 +162,7 @@ const requestMatch = z.strictObject({
 const effectRule = z.strictObject({ match: requestMatch, effect });
 const limitGroup = z.strictObject({
   name: z.string().regex(/^[A-Za-z0-9_-]+$/, "a group name uses only letters, digits, \"_\" and \"-\""),
-  match: requestMatch, enforce: str,
+  match: requestMatch, enforce: str, each: z.number().int().min(1).max(4).optional(), timeout_s: z.number().int().min(1).max(200).optional(),
 });
 
 const siteSession = z.strictObject({
@@ -194,12 +204,16 @@ const SCHEMA = z.strictObject({
   defaults: z.strictObject({ params: strMap.optional(), headers: strMap.optional() }).optional(),
   headers_allowed: z.array(str).optional(),
   cache: z.strictObject({ ttl: z.number().nonnegative() }).optional(),
-  limits: z.strictObject({ enforce: str.optional(), documented: str.optional(), hosts: strMap.optional(), groups: z.array(limitGroup).optional(), back_off_by: str.min(1).optional() }).optional(),
+  limits: z.strictObject({ enforce: str.optional(), documented: str.optional(), hosts: strMap.optional(), groups: z.array(limitGroup).optional(), back_off_by: str.min(1).optional(), back_off_s: z.number().int().min(1).max(3600).optional() }).optional(),
   errors: z.array(z.strictObject({ when: cond, message: str, no_data: z.boolean().optional() })).optional(),
   moved: z.array(z.strictObject({ from: str.regex(/^\//, "must be a path starting with /"), to: str, since: str.optional() })).optional(),
+  takes: z.array(z.strictObject({ path: str.regex(/^\//, "must be a path starting with /"), names: z.array(str), only: z.boolean().optional() })).optional(),
+  times: z.array(z.strictObject({ path: str.regex(/^\//, "must be a path starting with /").optional(), ms: z.array(str).optional(), s: z.array(str).optional(), day: z.array(str).optional(), until: z.array(str).optional(), bare: z.boolean().optional() })).optional(),
   health: z.strictObject({ path: str, params: strMap.optional(), headers: strMap.optional(), method: str.optional(), account: str.optional(), json: z.unknown().optional() }).optional(),
   effects: z.array(effectRule).optional(), money: z.boolean().optional(), redirects: z.enum(["none", "same_host"]).optional(),
   tools: z.array(toolDecl).optional(), paginate: paginate.optional(), session: siteSession.optional(),
+  row_names: z.array(z.strictObject({ paths: z.array(str.min(1)).min(1), names: z.array(str.min(1)).min(1) })).optional(),
+  units: z.array(z.strictObject({ paths: z.array(str.min(1)).min(1), unit: str.min(1) })).optional(),
   runtime: z.enum(["node", "python"]).optional(), entry: str.optional(), uses: z.record(z.string(), z.unknown()).optional(),
   transport: z.enum(["stdio", "http"]).optional(), command: str.optional(), args: z.array(str).optional(),
   env: strMap.optional(), cwd: str.optional(), url: str.optional(), second_url: str.optional(), headers: strMap.optional(),
@@ -208,6 +222,7 @@ const SCHEMA = z.strictObject({
   turns: z.strictObject({ idle_s: z.number().int().min(5).max(600).optional(), look: z.array(str).min(1), start: z.array(str), press: z.array(str) }).optional(),
   screen_after: z.strictObject({ look: str, args: z.record(z.string(), z.unknown()).optional(), wait: str.optional(), wait_args: z.record(z.string(), z.unknown()).optional() }).optional(),
   press_next: z.strictObject({ on: z.array(str).min(1), press: str, tap: str.optional(), scroll: str.optional() }).optional(),
+  hangul: z.strictObject({ refuse: z.array(str).optional(), note: z.array(str).optional() }).optional(),
   oauth: z.union([z.literal(false), z.strictObject({ required: z.boolean().optional(), scopes: z.array(str).optional(), client_id: str.optional(), client_secret: str.optional() })]).optional(),
   members: z.array(idString).optional(),
 });
@@ -375,8 +390,8 @@ function sessionIssues(def: ConnectorDef, issues: Issue[]): void {
 }
 
 /** Keys only a kind: mcp definition has, and keys an mcp definition does not take (its tools come from the server). */
-const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "second_url", "headers", "list", "exclude", "idle_minutes", "remote", "oauth", "filter", "turns", "screen_after", "press_next"] as const;
-const NOT_FOR_MCP = ["routes", "profiles", "auth", "defaults", "headers_allowed", "cache", "errors", "moved", "health", "money", "redirects", "tools", "runtime", "entry", "uses", "session"] as const;
+const MCP_ONLY = ["transport", "command", "args", "cwd", "env", "url", "second_url", "headers", "list", "exclude", "idle_minutes", "remote", "oauth", "filter", "turns", "screen_after", "press_next", "hangul"] as const;
+const NOT_FOR_MCP = ["routes", "profiles", "auth", "defaults", "headers_allowed", "cache", "errors", "moved", "takes", "times", "health", "money", "redirects", "tools", "runtime", "entry", "uses", "session"] as const;
 
 function mcpIssues(def: ConnectorDef & { expose?: unknown }, hostCount: number, issues: Array<{ path: PropertyKey[]; message: string }>): void {
   if (def.expose !== undefined) issues.push({ path: ["expose"], message: "expose was replaced by list and exclude (list: tools to show in the tool list; exclude: tools to hide entirely)" });

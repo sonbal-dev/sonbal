@@ -4,8 +4,10 @@ kind: http
 title: Deribit (public API v2)
 category: crypto
 docs: https://docs.deribit.com/
-notes: "No key: public methods over GET. Options/IV: GET /api/v2/public/get_book_summary_by_currency?currency=BTC&kind=option (mark_iv per instrument); /api/v2/public/get_volatility_index_data?currency=BTC&resolution=3600&start_timestamp=..&end_timestamp=.. (DVOL); /api/v2/public/get_index_price?index_name=btc_usd; /api/v2/public/get_historical_volatility?currency=BTC. Answers are JSON-RPC: data.result holds the value, data.error a failure. Private methods (/api/v2/private/) other than get_* would be trades."
+notes: "No key: public methods over GET. Options/IV: GET /api/v2/public/get_book_summary_by_currency?currency=BTC&kind=option (mark_iv per instrument); /api/v2/public/get_volatility_index_data?currency=BTC&resolution=3600&start_timestamp=..&end_timestamp=.. (DVOL); /api/v2/public/get_index_price?index_name=btc_usd; /api/v2/public/get_historical_volatility?currency=BTC. Funding by hour: /api/v2/public/get_funding_rate_history?instrument_name=BTC-PERPETUAL&start_timestamp=..&end_timestamp=.. gives 744 rows at most, the newest of the period, and does not say so: ask month by month. Answers are JSON-RPC: data.result holds the value, data.error a failure. Private methods (/api/v2/private/) other than get_* would be trades."
 
+times:
+  - { ms: [start_timestamp, end_timestamp] }
 hosts:
   default: https://www.deribit.com
 
@@ -24,7 +26,7 @@ health: { path: /api/v2/public/get_time }
 
 tools:
   - name: book_summary
-    description: "Summary of every instrument of a currency and kind: mark price, mark_iv (options), open interest, volume, funding (perpetuals)."
+    description: "Summary of every instrument of a currency and kind: mark price, mark_iv (options), open interest, volume, funding (perpetuals); of an option also its expiry, strike and type (call, put), to add up by with where: put/call ratio, open interest by strike or expiry (콜풋 비율, 행사가별 미결제약정)."
     input:
       currency: { type: string, required: true, description: "BTC, ETH, USDC, ..." }
       kind: { type: string, enum: [future, option, spot, future_combo, option_combo], description: "future (perpetuals too), option, spot, or combinations of them; left out: every kind." }

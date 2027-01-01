@@ -73,8 +73,12 @@ export function shape(p: { dataset: Attrs; series: Series[] }): Record<string, u
     ...(all.length > 1 && list.length > 0 ? { series: list, ...(all.length > SERIES_MAX ? { series_left_out: all.length - SERIES_MAX } : {}) } : {}),
     ...(long ? { series_note: "the IMF's longer remarks on each series (source, method) are left out: ask for fewer series to have them" } : {}),
     dataset: pick(p.dataset, DATASET_KEYS),
+    ...(forecastsAfter(all) !== undefined ? { note: `values after ${forecastsAfter(all)}${/-/.test(forecastsAfter(all)!) ? " (LATEST_ACTUAL_ANNUAL_DATA of each series says which)" : ""} are the IMF's estimates and forecasts, not figures of what was: say so` } : {}),
   };
 }
+
+/** The last year of actual data the outlook names for its series, the first and last of them where they differ. */
+const forecastsAfter = (all: ReadonlyArray<Record<string, unknown>>): string | undefined => { const y = [...new Set(all.map((a) => String(a.LATEST_ACTUAL_ANNUAL_DATA ?? "")))].filter((x) => /^\d{4}$/.test(x)).sort(); return y.length === 0 ? undefined : y.length === 1 ? y[0] : `${y[0]}-${y.at(-1)}`; };
 
 const bad = (error: string): Envelope => ({ ok: false, cause: "bad_request", error });
 

@@ -239,7 +239,7 @@ async function toMarkdown(core: Core, raw: RawResponse, format: WebFormat, mime:
       return { markdown: feed.markdown, ...(feed.title ? { title: feed.title } : {}), images: [], notes: [note], cacheable: true };
     }
     case "binary": throw new SonbalError("bad_request", isOldOffice(raw.bytes)
-      ? `this is an old Office file (${/\.(xls|doc|ppt|msg)$/i.exec(new URL(raw.finalUrl).pathname)?.[0]?.toLowerCase() ?? ".xls, .doc or .ppt"}, ${sizeText(raw.bytes.length)}), which is not read as text here; look for the same data as .xlsx, .csv or a page`
+      ? `this is an old Office file (${/\.(xls|doc|ppt|msg)$/i.exec(new URL(raw.finalUrl).pathname)?.[0]?.toLowerCase() ?? ".doc or .ppt"}, ${sizeText(raw.bytes.length)}), which is not read as text here; look for the same text as .docx, .pdf or a page`
       : `this file type cannot be read as text (${mime}, ${sizeText(raw.bytes.length)})`);
     default: {
       const conv = format === "hwp" && hwp ? await hwp(raw.bytes)

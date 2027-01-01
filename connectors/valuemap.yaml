@@ -1,0 +1,16 @@
+sonbal: 1
+id: valuemap
+kind: http
+title: "밸류맵 (valueupmap.com; unofficial): 토지·건물·상가·공장 실거래와 매물"
+category: korea-realestate
+docs: https://www.valueupmap.com/
+notes: "Unofficial: 밸류맵 has no public API; these are the addresses its own map reads, open without a sign-in. What Naver and KB are weak at is here: real sales of 토지, 단독·다가구, 건물, 공장·창고 and 상가 with the lot number (the ministry's own list masks it). Apartments are not: use naverland_trades or kbland_trades. The tools take names; a pnu is the 19 digits of a lot: 법정동코드 (10), 1 or 2 for 산, 본번 (4), 부번 (4). The page of one 매물 (/api/plus/items/<id>) is refused to programs."
+hosts:
+  default: https://www.valueupmap.com
+defaults:
+  headers: { X-Requested-With: XMLHttpRequest, Referer: "https://www.valueupmap.com/" }
+cache: { ttl: 1800 }
+limits:
+  enforce: "1/2s, 20/min"
+  documented: "No published limit (unofficial site). Sonbal asks at most once in 2 seconds, 20 times a minute; a request waits for its turn."
+health: { path: /api/properties/districts, params: { depth: "1" } }

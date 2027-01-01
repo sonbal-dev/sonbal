@@ -26,6 +26,7 @@ limits:
   documented: "Free tier with an account key; limits are shown in the account (restcountries.com, checked 2026-12-19)."
 errors:
   - { when: { eq: { success: false } }, message: "REST Countries: {{errors.0.message}}" }
+paginate: { type: offset, param: offset, size_param: limit, size: 100, start: 0, items: data.objects, total: data.meta.total, paths: [/countries/v5] }
 health: { path: /countries/v5/codes.alpha_2/KR, params: { response_fields: "names.common,codes.alpha_2" } }
 
 tools:

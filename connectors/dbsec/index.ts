@@ -2,6 +2,7 @@
 // issued from the profile's app key and secret (form-encoded /oauth2/token, kept in the vault, reused; issuing again
 // within 24 h returns the same token, so a rejected token is revoked before a new one is issued). Real and paper
 // trading share one address and the app key decides, so orders are trades on every profile.
+import { saysClose, saysWhichDay } from "../../src/connectors/krx-day.js";
 import { dbsecRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
 import { everyPart } from "../../src/connectors/broker/every-page.js";
@@ -12,6 +13,7 @@ import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { CAUSES, SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Cause, Envelope, PreparedRequest } from "../../src/core/types.js";
 import { asObject, canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
+import { koreanQuote } from "../../src/connectors/stock-name.js";
 
 const ID = "dbsec";
 const OK = "00000";
@@ -147,7 +149,12 @@ const CANCEL_INPUT: Record<string, InputField> = {
   quantity: { type: "number", required: true, description: "Shares to cancel." },
 };
 
-const quote: Handler = (a, ctx) => ctx.get(ID, PRICE, { params: { InputCondMrktDivCode: MARKETS[String(a.market ?? "krx")]!, InputIscd1: code6(a.symbol) } });
+const quote: Handler = koreanQuote("DB", (d) => asObject(asObject(d).Out).Prpr, async (a, ctx) => {
+  const krx = String(a.market ?? "krx") === "krx";
+  const env = await saysWhichDay(await ctx.get(ID, PRICE, { params: { InputCondMrktDivCode: MARKETS[String(a.market ?? "krx")]!, InputIscd1: code6(a.symbol) } }), ctx, krx);
+  const d = asObject(asObject(env.data).Out);
+  return krx ? saysClose(env, ctx, { code: code6(a.symbol), price: Number(d.Prpr), base: Number(d.Sdpr) }) : env;
+});
 /** An account's list (Out1) to its end: DB says in the headers cont_yn and cont_key that more follows. */
 const account = (ctx: ConnectorContext, path: string, params: Record<string, unknown>): Promise<Envelope> =>
   everyPart<string>("Out1", (key) => ctx.get(ID, path, { params, ...(key !== undefined ? { headers: { cont_yn: "Y", cont_key: key } } : {}) }), (env) => {

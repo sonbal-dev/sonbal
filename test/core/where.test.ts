@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { filtered, narrow, render, rowsForSave } from "../../src/core/envelope.js";
 import { narrowTables } from "../../src/core/text-rows.js";
-import { groupOf, whereProblem } from "../../src/core/where.js";
+import { groupOf, meets, whereProblem } from "../../src/core/where.js";
 import { Redactor } from "../../src/core/redact.js";
 
 const data = [
@@ -19,6 +19,11 @@ describe("where: greater and less than", () => {
     expect(left({ chg: "<0" })).toBe("가");
     expect(left({ chg: ">=0%" })).toBe("나라");
   });
+  it("null: the cells that are empty or not there (a trade without a day of cancelling)", () => {
+    expect(left({ chg: null })).toBe("다"); expect(left({ cap: null })).toBe("라");
+    const trades = [{ name: "가" }, { name: "나", off: "2026-12-04" }, { name: "다", off: "" }, { name: "라", off: "null" }];
+    expect(left({ off: null }, trades)).toBe("가다라"); expect(left({ off: [null, "2026-12-04"] }, trades)).toBe("가나다라");
+  });
   it("dates, however they are written", () => {
     expect(left({ day: ">=2026-12-01 <2026-12-24" })).toBe("나다");
     expect(left({ day: ">=20261224" })).toBe("가");
@@ -29,14 +34,16 @@ describe("where: greater and less than", () => {
     expect(left({ cap: ["<100", ">5000"] })).toBe("나다");
     for (const op of ["gt", "$gt", ">"]) expect(left({ cap: { [op]: 1000 } })).toBe("가다");
     expect(left({ cap: { gte: 98, lt: 5600 } })).toBe("가나");
+    expect(left({ cap: { between: [98, 5599] } })).toBe("가나");
+    for (const op of ["contains", "$contains", "like"]) expect(left({ name: { [op]: op === "like" ? "%가%" : "가" } })).toBe("가");
   });
   it("a sign before a text that is no number or date is only text", () => {
     expect(left({ name: ">b" }, [{ name: ">b" }, { name: "c" }])).toBe(">b");
   });
   it("what cannot be read is named", () => {
     expect(whereProblem({ cap: ">5", day: { gte: "2026-01-01" }, order_by: "cap desc 3" })).toBeUndefined();
-    expect(whereProblem({ url: { contains: "pdf" } })).toContain('"~pdf"');
-    expect(whereProblem({ cap: { between: [1, 2] } })).toContain('">=1 <=2"');
+    expect(whereProblem({ url: { startsWith: "pdf" } })).toContain('"~pdf"');
+    expect(whereProblem({ cap: { between: ["a", {}] } })).toContain("an object");
     expect(whereProblem({ order_by: 3 })).toContain("order_by");
     expect(whereProblem({ order_by: "" })).toContain("order_by");
   });
@@ -182,4 +189,80 @@ describe("where: what could not be compared is told", () => {
     expect(narrow({ ok: true, data } as never, undefined, { group_by: "name sum cap" }).narrowed).toMatchObject({ not_counted: expect.stringContaining("cap: 1 of 4 rows") });
     expect(info({ group_by: "name" }).not_counted).toBeUndefined();
   });
+});
+
+describe("the size of an answer", () => {
+  it("the notes of earlier conversations take no room from the data", () => {
+    const rows = [{ name: "가".repeat(300) }, { name: "나".repeat(300) }], remembered = { lessons: ["x".repeat(1900)] };
+    const out = JSON.parse(render({ ok: true, data: rows, remembered } as never, { max_chars: 2000 }, new Redactor()));
+    expect(out.data).toHaveLength(2); expect(out.remembered).toEqual(remembered);
+    const plain = JSON.parse(render({ ok: true, data: Array.from({ length: 9 }, () => rows[0]) } as never, { max_chars: 2000 }, new Redactor())); expect(plain.page.returned).toBeLessThan(9);
+  });
+});
+
+describe("rows asked for with where or fields", () => {
+  // As slicktrip_price_calendar answers: 61 short rows, and summaries that alone fill the answer.
+  const env = { ok: true, data: { query: "x".repeat(900), days: Array.from({ length: 61 }, (_, i) => ({ d: i, price: 100 + i })), summary: { text: "y".repeat(1500) } } } as never;
+  const shown = (view: object): Record<string, any> => JSON.parse(render(env, { max_chars: 2000, ...view }, new Redactor()));
+  it("come before what stands around their list, and what was left out is named", () => {
+    const out = shown({ where: { order_by: "price asc 3" }, fields: ["d", "price"] });
+    expect(out.data).toEqual({ days: [{ d: 0, price: 100 }, { d: 1, price: 101 }, { d: 2, price: 102 }] });
+    expect(out.page).toMatchObject({ returned: 3, total: 3, left_out: expect.stringMatching(/^query, summary: no room/) }); expect(out.page.not_narrowed).toBeUndefined();
+  });
+  it("nothing is left out when there is room", () => {
+    const out = shown({ max_chars: 9000, where: { order_by: "price asc 3" } });
+    expect(out.data.summary).toBeDefined(); expect(out.page.left_out).toBeUndefined();
+  });
+});
+
+describe("the summaries beside a filtered list", () => {
+  const env = { ok: true, data: { jeonse: { contracts: 12, mean: 40109 }, unit: { of: "만원" }, rows: [{ name: "A", d: 1 }, { name: "B", d: 2 }, { name: "B", d: 3 }] } } as never;
+  const page = (where?: Record<string, unknown>): Record<string, unknown> => JSON.parse(render(env, { max_chars: 9000, ...(where ? { where } : {}) }, new Redactor())).page ?? {};
+  it("are said to be of all rows when where left some out, and only then", () => {
+    expect(page({ name: "B" }).not_narrowed).toBe("where cut the rows only: jeonse is of all 3 rows, not of the 2 left. Do not give it as the answer for what where asked");
+    expect(page({ name: "Z" }).not_narrowed).toContain("not of the 0 left"); expect(page({ d: ">0" })).not.toHaveProperty("not_narrowed"); expect(page()).not.toHaveProperty("not_narrowed");
+    expect((narrow(env, undefined, { name: "B" }) as never as { narrowed: object }).narrowed).toHaveProperty("not_narrowed");
+  });
+});
+
+it("a name written another way in the rows is told as they write it", () => {
+  const rows = [{ n: "올림픽파크포레온", d: 5 }, { n: "올림픽파크포레온", d: 9 }, { n: "송도 자이(F14)", d: 1 }, { n: "송도 자이(F15)", d: 2 }];
+  const hint = (where: Record<string, unknown>): string | undefined => (narrow({ ok: true, data: rows }, undefined, where) as never as { narrowed: { where_hint?: string } }).narrowed.where_hint;
+  expect(hint({ n: "올림픽파크 포레온" })).toBe('no row has that as it is written; the rows write it {"n":"올림픽파크포레온"} (2 rows): use where: {"n":"올림픽파크포레온"}');
+  expect(hint({ n: "~올림픽파크 포레온", d: ">6" })).toContain('(1 rows): use where: {"n":"올림픽파크포레온","d":">6"}');
+  expect(hint({ n: { contains: "올림픽파크 포레온" } })).toContain('use where: {"n":"올림픽파크포레온"}');
+  expect(hint({ n: "송도자이F" })).toContain('["송도 자이(F14)","송도 자이(F15)"]'); expect(hint({ n: "올림픽파크 포레온", d: ">90" })).toContain("none of them meets the other conditions");
+  expect(hint({ n: "헬리오시티" })).toBeUndefined(); expect(hint({ n: "올림픽" })).toContain("contain it");
+});
+
+it("words that stand in another column than the one asked are told with that column", () => {
+  const rows = [{ group: "서울>홍대/합정", kind: "1층", v: 65 }, { group: "서울>홍대/합정", kind: "2층", v: 36 }, { group: "서울>명동", kind: "1층", v: 300 }];
+  const hint = (where: Record<string, unknown>): string | undefined => (narrow({ ok: true, data: rows }, undefined, where) as never as { narrowed: { where_hint?: string } }).narrowed.where_hint;
+  expect(hint({ kind: "~홍대" })).toBe('"홍대" is in no kind; it stands in group (2 rows, such as "서울>홍대/합정"): use where: {"group":"~홍대"} (2 rows)');
+  expect(hint({ kind: "홍대", v: ">50" })).toContain('use where: {"v":">50","group":"~홍대"} (1 rows)'); expect(hint({ kind: "~홍대", v: ">500" })).toContain("none of them meets the other conditions");
+  expect(hint({ kind: "~강남" })).toBeUndefined();
+});
+
+it("a brand is found however the list writes it: 아이파크 and IPARK, 이편한세상 and e편한세상, SK뷰 and SKVIEW", () => {
+  for (const [cell, want] of [["문수로2차IPARK1단지", "~문수로2차아이파크"], ["현대I-PARK1", "~아이파크"], ["대공원I'PARK(2단지)", "~대공원아이파크"], ["해운대 I PARK", "해운대 아이파크"], ["해운대아이파크", "~IPARK"],
+    ["용산이편한세상", "~e편한세상"], ["대림e-편한세상", "~이편한세상"], ["대치SKVIEW", "대치SK뷰"], ["수명산에스케이뷰", "~sk뷰"], ["종로중흥S클래스", "~에스클래스"], ["중흥S-클래스", "~S클래스"], ["센텀KCC스위첸", "~케이씨씨"], ["DMC우방", "~디엠씨우방"], ["엘에이치2단지", "~LH"]]) expect(meets(cell, want), `${cell} ${want}`).toBe(true);
+  for (const [cell, want] of [["문수로2차IPARK1단지", "아이파크"], ["래미안", "~아이파크"], ["skipark", "~아이파크"], ["푸르지오", "~sk뷰"]]) expect(meets(cell, want), `${cell} ${want}`).toBe(false);
+});
+
+it("a grouping is read whole however its parts are set apart, and one that cannot be made is told", () => {
+  const rows = [{ gu: "a", price: "10", size: 1 }, { gu: "a", price: "30", size: 3 }, { gu: "b", price: "5", size: 2 }];
+  const run = (where: Record<string, unknown>) => narrow({ ok: true, data: rows }, undefined, where) as never as { data: unknown[]; narrowed: Record<string, string> };
+  const want = [{ gu: "a", rows: 2, mean_price: 20, median_price: 20, max_size: 3 }, { gu: "b", rows: 1, mean_price: 5, median_price: 5, max_size: 2 }];
+  for (const g of ["gu: count, mean price, median price, max size", "gu count mean(price) median(price) max(size)", "gu count, mean price median price, max size", "gu mean price, median price, max size"]) expect(run({ group_by: g }).data, g).toEqual(want);
+  expect(groupOf({ group_by: "gu count" })).toEqual({ by: [{ field: "gu" }], of: [] });
+  expect(run({ group: "gu", stats: ["count"] }).narrowed.how_to).toMatch(/^group and stats: no such column.*"group_by"/); expect(run({ group_by: "dong mean price" }).narrowed.not_grouped).toContain("The columns are gu, price, size");
+  expect(run({ gu: "a" }).narrowed).not.toHaveProperty("how_to");
+});
+
+it("fields and where reach the records of a page that is JSON, and without them the page stays the text it is", () => {
+  const data = '```json\n[{"a": 1, "b": "x"}, {"a": 2, "b": "y"}]\n```', run = (fields?: string[], where?: Record<string, unknown>, d = data) => narrow({ ok: true, data: d }, fields, where) as never as { data: unknown };
+  expect(run(["b"]).data).toEqual([{ b: "x" }, { b: "y" }]); expect(run(["b"], { a: ">1" }).data).toEqual([{ b: "y" }]);
+  const shown = (view: Record<string, unknown>) => JSON.parse(render({ ok: true, data, paging: "chars" } as never, { max_chars: 4000, ...view }, new Redactor())) as { data: unknown };
+  expect(shown({ fields: ["b"], where: { a: "2" } }).data).toEqual([{ b: "y" }]); expect(shown({}).data).toBe(data);
+  expect(run().data).toBe(data); expect(run(["b"], undefined, "```json\n[{\"a\": 1,\n```").data).toContain("```json"); expect(run(["b"], undefined, "plain").data).toBe("plain");
 });

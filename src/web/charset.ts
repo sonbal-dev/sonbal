@@ -50,6 +50,22 @@ function oldKorean(bytes: Uint8Array): string | undefined {
   try { return new TextDecoder("euc-kr", { fatal: true }).decode(bytes); } catch { return undefined; }
 }
 
+/** Of the two-byte characters of Japanese text, this share at least is kana. */
+const KANA_SHARE = 0.1;
+/** The text of bytes that are Shift_JIS and nothing else (Japan's offices give their CSV files so, and do not say it). */
+function oldJapanese(bytes: Uint8Array): string | undefined {
+  let pairs = 0, kana = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]!;
+    if (b < 0x80 || (b >= 0xa1 && b <= 0xdf)) continue;   // ASCII, half-width kana
+    const next = bytes[++i] ?? 0;
+    pairs++;
+    if ((b === 0x82 && next >= 0x9f && next <= 0xf1) || (b === 0x83 && next >= 0x40 && next <= 0x96)) kana++;
+  }
+  if (pairs === 0 || kana < KANA_SHARE * pairs) return undefined;
+  try { return new TextDecoder("shift_jis", { fatal: true }).decode(bytes); } catch { return undefined; }
+}
+
 export function decodeText(bytes: Uint8Array, contentType: string, isHtml: boolean): string {
   let bom: string | undefined;
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) bom = "utf-8";
@@ -60,5 +76,5 @@ export function decodeText(bytes: Uint8Array, contentType: string, isHtml: boole
   if (declared !== undefined && declared !== "utf-8") return new TextDecoder(declared).decode(bytes);
   const text = new TextDecoder("utf-8").decode(bytes);
   // Said to be utf-8, or nothing said: data.go.kr calls every file utf-8, and most of its CSV files are not.
-  return bom === undefined && text.includes("\uFFFD") ? oldKorean(bytes) ?? text : text;
+  return bom === undefined && text.includes("\uFFFD") ? oldKorean(bytes) ?? oldJapanese(bytes) ?? text : text;
 }

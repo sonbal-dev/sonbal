@@ -7,6 +7,7 @@ const POI: Record<string, unknown> = {
   강남역: { name: "강남역[수도권2호선]", frontLat: "37.49", frontLon: "127.02", upperAddrName: "서울", middleAddrName: "강남구", lowerAddrName: "역삼동" },
   서면: { name: "서면", frontLat: "35.15", frontLon: "129.05", upperAddrName: "부산", middleAddrName: "부산진구", lowerAddrName: "" },
 };
+POI.서울역 = [["서울역[KTX정차역]", "126.970", "기차역"], ["서울역 주차장", "126.971", "주차장"], ["서울역[수도권1호선]", "126.972", "지하철역"]].map(([name, frontLon, lowerBizName]) => ({ name, frontLat: "37.55", frontLon, lowerBizName }));
 const at = (name: string) => ({ name, lon: 1, lat: 2 });
 const PLAN = { metaData: { plan: { itineraries: [{ totalTime: 9000, totalWalkDistance: 120, transferCount: 1, fare: { regular: { totalFare: 56950 } }, legs: [
   { mode: "WALK", sectionTime: 94, distance: 85, start: at("출발지"), end: at("강남"), steps: [{ linestring: "1,2 3,4" }] },
@@ -20,7 +21,7 @@ async function ask(args: Record<string, unknown>, answer: unknown = PLAN, o: { s
     if (r.url.pathname === "/transit/routes" && o.spent) return { status: 429, json: { error: { code: "QUOTA_EXCEEDED", message: "Limit Exceeded" } } };
     if (r.url.pathname.startsWith("/transit/routes")) { bodies.push(JSON.parse(String(r.body)) as Record<string, unknown>); return { status: 200, json: answer }; }
     const name = r.url.searchParams.get("searchKeyword")!; names.push(name);
-    return POI[name] ? { status: 200, json: { searchPoiInfo: { pois: { poi: [POI[name]] } } } } : { status: 204, text: "" };
+    return POI[name] ? { status: 200, json: { searchPoiInfo: { pois: { poi: [POI[name]].flat() } } } } : { status: 204, text: "" };
   } });
   const env = await core.registry.get("skopenapi")!.module.tools!.transit_routes!.handler(args, core.pipeline.context("skopenapi", undefined, GET));
   return { env, bodies, names };
@@ -38,6 +39,12 @@ describe("skopenapi_transit_routes", () => {
     ] }]);
   });
 
+  it("a railway station that is an underground one too is the underground one, unless its trains are asked for", async () => {
+    expect((await ask({ from: "서울역", to: "서면" })).bodies[0]).toMatchObject({ startX: "126.972" });
+    expect((await ask({ from: "서울역 KTX", to: "서면" }, PLAN)).bodies).toEqual([]);   // no such name in the fake search: nothing is sent
+    POI["서울역 KTX"] = POI.서울역;
+    expect((await ask({ from: "서울역 KTX", to: "서면" })).bodies[0]).toMatchObject({ startX: "126.970" });
+  });
   it("coordinates are taken as they are, one side or both", async () => {
     const { bodies, names } = await ask({ start_lon: 126.9, start_lat: "37.5", to: "서면" });
     expect(names).toEqual(["서면"]);

@@ -61,11 +61,23 @@ export async function corpCode(given: string, ctx: ConnectorContext): Promise<st
   if (byStock) return byStock.corp_code;
   const refuse = (error: string): never => { throw new SonbalError("bad_request", `${error}; nothing was sent`, { next_steps: ["Call again with corp_code set to the 6-digit stock code, the registered name (현대자동차, not 현대차) or one of the 8-digit codes named here."] }); };
   if (/^\d+$/.test(v)) return refuse(`no listed company has the stock code ${v}, and a DART company code has 8 digits`);
+  /** 삼성 is a small company of 안성, 신한 a builder off the market since long: where companies on the market begin with the name, that is said and not taken. */
+  const sure = async (c: Company): Promise<string> => {
+    const others = l.listed.filter((x) => x.corp_code !== c.corp_code && bare(x.corp_name).startsWith(name));
+    if (others.length === 0) return c.corp_code;
+    // A low stock code is an old and mostly large company (삼성전자 005930, 신한지주 055550); shell companies for a merger come last.
+    const shell = (x: Company): number => (/기업인수목적|스팩/.test(x.corp_name) ? 1 : 0); others.sort((a, b) => shell(a) - shell(b) || a.stock_code.localeCompare(b.stock_code));
+    if (c.stock_code !== "") {
+      const env = await ctx.get("opendart", "/api/company.json", { params: { corp_code: c.corp_code }, cacheTtl: KEEP_MS / 1000 });
+      if (!env.ok || /^[YKN]$/.test(String((env.data as { corp_cls?: unknown } | undefined)?.corp_cls ?? ""))) return c.corp_code;
+    }
+    return refuse(`the company named just ${v} (${told(c)}) is on no stock market today; most likely one of these is meant: ${others.slice(0, 20).map(told).join(", ")}. For ${v} itself give ${c.corp_code}`);
+  };
   const exact = l.listed.filter((c) => bare(c.corp_name) === name);
-  if (exact.length === 1) return exact[0]!.corp_code;
+  if (exact.length === 1) return sure(exact[0]!);
   const all = companiesIn(l.zip);
   const same = exact.length > 0 ? exact : all.filter((c) => bare(c.corp_name) === name);
-  if (same.length === 1) return same[0]!.corp_code;
+  if (same.length === 1) return sure(same[0]!);
   const trading = same.length > 1 && same.length <= NAMESAKES_ASKED && same.every((c) => c.stock_code !== "") ? await stillListed(same, ctx) : [];
   if (trading.length === 1) return trading[0]!.corp_code;
   if (same.length > 1) return refuse(`${same.length} companies are named ${v}: ${same.slice(0, 10).map(told).join(", ")}`);

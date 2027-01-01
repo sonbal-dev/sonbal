@@ -1,0 +1,19 @@
+sonbal: 1
+id: hogangnono
+kind: http
+title: "호갱노노 (hogangnono.com; unofficial): 상승·하락 거래 비율, 방문자 수, 역전세, 외지인 매수, 학원가, 직장인 연봉"
+category: korea-realestate
+docs: https://hogangnono.com/
+notes: "Unofficial: 호갱노노 has no public API; these are the addresses its own pages read, open without a sign-in. Prices, 매물 and trades of a complex are better taken from Naver and KB; what only this site has is here: how many of the trades that came out were dearer or cheaper than the one before, how many people look at a complex, leases signed below the deposit of two years before (역전세), who buys from outside, where the 학원 stand together, what people earn where they work. A region code is the 법정동코드 with ten digits (1168000000 강남구, 0000000000 전국). Amounts are in 만원; a time of 15:00Z is midnight in Korea. What residents write needs a sign-in there (hogangnono_residents_say asks for it). News: /api/v2/news/daily (today, all), /api/v2/news/hot, and of one complex /api/v2/danji/<id>/news (cursor for older). Its counts of people moving (/api/population/region) do not agree with 통계청 (강남구, September 2026: -223 against -522): take kosis_data, table DT_1B26001_A01."
+hosts:
+  default: https://hogangnono.com
+defaults:
+  headers: { Referer: "https://hogangnono.com/" }
+# What residents write is only for people signed in: those requests go from the user's own tab.
+session:
+  site: https://hogangnono.com
+cache: { ttl: 1800 }
+limits:
+  enforce: "1/2s, 20/min"
+  documented: "No published limit (unofficial site). Sonbal asks at most once in 2 seconds, 20 times a minute; a request waits for its turn."
+health: { path: /api/v2/ranks/rolling }

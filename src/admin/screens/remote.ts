@@ -1,7 +1,12 @@
 // A hub's connected apps, attached PCs and personal tokens, the Apps and PCs page: /remote (design 6.4).
 import { MCP_PATH } from "../../server/mcp-http.js";
 import { publicBase } from "../../server/mode.js";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { editConfigText } from "../../core/config.js";
+import { writeDurable } from "../../core/durable.js";
 import { validExtraRedirect } from "../../server/oauth/clients.js";
+import type { RefusedReturns } from "../../server/oauth/refused.js";
 import { disconnect as endConnections } from "../../server/oauth/disconnect.js";
 import { editPersonalToken, issuePersonalToken } from "../../server/oauth/personal.js";
 import { limitsFromBody, type TokenLimits } from "../../server/oauth/scope.js";
@@ -10,10 +15,10 @@ import { connectPage, connectionsPage } from "../ui/connections.js";
 import { menuStates } from "../ui/settings.js";
 import { text, type Lang, type RemoteView } from "../pages.js";
 import { ADMIN_SESSION, HttpError, readBody, parseJson, needJson, PASS, type AdminContext, type Screen } from "../context.js";
-import { isRecord } from "../../core/util.js";
+import { errorText, isRecord } from "../../core/util.js";
 import { nodesView } from "./nodes.js";
 
-export function remoteScreen(cx: AdminContext): Screen {
+export function remoteScreen(cx: AdminContext, refused: RefusedReturns): Screen {
   const { core, toolset, o, json, safeJson, safeHtml, local } = cx;
 
   /**
@@ -35,6 +40,7 @@ export function remoteScreen(cx: AdminContext): Screen {
       ...(srv.publicBase === undefined ? {} : { public_url: srv.publicBase, mcp_url: `${srv.publicBase}${MCP_PATH}` }),
       secret_entry: cfg.secret_entry, lan_hosts: [...srv.lanHosts], token_lifetimes: lifetimes,
       extra_redirects: cfg.oauth.extra_redirects.map((uri) => ({ uri, usable: validExtraRedirect(uri) })),
+      refused_returns: refused.list().filter((r) => !cfg.oauth.extra_redirects.includes(r.uri)).map((r) => ({ uri: r.uri, host: new URL(r.uri).host, ...(r.name ? { name: r.name } : {}), at: local(r.at) })),
       store: store ? { available: true } : { available: false, reason: storeDownReason(srv) },
       apps: (store?.grants() ?? []).map((g) => ({
         id: g.id, client: clientLabel(g), client_id: g.client_id, scope: g.scope, created: local(g.created), last_used: local(g.last_used),
@@ -94,6 +100,31 @@ export function remoteScreen(cx: AdminContext): Screen {
     };
   }
 
+  /**
+   * POST /api/remote/return {allow} or {remove}: puts a return address that was just refused into
+   * server.oauth.extra_redirects, or takes one out. Holds at once; one admin_return_address audit record.
+   */
+  async function returnAddress(body: string): Promise<{ ok: true; uri: string }> {
+    const p = parseJson(body), key = isRecord(p) && Object.keys(p).length === 1 ? Object.keys(p)[0] : undefined, uri = isRecord(p) ? p[key ?? ""] : undefined;
+    if ((key !== "allow" && key !== "remove") || typeof uri !== "string") throw new HttpError(400, `The body must be {"allow": "<address>"} or {"remove": "<address>"}; nothing was changed.`);
+    const had = core.config.get().server.oauth.extra_redirects;
+    // Only what an app really asked for in the last hour: the page allows an address, it does not make one up.
+    if (key === "allow" && !refused.list().some((r) => r.uri === uri)) throw new HttpError(404, "That address was not refused in the last hour: connect the app again, then allow it. Nothing was changed.");
+    if (key === "remove" && !had.includes(uri)) throw new HttpError(404, "That address is not in the list. Nothing was changed.");
+    let file = "";
+    try { file = readFileSync(core.paths.config, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw new HttpError(500, `Cannot read config.yaml: ${errorText(e)}`); }
+    const r = editConfigText(file, ["server", "oauth", "extra_redirects"], key === "allow" ? [...new Set([...had, uri])] : had.filter((u) => u !== uri));
+    if ("errors" in r) throw new HttpError(400, `config.yaml was not changed: ${r.errors.map((e) => e.message).join("; ")}`);
+    mkdirSync(dirname(core.paths.config), { recursive: true });
+    writeDurable(core.paths.config, r.text);
+    core.config.reload();
+    refused.drop(uri);
+    const note = `owner ${key === "allow" ? "allowed" : "removed"} the return address ${uri}`;
+    core.log.info(`admin page: ${note}`);
+    await core.audit.write({ session: ADMIN_SESSION, tool: "admin_return_address", effect: "admin", note }).catch((e: unknown) => core.log.error(`audit write for admin_return_address failed: ${errorText(e)}`));
+    return { ok: true, uri };
+  }
+
   /** The limits a body asks for (see limitsFromBody); a bad rule is a 400 naming it. */
   function scopeFromBody(b: Record<string, unknown>, done: string): TokenLimits | null | undefined {
     const r = limitsFromBody(b, toolset.scopeKnown());
@@ -144,6 +175,12 @@ export function remoteScreen(cx: AdminContext): Screen {
       needFull();
       needJson(req);
       return readBody(req).then((b) => editToken(srv, b, lang)).then((r) => safeJson(res, 200, r));
+    }
+
+    if (o.server && method === "POST" && path === "/api/remote/return") {
+      needFull();
+      needJson(req);
+      return readBody(req).then((b) => returnAddress(b)).then((r) => safeJson(res, 200, r));
     }
 
     if (o.server && method === "POST" && path === "/api/remote/revoke") {

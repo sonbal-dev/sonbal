@@ -3,6 +3,7 @@
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
+import { epochOf } from "../../src/connectors/template.js";
 import type { Envelope } from "../../src/core/types.js";
 import { isRecord } from "../../src/core/util.js";
 
@@ -10,14 +11,29 @@ const INPUT: Record<string, InputField> = {
   type: { type: "string", required: true, description: "Info type, e.g. metaAndAssetCtxs, fundingHistory, l2Book, candleSnapshot" },
   coin: { type: "string", description: "e.g. BTC" },
   user: { type: "string", description: "Public wallet address (0x...), for user state types" },
-  startTime: { type: "integer", description: "Epoch ms" },
-  endTime: { type: "integer", description: "Epoch ms" },
+  startTime: { type: ["integer", "string"], description: "A day (2026-12-01, UTC) or epoch ms" },
+  endTime: { type: ["integer", "string"], description: "A day, itself included (2026-12-31, UTC), or epoch ms" },
   req: { type: "object", description: "Nested request, e.g. for candleSnapshot {coin: BTC, interval: 1h, startTime, endTime}" },
   dex: { type: "string", description: "Perp dex name (builder-deployed perps); empty for the main dex" },
   params: { type: "object", description: "Any other body keys of the info request, e.g. {aggregateByTime: true}. The named fields above win over a key of the same name here." },
 };
 const UNIT = "funding = fraction per hour; prices in USD(C); openInterest in coin units";
 const NAMED = ["type", "coin", "user", "startTime", "endTime", "req", "dex"] as const;
+
+/** One answer holds 500 rates, the oldest first, and does not say that there are more: three weeks stood for a month. */
+const FUNDING_ROWS = 500, FUNDING_CALLS = 20;
+async function restOfFunding(first: Envelope, body: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
+  const all = Array.isArray(first.data) ? [...first.data] : [];
+  for (let n = 1, page: unknown = first.data; Array.isArray(page) && page.length === FUNDING_ROWS; n++) {
+    const last: unknown = page.at(-1), at = isRecord(last) ? Number(last.time) : NaN;
+    if (!Number.isFinite(at)) break;
+    const next = n < FUNDING_CALLS ? await ctx.get("hyperliquid", "/info", { method: "POST", body: { ...body, startTime: at + 1 } }) : undefined;
+    if (next === undefined || !next.ok) return { ...first, data: all, complete: false, note: `the period is not complete: it ends at the last row (${next === undefined ? `${FUNDING_CALLS * FUNDING_ROWS} rows are the most of one call` : String(next.error)}); go on with startTime ${at + 1}` };
+    page = next.data;
+    if (Array.isArray(page)) all.push(...page);
+  }
+  return { ...first, data: all };
+}
 
 const ACCOUNT_INPUT: Record<string, InputField> = {
   user: { type: "string", description: "Wallet address (0x...); the saved address of the profile when omitted" },
@@ -67,8 +83,13 @@ export const hyperliquid: ConnectorModule = {
         const a = v.value;
         const body: Record<string, unknown> = isRecord(a.params) ? { ...a.params } : {};
         for (const k of NAMED) if (a[k] !== undefined) body[k] = a[k];
-        const env = await ctx.get("hyperliquid", "/info", { method: "POST", body });
+        for (const o of [body, ...(isRecord(body.req) ? [body.req = { ...body.req }] : [])] as Record<string, unknown>[]) {
+          if (o.startTime !== undefined) o.startTime = epochOf(o.startTime, "epoch_ms");
+          if (o.endTime !== undefined) o.endTime = epochOf(o.endTime, "epoch_ms_end");
+        }
+        let env = await ctx.get("hyperliquid", "/info", { method: "POST", body });
         if (!env.ok) return env;
+        if (a.type === "fundingHistory") env = await restOfFunding(env, body, ctx);
         const out: Envelope = { ...env, frequency: "snapshot", unit: UNIT };
         if (a.type !== "metaAndAssetCtxs" || !Array.isArray(env.data) || env.data.length !== 2) return out;
         const [meta, ctxs] = env.data as unknown[];

@@ -9,6 +9,10 @@ notes: "No key: public data. GET /api/v5/public/funding-rate?instId=BTC-USDT-SWA
 hosts:
   default: https://www.okx.com
 
+times:
+  - { path: "/api/v5/market/*candles", ms: [after, before] }
+  - { path: "/api/v5/public/funding-rate-history", ms: [after, before] }
+  - { path: "/api/v5/rubik/*", ms: [begin, end] }
 credentials:
   api_key: { label: API key, required: false, env: [OKX_API_KEY] }
   api_secret: { label: Secret key, required: false, env: [OKX_API_SECRET] }
@@ -21,7 +25,11 @@ effects:
 money: true
 headers_allowed: []
 cache: { ttl: 3 }
+row_names:
+  - { paths: [/api/v5/market/candles, /api/v5/market/history-candles], names: [ts, open, high, low, close, volume, volume_ccy, volume_quote, confirm] }
+  - { paths: ["/api/v5/market/*index-candles", "/api/v5/market/*mark-price-candles"], names: [ts, open, high, low, close, confirm] }
 limits:
+  back_off_s: 3
   enforce: "10/2s"
   documented: "public/funding-rate: 10 requests/2 s per IP + instrument; code 50011 / 429. okx.com/docs-v5 (checked 2026-11-17)"
 errors:

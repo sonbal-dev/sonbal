@@ -351,7 +351,7 @@ export async function createCore(o: CoreOptions): Promise<Core> {
   core.rooms.waking = new Waker(core.rooms, { vault, clock, warn: (m) => log.warn(m) });
   core.rooms.readDocument = async (f, bytes) => {
     const { format, mime } = sniff({ bytes, contentType: f.mime, filename: f.name, url: "" });
-    if (!["pdf", "docx", "xlsx", "hwpx"].includes(format)) return undefined;
+    if (!["pdf", "docx", "odt", "pptx", "xls", "xlsx", "hwpx"].includes(format)) return undefined;
     return (await convert(format, bytes, { baseUrl: "https://file.invalid/", mode: "full", contentType: mime })).markdown;
   };
   core.oauth = new OAuthManager({

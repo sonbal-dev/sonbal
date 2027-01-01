@@ -28,7 +28,7 @@ import { createMcpServer } from "../mcp/server.js";
 import { Session } from "../mcp/session.js";
 import type { Toolset } from "../mcp/toolset.js";
 import type { OAuthStore } from "./oauth/store.js";
-import { errorText } from "../core/util.js";
+import { errorText, isRecord } from "../core/util.js";
 
 export const MCP_PATH = "/mcp";
 export const MCP_BODY_MAX = 4 * 1024 * 1024;
@@ -57,6 +57,8 @@ export interface SessionOwner {
   app?(): SessionInfo["app"];
   /** The attached PC (route attached), with the hub's address as it uses it. */
   node?: { id: string; name: string; hub_url?: string };
+  /** Told which program of the PC sent a request, once it has named itself; `called`: it was a tool call. */
+  used?(program: string, called: boolean): void;
   /** False once the owner ended (grant revoked or expired, PC detached): its sessions close. */
   live(): boolean;
   /** A scoped personal token's limits, read at each call (undefined: no limit). */
@@ -278,6 +280,8 @@ export function createMcpSessions(o: McpSessionsOptions): McpSessions {
       res.once("close", () => {
         if (counted) e.active--;
         e.lastUsed = core.clock.now();
+        const end = ` via ${e.session.info.pc ?? ""}`;
+        if (counted && e.owner.used && e.session.info.client.endsWith(end)) e.owner.used(e.session.info.client.slice(0, -end.length), isRecord(body) && body.method === "tools/call");
         resolve();
       });
     });
@@ -445,9 +449,9 @@ export function createRemoteMcp(o: RemoteMcpOptions): RemoteMcp {
  * `/node/mcp`, called by the node routes once the device token named `node`: the PC's relayed client sessions, with
  * `route: "attached"` and the PC as their owner. `paired` says whether the PC is still attached (the sweep asks).
  */
-export function nodeMcp(pool: McpSessions, paired: (id: string) => boolean): (req: IncomingMessage, res: ServerResponse, node: { id: string; name: string; hub_url?: string }) => Promise<void> {
+export function nodeMcp(pool: McpSessions, paired: (id: string) => boolean, used?: (id: string, program: string, called: boolean) => void): (req: IncomingMessage, res: ServerResponse, node: { id: string; name: string; hub_url?: string }) => Promise<void> {
   return (req, res, node) => {
     const pc = { id: node.id, name: node.name, ...(node.hub_url ? { hub_url: node.hub_url } : {}) };
-    return pool.serve(req, res, { key: `node:${pc.id}`, route: "attached", label: () => pc.name, node: pc, live: () => paired(pc.id) });
+    return pool.serve(req, res, { key: `node:${pc.id}`, route: "attached", label: () => pc.name, node: pc, live: () => paired(pc.id), ...(used ? { used: (program: string, called: boolean) => used(pc.id, program, called) } : {}) });
   };
 }

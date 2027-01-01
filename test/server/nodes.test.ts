@@ -91,6 +91,16 @@ describe("NodeStore", () => {
     expect(s.list()[0]).toMatchObject({ last_seen: 5, last_request: "get x", version: "0.4.1", capabilities: [] });
   });
 
+  it("keeps the programs of a PC: a new one when it connects, a known one only when it calls", async () => {
+    const s = await open(), id = s.pair(s.pairCode().code, INFO).node_id, names = (): string[] => s.list()[0]!.programs!.map((p) => p.name);
+    s.used(id, "claude-code", false); const first = clock.now(); clock.advance(1000); s.used(id, "claude-code", false);
+    expect(s.list()[0]!.programs).toEqual([{ name: "claude-code", last: first }]);
+    s.used(id, "dsh", true); clock.advance(1000); s.used(id, "claude-code", true); expect(names()).toEqual(["claude-code", "dsh"]);
+    s.flush(); expect((await open()).list()[0]!.programs).toHaveLength(2);
+    clock.advance(91 * 86_400_000); s.used(id, "new", true); expect(names()).toEqual(["new"]);
+    for (let i = 0; i < 40; i++) s.used(id, `p${i}`, true); expect(names()).toHaveLength(30);
+    s.used(id, "  ", true); s.used("nobody", "x", true); expect(names()[0]).toBe("p39");
+  });
   it("seen never throws a disk error into the PC's request: it warns, and tries again a minute later", async () => {
     const s = await open();
     const { node_id } = s.pair(s.pairCode().code, INFO);

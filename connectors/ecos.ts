@@ -3,6 +3,7 @@
 import type { ConnectorContext, ConnectorModule } from "../src/connectors/api.js";
 import { bad, tool } from "../src/connectors/helpers.js";
 import type { InputField } from "../src/connectors/schema.js";
+import { toldIfEnded } from "../src/connectors/ended.js";
 import type { Envelope } from "../src/core/types.js";
 
 type Row = Record<string, unknown>;
@@ -20,7 +21,7 @@ const FORM: Record<string, RegExp> = { M: /^\d{4}(0[1-9]|1[0-2])$/, Q: /^\d{4}Q[
 const INPUT: Record<string, InputField> = {
   stat_code: { type: "string", required: true, description: "Table: 수출금액지수 403Y001 (export value by item, in dollars), 수출물량지수 403Y002, 소비자물가지수 901Y009, 생산자물가지수 404Y014; others from ecos StatisticTableList" },
   cycle: { type: "string", enum: ["M", "Q", "A"], default: "M", description: "M month, Q quarter, A year" },
-  start: { type: "string", description: "First period, e.g. 202601 (2026Q1, 2026); default the first of this year. For one month give it as start and end" },
+  start: { type: "string", description: "First period, e.g. 202601 (2026Q1, 2026); default the first of the year end is in (this year, or the newest with figures). For one month give it as start and end" },
   end: { type: "string", description: "Last period; default the newest there is" },
   against: { type: "string", enum: ["year", "previous"], default: "year", description: "Compared with: year = the same periods a year before; previous = as many periods just before start" },
   order: { type: "string", enum: ["rise", "fall"], default: "rise", description: "rise: what rose most first; fall: what fell most first" },
@@ -28,10 +29,10 @@ const INPUT: Record<string, InputField> = {
   limit: { type: "integer", default: 20, description: "How many rows at most" },
 };
 
-async function change(a: Row, ctx: ConnectorContext): Promise<Envelope> {
+async function change(a: Row, ctx: ConnectorContext, back = 0): Promise<Envelope> {
   const cycle = String(a.cycle), stat = String(a.stat_code).trim().toUpperCase(), now = new Date(ctx.now() + 9 * 3600e3);
   const today = cycle === "A" ? String(now.getUTCFullYear()) : cycle === "Q" ? `${now.getUTCFullYear()}Q${Math.floor(now.getUTCMonth() / 3) + 1}` : now.toISOString().slice(0, 7).replace("-", "");
-  const start = String(a.start ?? period(count(today.slice(0, 4) + (cycle === "A" ? "" : cycle === "Q" ? "Q1" : "01"), cycle), cycle)), end = String(a.end ?? today);
+  const end = String(a.end ?? today), start = String(a.start ?? `${/^\d{4}/.exec(end)?.[0] ?? today.slice(0, 4)}${cycle === "A" ? "" : cycle === "Q" ? "Q1" : "01"}`);
   for (const [k, v] of [["start", start], ["end", end]] as const) if (!FORM[cycle]!.test(v)) return bad(`${k} must be written as ${period(count(today, cycle), cycle)} for cycle ${cycle}, not "${v}"`);
   const from = count(start, cycle), to = count(end, cycle);
   if (to < from) return bad(`end ${end} is before start ${start}`);
@@ -47,6 +48,11 @@ async function change(a: Row, ctx: ConnectorContext): Promise<Envelope> {
   const [now1, then] = [rowsOf(later, "StatisticSearch"), rowsOf(before, "StatisticSearch")];
   if (now1.total > now1.rows.length || then.total > then.rows.length) return bad(`table ${stat} has more than ${MOST} values in this span: give a shorter start to end`);
 
+  // In January nothing of the year is out: the default answered with no rows (2027-01-01). The year before is what was meant.
+  if (a.start === undefined && (a.end === undefined || back > 0) && now1.rows.length === 0 && back < 2) {
+    const env = await change({ ...a, end: period(from - 1, cycle) }, ctx, back + 1);
+    return back > 0 || !env.ok ? env : { ...env, note: `no figures of ${today.slice(0, 4)} are out yet, so this is the newest year that has them. ${String(env.note ?? "")}`.trim() };
+  }
   const keyOf = (r: Row): string => [1, 2, 3, 4].map((i) => r[`ITEM_CODE${i}`]).filter(Boolean).join("/");
   const old = new Map(then.rows.map((r) => [`${keyOf(r)} ${count(String(r.TIME), cycle) + shift}`, Number(r.DATA_VALUE)]));
   const sums = new Map<string, { r: Row; now: number; then: number; n: number }>();
@@ -86,6 +92,14 @@ async function change(a: Row, ctx: ConnectorContext): Promise<Envelope> {
 }
 
 export const ecos: ConnectorModule = {
+  around: {
+    series: async (run, args, ctx) => {
+      const r = await run(args), rows = Array.isArray(r.data) ? r.data as Row[] : [];
+      // As many rows as were asked for: the end may be cut off.
+      if (rows.length === 0 || rows.length >= Number(args.rows ?? 10_000)) return r;
+      return toldIfEnded(r, { periods: rows.map((x) => x?.TIME), cycle: args.cycle, end: args.end, now: ctx.now(), next: `ecos_items({stat_code: "${String(args.stat_code)}"}) has the last period of every item (END_TIME).` });
+    },
+  },
   tools: {
     change: tool(INPUT, "Which items of a Korean statistic rose or fell most (가장 많이 오른 품목, 품목별 증감): every item of a Bank of Korea table over one span against the same span a year before, ranked by change in %. "
       + "Exports by item, consumer prices by item, producer prices by item. One call; do not read the items one by one with ecos_series.", change),

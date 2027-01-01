@@ -44,10 +44,32 @@ function koreanTime(text: string): string {
   return Number.isNaN(at) ? text : new Date(at + 9 * 3_600_000).toISOString().slice(0, 19).replace("T", " ");
 }
 
+const BARE_DAY = /^\d{4}-?\d{2}-?\d{2}$/;
+/** 2026-12-05 as the moment that day is over in Korea, for a provider that gives what is before a time: that day is meant to be in. */
+function koreanDayEnd(text: string): string {
+  return BARE_DAY.test(text) ? `${nextDay(text).replace(/^(\d{4})-?(\d{2})-?(\d{2})$/, "$1-$2-$3")}T00:00:00+09:00` : text;
+}
+
+/** A day or a time as the seconds or milliseconds of Unix (UTC where no offset stands); as an end, a day counts to its last moment. Numbers and other text stay. */
+function epoch(text: string, filter: string): string {
+  const day = BARE_DAY.test(text), end = filter.endsWith("_end"), unit = filter.startsWith("epoch_ms") ? 1 : 1000;
+  if (!day && !/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(text)) return text;
+  const iso = day ? `${(end ? nextDay(text) : text).replace(/^(\d{4})-?(\d{2})-?(\d{2})$/, "$1-$2-$3")}T00:00:00Z` : /(?:Z|[+-]\d\d:?\d\d)$/i.test(text) ? text.replace(" ", "T") : `${text.replace(" ", "T")}Z`;
+  const at = Date.parse(iso);
+  return Number.isNaN(at) ? text : String(Math.floor(at / unit) - (day && end ? 1 : 0));
+}
+const EPOCH = /^epoch_m?s(?:_end)?$/;
+/** The same for a tool written in code: a number, or the value as it was when it is no day or time. */
+export function epochOf(value: unknown, filter: "epoch_s" | "epoch_ms" | "epoch_s_end" | "epoch_ms_end"): unknown {
+  const text = typeof value === "string" ? epoch(value.trim(), filter) : undefined;
+  return text !== undefined && /^\d+$/.test(text) ? Number(text) : value;
+}
+
 /**
  * Fills {{name}} placeholders. Filters: upper, lower, default:value, urlencode (percent-encode the value), json (escape for
  * the inside of a JSON string), next_day (the day after a date, for a provider that leaves the end date out: the user's last day
- * is meant to be in), korean_time (a time with an offset as Korean time without one), two_digits (2 as "02"), path (in a
+ * is meant to be in), korean_time (a time with an offset as Korean time without one), korean_day_end (a day without a time as the
+ * midnight that ends it in Korea), epoch_s, epoch_ms, epoch_s_end, epoch_ms_end (a day or a time as Unix seconds or milliseconds), two_digits (2 as "02"), path (in a
  * request path: keep "/" between segments). {{secret.*}} is left for the pipeline.
  * Returns undefined when any variable without a default is missing, so a partly filled value is never sent
  * (the caller omits the field or reports it).
@@ -65,6 +87,8 @@ export function renderTemplate(tpl: string, vars: Record<string, unknown>, encod
       else if (f === "lower") text = text.toLowerCase();
       else if (f === "next_day") text = nextDay(text);
       else if (f === "korean_time") text = koreanTime(text);
+      else if (f === "korean_day_end") text = koreanDayEnd(text);
+      else if (EPOCH.test(f)) text = epoch(text, f);
       else if (f === "two_digits") text = /^\d$/.test(text) ? `0${text}` : text;
       else if (f === "path") segments = true;
       else if (f === "urlencode") text = encodeURIComponent(text);
@@ -84,7 +108,7 @@ export function renderTyped(tpl: string, vars: Record<string, unknown>): unknown
   const m = SINGLE.exec(tpl);
   if (!m || m[1]!.startsWith("secret")) return renderTemplate(tpl, vars);
   const filters = m[2]!.split("|").slice(1).map((x) => x.trim());
-  if (filters.some((f) => f === "upper" || f === "lower" || f === "next_day" || f === "korean_time" || f === "two_digits")) return renderTemplate(tpl, vars);
+  if (filters.some((f) => f === "upper" || f === "lower" || f === "next_day" || f === "korean_time" || f === "korean_day_end" || EPOCH.test(f) || f === "two_digits")) return renderTemplate(tpl, vars);
   const value = lookup(vars, m[1]!);
   if (value !== undefined && value !== null) return value;
   return renderTemplate(tpl, vars);

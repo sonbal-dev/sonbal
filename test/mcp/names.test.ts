@@ -35,6 +35,16 @@ describe("a guessed argument name is taken as the tool's own", () => {
       expect(put("get", { connector: "upbit", path }), path).toEqual({ connector: "upbit", path });
     }
   });
+  it("an address on the connector's second host is taken only where the path leads there: it was sent to the first host without a word", () => {
+    const two = { def: { id: "gov", hosts: { default: "https://a.example", files: "https://b.example" }, routes: [{ prefix: "/api/", host: "files" }] } };
+    const reg = { registry: { get: (id: string) => (id === "gov" ? two : undefined), list: () => [two] } } as unknown as Parameters<typeof properNames>[0];
+    const ask = (args: Record<string, unknown>) => properNames(reg, "get", args, {});
+    expect(ask({ connector: "gov", path: "https://b.example/api/x?n=1" })).toEqual({ connector: "gov", path: "/api/x?n=1" }); expect(ask({ url: "https://b.example/api/x" })).toEqual({ connector: "gov", path: "/api/x" });
+    expect(ask({ connector: "gov", path: "https://a.example/svc" })).toEqual({ connector: "gov", path: "/svc" });
+    for (const host of ["files", "b.example", "https://b.example/"]) expect(ask({ connector: "gov", host, path: "/api/x" }), host).toEqual({ connector: "gov", path: "/api/x" });
+    for (const [host, path] of [["files", "/svc"], ["default", "/api/x"], ["c.example", "/svc"]] as const) expect(ask({ connector: "gov", host, path }), host).toEqual({ connector: "gov", host, path });
+    for (const path of ["https://b.example/svc", "https://a.example/api/x"]) expect(ask({ connector: "gov", path }), path).toEqual({ connector: "gov", path });
+  });
   it("inside use the same holds, so a token's rules see the real path", () => {
     expect(put("use", { tool: "get", args: { id: "upbit", url: "https://api.upbit.com/v1/orders" } })).toEqual({ tool: "get", args: { connector: "upbit", path: "/v1/orders" } });
   });

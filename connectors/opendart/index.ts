@@ -20,7 +20,7 @@ const REPORT_WORDS: Record<string, string> = {
 
 const INPUT: Record<string, InputField> = {
   corp_code: { type: "string", required: true, description: "The company: its 6-digit stock code (005930), its registered name (삼성전자, 현대자동차) or DART's 8-digit code." },
-  year: { type: "string", required: true, description: "bsns_year, e.g. 2025 (2015 or later)" },
+  year: { type: "string", required: true, description: "bsns_year, e.g. 2025 (2015 or later): the year the report's own period ends in. For a business year not ending in December (3월 결산) the annual report to March 2026 is under 2026" },
   report: { type: "string", default: "11011", enum: ["11013", "11012", "11014", "11011"], words: REPORT_WORDS, description: "reprt_code: 11013 Q1 (out by mid May), 11012 half year (mid August), 11014 Q3 (mid November), 11011 annual (end of March of the next year)" },
   item: { type: "string", description: "Only this row, by its Korean name: 매출액, 영업이익, 당기순이익, 자산총계, 부채총계, 자본총계. Leave it out for all rows." },
 };

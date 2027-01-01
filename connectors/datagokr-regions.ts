@@ -26,11 +26,12 @@ const SHORT: Readonly<Record<string, string>> = { 충청북도: "충북", 충청
 /** What people call a district's province. Gwangju and Jeonnam became one on 2026-07-01 and are still asked for apart. */
 function provinceNames(r: Region): string[] {
   const p = r.province;
-  if (p.startsWith("전남광주")) return [p, "전남광주", ...(r.name.endsWith("구") ? ["광주", "광주시", "광주광역시"] : ["전남", "전라남도"])];
+  if (p.startsWith("전남광주")) return [p, "전남광주", "전남광주시", ...(r.name.endsWith("구") ? ["광주", "광주시", "광주광역시"] : ["전남", "전라남도"])];
   const bare = p.replace(/(?:특별자치|광역|특별)?(?:시|도)$/, "");
-  return [p, bare, `${bare}시`, `${bare}도`, ...(SHORT[p] !== undefined ? [SHORT[p]!] : [])];
+  return [p, bare, p.endsWith("도") ? `${bare}도` : `${bare}시`, ...(SHORT[p] !== undefined ? [SHORT[p]!] : [])];
 }
-const isPart = (r: Region, word: string): boolean => r.name.split(" ").some((n) => n === word || ["시", "군", "구"].some((e) => n === word + e));
+// 일산 is 고양시's 일산동구 and 일산서구 to everyone who says it; 일산동 of 울산 and 원주 are asked for with the 동.
+const isPart = (r: Region, word: string): boolean => (word === "일산" || word === "일산신도시") ? /일산[동서]구$/.test(r.name) : r.name.split(" ").some((n) => n === word || ["시", "군", "구"].some((e) => n === word + e));
 
 /** The districts a name stands for: one ("서울 마포구", "분당구"), a city's ("수원시") or a province's ("서울"). */
 export function regionsNamed(text: string): Region[] {
@@ -48,8 +49,83 @@ export function regionsNamed(text: string): Region[] {
   return [];
 }
 
+/** "안동" is 안동시 and "강동" 강동구, though 김해 has a 동 of each name: a district said without its ending, whose name ends like that of a 동. Undefined for any other text. */
+export function districtShort(text: string): string | undefined {
+  const w = text.trim(); if (!/^[가-힣]+[동읍면리]$/.test(w)) return undefined;
+  const found = REGIONS.filter((r) => r.name.length === w.length + 1 && r.name.startsWith(w) && /[시군구]$/.test(r.name));   // not 고양시 일산동구: 일산동 is a 동
+  return found.length === 1 ? `${found[0]!.province} ${found[0]!.name}` : undefined;
+}
+/** The places of one name in several provinces (고성군, 남구), to say which: what would be put together is no one place. */
+export function placesApart(asked: string, found: readonly Region[]): string[] {
+  const apart = [...new Set(found.map((r) => r.province))]; if (apart.length < 2 || asked.trim() === "전국") return [];
+  return [...new Set(found.map((r) => `${r.province} ${r.name}`))];
+}
+/** "대구 수성구 범어동" is a district and a 동 of it. The ministry's lists go by the district, and eight tools knew no place of that name. */
+export function dongIn(text: string): { region: string; dong: string } | undefined {
+  const words = text.trim().split(/[\s,]+/).filter(Boolean); if (words.length < 2 || regionsNamed(text).length > 0) return undefined;
+  for (let i = words.length - 1; i > 0; i--) if (/[동읍면리가로]$/.test(words[i]!) && regionsNamed(words.slice(0, i).join(" ")).length > 0) return { region: words.slice(0, i).join(" "), dong: words.slice(i).join(" ") };
+  return undefined;
+}
+/** New towns that are no 동, or lie far beyond the one of their name, by the 동 their complexes stand in (counted at KB on 2026-12-31). 미사동 has no 아파트 at all, and 운정동 is in 강릉 and 광주. */
+const NEW_TOWNS: Readonly<Record<string, ReadonlyArray<readonly [code: string, dong: string]>>> = {
+  위례: [["1171011300", "서울특별시 송파구 거여동"], ["1171010900", "서울특별시 송파구 장지동"], ["4113110800", "경기도 성남시 수정구 창곡동"], ["4145011600", "경기도 하남시 학암동"]],
+  광교: [["4111710300", "경기도 수원시 영통구 이의동"], ["4111710400", "경기도 수원시 영통구 하동"], ["4111710200", "경기도 수원시 영통구 원천동"], ["4146510700", "경기도 용인시 수지구 상현동"]],
+  판교: [["4113510800", "경기도 성남시 분당구 판교동"], ["4113510900", "경기도 성남시 분당구 삼평동"], ["4113511000", "경기도 성남시 분당구 백현동"], ["4113511500", "경기도 성남시 분당구 운중동"]],
+  미사: [["4145010900", "경기도 하남시 망월동"], ["4145011000", "경기도 하남시 풍산동"], ["4145011200", "경기도 하남시 선동"]],
+  운정: [["4148011300", "경기도 파주시 동패동"], ["4148012200", "경기도 파주시 와동동"], ["4148011700", "경기도 파주시 목동동"], ["4148010900", "경기도 파주시 다율동"], ["4148010800", "경기도 파주시 야당동"]],
+  평촌: [["4117310300", "경기도 안양시 동안구 평촌동"], ["4117310400", "경기도 안양시 동안구 호계동"], ["4117310200", "경기도 안양시 동안구 관양동"], ["4117310100", "경기도 안양시 동안구 비산동"]],
+};
+/** The 법정동코드 of a 동 that newTown gave: no search is needed for it. */
+export const newTownCode = (dong: string): string | undefined => Object.values(NEW_TOWNS).flat().find(([, d]) => d === dong)?.[0];
+/** The 동 of a new town, or of its part in a city said before it ("하남 위례" is 학암동 alone); undefined for any other name ("대전 평촌"). */
+export function newTown(text: string): string[] | undefined {
+  const m = /^(?:(.+?)\s+)?(위례|광교|판교|미사|운정|평촌)(?:\s*(?:신도시|강변도시|강변|지구|택지지구))?$/.exec(text.trim().replace(/\s+/g, " ")), all = m === null ? undefined : NEW_TOWNS[m[2]!]?.map(([, d]) => d); if (all === undefined) return undefined;
+  const front = m![1] === undefined ? undefined : regionsNamed(m![1]).map((r) => `${r.province} ${r.name} `), kept = front === undefined ? [...all] : all.filter((d) => front.some((f) => d.startsWith(f)));
+  return kept.length > 0 ? kept : undefined;
+}
+/** Its name where its 동 are read together: 원천동 has old 아파트 beside 광교, 장지동 beside 위례. */
+export const newTownName = (text: string, dongs: readonly string[]): string => `${text} (the whole of ${dongs.join(", ")}: what stands there outside the new town is among them)`;
+/** What a tool that reads one 동 says of a new town of several. */
+export const townSaid = (text: string, dongs: readonly string[]): string => `${text} is no 동 but a new town over ${dongs.length} of them: ${dongs.join(", ")}. This reads one at a time; all of the town needs a call for each.`;
+/**
+ * The full name of the one district, or the one 시 of several 구, a text stands for, with its 동 if it has one: "경남 창원 성산구" and "성남시분당구" are 경상남도 창원시 성산구 and
+ * 경기도 성남시 분당구. The searches of KB and Naver go by what is written and found neither. Undefined for a 시·도, a name of several places, or one that is full already.
+ */
+export function fullName(text: string): string | undefined {
+  const at = dongIn(text), found = regionsNamed(at?.region ?? text), cities = new Set(found.map((r) => `${r.province} ${r.name.split(" ")[0]!}`));
+  const name = found.length === 1 ? `${found[0]!.province} ${found[0]!.name}` : cities.size === 1 ? [...cities][0]! : undefined, full = name === undefined ? undefined : at === undefined ? name : `${name} ${at.dong}`;
+  return full === text.trim().replace(/\s+/g, " ") ? undefined : full;
+}
+/** The arguments with the 동 of the region where a tool takes it, unless one was given. */
+export function dongApart<T extends Record<string, unknown>>(args: T): T {
+  const at = typeof args.region === "string" && (args.dong === undefined || args.dong === "") ? dongIn(args.region) : undefined;
+  return at === undefined ? args : { ...args, ...at };
+}
+/** 기장읍 is every 리 of it ("기장읍 교리"), 교리 the one 리, and 효자동 is 효자동1가 to 3가: the ministry writes only the smallest. Several 동 go with commas. */
+export const inDong = (written: string, dongs: string): boolean => dongs.split(",").some((one) => { const w = written.trim(), said = one.trim(); return w === said || w.startsWith(`${said} `) || w.endsWith(` ${said}`) || (/[동로]$/.test(said) && w.startsWith(said) && /^\d+가$/.test(w.slice(said.length))); });
+
 const GWANGJU: Readonly<Record<string, string>> = { "29110": "12210", "29140": "12240", "29155": "12270", "29170": "12300", "29200": "12330" };
 const REDRAWN: Readonly<Record<string, readonly string[]>> = { "28110": ["28125", "28155"], "28140": ["28125"], "28260": ["28275", "28290"], "28170": ["28177"], "47720": ["27720"] };
+const OLD_NAMES: ReadonlyArray<readonly [province: RegExp, name: string, code: string]> = [
+  [/^인천(?:시|광역시)?$/, "중구", "28110"], [/^인천(?:시|광역시)?$/, "동구", "28140"], [/^인천(?:시|광역시)?$/, "서구", "28260"], [/^인천(?:시|광역시)?$/, "남구", "28170"],
+  [/^(?:경북|경상북도)$/, "군위군", "47720"], [/^(?:경북|경상북도)$/, "군위", "47720"],
+];
+/** The districts of today for the name of one that was divided, joined or moved: 인천 서구 became 서해구 and 검단구 on 2026-07-01. The province has to be said, as 서구 is in four other cities. */
+export function formerly(text: string): Region[] {
+  const said = text.trim().replace(/[\s,]+/g, "");
+  const old = OLD_NAMES.find(([province, name]) => said.endsWith(name) && province.test(said.slice(0, -name.length)));
+  return old === undefined ? [] : replaced(old[2]);
+}
+/** What the 구 of a name was before it was divided or joined: 서해구 was 인천 서구. KB's schools are still under the old ones. */
+export function namesBefore(text: string): string[] {
+  const now = new Set(regionsNamed(text).map((r) => r.code));
+  return now.size !== 1 ? [] : Object.entries(REDRAWN).filter(([, to]) => to.some((c) => now.has(c))).flatMap(([from]) => OLD_NAMES.filter(([province, name, code]) => code === from && name.endsWith("구") && province.test("인천")).map(([, name]) => `인천 ${name}`));
+}
+/** "인천 서구 is no district of today: ... took its place", or undefined. */
+export function formerlySaid(text: string): { error: string; now: string[] } | undefined {
+  const now = formerly(text).map((r) => `${r.province} ${r.name}`);
+  return now.length === 0 ? undefined : { error: `${text.trim()} is no district of today: ${now.join(" and ")} took its place.`, now };
+}
 /** The codes that took the place of one no longer in use; a city's code stands for its districts. */
 export function replaced(code: string): Region[] {
   const moved = { 42: "51", 45: "52", 46: "12" }[code.slice(0, 2)];

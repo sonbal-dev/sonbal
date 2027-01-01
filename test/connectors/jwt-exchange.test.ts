@@ -65,7 +65,7 @@ describe.each([["upbit", "HS512", false], ["bithumb", "HS256", true]] as const)(
     });
     const top = await tool(c, id, "ranking", { limit: 1 });
     expect(top, String(top.error)).toMatchObject({ ok: true, data: [{ market: "KRW-C140", name: "코인140", value_24h: 900 }] });
-    expect(String(top.note)).toContain("1 of all 150 KRW markets");
+    expect(String(top.note)).toContain("1 of all 150 KRW markets"); expect(String(top.note)).toContain(id === "bithumb" ? "since 00:00 Korean time" : "since 09:00 Korean time");
     expect((await tool(c, id, "ranking", { by: "losers", limit: 1 })).data).toMatchObject([{ market: "KRW-C7", change_pct: -12.34 }]);
     expect(String((await tool(c, id, "ranking", { quote: "EUR" })).error)).toContain("KRW, BTC");
   });

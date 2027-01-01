@@ -18,6 +18,9 @@ describe("sniff magic bytes", () => {
     const r = sniff({ bytes: strToU8("%PDF-1.4"), contentType: OCTET, filename, url });
     expect(r).toEqual({ format: "pdf", mime: "application/pdf" });
   });
+  it("odt by its mimetype entry", () => {
+    expect(sniff({ bytes: zipOf({ mimetype: "application/vnd.oasis.opendocument.text", "content.xml": "<x/>" }), contentType: "application/x-download", url }).format).toBe("odt");
+  });
   it("hwpx by section entry and by mimetype entry", () => {
     expect(sniff({ bytes: zipOf({ "Contents/section0.xml": "<x/>" }), contentType: OCTET, url }).format).toBe("hwpx");
     expect(sniff({ bytes: zipOf({ mimetype: "application/hwp+zip", "a.xml": "<x/>" }), contentType: OCTET, url }).format).toBe("hwpx");
@@ -151,6 +154,12 @@ describe("decodeText", () => {
   it("undeclared EUC-KR falls back when utf-8 is invalid", () => {
     expect(decodeText(euckr, "text/plain", false)).toBe("한국어");
     expect(decodeText(new Uint8Array([0xff, 0xff, 0xff]), "text/plain", false)).toContain("�");
+  });
+  it("undeclared Shift_JIS, as Japan's offices give their CSV files, is read as Japanese; other bytes are not", () => {
+    // 春分の日 in Shift_JIS
+    const jp = concat(strToU8("2027/3/21,"), new Uint8Array([0x8f, 0x74, 0x95, 0xaa, 0x82, 0xcc, 0x93, 0xfa]));
+    expect(decodeText(jp, "text/csv", false)).toBe("2027/3/21,春分の日");
+    expect(decodeText(concat(strToU8("it"), new Uint8Array([0x92]), strToU8("s")), "text/plain", false)).toBe("it\uFFFDs");
   });
   it("utf-16le BOM", () => {
     expect(decodeText(new Uint8Array([0xff, 0xfe, 0x41, 0x00]), "text/plain", false)).toBe("A");

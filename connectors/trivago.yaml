@@ -9,6 +9,7 @@ url: https://mcp.trivago.com/mcp
 # The main search tools are listed; find and use reach every other tool of the server.
 list: ["trivago-accommodation-radius-search", "trivago-accommodation-search"]
 notes: "trivago's own MCP server, no key: hotel search around coordinates (radius search, preferred) or by name, with prices from many booking sites, and monthly price trends of a destination. Pass country: KR, currency: KRW, language: KO_KR for Korean users. Prices change; booking happens on the provider's site."
+hangul: { note: ["trivago-accommodation-search.query"] }
 limits:
   enforce: "5/s"
   documented: "No published limit for the MCP server (checked 2026-12-19); Sonbal spaces calls to 5 a second."

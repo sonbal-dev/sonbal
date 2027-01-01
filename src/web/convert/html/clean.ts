@@ -172,12 +172,19 @@ export function dropChoices(root: El): number {
 }
 
 /**
+ * Board programs many public offices run, whose attachments open by script alone: what the script makes of its values, on any host.
+ * HHBbs is 울산시's: its table of 재건축 projects, an xlsx, was named on the page without an address.
+ */
+const BOARD_LINKS: ReadonlyArray<{ onclick: string; href: string }> = [
+  { onclick: "HHBbs.EncDownFile('{path}','{board}','{file}','{sn}'", href: "{path}/enc/media/bbsFileDown.do?bbsId={board}&atchFileId={file}&fileSn={sn}" },
+];
+/**
  * Links that work by the page's own script. A rule says which address an onclick stands for (KIND's filings; a button
  * becomes a link then: data.go.kr's downloads); any other
  * whose address is "#" or a mark the page does not have leads nowhere outside the page: its words stay, not the link.
  */
-export function scriptLinks(document: Doc, rules: ReadonlyArray<{ onclick: string; href: string }>): void {
-  const made = rules.map((r) => {
+export function scriptLinks(document: Doc, own: ReadonlyArray<{ onclick: string; href: string }>): void {
+  const made = [...own, ...BOARD_LINKS].map((r) => {
     const names: string[] = [];
     const re = r.onclick.split(/(\{\w+\})/).map((p) => (/^\{\w+\}$/.test(p) ? (names.push(p.slice(1, -1)), "([^'\"(),;]*)") : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
     return { re: new RegExp(re), names, href: r.href };
@@ -197,7 +204,7 @@ export function scriptLinks(document: Doc, rules: ReadonlyArray<{ onclick: strin
     for (const m of made) {
       const hit = m.re.exec(run);
       if (hit === null) continue;
-      a.setAttribute("href", m.names.reduce((h, n, i) => h.split(`{${n}}`).join(encodeURIComponent(hit[i + 1] ?? "")), m.href));
+      a.setAttribute("href", m.names.reduce((h, n, i) => h.split(`{${n}}`).join(n === "path" ? encodeURI(hit[i + 1] ?? "") : encodeURIComponent(hit[i + 1] ?? "")), m.href));
       break;
     }
     if (a.getAttribute("href") !== href || !/^#(?![/!])/.test(href)) continue;

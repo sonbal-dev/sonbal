@@ -1,5 +1,443 @@
 # Changelog
 
+## 0.2.5 (2027-01-01)
+
+In short: wrong or partial answers of the earlier versions corrected in statistics, prices and accounts; six new sources for Korean real estate; more document formats; `align`, `where` and `group_by` understand more; a home server under load no longer stops.
+- A phone or other device server that does not say which inputs its press tools take is used as before; each of them was refused, as if `then` were the only one.
+- data.go.kr: an answer without a body (HTTP 200, 0 bytes) is asked for once more, and is a failure when it stays empty; it was kept as an empty success. Land trades are held to 950 calls a day, as their page gives 1,000.
+- all: true of a request that matches nothing says complete: true with 0 items. It said no_list, like a set cut short.
+- Several things asked for at once, and the provider left some out without a word: the answer now names them. The World Bank gave only Korea of KOR;TWN, CoinGecko two coins of three. It holds for every connector, and is said only when others of the same list are in the answer.
+- crypto_funding_compare finds a coin that a venue lists by the thousand (1000PEPEUSDT, SHIB1000USDT, kPEPE): Binance, Bybit and Hyperliquid read as if they had no PEPE, SHIB or BONK. Price and open interest are given for one coin. An unknown symbol at Binance or Bybit names this, and an empty funding history at Binance says that the symbol may not exist.
+- save takes .jsonl (.ndjson by its other name). A .csv with Korean or other non-Latin letters comes with in_excel: how Excel opens it without garbling them. A name ending in .xlsx is refused with the name to use instead.
+- An argument that an outside MCP server's tool does not have is told before the call, with the names it takes. Most servers drop it without a word: check_in_date where the tool takes check_in searched hotels for no date. In reads a name that can mean only one input goes under it, and the answer says so.
+- describe tells what the tools of an outside MCP server take, in a search and for those not in the tool list. A search showed them with an empty input, as if they took nothing, and a refused call pointed to a list that had no inputs.
+- egen_open_now leaves out a clinic or pharmacy whose own remark says that it is closed on this holiday, and names it apart: the portal counts it as open.
+- near and place stand for each other where a tool takes only one of them.
+- Early in January: ecos_change without a span compares the newest year with figures instead of answering with no rows, and with an end alone begins with that year. yahoo_chart with range ytd says that it holds the year before while the new one has no session.
+- opendart_key_accounts also takes DART's own names, bsns_year and reprt_code.
+- opendart_quarters works the fourth quarter out from reports of one business year. When a company restated the nine months a year later, they were taken from the year as first reported: LG Chem's fourth quarter of 2025 came as 9.9 trillion won of sales instead of 11.2. It says when a year was restated, and that net_profit is of the whole group.
+- DefiLlama's daily TVL of a chain is the value at the start of the day. get and align say so; a connector definition can tell such a thing for any address with `units`.
+- Yahoo's daily close of a currency (KRW=X, EURUSD=X) is the rate when the day began, the close of the day before. equity_ohlcv, yahoo_chart and align say so and name a source with the day's own close.
+- equity_ohlcv gives Twelve Data's minute and hour bars with their offset, and takes 1m, 5m, 15m and 30m there. They came without a zone, and a currency's were in Sydney time, 11 hours off.
+- align reads BEA rows by themselves; crypto_ohlcv says that Bithumb's 4-hour candles begin an hour before those of other exchanges.
+- Yahoo's weekly bars begin on Monday in equity_ohlcv and yahoo_chart. Asked for from 1 January they ran from that day's weekday (Thursday to Wednesday in 2026), and closes were those of other days than everywhere else, up to 21% off.
+- align puts a monthly or weekly yahoo_chart in the right month: read in winter, every month from April to October stood a month early.
+- align reads KOSIS rows by themselves, quarters and half years too.
+- coingecko_market_chart says that a day's row is the price at 00:00 UTC, an exchange's close of the day before, and align says that such a series stands a day late beside closes.
+- find answers more everyday words: 법 조항, 전기차 충전소, 도서관, 주차장, 어린이집, 시차, 축제, 비트코인 옵션.
+- deribit_book_summary gives an option's expiry, strike and type as columns, so where adds up open interest by strike or type. yahoo_financials says how many years Yahoo keeps and the calls that read a US company's earlier ones from the SEC.
+- align gives the correlation within each month, quarter or year in one call (correlation_by). equity_ohlcv names crypto_ohlcv for a day Yahoo lacks of a coin.
+- align puts series on the same hours or minutes too (every: "hour", "minute"; by itself when every series has several values a day), in UTC whatever zone each answer writes. Hourly prices became one row a day before, without a word; where that is asked for, the note now says so.
+- equity_ohlcv tells a symbol that no source knows as a wrong symbol; the last source's empty answer read as a stock without prices. NH's "입력정보 오류" without any output is a failure, not a success. gateio_funding_rate gives 90 rates by default, not 10.
+- A 429 that a connector itself knows to be over in a second (the brokers' limits per second) rests its calls for that second; the minute taken for a 429 without a wait won over it before. Gate.io's reset header is read.
+- A 429 of Upbit, Bithumb or OKX that names no wait rests the group for 2 or 3 seconds, not 60 (limits.back_off_s; longer when it is refused again at once), and crypto_ohlcv waits such a rest out: a year of Upbit's hours failed whole at its eleventh page.
+- crypto_ohlcv reads a whole period from OKX, Bybit, Gate.io (USDT) and Bithumb (won) too, in the same rows as from Binance and Upbit. Bithumb's days are Korean days; Gate.io gives the last 9,990 candles of an interval, and a start before that is refused with the day it begins.
+- OKX's, Gate.io's, Upbit's, Bithumb's and CoinGecko's tools take symbol for what they call instId, contract, market or id ("BTC" too).
+- A tool's list that holds some of the rows the provider counts is told with the number that brings all ("call it again with rows: 729").
+- CoinGecko's own reason stands in its errors: three years of prices were answered with a bare HTTP 401. alphavantage_daily says that it gives the last 100 trading days.
+- A list read with get that ends at the number of rows its address gives at once (500 of Binance's three years of days) is told as a part (page.not_all), and a filter on it as having looked at these only; it read as the whole. World Bank's total, FRED's count, the Treasury's total-count and DBnomics' num_found are read as the number of all rows.
+- get puts a moment into the unit its address takes, and says so: Binance and Bybit read startTime in seconds as 1970 and answered with their oldest rows, and Bybit ignored start: "2026-01-01" and answered with its newest. A definition names such parameters (times: ms, s, day, until); filled in for Binance, Bybit, OKX, Deribit, Gate.io, Upbit, Bithumb, FRED, ECB, OECD and Open-Meteo.
+- A definition can name the query parameters an address takes (takes: [{path, names, only}]), for the notice about a parameter it does not know; filled in for Open-Meteo, Nager.Date, the U.S. Treasury, OECD and Gate.io.
+- get takes a path with an @ in it, as OECD writes its tables (DSD_STES@DF_CLI); it was refused.
+- A read sent with get that carries a parameter the address calls by another name (end for Upbit's to, interval for OKX's bar, start for FRED's observation_start) says so in its note: providers ignore such a name, and the answer looked like the one asked for.
+- fields takes a name in other capitals, "data.close", ["date,close"], "*" and ["-volume"]; each gave rows with nothing in them. A name no row has is answered with the names there are (columns_are).
+- batch and use take a tool's arguments written beside its name; read_url takes table: 1 and a list of words for search.
+- data.go.kr 04 and 05 say that the agency's server is down, and not to vary the parameters.
+- where understands the usual other ways of writing a condition, each of which kept no row without a word: "2026-12-01~2026-12-05", "a..b" and {"from", "to"}; "2026-12" and "2026-12-*" of days; "!=100"; {"close >": 480} and {"close__gte": 480}; a column name in other capitals; "max", "latest" and "top 3" of a column of numbers or dates; order_by as a list or an object. A value a column of numbers or dates does not hold is answered with values it does.
+- where: a date compared with a time given in milliseconds or seconds ({"fundingTime": ">=2026-12-30"}) kept no row without a word, and month(fundingTime) put all rows in one group; both now read such a time, in UTC.
+- group_by also takes quarter( ), week( ), weekday( ) and hour( ), and reckons first, last (in time) and std; before, these gave the rows ungrouped.
+- align takes a formula over the names of its series, "upbit / (binance * usdkrw) - 1", "gold / silver", "base - yoy(cpi)": the column computed for every row, with its highest, lowest, mean and the stretches in which it was below zero (also told of difference).
+- Lists that stand side by side (Open-Meteo's days, temperatures and weather; Yahoo's times and prices) are cut to the same rows when an answer comes in parts. Only the longest was cut, so on the second part the 91st day's weather stood beside the first day. Saved as .csv or .ndjson without fields they become rows.
+- where: {order: "-close", limit: 5}, sort and $order are taken as order_by where the rows have no such column; they gave no row.
+- kiwoom_quote, dbsec_quote and nhplug_quote say that there is no price for a stock code the broker does not have; they gave empty fields as a success, with the last session's day beside them. They take a company's name too. crypto_funding_compare says why when no venue answers.
+- A coin may be named as people say it (BTC, 비트코인) where an exchange's tool wants KRW-BTC, BTCUSDT, BTC-USDT or BTC_USDT; binance_funding_history gave an empty list for BTC without a word. Nothing is guessed in orders and cancels. Also taken: days without their zeros (2026/12/1) and, by ecos_series, ecb_series and oecd_data, days written another way; country names by worldbank_indicator; a company's name by kis_short_sale and kis_dividends.
+- finnhub_quote says that it has no price for an unknown symbol instead of giving 0; a Korean name where a US ticker is wanted is refused with the reason.
+- upbit_candles and bithumb_candles take a plain day as `to` (up to the end of it in Korea) instead of refusing it; bybit_funding_history, gateio_funding_rate and hyperliquid_info take days as well as Unix time. Templates of a connector have korean_day_end and epoch_s, epoch_ms, epoch_s_end, epoch_ms_end for this.
+- yahoo_chart ends on the last day asked for. Yahoo also sent the day after it for Seoul, Tokyo, Sydney and coins, and the summary's last close and change were told up to there. It now says when the newest day has no close yet, and no longer calls the first bar's own close the one before it.
+- align also reads answers in CSV (ECB, OECD), IMF months (2024-M01), the BLS's year and period, and the names Bybit and Massive use.
+- describe and find know Sonbal's own tools (align, batch ...) by name.
+- The daily budgets of 공공데이터포털 begin anew at midnight in Korea, as the portal's own do, instead of 24 hours after each call; a limit may be written "9500/d+9" for that.
+- When only part of a period comes back (ecos_series over 28 years of days), the answer says to ask again around the missing part with start and end; it used to name only "end", the wrong side.
+- all: true now fetches every page also of the World Bank, FRED observations, the U.S. Treasury, CoinGecko's market list, Bybit, Kakao searches, REST Countries and 경기데이터드림; before, it gave the first page with a note. A connector's `paginate` may say "*" for a key whose name changes with the request.
+- applyhome_open took 20 to 60 s: it reads some twenty pages of 청약홈, which Sonbal let through one a second. Two a second now, and a notice is kept for 6 hours (results a day, once the winners are out).
+- seoul_subway_arrival says how old its rows are: the clock of 신분당선 runs ahead, and rows of two lines can be 10 to 20 minutes old.
+- A hub that many calls go through no longer stops for parts of a second: the counts of used limits are written to disk beside everything else instead of one after another with all calls waiting, and fitting a long answer to its size goes through its rows once, not some thirty times (a 4 MB answer: 200 ms before, 100 ms now).
+- Reading the record (audit_query, the record page, `issues`, and the upload a PC does on every reconnect) no longer holds up everything else: on a day of 200,000 records a question about the last hour made every other call wait up to 3 s, one about 12 hours up to 10 s. Days are read in parts now, and records outside the time asked for are not parsed.
+- After a data.go.kr service's requests of the day were used up, only the first refusal said so; the calls after it were told to come back within the hour. All of them now name the reason and the wait until midnight.
+- SlickTrip took Korean place names for other cities (오사카: the airport of Busan, 다낭: Seoul): such a name is now refused with the advice to give the English one. trivago misses many of them, and its answer says so. An external server's answer that is only an error ({"error": ...} or {"status": "error"}) is no longer called a success.
+- find tells where the PER and CAPE of the S&P 500 and other markets are.
+- audit_query over a day of more than about 100,000 records with a limit as high failed with "Maximum call stack size exceeded"; so could a read with all: true whose pages are that long, and align over as many days.
+- Candles have column names. OKX, Bybit, Binance, Gate, CoinGecko and Bithumb send bare lists of values, in different orders (Gate puts the close third): fields, where and a saved table had nothing to hold on to. get now tells the names, and gives the rows by name when fields, where or `save: "x.csv"` is used; without them the answer stays as the provider sends it. Rows nobody named are numbered from "0". A connector file declares them with `row_names`.
+- get says when a provider gave fewer rows than were asked for (Upbit 200 of 1,000 candles, OKX 300, Bybit and Binance 1,000): such an answer was counted as "all 200 rows". A web page that came in place of data, as a wrong path of Deribit answers with success, is told as that.
+- Funding histories come whole. hyperliquid_info with fundingHistory stopped after 500 hourly rates, three weeks of a month, without a word: it goes on to the end of the period. gateio_funding_rate gave 90 rates whatever `limit` said: it takes `from` and `to`, and reaches the 180 days Gate keeps. binance_funding_history says so when a call without a start brings fewer than asked.
+- find knows more English words: fed funds, credit spreads, housing starts, jobless claims, the dollar index, stock price, jeonse, Korean trains, text messages. It names a source for Ethereum's gas price, the supply of stablecoins, China's two PMIs, SEC filings and a picture of a web page.
+- find names a source for a second set of everyday words: program trading, share splits, capital increases, brokers' reports, consumer sentiment, the ISM PMI, earthquakes, Seoul's public bikes, duty-free limits, the ISA, medicines by name, jobs, used cars, average pay at a company, patents, savings by month. It says that the balance of short positions has no API here. "소비자심리지수" no longer leads to visa tools.
+- find names a source for everyday words it had nothing for: KOSPI 200 and KOSDAQ 150 futures with the night market, KOSPI 200 options, VKOSPI, VIX, the fear and greed indexes, COFIX, Dubai crude, prices of raw materials, sunrise and sunset, postcodes, the property register, 13F holdings, the Fed's meeting days, trades of company insiders, Upbit's notices. 개별공시지가 leads to the lot tools.
+- yahoo_chart: the summary counts the day just over. Yahoo fills that day's bar some hours after the close, so the return of 2026 of a US stock or fund, asked on New Year's Day, ended on 30 December.
+- `fields` takes a path with the number of a row (`chart.result.0.events`, `chart.result[0].events`); the whole answer came back before. What stands beside `data` is no longer called missing.
+- yahoo_financials gives the operating income as the company reported it. Yahoo's own figure leaves one-off costs out (Intel's first quarter of 2026 was a profit of 0.93 billion dollars there, reported a loss of 3.14); it stands beside it where the two differ.
+- datagokr_commodity_price says what its prices are in: won per gram of gold.
+- Massive's daily and weekly bars stood one day too early in equity_ohlcv since 7 December 2026, when US stocks began to trade overnight and its bars to start at 21:00 of the evening before. massive_bars gives each bar its trading day, and massive_previous_close says which day it is of.
+- kis_quote and kis_daily abroad: the change in price (diff) is negative for a fall; KIS sends it without a sign.
+- equity_ohlcv from Twelve Data says that the bar of today is not final.
+- A signed request that waited for its turn under a rate limit is signed again right before it is sent. Binance refused such reads (-1021: outside of the recvWindow) after a wait of more than 5 seconds; the other exchanges sign the same way.
+- kis_ranking gives the official close and its change for every stock after KRX's close; kis_short_sale and kis_screen say it.
+- After the close a Korean stock's price at KIS, Kiwoom, DB and NH is the last one of KRX's after-market (16:00 to 20:00), and so was the newest bar of equity_ohlcv and kis_daily. The quotes now carry `official_close` (15:30) where it differs, and equity_ohlcv closes the newest bar at it.
+- nhplug_quote: a fall is negative. NH sends the change without its sign, so every fall read as a rise.
+- kis_daily and equity_ohlcv: weekly, monthly and yearly Korean bars begin with the period the start falls in; KIS left it out (from 1 November, no November).
+- macro_series takes any usual date for the Bank of Korea (2025-08, 2026-01-15, 2026) and fills in a start or end that is left out; both were required in the Bank's own form.
+- The World Bank is waited for 45 seconds: on some days it takes 28.
+- A data.go.kr service whose requests of the day are used up says so, and that it answers again after midnight in Korea; it said to try again in 60 seconds. A wait longer than a minute is told at once in every connector.
+- crypto_funding_compare gives Bybit's open interest of one side, as the other venues do; it was twice that (longs and shorts together). bybit_tickers says which of its two values compares.
+- datagokr_home_deals, land_trades and shop_trades read up to 60 months in one call (24 before).
+- law_get with target eflaw takes a law's name as well; it answered HTTP 500.
+- A size asked as 85 is taken as the complex's flats of 84.0 to 84.4㎡ (kbland and naverland tools); it was refused where no flat rounds to 85.
+- kiwoom_investor_ranking says that it counts KRX and Nextrade together, and venue: krx gives KRX alone: Samsung SDI's net foreign buying of three days was 482,300 shares there and 370,143 at KIS.
+- While the hub is away, no answer asks the user for a key or a sign-in any more, an MCP server's ("slicktrip is not signed in") included.
+- With where or fields the rows come first: when what stands around a list left no room for them, the answer had no row and asked for a larger max_chars. page.left_out names what was left out.
+- kobus_timetable asks a route again that the site did not take while it answered the others.
+- The quotes of the Korean brokers (kis, kiwoom, dbsec, nhplug) and kis_ranking say of what trading day their price is when KRX is closed or has not opened yet; on New Year's Day the close of 30 December was called a real-time snapshot.
+- nagerdate_holidays marks days observed and not taken off (제헌절 up to 2025) with day_off false, and has 노동절 on 1 May when that is a weekend.
+- While the hub is away, macro_series, equity_ohlcv and crypto_funding_compare say that the keys are on the hub, which cannot be reached; they said that the user had not added the key.
+- massive_bars, twelvedata_time_series and bybit_funding_history say when they give less than the period asked for: Apple from 2010 on came back as two years, without a word.
+- bls_series reads more than 20 years in several requests: BLS answers the first 20 and leaves out the newest, so "since 2000" ended in 2019.
+- finnhub_profile says in what currency the market value stands: beside a value in US dollars Alibaba's said CNY, and beside one in pounds HSBC's said USD.
+- A group in limits.groups can have its own `timeout_s`, the time one request may take: the population figures of the Ministry of the Interior on data.go.kr get 60 s instead of 20 s, and a read that ran out of it is not asked again.
+- equity_ohlcv from KIS adjusts the volume of a foreign stock for a split along with its prices, and kis_daily says when it is left as traded: SNDK, split 8 for 1 on 2026-11-20, seemed to trade eight times more from that day.
+- opendart_quarters counts the quarters of a company whose business year does not end in December by the months they cover. Its fourth quarter was worked out from another year's annual report: 신영증권 showed a loss of 4.6 billion won for January to March 2026 where it earned 39.3 billion.
+- datagokr_entry_visa says in words whether a Korean needs a visa (ordinary_passport): the ministry's list marks all 189 countries Y, 56 of them with an X for "visa needed" beside it. datagokr_travel_alert gives the special advisories (특별여행주의보) in force as well.
+- defillama_ranking takes days (30 for a month, 365 for a year) and gives the change since then beside each of up to 20 protocols; defillama_chains gives the largest chains first.
+- openmeteo_air gives, for a place in Korea, what the nearest station measured last (station, as the weather office's page shows it), and names the call for the official forecast of today and tomorrow. The model's own value is called model_now there: in Seoul in December 2026 it said 나쁨 on 8 days that were measured 좋음 or 보통.
+- read_url reads PowerPoint files (.pptx): every slide with its title, texts, tables, the numbers behind its charts, the words of its diagrams and the speaker's notes. Pictures are counted, not read.
+- The Twelve Data tools say that the newest day of a US stock is of one exchange only until later, and imf_data marks forecasts also when its countries have different last years of actual data.
+- equity_ohlcv and kis_daily say when an ETF's payouts are inside its adjusted prices. They said that no cash payout was, while KIS lowers a fund's earlier prices by each one (KODEX 200 by 1.16 % on 2026-12-29).
+- kbland_price, kbland_price_history and kbland_asking_chart need no area: without one they answer for the size with the most homes and name the others. Models guessed 84 for complexes that have no such size.
+- opinet_stations takes a place (near: 강남역) and gives the cheapest stations around it with how far each is, over every district the circle touches.
+- An empty answer that is not a list ({"Global Quote": {}} for an unknown symbol, a reply without a body) also says that it is no proof that there is none.
+- nagerdate_holidays gives Japan's days off in lieu (22 March 2027), which its source leaves out (nagerdate_long_weekends counts them and Korea's substitute days), and answers for Thailand, Taiwan, Malaysia, India, the Philippines and three more countries, which gave an empty answer.
+- Japanese text in Shift_JIS that does not say so is read right.
+- On a PC attached to a hub, a read whose answer was lost on the way is asked for once more instead of ending as "outcome unknown". Calls that may change something are still never sent again.
+- Saving many answers under one file name no longer slows Sonbal down. The number of the next file (rates-1400.json) was found by trying every one before it, and nothing else ran meanwhile: with 1,400 files 3 to 4 seconds a save.
+- skopenapi_transit_routes starts and ends at the underground station of a railway station's name: from 서울역 it walked 1.2 km around the tracks first.
+- A busy daemon is no longer taken for a dead one: a client whose greeting it did not answer within 1.5 s started a second daemon, and on an attached PC the two took the link to the hub from each other every few seconds, breaking answers off. The daemon now shows every 3 s that it is there, and one that finds another in its place stops.
+- fields and where also work on records listed under their days (Alpha Vantage) and on CSV answers (the ECB). coingecko_market_chart gives one row for each time (date, price, market_cap, volume_24h) instead of three lists of epoch pairs. The sums beside a list name the row of the lowest and highest value by a name that differs from row to row.
+- fields and where work on answers that give a series as lists side by side (yahoo_chart's times, highs and closes; Open-Meteo's hours): they are put together as rows with their dates. They had no effect there, and nothing said so; where such a filter still cannot apply, the answer now says it.
+- opendart_quarters gives every quarter its growth over the year before; the older half had none. The tools of OpenDART take the company under the name corp too.
+- read_url reads old Excel files (.xls, Excel 5 to 2003): the US Energy Information Administration, the New York Fed and many offices give their long series only this way. A sheet now shows up to 30,000 rows instead of 5,000, so a daily series that starts with its oldest day reaches the newest.
+- read_url reads ODT files (OpenDocument text), which Korean ministries now attach beside HWPX and PDF, with their tables and footnotes. A file name a server sends in raw UTF-8 or EUC-KR is read as it is meant instead of as broken letters.
+- PDFs of the Korean government that write the Hangul of a line first and its numbers after are read in order: "12월 31일" came as "월 일12 31" and "40만원" as "만원40". Words drawn several times for an outline come once, and a raised number no longer grows together with the one beside it ("'26" before "40만원" was "'2640만원"), in HWPX as in PDF.
+- `dbnomics_series` gives the observations as rows, and says when a series has stopped: a thousand names of units stood before the first value.
+- The IMF outlook's answer says from which year its values are forecasts.
+- `oecd_data` gives each series in order of time: the OECD sends them in none, so the last row of a series up to 2026-11 was of 1994.
+- `coingecko_market_chart` takes days as a number.
+- `fields` and `where` of `read_url` work on a page that is JSON.
+- The Treasury's list of auctions, which stands still since October, says so and names where the latest results are; `get` reads them from TreasuryDirect.
+- `treasury_dataset` gives the newest rows first when no order is asked for: the national debt began with 1993.
+- `kosis_data` remembers how many classifications a table has: reading a table of three year by year took three calls for each.
+- A PC under load no longer leaves its home network link for ten seconds when one connection takes over a second: only that request goes by the public address.
+- `status` lists the count of every service in a limit group told apart by path. The companies OpenDART offers for a short name begin with the oldest stock codes (삼성: 삼성전자 among the first, not 삼성수산).
+- Every service of data.go.kr is counted by itself against its daily quota: those the connector does not name shared one count of 9,500. The lists of apartment complexes stop at 4,700 (the portal allows 5,000), those of 청약홈 at 38,000. A connector can say this with `each` in a limit group.
+- `get` reads two more addresses of Richgo's site: closed auctions by month and the complexes of a district.
+- The prices and rankings of Upbit and Bithumb say from when their change counts (09:00 and 00:00 Korean time): it was called a 24 hour change, and the same coin at the same price fell on one exchange and rose on another.
+- `kosis_data` reaches tables with five to eight classifications (obj5 to obj8); it stopped at four.
+- A Korean place name of the weather tools and of `wikivoyage_search` takes one call to Wikimedia instead of three (it refused after some ten in a minute), and when the source of the names does not answer, the weather tools say that the place found may be another one.
+- Prices of Korean shares from Yahoo say when the newest close is not the official one: Yahoo has the price from before the closing auction until the next trading day.
+- `group_by` reads "gu: count, mean price, median price" and "gu count mean(price) median(price)" whole: the first gave the rows ungrouped, the second only the count, without a word. A grouping that cannot be made says so.
+- `kis_quote` and `kis_daily` take a company's name, and refuse a code that KIS does not have: they gave a price of 0 won for LG. `equity_ohlcv` takes Korean names. The DART tools no longer take a small company or one off the market for 삼성 or 신한 without a word.
+- The weather tools find places by their Korean names (제주도, 교토, 괌, 인천공항) and no longer take another place of a like name: 강남구 was a hill in 충남, 독도 an islet off 전남, 판교 a town in North Korea. `wikivoyage_search` takes Korean names too.
+- `egen_open_now` goes by the hours for holidays on a public holiday. On 1 January it named clinics and pharmacies with their hours of a Friday, though most were closed.
+- An empty list says that it does not show that there is none, and what to check, for every connector. KRX says when a day's values come.
+- `kamis_prices` takes each price by its column's title. On a holiday, and a week after one, the site leaves a column out: the price of two weeks ago stood as the day before, last year's as the week before, and fish was missing.
+- `law_search` puts the law of the very name first (민법 before 난민법), the Seoul subway tools say that no train runs at night instead of an error, and `ecb_series` says when a series has stopped.
+- KOSIS, FRED, the Bank of Korea and the Real Estate Board say so when a series stopped long ago. The latest of a table that ended in 2024 was given like a present figure.
+- The law service (law.go.kr) answers 404 for some seconds at times: such a call is made once more, and a 404 that stays is no longer shown as if the law did not exist.
+- `where` finds a Korean apartment brand however the list writes it: 아이파크 and IPARK, e편한세상 and 이편한세상, SK뷰 and SKVIEW, S클래스, KCC, DMC, LH. The ministry's trades of 문수로2차IPARK were not found under 아이파크.
+- `law_articles` asked for one article by its number (도시정비법 제39조) says where that very article is read. It gave articles of other laws without a word.
+- `kbland_series` says when a place asked for is not in the sheet, which sheet has the average of each 구, and which other sheets fit the name given. It left the place out without a word.
+- `datagokr_rent_yield` and `datagokr_apt_moves` take several districts with commas (서울 종로구, 중구, 용산구).
+- `find` names the addresses of data.go.kr for 인구 of a 동, 상가 점포 수, the list of 아파트 단지 (K-apt) and 건축 인허가, which AIs had to find by trying version numbers.
+- `get` and `send` understand a `host` beside the path (its name in the connector or its address) where the path leads to that host.
+- An example of the 한국부동산원 trade counts no longer asks for a fixed year.
+- A whole address on the second host of a connector is no longer sent to its first host without a word: it is called where the path leads there, and refused otherwise.
+- `datagokr`: everything under `/api/` (청약홈 statistics, file data) goes to api.odcloud.kr; the withdrawn list of 연립·다세대 sales names the one of today.
+- `kbland_series`: a footnote in the head of a sheet is no longer part of the column names, and a city without a column is sent to `kbland_region_price`.
+- `naverland_area_listings` of 분양권 and 재개발 together (입주권) also says where the reported contracts of them are.
+- `describe("asil")` says that 아실 has no price estimate of its own for a complex, and which tools have the contracts and the estimates.
+- `datagokr_home_deals`, `datagokr_land_trades` and `datagokr_shop_trades` say which months fit when a period is longer than one call can read.
+- `naverland_search` and `kbland_search` find a complex written a letter wrong (잠실엘쓰, 도곡랙슬), as Kakao Map spells it, and say so (needs the Kakao key).
+- `applyhome_open` has the address, homes, 분양가 by size and move-in month of each open apartment, without a call for each. The `applyhome_*` tools take 수도권, 충청, 호남 and 영남 as a region.
+- `disco_sales` and `valuemap_trades` of 상가 and 사무실 say first that the sites have few of them (one sale of a whole building, or none), and name the call that has every one.
+- Tools of 디스코, 호갱노노, 밸류맵, 리치고 and 아실 that go by district name the 동 a place (서울숲, 석촌호수) stands in, instead of an input they do not have.
+- `naverland_*` and `kbland_area_complexes` near a sight or park (남산타워, 경포대, 석촌호수) look there, not around a complex of that name elsewhere (needs the Kakao key).
+- A `where` that finds nothing because the words stand in another column names that column and the filter to use. `rone_data`: "홍대" finds 홍대/합정.
+- An app named DeepSeek has its own icon among the connected apps and in the rooms.
+- The ministry's contracts: until the 15th the month just begun is read beside three full months, not in place of one (on 1 January the sales of 애월읍 fell from 77 to 40), and an empty first days' month says that contracts come within 30 days. The sales beside an auction keep their six full months too.
+- `kbland_types` gives null where KB has no 시세 (it was 0), and `naverland_price_now` says so when no source has one; both name where the price is.
+- Richgo: the 예측점수 of a region it has no forecast for (27.81, as 인천 영종구 and 동탄구) is null. It was told as a score and ranked last.
+- `applyhome_results`: homes of a special supply given back (위례자이 더 시티, 2024) are read with their price; the price stood as the number of homes. A name with nothing in the months asked is looked for in all months.
+- `naverland_home`: where Naver has last year's 공시가격 for no home of the 동, the answer says so and where the past years are.
+- `asil_new_highs`: where 아실 does not tell the price before a new high, the dearest sale of the ministry's last 13 months is given.
+- A `where` that finds nothing because the rows write the name another way ("올림픽파크 포레온" for 올림픽파크포레온) says how they write it.
+- Naver Real Estate: "59" at a complex that also has a type numbered 59 is read as 전용 59㎡. Before, 래미안원베일리 had no 매물 of 59㎡ and the prices of a flat of 200㎡.
+- datagokr_rent_yield asks to say how its yield is worked out: in a table it does not follow from the rent and deposit beside it.
+- naverland_area_listings asked for 분양권 alone points to their sales and their 분양가: asking prices of the complexes with 매물 do not tell whether 분양권 sell at a loss.
+- With `where`, an answer that has sums beside its rows says that those sums are still of all the rows. Before, the mean of a whole 동 stood over the rows of one building.
+- valuemap_lot gives the filled-in call of the 건축물대장 when ValueMap has no building of a lot, instead of leaving the AI to search the web.
+- An app whose return address the home server does not know is listed on the Apps and PCs page for an hour, and one press allows it. Before, its address had to be found and written into config.yaml.
+- naverland_tax and the costs of naverland_article say whose tax they are: that of a household with one home. A second home in 서울 is 8% 취득세, not 1 to 3%. naverland_tax also says that its rules are those of 2026 and what changes in 2027.
+- A connection named Hark shows the icon of Hark in the rooms.
+- A connected app shows its icon on the Apps and PCs page also when it takes no part in the rooms.
+- kbland_hug_leases takes a 구 or 시 said alone (관악구, 부천시) and asks which 강서구 is meant. valuemap_lot with no building says that this is no proof of an empty lot. hogangnono_reversed_leases leaves out a former deposit that the ministry has typed wrong (75 before 7,000).
+- A program on your computer can sign in to the home server whatever the path of its return address is (`http` on localhost, 127.0.0.1 or [::1]). Only `/callback` was accepted, so some agents were refused before the approval page. Approving stays yours.
+- **Apps and PCs** shows which programs use the home server through a PC, with the time of their last use. A program connected to the Sonbal of an attached PC shares that PC's approval and was in no list.
+- kbland_redevelopment with nothing found says that this is no proof of no 재건축, and where to look.
+- "하안주공" and "하안주공6단지" are found at KB (주공6단지 of 하안동). A name no site has is no longer answered with every complex of the city said before it ("부산 화명주공" gave 10,000), and 호갱노노 finds "분당 시범삼성한신".
+- A long text answer without line breaks (the XML of data.go.kr) can be read to its end: it has `page.next_offset`, by characters. It was cut at max_chars with no way to the rest.
+- A read waits up to 75 s for its turn at a site with a per-minute limit, where it failed after 30 s and had to be asked again (12 complexes at once at KB or 청약홈). Writes still wait 30 s at most.
+- `near` of the real estate tools takes a university by its short name (연세대, 부산대, 이대) and says where its other campuses are. A name of many shops ("대전 성심당") is refused with what Kakao Map has for it; hogangnono_academies had read it as a complex in 양주.
+- Names of complexes as the ministry writes them are found elsewhere: 해운대자이2차1단지, 올림픽선수기자촌1단지, 에스클래스 and S클래스 at KB and Naver. 호갱노노 and 리치고 no longer answer for another complex without a word: "풍년마을(현대)" gave a 현대 in 보령, and "송림마을3단지(우미이노스빌2차)" one in 여수; a word that is in neither the name nor the address is now looked into, and told when it stays.
+- `richgosite_region_report` and `richgosite_ranking` say that 미분양 of a 구 of a 시 (천안, 창원, 수원) is the count of the whole 시: the ministry has none by 구, and the site repeats it for each.
+- `datagokr_apt_trades` says that sales of a 분양권 or 입주권 are in a list of their own (`datagokr_home_deals`, home: "presale_right"): the dearest sale of a district is often one.
+- Every tool that reads takes a price in Korean words ("10억", "3억 5천") in the unit its field names, a month as "2026년 11월", and the first or last day of a month where a month is wanted. `datagokr_rent_yield` says so when a price is given in 원 instead of 만원.
+- "안동", "강동", "성동", "남동", "영동", "하동" are the 시, 구 or 군 of that name for KB and Naver: KB answered of 안동 and 강동 in 김해 without a word, and both left 하동군 out of the choices. `datagokr_apt_moves`, `datagokr_apt_volume` and `datagokr_rent_yield` ask which one is meant when provinces share a name (고성, 남구) instead of putting them together.
+- A size as contracts round it: 85 is 전용 84.9㎡, and 60 is 59.96㎡ (KB and Naver).
+- 호갱노노 and 리치고: when the words said are only the end of one complex's name ("올림픽선수촌" gave 평창올림픽선수촌), the note names the others Naver has by them (올림픽선수기자촌 in 송파구).
+- 호갱노노 and 리치고 find a complex by the name people use (마래푸, 래대팰, 아리팍, 둔촌주공, 목동7단지): when the site has none, the name Naver knows for it is searched in the same 동, and the answer says so. A complex of two letters is no longer taken from the middle of another word.
+- `find` marks a connector that is an MCP server with `[MCP server]`, and 리치고's web site is titled "리치고 웹사이트", so the two are told apart.
+- A place said under a 구 that was divided ("인천 서구 청라동", "인천 중구 운서동") is found in the 구 of today by the tools on the ministry's contracts and those of KB, Naver and 아실; region "인천 서구" with dong "청라동" too. The Naver tools by region know a 동 after the full name of its city ("인천광역시 검단구 당하동"). `asil_movein` of 서울 or 경기 answers in time and says how far 호갱노노 was read; `asil_ranking` says that a region has no more than the first hundred.
+- `kbland_complex_screener`, `asil_below_peak` and `asil_new_highs` answer for a 읍 or 면: the sites have nothing under one, and the tools said that there was nothing (탕정면: 0 of its 14 complexes with 300 homes, and none of 101 trades below the peak). `asil_price_moves` has all of a 읍 or 면 too (정관읍: 0 of 16), and says when the list was cut at the 100 rows that 아실 gives.
+- `kbland_listings` and `kbland_complex` say that their counts are postings, a home again for every 중개사 (더샵센텀파크1차: 994 of 206). `size: 5` for a tool that wants a `pyeong` is refused instead of read as the type no. 5 of the complex (`naverland_trades` answered with the trades of one size, without a word).
+- The tools on the ministry's contracts know a 동 without its ending (판교, 잠실, 마곡, 인천 송도). 위례, 광교, 판교, 미사, 운정 and 평촌, new towns over several 동, are known to every tool by region: read together by the KB, 아실, 리치고, 호갱노노 and 밸류맵 tools that can and, where one 구 has them all, by those on the ministry's contracts (whose dong takes several with commas), else the 동 to choose from (미사 was taken for 미사동, which has no 아파트, and 운정 for a 동 of 강릉).
+- The KB tools know a district as people and Naver write it: 서울시 강남구, 대구시 수성구, 서울강남구 (they knew 서울 강남구 and 서울특별시 강남구 only), and every tool by region knows 전남광주시 서구. What the search of KB or Naver does not find is tried again by its full name (경남 창원 성산구, 강원도 춘천, 성남시분당구, 제주도 제주시).
+- `naverland_region_trend` names the weeks in which the average asking price leapt by 8 % or more: other listings, not other prices (대구 수성구 1,915 to 1,460 in one week of October 2026, 광주 남구 up by half in July).
+- `naverland_area_listings` with `with_lease` keeps the leases it has read for half an hour, so a second question about the same 동 does not open the same pages again, two seconds each.
+- `hogangnono_outside_buyers` answers with the official share of sales to buyers from outside (한국부동산원, every district, a month newer), and sets it beside the figures of 호갱노노, which agree with no official table (강화군: 40 % there, none of 13 sales).
+- `kbland_price_records` of all-time highs has the dearest trade of the same ㎡ in the complex beside each record (`같은면적_최고`, `같은면적_차이`), from the ministry's contracts of 13 months: KB keeps a record for each type, so 19 of the 30 largest rises of 화성시 were told too large (동탄역푸르지오 +2억8,000, against its other 84㎡ +1,500만), and some were no record of that size. `asil_new_highs` tells the same as `other_type`.
+- `naverland_ranking`, `richgosite_fallen` and `richgosite_asking_moves` take a 시 of several 구 (창원시, 수원시) whole: the lists of its 구 are put together in one order. `kbland_region_price` of 세종 shows its 동, as of any other 시, not one row.
+- A 시 of several 구 (수원시, 화성시) is held against the ministry's contracts like one 구: `asil_below_peak` marks peaks that were cancelled or of a 분양권, `asil_new_highs` takes out what is no record (8 of 89 in 화성시), and a year of `asil_ranking` has its 분양권 marked. Two complexes of one name in two 동 are kept apart there.
+- 세종 is held against the ministry's contracts too by `asil_below_peak`, `asil_new_highs`, `asil_ranking`, `kbland_price_records` and `naverland_ranking`: the sites number it as a province, and its peaks (the largest fall was from a contract cancelled later) and 분양권 went unmarked.
+- `kbland_price_records` says that a record is of one 주택형 only: another type of the same ㎡ in the complex may have sold for more.
+- `read_image` takes a picture through the user's own browser where the site cuts a program's request off or refuses it, as `read_url` does for pages (용인시청 gave its table of 리모델링 complexes to browsers only).
+- A station whose name another city has too (마산역, 양평역, 시청역): the 밸류맵, 디스코, 호갱노노 and KB tools say which one they took and how to ask for the other.
+- `read_url` gives the address of an attachment on boards that open it by script (HHBbs, which 울산시 runs): its official table of 재건축 projects was named without a link.
+- A 동 of several cities (송정동 is in 14) is refused by the 밸류맵, 디스코, 호갱노노 and 리치고 tools at once and with every one of them; it took up to a minute and named six at most, without 부산 or 대구.
+- `naverland_redevelopment_areas` says that outside 서울, 경기, 인천 and 부산 its list is only a part (one 구역 in 대구 수성구, where KB has 15 complexes being rebuilt), and where the rest is.
+- A station said with its city or its line ("창원시 마산역", "양평역 경의중앙선", "양평역 서울 5호선") is looked up on Kakao Map, where a Kakao key is set: the real estate sites know only one station of such a name.
+- `naverland_area_listings` tells the district a station stands in, and where else one of its name may be meant (양평역 is taken for the one in 영등포구, 마산역 for the one in 김포). "마산역 김포" is read as 김포 마산역, not as a school, and "양평군 양평역" no longer gives 영등포구.
+- `naverland_search` and `kbland_search` find a complex said with a city and a new town before its name ("수원 광교 자연앤힐스테이트"), or with the new town written on to it.
+- `rone_data` takes `region`, a region by its name, whichever number a table has for it, and `group` (GRP_ID); the official share of outside buyers of any district is one call.
+- `disco_sales` and `valuemap_trades` find a sale in the ministry's list by its lot too: where several complexes of a district had the same price and size in a month, the sale had no name or day, and a cancelled one was not marked.
+- `naverland_area_listings` of a whole city that could not be read to the end says first which districts were read; `total_is_of` and `not_read` name them.
+- `datagokr_apt_volume` also names the complexes with the most contracts over the months asked for (`busiest`), 전세 and 월세 apart, with how many of them the ministry seems to list twice. The numbered parts of one complex on one lot (마포래미안푸르지오1단지 to 4단지) are taken together, and those a company or a public body bought are told.
+- `naverland_area_listings` near a 시, 군, 구, 읍, 면 or 동 by name reads the site's own list of it, whole however far it reaches: 횡성군 lacked 둔내면 (115 of 148), 인천 lacked 강화군 and 대구 군위군, and `says` or `built` saw only 8 km around the middle.
+- `asil_unsold`: a month the site lacks is null, no longer 0.
+- A link that opens a new tab no longer brings the session's browser window to the front with the focus while the user works in another Chrome window.
+- Search and the notes of 호갱노노 tell how to read its real estate news, of today or of one complex.
+- `naverpresale_schedule_list` sorts by `popular`, as Naver ranks pre-sales by interest.
+- `hogangnono_residents_say`: what residents write at 호갱노노, by topic with its summary, from the tab the user is signed in to.
+- A request sent from a tab of the user's browser that is answered 401 now says to ask the user to sign in there, for every connector with a `session`, not only those that can sign in by themselves.
+- `asil_redevelopment_trades`: what was sold inside one 재개발 구역 (한남3구역), with 대지지분 (from the ministry's record of the same contract) and the price a 평 of land; contracts the ministry no longer lists, as cancelled ones, are marked.
+- Upbit: how to tell a deposit that waits (`state_reason`, `required_action`, since 2026-12-21) and confirm its sender, with the states that come on 2027-01-14.
+- `richgosite_ranking` ranks regions by `months_of_supply` (매물소화): the homes for sale divided by the sales of a month.
+- `naverland_what_residents_say`: what people write of living in a complex on 네이버페이 부동산, without who wrote it: newest or most liked, by words over the newest 100, only those Naver checked to live there, and the answers to a post.
+- `richgosite_region_report`: the 종합분석 of 리치고 Pro for a 시·도 or 시·군·구 in one call: price indices, 투자점수, 예측점수, 전세가율, homes to be moved into, 미분양, people, trades, listings, jobs, moves in and out, with up to 10 years of months. `richgosite_ranking` ranks regions by `invest_score` and `forecast_score` too.
+- `richgosite_ranking` ranks regions by the three indices Richgo shows freely: `price_power` (가격상승힘), `cheap_to_jeonse` (전세대비 저평가지수) and `affordability` (주택구매력지수), told as its own scores.
+- `richgosite_onbid_public_sales` takes a 동 without its 시·도 ("강서구 화곡동") and 세종, and tells of 빌라 filed as 기타주거용건물.
+- `richgosite_onbid_public_sales`: 공매 of 온비드 with bids to come, by region, kind and price, and every round of one sale. Those that are over, sold or called off are left out (Richgo itself told 68 as open in 화곡동 where 온비드 had 19), and failures are counted in the rounds, since the list says 0 for sales that failed five times.
+- `richgosite_plans` is named `richgosite_new_stations_and_projects`: asked for new stations beside a complex, models did not see what it was for.
+- `richgosite_new_stations_and_projects` gives the stage of each work and the day of its last step, and sets apart those that are finished: 강일 도시개발, done in 2024, was told as planned.
+- The ministry tools tell 강서구 of 서울 from that of 부산 by the 동 given with it.
+- A 동 without its 구 ("화곡동", "성남시 정자동") is found for the ministry tools, and asked about where several districts have one.
+- The ministry tools take a 동 after its district (`region: "대구 수성구 범어동"`): `datagokr_apt_moves` (new `dong`), `home_deals`, `land_trades`, `shop_trades`, `rent_yield`. Where a list is of a whole district, the answer gives the call that picks the 동.
+- `with_lease`: 매물 whose 보증금 is over 80% of the price come after the others and are marked (`deposit_near_price`); with `says` half as many 매물 are read.
+- `naverland_around` and `richgosite_new_stations_and_projects` name each other: planned lines that one lacks are at the other. `kbland_area_listings` says where the rent of a tenant is found.
+- `naverland_area_listings` with `with_lease: true` gives the deposit and rent the tenant of each 매물 for sale pays now, the yield from them and the money needed beside the deposit (상가 and 오피스텔 to let, 세 안고 flats); `naverland_article` says it in `in_words.lease_now`. No list of the site has them.
+- `richgosite_auctions` gives the 낙찰가율 also without a case that alone moves it (a whole block of flats took 평택 from 76% to 71%); `kbland_price_records` says that sizes come without decimals.
+- `richgosite_auctions` tells how many rows of one kind are labelled as another (small units of mixed buildings among the 아파트).
+- `asil_below_peak` holds the peaks against the ministry for one 구, 시 or 군 (`peak_is`): the largest falls of 유성구 were measured from a larger home and from a cancelled contract.
+- `from` and `to` take a month where they are days (`asil_ranking`, `asil_listing_change`, `valuemap_trades`, `hogangnono_new_trades`, `richgosite_auctions`, `naverpresale_schedule_list`), as `naverland_trades` did.
+- `hogangnono_academies` and `hogangnono_incomes` give a 구, 시 or 군 whole: "대전 유성구" was taken for a complex in 동구, and "대구 수성구" left out the 367 학원 of 범어동.
+- `hogangnono_reversed_leases` marks a lease that the ministry also has with a monthly rent (`with_monthly_rent_만원`): the largest "fall" of 분당구 was a 반전세.
+- `naverland_area_listings` searches a 시, 군 or 구 whole when `within_m` is given with its name, or more than 30 rows are asked for: "양평군" with 8000 saw 119 of its 267 lots of land, and part of 여주.
+- `asil_price_moves`, `asil_new_highs`, `asil_below_peak` and `kbland_price_records` mark complexes whose 분양권 were just sold (`presale_rights`): the three largest "rises" of 평택 were rights to homes still being built.
+- `applyhome_results` says when LH or another public builder takes the applications itself: the days of 청약홈 were wrong for 시흥거모 A-10 (1순위 on 5 January, not "to 4 January"). `homes_offered` is what the public can apply for now (110), not with the homes of 사전청약 winners (301).
+- `asil_ranking` and `naverland_ranking` mark how many of the trades of a complex were 분양권 or 입주권 (`presale_rights`), by the ministry's records: the most traded "아파트" of 평택 was one nobody lived in yet, and three more of the first eight.
+- A list cut at its largest `size` says how to get the rest (a smaller region) instead of asking for a larger size.
+- `kbland_area_complexes`, `kbland_region_price`, `kbland_complex_screener` and `naverpresale_schedule_list` give up to 1,000 rows and more: 수성구 has 380 complexes, and only the first 300 could be had.
+- `naverpresale_schedule_list` adds the 아파트 of the official 청약홈 that Naver does not list or has no day for (of 28 notices of 경기 in two months it lacked 11, 공공분양 above all).
+- `applyhome_ranking` can cover the whole country in one call and list what stayed unfilled (`by: "unfilled"`, 청약 미달). A 공공분양 whose applications LH, SH or GH took themselves is no longer shown with 0 applicants or as still open.
+- `asil_movein` left most of the coming apartments out, because 아실 does: 4,165 households for Seoul in 2026 where there are 24,111 (디에이치방배, 반포래미안트리니원 and 잠실르엘 were missing). The list now has those of 호갱노노 too, and the sums by month and year give the larger count beside both.
+- `disco_sales` left every 다가구 and 주상복합 out: the site keeps them under numbers of their own. 단독다가구 now has both (94 lots instead of 51 around 광명동), and 아파트 has the 주상복합; each answer names which it is, and 단독, 다가구 or 주상복합 can be asked for alone.
+- `disco_sales` marks cancelled 아파트 and 주상복합 sales (it did so for the other kinds only) and gives the name of the 단지 or building.
+- `richgosite_auctions` sets the ministry's sales (same lot, same size) beside each 아파트, 빌라 and 오피스텔, and `sort: "below_sales"` puts the cheapest against them first.
+- `richgosite_auctions` leaves out cases by their marks (`without: ["위험"]`: tenants with a claim, shares, 유치권, 맹지 ...) or keeps to some (`marks`).
+- `richgosite_auctions` can put the cheapest, dearest, largest or the lowest percent of the 감정가 first, and keep to a size of building or land.
+- `richgosite_auctions` knows all 68 kinds of the site (15 before: a shop filed as 판매시설, a 주상복합 or an 오피스텔 to live in was not found by its kind), and leaves out sales that came to nothing, which lowered the 낙찰가율.
+- `datagokr_apt_volume` (rents) and `datagokr_home_deals` (빌라, 오피스텔 rents) say how many contracts are a lease listed twice.
+- `datagokr_apt_rents` says how many of its rows are a lease the ministry lists twice, and `hogangnono_reversed_leases` counts such a lease once.
+- `disco_recent` takes a 읍 or 면 of a few 리 at once. `hogangnono_reversed_leases` tells two leases of one day, floor and deposit apart by the name of the complex.
+- `hogangnono_reversed_leases` tells 신규 from 갱신 for 연립 too. `valuemap_trades` and `disco_sales` say how many of the ministry's sales they have.
+- `datagokr_shop_trades` says where small factories stand that are registered as 제2종근린생활시설.
+- `disco_sales` gives the 지목, 용도지역, day, 직거래 and 지분 of each sale from the ministry's contract, and keeps one 지목 (`jimok: ["대"]`).
+- `disco_sales` takes a whole 구, 시 or 군 in one map. A map holds 3,000 lots, not 430: it was cut in four long before it was full, which cost requests and could leave lots out. Sales cancelled afterwards (해제), which 디스코 keeps without a word, are marked by the ministry's list and left out of the medians.
+- `hogangnono_popular` ranks a 구 too: its 동 are read one after another and put together by visitors. It refused a 구 before.
+- `datagokr_home_deals` has 분양권 and 입주권 (`home: "presale_right"`): every sale of a new apartment before it is registered, with the median of each complex and size. `naverland_search` names it where a complex trades as 분양권.
+- The Naver tools that take a size (`pyeong: 23`) look its types up before they ask. Each call sent one request for nothing, and the site takes one in two seconds.
+- `applyhome_results` with a name looks in the lists of 무순위 and 오피스텔 too, and names what it finds there with the number; one found only there is opened.
+- `naverland_redevelopment_areas` says of 성남, 고양, 안양, 군포 and 부천 that the 선도지구 of the 1기 신도시 are not in the province's list and have no stage at Naver.
+- `applyhome_results` with a number reads 오피스텔, 민간임대 and 무순위 too: types, prices or deposits, competition, and the address of the builder's notice, where alone the price of a 무순위 stands. Before it answered that 청약홈 may be closed. `applyhome_open` gives that address with each 무순위.
+- `datagokr_rent_yield` (new): 월세 수익률 of 오피스텔 or 아파트 by building and size, from the ministry's sales and new 월세 contracts of the last 12 months.
+- `applyhome` (new connector, no key): the official 청약홈. `applyhome_results` gives what a new apartment was offered for by type, the applicants, the competition and the scores that won, by a part of its name, for every notice of the last five years; of most of 2018 and 2019 the prices. `applyhome_ranking` puts the notices of a 시·도 in order by competition or by the scores that won. `applyhome_open` lists what one can apply for now or soon, 무순위 (줍줍) and 오피스텔 too.
+- `kbland_hug_leases` (new): the 든든전세주택 of HUG now offered (900 homes in 서울, 인천, 경기 and 부산 at the end of December 2026) with address, size, floor and deposit, by 구, kind, deposit and size.
+- `find` on 행복주택, 국민임대, 매입임대 and LH points to the list of notices of LH itself, and on 공공 전세 to HUG as well.
+- `datagokr_home_deals` takes a 읍 or 면 with every 리 of it (기장읍), and a 동 with its 가 (효자동, 성수동); it answered 0 contracts. `datagokr_land_trades` takes a 동 with its 가 too.
+- A complex named with its whole address ("홍천군 홍천읍 갈마곡리 신성미소지음") is found at Naver and KB: they know no 리, and the search went on with the address alone and gave another complex of the town. So is one the ministry writes with a place, a builder or brackets the sites leave out (남지동아더프라임, GS메트로자이, 세륭(가~마동)), or with the kind of house or a block after it (중앙빌라트, 블루밍아파트A동), or with 더샾 for 더샵.
+- `asil_listing_change` with trade "all" tells 매매, 전세 and 월세 of a region apart in one call.
+- `kbland_search` finds a 빌라 by a name KB writes otherwise (중앙빌라트); `kbland_complex_screener` and `kbland_price_records` name themselves, not another tool, when a place has two.
+- Naver: 84 asked of a complex whose type no. 84 is another size, and which has 83 and 85 ㎡ only, says so and names those; it gave the other type's prices, or none, without a word. A complex of a 시범단지 (서현동 시범한양) is found at KB, which leaves 시범 out.
+- `naverland_redevelopment_areas` names the own lists of 부산 and 인천 for the 구 asked, where 우동3, 산곡6 and others are a stage further than at Naver; `kbland_trades` says that KB does not tell new leases from renewed ones, and what does.
+- `valuemap_trades` and `disco_sales`: the next sales are asked for with `skip`. As `offset` the word was also taken by the option of every answer, and the second page came back empty.
+- `datagokr_shop_trades` (new): every sale of shops, offices and commercial buildings, or of factories and warehouses, in a district or 동 from the ministry, units and whole buildings apart.
+- `hogangnono_new_trades` (new): how many of the 아파트 trades that came out on a day, or in each day, week or month of a period, were dearer than the trade before and how many cheaper, 매매 or 전세, for the country, a 시·도, 시, 구 or 동. The record begins in January 2025.
+- `kbland_complex_screener` (new): 아파트 complexes of the whole country, a province, 구 or 동 by how much their KB시세 or 전세 시세 moved in 1, 3, 6 or 12 months, by 갭 or by 전세가율, with conditions on price, size, age and 세대수, from the 투자테이블 of KB's data hub. 17,209 types of 서울 come in one request.
+- `kbland_price_records` (new): 신고가, 신저가, and the trades that rose or fell most, of the country, a province, 구 or 동, for 아파트, 오피스텔 and 빌라, from the ranking of KB's data hub (data.kbland.kr). Each trade carries what it is set against under its own name, and a deal between the parties (직거래) is marked from the ministry's records: the three largest falls of 노원구 in December 2026 were all of that kind.
+- `richgosite_ranking` (new): regions or apartment complexes in order of 매물 and how they grew, trades, price change, 평당가, 전세가율, 갭, fall from the peak, 미분양, 인구, 일자리 and pay.
+- `richgosite_schools` (new): the 중학교 of a region by the share of graduates who went to a 특목고, 과학고, 외고 or 자사고, and the 고등학교 by the share who went to a 4-year university.
+- `richgosite_best_buildings` says `open_in_front: null` where 리치고 does not know which way a building faces; it said false.
+- `describe(kbland, search: "datahub")` lists 34 addresses of KB's data hub with their inputs: 시장심리, PIR, 오피스텔, 인허가·착공·준공, 청약통장, 미분양, 인구 이동, 가구, 토지 거래량, 지가.
+- The first answer of a conversation carries the notes earlier ones left; with a small `max_chars` they left no room, and `data` came back empty. They have their own room now.
+- A search for 건축물대장 names the building register of data.go.kr.
+- `datagokr_home_deals`: sales of villas (빌라, 연립, 다세대) work again; the ministry moved them to another address, and the old one answered that the key is not approved.
+- `where: {"field": null}` keeps the rows where the field is empty or not there; it kept none.
+- A date written 20261230 or 2026.12.30, or a month 202612, is taken where a tool asks for YYYY-MM-DD or YYYY-MM.
+- `kbland_area_listings` and the other KB listings mark a listing that stands there twice (`same_as`): same lot, area and price.
+- `naverland_tax`: `homes_priced` was the number of different public prices, not of homes; it is now `different_prices`.
+- Naver listings with `lines: true`: the same shop or office posted by several agents is marked (`same_as`) and counts once in the medians.
+- `naverland_around` says for which buildings (동) of a complex the assigned elementary school goes.
+- `naverpresale_schedule_list` takes days (`from`, `to`: this week's 청약, with the steps of each day) and what people call several provinces (수도권, 부울경, 호남).
+- `valuemap_trades` and `valuemap_lot` mark the sales that were cancelled afterwards (`cancelled`), by the ministry's lists: 밸류맵 keeps some without a word.
+- `kbland_region_price` says when the average of a 동 jumped in a month because a complex entered or left it, which is no rise of prices.
+- `disco_sales` gives a house (단독, 다가구) its price for a 평 of the plot (`per_land_pyeong`); a list of Naver listings with `lines: true` says the median asked for a 평.
+- `asil_movein` names the complexes that KB plans for the same months and 아실 leaves out (`also_at_kb`): of 부산 in 2027 it lacked four with 2,527 households.
+- `naverland_listings` of one complex with `lines: true` gives the asking prices by size too (`asked_by_size`: count, lowest, median, highest).
+- `asil_ranking` by the dearest price names the dearer trades that the ministry has and 아실 does not (`ministry_has`).
+- `datagokr_apt_trades` and `datagokr_apt_rents` take a month written `2026-11` too. It went to the ministry as it was, which answers such a month with "OK" and no trade at all. Every tool that wants `YYYYMM` or `YYYYMMDD` now takes the date with dashes or dots.
+- When the extension of your own Chrome is late (a computer at full load), Sonbal no longer opens a window of another profile at the first try: it says so and asks to be called again. If it has to use its own window after that, the answer says that this is not your Chrome and that a sign-in page there does not mean you are signed out.
+- New connector `richgosite` (리치고, no key), for what its site shows and its MCP server does not give: court auctions of a 동, 구 or 시·도 to the last one (open, postponed, or sold in the last 12 months with the 낙찰가율, by kind, lowest bid and failures), how far the last sale of each complex is below its peak, how many asking prices were raised or cut, the best buildings with their views, planned works near a complex, and who lives there.
+- New connectors for Korean real estate, none of which needs a key: `valuemap` (밸류맵: sales of land, buildings, factories and shops with their lot numbers, everything known of one lot, listings, the price of land by month), `disco` (디스코: what 빌라 and houses of a whole 동 were sold for) and `hogangnono` (호갱노노: visitors of a complex, 역전세, outside buyers, 학원가, pay by place of work).
+- `asil_listing_change` for 전세 or 월세 leaves out complexes whose 매매 are too few for 아실 to list, and says so; all their 매물 were counted as 전세. It says that 아실 lists only complexes with some 20 매물 or more.
+- Searches at Naver and KB find a complex whose 차 or 단지 number stands elsewhere in its name (한국아델리움3차 is 봉선3차한국아델리움 at KB).
+- A press that never came to the page is told apart from one that changed nothing (`after.not_reached`): a window of the browser itself, such as "change your password", takes the clicks meant for the page.
+- `naverland_area_listings` near a wide 시 or 군 (파주시, 양평군) looks at all of it, not only within 8 km of its middle.
+- `rone_data` says that a buyer from another 구 of the same 시 counts as from outside.
+- `naverland_redevelopment_areas` in 경기도 names the province's own list of 재개발 and 재건축, which has the day of each 인가.
+- `datagokr_land_trades`: every sale of land in a district from the ministry's contracts, by 지목, 용도지역 and area.
+- After a press, what keeps changing by itself (prices, a banner, a chat) is no longer told as its answer: a button that did nothing on a page of moving prices was answered with the prices. `left_out` says how many such places changed.
+- Several presses in one `browser` call each say what they brought. Only the last did, so a failure between two that worked was missed.
+- `browser_input`: a click by position says what it hit and what it brought, and with `expect: "<name>"` it does not click another thing.
+- `naverland_search` with `kind: "redevelopmentAreas"` gives every 재개발 구역 of a 구 or 동 with its stage (사업단계) and 세대수 in one call; it gave five names at a time, and the stage took a call for each.
+- `naverland_listings` takes `floor` (고층) and `direction` (남향).
+- `kbland_listings` and `kbland_area_listings`: `sort: "rentA"` puts the lowest 월세 first. KB orders 월세 by the 보증금 only, so all pages had to be read for it.
+- KB and Naver tools take a size in 평 (34) where the complex has no 전용 34㎡, and say so; it was refused.
+- `datagokr_apt_trades` and `datagokr_apt_rents` read a month of more than 1,000 contracts to its end with `all: true` or `where`. They stopped at 1,000 and called it whole: 동탄구 had 2,022 sales in June 2026. On any other path that `all: true` cannot page, an answer that counts more rows than it holds is now told as a part.
+- `naverpresale_types` says that its 분양가 can be below the 최고가 of the official 공고: up to 6 % in 4 pre-sales compared.
+- `naverpresale_types`, `naverpresale_detail` and `naverpresale_schedule_list` give prices in words, and the types their exclusive area: "73" is a home of 전용 54㎡.
+- Naver 매물 in order of size (`SPACE_DESC`) say that it goes by the 공급면적, not the 전용면적.
+- Short KB 매물 rows keep what the 중개사 said of a loan (융자금 없음) and that the moving-in day can be agreed on.
+- KB 매물 that several 중개사 posted at different prices show the lowest and the highest: only another of the prices was given, so the cheapest home could be named 3,000만 too dear.
+- `kbland_price` and `kbland_types` say which of them compares several complexes with fewer requests.
+- KB tools given a name that is no 동 (위례, 전주 에코시티, 첨단지구) name the 동 where the complexes of that name stand; they only refused it.
+- `naverland_area_listings` with `no_loan` says that it misses those whose 중개사 wrote it in the text alone (4 of 11 beside 동탄역), and how to find them.
+- `kbland_area_complexes` gives each complex's change of the last month and sorts by it (`month_change`, `month_change_low`).
+- `kbland_area_listings` takes a `size` up to 1000 in hundreds, so all 매물 of a 구 come in one call or one saved file; 655 took seven.
+- `naverland_search` says that the number of a 빌라 or 연립 opens nothing at Naver, and where its 매물 and trades are; the tools sent one back to the search. `kbland_trades` with nothing for a 빌라 names the ministry's trades.
+- Trades at Naver and KB are counted once when the site gives them under two types a hair apart (17.57 and 17.56㎡): 24 lets of an officetel where there were 13.
+- A complex number that does not exist is an error in the 매물, 매물 수, 중개사 and 거래량 tools of Naver and KB; it was "0".
+- KB tools refuse a complex number KB does not know. With a size (`area: 84`) they gave the 시세 and trades of an unrelated complex.
+- `kbland_area_complexes` reads a wide 시 or 군 (세종시, 춘천시) in several parts of the map instead of refusing it.
+- `kbland_trades` and `kbland_trades_detail` take `from` and `to` and give every trade of those days. 전세 or 월세 of a complex of many sizes is read only as far back as needed; it took over a minute.
+- `naverpresale_schedule_list` with `month`: a 청약 that runs from one month into the next was missed, and a month gone by found none whose 청약 was over, as only the next step was looked at. It says which ones have no day yet and names the official list.
+- `kbland_series` reads the quarterly sheets (아파트담보대출 PIR, KB-HOI), and gives every column of a sheet that has no 전국 (월세지수, 선도50, 전월세전환율); both were refused.
+- `naverland_area_listings` takes `step`: the 매물 of every 재개발 구역 of a place at a 사업단계 (관리처분인가...) in one call. A model opened the 구역 one by one, over 25 calls.
+- `naverland_area_listings` and `kbland_area_listings` with an area for 토지, 단독, 전원주택, 건물 or 공장 go by the land (대지면적; KB takes the 연면적 for 건물 and 공장). They went by the 전용면적, which most of these have not: no plot of land and 2 of 56 houses came.
+- `naverland_area_listings` near a 신도시 (동탄2신도시, 검단신도시) looks around the middle of the complexes named so, not 800 m around the first of them.
+- `naverland_area_listings` takes `rooms_min`, `fee_max` (관리비), `no_loan` (융자금 없음) and `options` (엘리베이터, 주차, 풀옵션...).
+- `naverland_article` says in words when one can move in, the direction, the heating, how the 매물 was checked and the 융자금, which is 0 in the data also when nobody said it (`in_words`); there were codes only. The area of land is in 평 as well.
+- `kbland_trades` of a whole complex, and it and `kbland_trades_detail` of a size of many types, have every trade. Eight sizes were read at most: of 헬리오시티 133 of 163 매매 and 486 of 919 월세 of 2026 came, of 파크리오 one was missing in three of six months. They are now read by KB's own groups of like sizes, in fewer requests, and `trades_detail` gives the exact 전용면적.
+- `naverland_area_listings` near a landmark (코엑스) looked around a complex with the word in a longer name (코엑스파크서울역, 8 km away). It says so and names `kakao_places`, which has the coordinates.
+- `kbland_area_listings` with `sort: "rentA"` in a place with many 매물 gives the lowest 월세 there are: it asks for those under a 월세 with enough of them. It read the 400 with the highest 보증금, and a room with both low was missing.
+- A complex is found with its place written onto the name (`부산더샵센텀파크`) at KB too.
+- "제주시" is the city: the ministry's tools took it for the whole of 제주도 and refused.
+- `naverpresale_search` left out the first 20 pre-sales of every search: the site counts its pages from 0. "용인" gave 4 of 24, "철산" none of 1.
+- `naverpresale_schedule_list` of a 구 that was divided (인천 서구) lists the pre-sales of the new ones; it said there were none. `naverpresale_search` says when a page is not all.
+- The 프리미엄 of a 분양권 at Naver is said in words, in a list (where the site gives it) and in `naverland_article`.
+- `naverland_area_listings` near "평택 고덕" looks around 고덕동, not around a complex with 고덕 in its name. The 권리금 of a shop is in words in `naverland_article`.
+- KB takes 성수 for 성수동1가 and 성수동2가 too, not only for the 성수면 of 전북.
+- KB's tools for a place say where else to look when a 동 has nothing and a new town goes by its name (하남 미사: 망월동, 풍산동).
+- `naverland_article` takes `costs: false` for the 매물 alone, one request instead of four, and does not ask for the tax of a lease, which was always empty.
+- `kbland_area_complexes` says which complexes KB marks as 재건축, and `rebuilding: true` lists only those.
+- Naver: `near: "일산동"` gave the middle of 일산동구; it is the 동 of that name now. A complex or village said with its town ("일산 후곡마을") is found too. KB: `near: "느티마을"` is all the complexes of that name.
+- `naverland_area_listings` takes `says: ["반려", "애견"]`: only the 매물 whose 중개사 wrote one of the words, out of up to 480 read.
+- `kbland_area_listings` says how to choose by the price per 평 of land and by a word of the description, in one call with `where`; `최저평당단가` is that of the lowest price a plot is posted at.
+- `kbland_price_history` gave the average of an earlier trade for months without one; it is null there now.
+- New `naverland_ranking`: the complexes of a 구, 시·도 or all of Korea whose last trade rose or fell the most, or with the most trades. New `naverland_region_trend`: the average asking price per 평 and the number of trades of a 동, 구 or 시·도, by week or month, up to 10 years.
+- New `kbland_villa`: the KB시세 of a 빌라 home by home, and of one home month by month.
+- `kbland_search` finds a 빌라 written as one word with its kind (계명연립), and names `kbland_villa` for its price. `datagokr_home_deals` without the approval for 빌라 매매 names where one building's trades are.
+- `naverland_area_listings` near a 동, 읍, 면 or 구 by name gives the 매물 of that district, all of it and without its neighbours (it was a circle around the middle: 39 of the 토지 of a 면 where there are over a hundred). within_m looks around as before. An 오피스텔 is told to have no 공시가격 and where its 기준시가 is.
+- `naverland_listings` and `naverland_area_listings` with `lines: true`: each 매물 in one line, over a hundred in an answer.
+- The 재건축 and 재개발 projects of a 구 of Seoul with their stages in one call: `find`, `kbland_area_complexes`, `kbland_redevelopment` and `naverland_redevelopment` name the city's own list. KB gives a stage only complex by complex.
+- `naverland_area_listings` near 송도국제도시, 마곡지구, 목동 신시가지: the middle of the area, as for a 신도시. 송도국제도시 was taken as one complex and 800 m round it.
+- A 마을 by the name people say (강선마을, 일산 후곡마을) is found at KB, which writes most of them without the 마을, in `kbland_search` and in `near` of `kbland_area_complexes`.
+- `naverland_home` and `naverland_tax` say that the 보유세 of Naver leaves out the legal limit on the yearly rise of the 재산세 base: for a home whose 공시가격 rose by 35% it was well above the tax due. `from` and `to` of `naverland_trades` and `naverland_prices` take a month (2026-01).
+- `kbland_area_complexes` takes a whole city: "complexes of 서울 with 전세가율 over 70% and 500 homes or more" was a call for each of 25 구 and did not end in ten minutes. A complex near the border of the city is marked.
+- `kbland_trades` and `kbland_trades_detail` say how many of their trades were cancelled afterwards; KB lists them among the others.
+- `near` of `naverland_area_listings` and `kbland_area_complexes` takes any place or address: what Naver or KB has no name for (코엑스, 정동진역, 일산 후곡마을) is looked up on Kakao Map, where there is a key, and the note says which place was taken.
+- A size of a home may be given as an exact area (84.96, as another tool returns it) where only 84 was taken.
+- Fixed: `kbland_price_history` and `kbland_asking_chart` said 0 trades for every month. KB leaves the counts out when it is asked for a period; the whole history is read now and the months are kept from it.
+- `naverland_area_listings` searches 서울, a 광역시 or a 시 of several 구 whole in one call. Fixed: `near: "서울"` was taken for 서울역, 대구시 for its 중구 and 경기도 for 수원시 장안구, and the answer was told as if it were of all.
+- Fixed: 광주광역시. `naverland_region_trend` and `naverland_ranking` answered with the 광주시 of 경기도, `kbland_region_price` mixed the 시 and 군 of 전남 in, and `kbland_area_complexes` knew no 광주. A plain 광주시 is asked back, as it is two places.
+- `naverland_loan_limit` no longer answers for a whole 도 with the rules of one of its 구.
+- `datagokr_apt_trades` and `datagokr_apt_rents` read a district code that was only renumbered (29140 is 12240 now) instead of refusing it.
+- Inputs that were answered wrongly in silence are refused with what to give: a price or deposit in 만원 at `naverland_area_listings` (0 매물 were told), a limit of another kind of trade there (it was dropped), `gap_max` in 원 at `kbland_area_complexes` (it kept nothing out), and a month to come at `datagokr_apt_trades` and `datagokr_apt_rents`. An area that looks like 평 is explained.
+- `where` takes `{"field": {"contains": "text"}}` and `{"between": [a, b]}` too.
+- Naver real estate finds places under the official names of the provinces: 강원특별자치도 원주시 반곡동, 전북특별자치도, 제주특별자치도 and 전라남도 were "no place", as the site writes 강원도, 전북도, 제주도 and 전남광주시.
+- `naverland_area_listings` takes `building_min` and `building_max`, the 연면적 of a 공장, 창고, 건물 or 단독 ("200평 창고"): the site has a condition for their land only.
+- `naverland_search` and `kbland_search` put the complex of the very name asked first, also with its town before it ("전주 에코시티더샵2차" began with 4차).
+- KB finds a 시, 구 or 동 after the short or the old name of its province (경남 창원시 성산구, 충북 청주시 흥덕구, 전라북도 군산시, 전라남도 순천시), which were "no such place"; and a complex searched with such a name (경남 창원 용지더샵레이크파크) is no longer told to be perhaps another one.
+- `naverland_listing_stats` says that the lowest and highest 월세 go with the 보증금 beside them, as the "lowest" can be the higher rent.
+- `kbland_series` knows its indices by the names in the news (매수우위지수, 전세수급지수), and `naverland_ranking` no longer gives one complex twice for two types of one size.
+- `naverland_around` warns that the opening year of a line that is only planned (예정) can be long out of date.
+- `kbland_search` and `naverland_search` find a numbered complex of a 마을 that the site writes without that word: "후곡마을 4단지" gave one in 파주 and not the one of 일산, "강선마을 8단지" none.
+- `kbland_agents` says what it is: the agents that report a complex's prices to KB, not all agents there (`naverland_realtors`).
+- `kbland_area_complexes` finds by parking spaces for each home (`parking_min`, read complex by complex) and by a least age (`built_over`).
+- `naverland_area_listings` finds by parking spaces for each home (`parking_min`: 1 or 1.5), an EV charger, 계단식 or 복도식 (`entrance`) and a least age (`built_over`).
+- New `datagokr_apt_moves`: the complexes of a district or city whose sale price or 전세 rose or fell most over a period, from the ministry's contracts ("which 34평 fell most this year").
+- `naverland_area_listings` with `lines` gives the asking price per 평 of land for buildings, houses and plots, and the median of the rows.
+- `kbland_schools` tells the assigned elementary school by the buildings KB lists for it: KB marks every school near a complex as assigned, also one with no building.
+- `naverland_area_listings` says that Naver counts most 상가 and 사무실 once for every agent that posted them (three times what KB has), and which call counts each once.
+- KB's tools take a 리 ("양촌읍 구래리") by its 읍 or 면 and say how to keep to it.
+- `naverland_article` says where a 매물 is (지번, complex number, pnu), gives the 건축물대장 of a 단독, 상가 or 건물 (use, structure, 용적률, parking, 지구단위계획) and says when it is marked as a 위반건축물.
+- The real estate tools take each other's names for the same argument: `area` for `pyeong`, `region` for `near` and the other way round, `ho` for `home`.
+- `near: "수지구"` was read as a 지구 named 수 and refused by the naverland tools.
+- New tool `naverland_loan_limit`: the share of a home's price a bank may lend (LTV) in a 구 or 동, whether it is a 투기과열지구, and the most in 원, for a buyer with no home, a first-time buyer and an owner of one.
+- 일산 is read as 일산동구 and 일산서구 where a tool takes a district by name, and the asil tools take 수도권 (its three 시·도 together) and ask back at 광주시, which two places are called.
+- New tool `naverland_redevelopment_areas`: every 재개발·재건축 구역 of a 동, 구, 시, or of 서울 or a 광역시 whole, with its 사업단계, households and cheapest 매매, and how many are at each stage; it says which stand on the map twice, and for Seoul that the city's own list is newer. "Which areas of Busan have their 관리처분인가" had only a blog to go by.
+- `datagokr_home_deals` gives the plot of a 단독주택 (and the land share of a 빌라) with each sale, and the price per 평 of the plot, median included; only the floor area was there.
+- `find` answers 52주 신고가 and 신저가 종목 with the broker's own list of them.
+- New connector `asil` (아실, asil.kr; unofficial), for what Naver and KB do not keep: `asil_listing_change` (매물 of each 구, 동 or complex on a day of the past and now), `asil_movein` (입주물량: complexes to be completed, or 세대수 by month and year), `asil_unsold` (미분양 by month), `asil_new_highs` (신고가: trades above every one before of the same size), `asil_below_peak` (trades below the highest price), `asil_price_moves` and `asil_ranking`. Names and phone numbers of advertising agents in its lists are left out.
+- `kbland_series` with `rank`: how far every 시군구 of a 시·도 (or of Korea) moved over a period, in one call. A 중구 or 동구 of the weekly sheets is told with its city, and "부산 중구" is found.
+- `naverland_villa` with `nearby`: the newest trades of like 빌라 around a building. KB's "sign in first" is a failure now, not an empty success.
+- New `naverland_home`: one home by 동 and 호, with its official price (공시가격) of this year and last and its yearly tax; for a 빌라 also an estimate of its price. `kbland_public_price` says when KB still has the prices of a year before.
+- New `naverland_villa`: a 빌라 building with its sizes and every 매매, 전세 and 월세 reported there. Sonbal used to say that Naver has no page for one; it does.
+- New `naverland_around`: the assigned elementary school, stations, buses, planned rail lines and development areas of a complex or 빌라, in one call. New `naverland_tax`: 공시가격 and 보유세 of a size.
+- New `naverland_maintenance`: the 관리비 of a complex for a size, by month, with its summer and winter averages.
+- A size may come with its unit (`area: "33평"`, `pyeong: ["84㎡"]`) in the KB and Naver tools.
+- `kbland_area_complexes` takes `school_max`: complexes with an elementary school so many metres away, and which one, also in a 구 whose name is new (인천 서해구) and with the schools of the next 동.
+- `kbland_area_complexes` takes `near` and `within_m`: the complexes around a station, a school, a complex or a point, with how far each is (`sort: "distance"`).
+- `naverland_search` and `kbland_search` find a complex said with a place after its name (파크리오 잠실) or in the builder's other spelling (에스케이, SK), and say which word was left out. Naver's searched the place alone and gave 927 others.
+- A district that was divided or moved (인천 서구, 인천 중구, 경북 군위군) is answered with the ones of today, in the tools of data.go.kr, KB and Naver; it was only said not to exist, and Naver's `near` took a complex with the word in its name. A 동 many cities have (중동) says how many there are.
+- macOS: a sandboxed plugin did not start, and a reinstalled module kept its old files, when Sonbal's home is reached through a link.
+
 ## 0.2.4 (2026-12-29)
 - Browser: a call that ends with a press says what the press brought (`after`): a dialog, words that appeared, went, or flashed by, a changed state, a new tab, or that nothing was seen to change. Before, a dead button, a question and a failure all read "clicked". `browser.tell_changes: false` turns it off.
 - Browser: an `@ref` of an earlier snapshot still works while the page is the same and one thing has that role and name.

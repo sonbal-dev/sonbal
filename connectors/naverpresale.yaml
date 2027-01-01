@@ -32,7 +32,7 @@ tools:
     description: "Search pre-sale complexes by NAME (for a place, a stage, the cheapest: naverpresale_schedule_list) (result.list: preSaleComplexNumber = build_dtl_cd, latestAnnouncementPreSaleSequence = supp_cd, preSaleComplexName, legalDivisionName, preSaleRealestateType, status; hasNextPage, totalCount)."
     input:
       query: { type: string, required: true, description: "part of the name, e.g. 롯데캐슬" }
-      page: { type: integer, default: 1 }
+      page: { type: integer, default: 0, description: "from 0, 20 a page" }
     request:
       method: POST
       path: /api/search/pre-sale
@@ -62,7 +62,7 @@ tools:
       json: { build_dtl_cd: "{{build_dtl_cd}}", supp_cd: "{{supp_cd}}" }
 
   - name: types
-    description: "Types and supply of one pre-sale (result.list per 평형: py_nm, supply and exclusive area, house_supp_cnt, supp_price 분양가, deposit_price, month_rent_price, rooms, floor plan image)."
+    description: "Types and supply of one pre-sale (result.list per 평형: size_read (전용 and 공급; py_nm is the 공급면적) and price_read in words, house_supp_cnt, supp_price 분양가, deposit_price, month_rent_price, rooms, floor plan image)."
     input:
       build_dtl_cd: { type: integer, required: true }
       supp_cd: { type: integer, required: true }

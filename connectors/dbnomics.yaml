@@ -26,7 +26,7 @@ health: { path: /v22/providers, params: { limit: "1" } }
 
 tools:
   - name: series
-    description: "One DBnomics series with its observations: series.docs[0] has period[] and value[] (\"NA\" = missing), series_name and dimensions. Use macro_series with the same id instead: plain date/value rows, and it says when a series is no longer updated (many IMF/IFS ones are not, this tool does not say so)."
+    description: "One DBnomics series with its observations: observations [{period, value}] (null: missing) with series_name and dimensions. It says when a series is no longer updated (many IMF/IFS ones are not). macro_series takes the same id."
     input:
       series_id: { type: string, required: true, description: "provider/dataset/series, e.g. ECB/EXR/M.USD.EUR.SP00.A" }
     request:

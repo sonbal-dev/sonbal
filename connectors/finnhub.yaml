@@ -4,7 +4,7 @@ kind: http
 title: Finnhub
 category: equity
 docs: https://finnhub.io/docs/api
-notes: "Paths start with /api/v1: /api/v1/quote?symbol=AAPL (c current, d change, dp change %, h, l, o, pc previous close, t epoch s), /api/v1/stock/profile2?symbol=AAPL, /api/v1/stock/metric?symbol=AAPL&metric=all, /api/v1/company-news?symbol=AAPL&from=2026-11-01&to=2026-11-17, /api/v1/search?q=apple. Candles and some fundamentals need a paid plan (403). The key goes in the X-Finnhub-Token header."
+notes: "Paths start with /api/v1: /api/v1/quote?symbol=AAPL (c current, d change, dp change %, h, l, o, pc previous close, t epoch s), /api/v1/stock/profile2?symbol=AAPL, /api/v1/stock/metric?symbol=AAPL&metric=all, /api/v1/company-news?symbol=AAPL&from=2026-11-01&to=2026-11-17, /api/v1/search?q=apple. A foreign company listed at home too (TSM, ASML, HSBC) comes as its home listing in profile2 and metric: its market value, 52-week high and per-share figures are in that listing's money, not in dollars. Candles and some fundamentals need a paid plan (403). The key goes in the X-Finnhub-Token header."
 
 hosts:
   default: https://finnhub.io
@@ -26,6 +26,7 @@ limits:
   documented: "Free: 60 calls/minute, plus 30 calls/second cap on all plans; 429. finnhub.io/docs/api/rate-limit (checked 2026-11-17)"
 errors:
   - { when: { exists: error }, message: "Finnhub: {{error}}" }
+  - { when: { eq: { c: 0, t: 0 } }, message: "Finnhub has no price for this symbol: it answers 0 for one it does not know. A ticker such as AAPL is wanted, of a US listing" }
 health: { path: /api/v1/quote, params: { symbol: AAPL } }
 
 tools:
@@ -37,7 +38,7 @@ tools:
       path: /api/v1/quote
       params: { symbol: "{{symbol|upper}}" }
   - name: profile
-    description: "Company profile: name, exchange, country, currency, industry, IPO date, market capitalization (millions), shares outstanding."
+    description: "Company profile: name, exchange, country, currency, industry, IPO date, market capitalization (millions; the answer says in what currency, for a foreign company it is not always the one in currency), shares outstanding."
     input:
       symbol: { type: string, required: true, description: "e.g. AAPL" }
     request:

@@ -1,0 +1,24 @@
+sonbal: 1
+id: richgosite
+kind: http
+title: "리치고 웹사이트 (m.richgo.ai; unofficial; not its MCP server): 법원 경매, 온비드 공매, 고점 대비 하락, 호가 올린/내린 비율, 로열동, 주변 호재, 거주민, 지역 종합분석, 지역·단지 순위"
+category: korea-realestate
+docs: https://m.richgo.ai/
+notes: "Unofficial: the addresses Richgo's own pages read, open without a sign-in. Richgo also gives an official MCP server (https://m.richgo.ai/api/mcp, no key; connector_add with kind mcp) with prices, a 3-month forecast, a fair asking price and the details of one auction; what that one lacks is here. Its forecasts for 2 and 4 years and the 권리분석 of auctions are paid for at Richgo and not here, nor the sum of the residents' income, which its page covers. Prices of auctions are in 원, of apartments in 만원. Complexes of a district: get with method POST, path /api/data/bjd/danji, body {\"sd\": \"서울\", \"sgg\": \"도봉구\", \"filters\": {\"isMeme\": true}} (sd is the short name: 서울, 충북; sgg: 도봉구, 청주시 상당구; another spelling gives an empty list; some 300 KB). Closed auctions by month: method POST, path /api/data/auction/search/statistics, body {\"filters\": {\"dateRange\": {\"min\": \"2006-01-01T00:00:00.000Z\", \"max\": \"2026-12-31T00:00:00.000Z\"}, \"itemTypes\": [\"아파트\"], \"bjdCodes\": [\"4300000000\"], \"period\": \"Monthly\"}}."
+hosts:
+  default: https://api-m.richgo.ai
+defaults:
+  headers: { Referer: "https://m.richgo.ai/" }
+effects:
+  - { match: { method: POST, path: "/api/data/auction/search" }, effect: read }
+  # The site's own pages read these two: closed auctions by month, and the complexes of a district.
+  - { match: { method: POST, path: "/api/data/auction/search/statistics" }, effect: read }
+  - { match: { method: POST, path: "/api/data/bjd/danji" }, effect: read }
+  - { match: { method: POST, path: "/api/data/ranking/*" }, effect: read }
+  - { match: { method: POST, path: "/v2/Onbid/items" }, effect: read }
+  - { match: { method: POST, path: "/api/data/analyze/region/*" }, effect: read }
+cache: { ttl: 1800 }
+limits:
+  enforce: "1/2s, 20/min"
+  documented: "No published limit for the site (its MCP server: 120 in 10 minutes). Sonbal asks at most once in 2 seconds, 20 times a minute; a request waits for its turn."
+health: { path: /api/data/bjd/family/1171000000 }

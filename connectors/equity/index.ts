@@ -1,7 +1,13 @@
 // equity_ohlcv: one OHLCV shape over Yahoo (unofficial chart endpoint), Tiingo, Twelve Data, Massive and KIS, with
 // coverage notes for bars missing before the listing date. provider=auto reads from the first source that answers and
 // names every source passed over in `tried`; a 6-digit Korean code goes to KIS first.
+import { newestKoreanClose } from "../../src/connectors/korean-close.js";
+import { stockCodeOf } from "../../src/connectors/stock-name.js";
+import { barDay } from "../massive.js";
+import { officialClose } from "../../src/connectors/krx-day.js";
+import { payoutsSaid, volumeNotAdjusted } from "../kis/common.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
+import { currencyAtStart, firstDayOfBar } from "../yahoo/weeks.js";
 import { firstOk } from "../../src/connectors/bundle.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
@@ -39,7 +45,7 @@ const NEW_YORK = "America/New_York";
 const KST = "Asia/Seoul";
 // Unsupported intervals per source; yahoo passes the interval through, twelvedata maps the usual names.
 const TIINGO_RESAMPLE: Record<string, string | undefined> = { "1d": undefined, "1wk": "weekly", "1mo": "monthly" };
-const TWELVEDATA_INTERVAL: Record<string, string> = { "1d": "1day", "1wk": "1week", "1mo": "1month", "1h": "1h" };
+const TWELVEDATA_INTERVAL: Record<string, string> = { "1d": "1day", "1wk": "1week", "1mo": "1month", "1h": "1h", "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min" };
 const MASSIVE_SPAN: Record<string, string> = { "1d": "day", "1wk": "week", "1mo": "month", "1h": "hour" };
 const KIS_PERIOD: Record<string, string> = { "1d": "D", "1wk": "W", "1mo": "M" };
 const KIS_EXCHANGE_ZONE: Record<string, string> = {
@@ -53,7 +59,7 @@ const INPUT: Record<string, InputField> = {
     type: "string", enum: ["auto", ...SOURCES], default: "auto",
     description: "auto: a 6-digit Korean code tries kis then yahoo, anything else yahoo, tiingo, twelvedata, massive (config sources.equity replaces the order). A named source is used alone.",
   },
-  interval: { type: "string", default: "1d", description: "1d, 1wk, 1mo (all sources); 1h (yahoo, twelvedata, massive); other yahoo intervals (1m, 5m, 15m, 30m, 90m, 5d, 3mo) are passed through." },
+  interval: { type: "string", default: "1d", description: "1d, 1wk, 1mo (all sources); 1h (yahoo, twelvedata, massive); 1m, 5m, 15m, 30m (yahoo, twelvedata); 90m, 5d, 3mo (yahoo)." },
   start: { type: ["string", "number"], description: "First day, YYYY-MM-DD (also YYYYMMDD, YYYY-MM, YYYY). Default: one year before end." },
   end: { type: ["string", "number"], description: "Last day, inclusive, same forms. Default: today." },
   period: { type: "string", description: "Instead of start, back from end or today: 5d, 2wk, 3mo, 1y, ytd" },
@@ -223,12 +229,12 @@ async function yahoo(req: Req, ctx: ConnectorContext): Promise<Envelope> {
   const { interval, end } = req;
   const start = req.start ?? (end ? shift(end, -DEFAULT_DAYS) : undefined);
   // period2 is exclusive at Yahoo: the day after end, or now.
-  const ask = (from?: string): Promise<Envelope> => ctx.get("yahoo", path, {
+  const ask = (from = interval === "1wk" ? shift(todayUtc(ctx), -DEFAULT_DAYS) : undefined): Promise<Envelope> => ctx.get("yahoo", path, {
     params: from
-      ? { interval, period1: epochS(from), period2: end ? epochS(shift(end, 1)) : String(Math.floor(ctx.now() / 1000)) }
+      ? { interval, period1: epochS(firstDayOfBar(from, interval)), period2: end ? epochS(shift(end, 1)) : String(Math.floor(ctx.now() / 1000)) }
       : { interval, range: defaultRange(interval) },
   });
-  const extra = { unofficial: true, ...(symbol !== req.symbol.toUpperCase() ? { symbol_used: symbol } : {}) };
+  const extra: Record<string, unknown> = { unofficial: true, ...(symbol !== req.symbol.toUpperCase() ? { symbol_used: symbol } : {}) };
 
   let env = await ask(start);
   let listed: string | undefined;
@@ -255,7 +261,9 @@ async function yahoo(req: Req, ctx: ConnectorContext): Promise<Envelope> {
   const meta = asObject(r.meta);
   const tz = typeof meta.exchangeTimezoneName === "string" ? meta.exchangeTimezoneName : "UTC";
   listed ??= firstTradeOf(meta);
-  const ts = asArray(r.timestamp);
+  const ts = asArray(r.timestamp), lastAt = num(ts.at(-1));
+  const early = interval === "1d" && lastAt !== null ? newestKoreanClose(symbol, meta, new Date(lastAt * 1000 + 9 * 36e5).toISOString().slice(0, 10)) : undefined;
+  if (early !== undefined) extra.newest_close = early;
   const ind = asObject(r.indicators);
   const quote = asObject(asArray(ind.quote)[0]);
   const adjRaw = asObject(asArray(ind.adjclose)[0]).adjclose;
@@ -297,12 +305,14 @@ async function yahoo(req: Req, ctx: ConnectorContext): Promise<Envelope> {
   const quoteS = num(meta.regularMarketTime), quoted = num(meta.regularMarketPrice);
   const quoteDay = quoteS === null ? undefined : localDate(quoteS * 1000, tz);
   const few = (l: string[]): string => l.slice(0, 10).join(", ") + (l.length > 10 ? ` and ${l.length - 10} more` : "");
+  // A coin trades every day: Yahoo's gap in one is never a day off.
+  const coin = meta.instrumentType === "CRYPTOCURRENCY" ? `crypto_ohlcv({base: "${symbol.replace(/-.*$/, "")}"}) has every day of a coin, from an exchange in USDT` : undefined;
   const gaps = [
-    ...(emptyDays.length ? [`Yahoo has a row without prices for ${few(emptyDays)}: left out here. It is a gap in Yahoo's data or a day without trading; another provider may have it.`] : []),
+    ...(emptyDays.length ? [`Yahoo has a row without prices for ${few(emptyDays)}: left out here. ${coin !== undefined ? `It is a gap in Yahoo's data: ${coin}.` : "It is a gap in Yahoo's data or a day without trading; another provider may have it."}`] : []),
     ...(noClose.length ? [`Yahoo gives no close for ${few(noClose)}: close is null`
-      + (quoteDay !== undefined && quoted !== null && noClose.includes(quoteDay) ? `; its quote for ${quoteDay} is ${quoted}, unadjusted` : "") + ". Another provider may have it."] : []),
+      + (quoteDay !== undefined && quoted !== null && noClose.includes(quoteDay) ? `; its quote for ${quoteDay} is ${quoted}, unadjusted` : "") + `. ${coin ?? "Another provider may have it"}.`] : []),
   ];
-  const session = asObject(asObject(meta.currentTradingPeriod).regular);
+  const session = asObject(asObject(meta.currentTradingPeriod).regular), began = currencyAtStart(symbol, interval);
   const closes = num(session.end);
   const rawRows = unadjusted ? `; ${unadjusted} of ${data.length} rows have no adjusted close and are left raw (open, high, low and close as quoted)` : "";
   return shaped(env, data, {
@@ -312,7 +322,7 @@ async function yahoo(req: Req, ctx: ConnectorContext): Promise<Envelope> {
       : req.adjusted ? "splits only (Yahoo gives no adjusted close for this interval)" : "splits only (Yahoo quote prices)",
     frequency: frequencyOf(interval), timezone: tz,
     unfinished: stillForming(data, interval, localDate(ctx.now(), tz), closes !== null && ctx.now() >= closes * 1000),
-    extra: { ...extra, ...(unadjusted ? { unadjusted_rows: unadjusted } : {}), ...(gaps.length ? { gaps } : {}) },
+    extra: { ...extra, ...(began !== undefined ? { note: began } : {}), ...(unadjusted ? { unadjusted_rows: unadjusted } : {}), ...(gaps.length ? { gaps } : {}) },
   });
 }
 
@@ -348,6 +358,8 @@ async function twelvedata(req: Req, ctx: ConnectorContext): Promise<Envelope> {
       symbol: req.symbol.toUpperCase(), interval: iv, start_date: start,
       end_date: req.end ? shift(req.end, 1) : undefined,        // end_date is exclusive at Twelve Data
       outputsize: "5000", order: "ASC",
+      // Its times carry no zone: a stock's are the exchange's, a currency's neither that nor UTC (the hour named 00:00 was another one).
+      ...(DAILY_LIKE.has(req.interval) ? {} : { timezone: "UTC" }),
     },
   });
   const note = {
@@ -364,15 +376,23 @@ async function twelvedata(req: Req, ctx: ConnectorContext): Promise<Envelope> {
   }
   const d = asObject(env.data);
   if (!env.ok || !Array.isArray(d.values)) return env;
+  const meta = asObject(d.meta), named = typeof meta.exchange_timezone === "string" ? meta.exchange_timezone : undefined, zone = named ?? NEW_YORK;
+  const at = (v: unknown): string => {
+    const ms = DAILY_LIKE.has(req.interval) ? NaN : Date.parse(`${String(v).replace(" ", "T")}Z`);
+    return Number.isFinite(ms) ? stamp(ms, named ?? "UTC").local : String(v ?? "");
+  };
   const data: Bar[] = d.values.map(asObject).map((v) => ({
-    date: String(v.datetime ?? ""), open: num(v.open), high: num(v.high), low: num(v.low), close: num(v.close), volume: num(v.volume),
+    date: at(v.datetime), open: num(v.open), high: num(v.high), low: num(v.low), close: num(v.close), volume: num(v.volume),
   }));
-  const meta = asObject(d.meta);
-  return shaped(env, data, {
+  const out = shaped(env, data, {
     req, ...(start ? { start } : {}), ...note,
-    ...(typeof meta.exchange_timezone === "string" ? { timezone: meta.exchange_timezone } : {}),
+    ...(named !== undefined ? { timezone: named } : DAILY_LIKE.has(req.interval) ? {} : { timezone: "UTC" }),
     extra: { meta: d.meta ?? null },
   });
+  if (DAILY_LIKE.has(req.interval) && zone === NEW_YORK && data.at(-1)?.date.slice(0, 10) === localDate(ctx.now(), NEW_YORK)) {
+    out.note = [out.note, "the newest bar is of today: Twelve Data counts one exchange only until the next day, so its close can be some cents off the official one and its volume another"].filter(Boolean).join("; ");
+  }
+  return out;
 }
 
 async function massive(req: Req, ctx: ConnectorContext): Promise<Envelope> {
@@ -388,7 +408,7 @@ async function massive(req: Req, ctx: ConnectorContext): Promise<Envelope> {
   const data: Bar[] = asArray(asObject(env.data).results).map(asObject).map((r) => {
     const t = num(r.t) ?? 0;
     return {
-      date: daily ? localDate(t, NEW_YORK) : stamp(t, NEW_YORK).local,
+      date: daily ? barDay(t, span) : stamp(t, NEW_YORK).local,
       open: num(r.o), high: num(r.h), low: num(r.l), close: num(r.c), volume: num(r.v), vwap: num(r.vw),
     };
   });
@@ -428,6 +448,7 @@ async function kis(req: Req, ctx: ConnectorContext): Promise<Envelope> {
   const page = index ? KIS_INDEX_PAGE : KIS_PAGE, most = KIS_MAX_PAGES * (KIS_PAGE / page);
   const bars = new Map<string, Bar>();
   let first: Envelope | undefined;
+  const payouts: unknown[] = [], every: unknown[] = [];
   let cursor = end;
   let calls = 0;
   let complete = false;
@@ -452,6 +473,8 @@ async function kis(req: Req, ctx: ConnectorContext): Promise<Envelope> {
     if (first === undefined) { const { note: _part, ...rest } = env; first = rest as Envelope; }
     calls++;
     const rows = asArray(asObject(env.data).output2).map(asObject);
+    payouts.push(...rows.filter((r) => { const d = kisDay(r[keys.date]); return d !== undefined && !bars.has(d) && overlaps(d, req.interval, start, end); }));
+    every.push(...rows);
     let oldest: string | undefined;
     let added = 0;
     for (const r of rows) {
@@ -465,15 +488,40 @@ async function kis(req: Req, ctx: ConnectorContext): Promise<Envelope> {
     if (oldest === undefined || oldest <= start || rows.length < page || (added === 0 && calls > 1)) { complete = true; break; }
     cursor = shift(oldest, -1);
   }
+  // The prices as traded say by how much each bar was divided, and the volume is multiplied by the same.
+  let volumes = "";
+  if (!domestic && req.adjusted && volumeNotAdjusted(every)) {
+    const raw = await kis({ ...req, adjusted: false }, ctx), was = new Map((raw.ok && Array.isArray(raw.data) ? raw.data as Bar[] : []).map((b) => [b.date, b.close]));
+    let left = 0, changed = 0;
+    for (const b of bars.values()) {
+      const close = was.get(b.date);
+      if (typeof close !== "number" || typeof b.close !== "number" || b.close <= 0) left++;
+      else if (b.volume !== null && Math.abs(close / b.close - 1) > 0.01) { b.volume = Math.round(b.volume * (close / b.close)); changed++; }
+    }
+    volumes = left > 0 ? "the volume before a split is NOT adjusted, the prices as traded did not come" : changed === 0 ? "" : "the volume before a split, which KIS leaves as traded, is multiplied by the same ratio here";
+  }
   const data = [...bars.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let closing = "";
+  const newest = data.at(-1);
+  if (domestic && !index && newest !== undefined) {
+    const official = await officialClose(ctx, kr![1]!);
+    if (official !== undefined && newest.date <= official.date && end >= official.date && (req.interval !== "1d" || newest.date === official.date)) {
+      if (official.price === undefined) closing = `the close of the newest bar can be the last price of KRX's after-market (16:00 to 20:00), not the official close of ${official.date}`;
+      else if (newest.close !== official.price) {
+        closing = `the newest bar's close is the official one of ${official.date}, 15:30 (${official.price}); KIS gives ${newest.close}, the last price of the after-market, until the next session`;
+        newest.close = official.price;
+      }
+    }
+  }
   const out = shaped(first!, data, {
     req, start, adjusted: index ? false : req.adjusted,
-    adjustment: index ? "none (index levels; KRX publishes them as computed)" : req.adjusted ? "KIS adjusted prices (수정주가: splits, rights issues and other capital changes; cash dividends are not adjusted; with no such change in the period they equal raw prices)" : "none (raw prices)",
+    adjustment: index ? "none (index levels; KRX publishes them as computed)" : req.adjusted ? `KIS adjusted prices (수정주가: splits, rights issues and other capital changes; ${payoutsSaid(payouts) ?? "cash dividends are not adjusted; with no such change in the period they equal raw prices"}${volumes === "" ? "" : `; ${volumes}`})` : "none (raw prices)",
     frequency: frequencyOf(req.interval), timezone: domestic ? KST : KIS_EXCHANGE_ZONE[exchange] ?? "exchange local date",
     // KRX closes at 15:30; other exchanges' hours are not known here.
     ...(domestic ? { unfinished: stillForming(data, req.interval, todayKst(ctx), stamp(ctx.now(), KST).local.slice(11, 16) >= "15:30") } : {}),
     extra: { complete, kis_calls: calls, ...(domestic ? {} : { exchange }) },
   });
+  if (closing !== "") out.note = [out.note, closing].filter(Boolean).join("; ");
   if (!complete) {
     // The call cap, not the listing date or the history depth, is why older bars are missing.
     const firstBar = data[0]?.date;
@@ -498,6 +546,22 @@ async function runSource(source: Source, req: Req, ctx: ConnectorContext): Promi
     if (e instanceof SonbalError && e.cause === "bad_request") return bad(e.message, source);
     throw e;
   }
+}
+
+const NOT_LISTED = /\b404\b|not found|no data found|missing or invalid|invalid symbol/i;
+/**
+ * A symbol the sources before refused as unknown, and the last one answered with no bars: Massive answers a made-up ticker
+ * like a real one without trades, so a wrong symbol read as "ok, no prices" (ZZZQX, 2027-01-01).
+ */
+function knownToNone(env: Envelope, symbol: string): Envelope {
+  const unknown = asArray(env.tried).map(asObject).filter((t) => NOT_LISTED.test(String(t.error ?? "")));
+  if (!env.ok || !Array.isArray(env.data) || env.data.length > 0 || unknown.length < 2) return env;
+  const names = [...unknown.map((t) => String(t.connector)), String(env.connector)];
+  return {
+    ok: false, cause: "bad_request", error: `no source has prices for the symbol ${symbol}: ${names.slice(0, -1).join(", ")} do not know it, and ${names.at(-1)!} has no bars of it`, tried: env.tried,
+    ...(env.audit_id !== undefined ? { audit_id: env.audit_id } : {}),
+    next_steps: [`Find the right symbol: get({connector: "yahoo", path: "/v1/finance/search", params: {q: "<company name>"}, fields: ["quotes.symbol", "quotes.longname", "quotes.exchDisp"]}). A company taken off the market or renamed may be kept under its old symbol by none of them.`],
+  };
 }
 
 /** Why a named source cannot be used (disabled, keys not registered, vault locked), in the pipeline's own words. */
@@ -548,6 +612,14 @@ export const equity: ConnectorModule = {
           if (from === undefined) return bad(`period "${period}" is not a number with d, wk, mo or y (5d, 2wk, 3mo, 1y) or ytd, before an end written YYYY-MM-DD; start takes any date`);
           asked.start = from;
         }
+        // 네이버 went to the American sources and came back as an empty list. Letters (LG, SK) may be a ticker there.
+        const said = String(asked.symbol ?? "").trim();
+        if (/[가-힣]/.test(said) && krIndex(said) === undefined) {
+          const at = await stockCodeOf(ctx, said);
+          if ("error" in at) return { ok: false, cause: "bad_request", ...at };
+          const env = await equity.tools!.ohlcv!.handler({ ...asked, symbol: at.code }, ctx);
+          return at.note === undefined || !env.ok ? env : { ...env, note: [at.note, env.note].filter(Boolean).join("; ") };
+        }
         const req = parseRequest(asked);
         if ("ok" in req) return req;
         const korean = KOREAN.test(req.symbol) || krIndex(req.symbol) !== undefined;
@@ -572,7 +644,7 @@ export const equity: ConnectorModule = {
         }
 
         const order = ctx.sources("equity", fallback);
-        const env = await firstOk(ctx, order, (c) => runSource(c as Source, req, ctx));
+        const env = knownToNone(await firstOk(ctx, order, (c) => runSource(c as Source, req, ctx)), req.symbol);
         if (env.ok !== false) return env;
         const why = korean
           ? `The source order (${order.join(", ")}) was chosen because symbol is a 6-digit Korean code; provider: "<x>" reads from one source`

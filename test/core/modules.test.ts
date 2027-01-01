@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -248,5 +248,9 @@ describe("requireModule", () => {
     put("v2", false);
     expect(requireModule<{ v: string }>(dir).v).toBe("v1");   // lib/v.js loaded in the failed try is still cached
     expect(requireModule<{ v: string }>(dir, { fresh: true }).v).toBe("v2");
+    // The same through a link to the folder (a home on macOS's /var, a home moved to another drive).
+    const link = `${dir}-link`; symlinkSync(dir, link, "junction");
+    put("v3", false);
+    expect(requireModule<{ v: string }>(link, { fresh: true }).v).toBe("v3");
   });
 });

@@ -61,7 +61,7 @@ import { cliCommands, extensionCommands, pcCommands, serverCommands } from "./cl
 import { handleConnection } from "./connection.js";
 import { startHttp } from "./http.js";
 import { Lifecycle } from "./lifecycle.js";
-import { acquireLock, releaseLock } from "./lock.js";
+import { acquireLock, keepLock, releaseLock } from "./lock.js";
 import { startControl } from "../web/control/sessions.js";
 import { watchStalls } from "./stall-watch.js";
 import { compareVersions, RELEASES_URL, UpdateCheck } from "../core/updates.js";
@@ -252,7 +252,7 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
     transportKey, ...(hubBase !== undefined ? { publicBase: hubBase } : {}),
     cli: (c, s) => cliRun!(c, s),
     home: { keys: homeKeys, hosts: () => core.config.get().server.lan_hosts },
-    ...(mcpPool && nodeStore ? { mcp: nodeMcp(mcpPool, (id) => nodeStore.list().some((n) => n.id === id)) } : {}),
+    ...(mcpPool && nodeStore ? { mcp: nodeMcp(mcpPool, (id) => nodeStore.list().some((n) => n.id === id), (id, program, called) => nodeStore.used(id, program, called)) } : {}),
     track: (w) => lifecycle.track(w), stopping: () => stopping,
   }) : undefined;
   // Hub mode: the remote MCP endpoint /mcp, guarded by the store's tokens (none while the store is unavailable).
@@ -388,6 +388,8 @@ async function serve(p: Paths, core: Core, loginPush: { fn?: (domains: string[])
   };
 
   stopOnFatal = (reason) => { void shutdown(reason); };
+  const stopBeat = keepLock(p, (pid) => { void shutdown(`another daemon, pid ${pid}, has taken its place`); });
+  process.once("exit", stopBeat);
 
   const lifecycle = new Lifecycle({
     idleMs: () => core.config.get().daemon.idle_exit_minutes * 60_000,

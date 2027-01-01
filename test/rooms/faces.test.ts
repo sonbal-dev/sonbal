@@ -13,7 +13,7 @@ const net = (pages: Record<string, string | Buffer | { to: string }>) => {
 
 describe("where a picture comes from", () => {
   it("knows an app by its name in any script, else by the site it signed in from", () => {
-    expect(["Claude Code (Desk)", "뮤즈", "Codex", "그록봇", "Bird"].map((n) => sitesOf(n)[0]?.site)).toEqual(["claude.ai", "muse.ai", "chatgpt.com", "grok.com", "bird.naver.com"]);
+    expect(["Claude Code (Desk)", "뮤즈", "Codex", "그록봇", "Bird", "Hark Pro", "하크", "DeepSeek Harness"].map((n) => sitesOf(n)[0]?.site)).toEqual(["claude.ai", "muse.ai", "chatgpt.com", "grok.com", "bird.naver.com", "hark.com", "hark.com", "www.deepseek.com"]);
     expect(sitesOf("Helper", "helper.example")).toEqual([{ site: "helper.example" }]);
     expect(sitesOf("Bluebird helper")).toEqual([]);
   });
@@ -40,15 +40,16 @@ describe("where a picture comes from", () => {
 });
 
 describe("an AI's picture", () => {
-  it("is got once it takes part, not again, and gives way to the owner's own", async () => {
+  it("is got before it takes part, not again, and gives way to the owner's own", async () => {
     const core = await testCore(), { rooms } = core, n = net({ "https://helper.example/favicon.ico": PNG });
     rooms.faceNet = n;
     const m = rooms.store.addMember("Helper", ["k"]); rooms.store.editMember(m.id, { site: "helper.example" });
-    await rooms.getFaces(); expect(n.asked).toEqual([]);
-    rooms.switchMember(m.id, true); await expect.poll(() => rooms.faces.read(m.id)?.type).toBe("image/png");
+    const idle = rooms.store.addMember("some-program", ["p"]), gone = rooms.store.addMember("Gone", ["g"]); rooms.store.editMember(gone.id, { site: "gone.example", hidden: true });
+    await rooms.getFaces(); await expect.poll(() => rooms.faces.read(m.id)?.type).toBe("image/png");
     await expect.poll(() => rooms.store.member(m.id)!.face?.at).toBeDefined();
     const times = n.asked.length; await rooms.getFaces(); expect(n.asked.length).toBe(times);
     rooms.setFace(m.id, JPG); expect(rooms.faces.read(m.id)?.type).toBe("image/jpeg"); expect(rooms.store.member(m.id)!.face).toMatchObject({ own: true });
+    expect(rooms.store.member(idle.id)!.face).toBeUndefined(); expect(n.asked.some((u) => u.includes("gone"))).toBe(false);   // no site known, or taken off the list
     expect(() => rooms.setFace(m.id, Buffer.from("<svg/>"))).toThrow("no picture");
     rooms.setFace(m.id); await expect.poll(() => rooms.faces.read(m.id)?.type).toBe("image/png");
     await core.close();
@@ -57,6 +58,12 @@ describe("an AI's picture", () => {
     const core = await testCore(), { rooms } = core; rooms.faceNet = net({});
     const m = rooms.store.addMember("Helper", ["k"]); rooms.store.editMember(m.id, { site: "helper.example", on: true });
     await rooms.getFaces(); expect(rooms.store.member(m.id)!.face).toMatchObject({ none: true }); expect(rooms.faces.read(m.id)).toBeUndefined();
+    await core.close();
+  });
+  it("is got as soon as an app connects, switched off as it is", async () => {
+    const core = await testCore({ config: "rooms:\n  enabled: true\n" }), { rooms } = core; rooms.faceNet = net({ "https://hark.com/favicon.ico": PNG });
+    const m = rooms.memberOf({ id: "s", client: "x", route: "remote", capabilities: {}, app: { grant: "g1", client_id: "c1", name: "Hark" } } as never, true)!;
+    expect(m.on).toBe(false); await expect.poll(() => rooms.faces.read(m.id)?.type).toBe("image/png");
     await core.close();
   });
 });

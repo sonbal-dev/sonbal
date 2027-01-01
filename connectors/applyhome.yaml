@@ -1,0 +1,14 @@
+sonbal: 1
+id: applyhome
+kind: http
+title: "청약홈 (한국부동산원): 분양가, 청약 경쟁률, 당첨 가점"
+category: korea-realestate
+docs: https://www.applyhome.co.kr/
+notes: "The official results of every 아파트 subscription of the last five years, also of complexes long finished (of older ones the prices only): 분양가 of each type, applicants, competition and the scores that won. applyhome_results finds one by a part of its name. The addresses are those the site's own pages open; they answer with HTML. What is only planned, by 구 or price: naverpresale_schedule_list."
+hosts:
+  default: https://www.applyhome.co.kr
+cache: { ttl: 1800 }
+limits:
+  enforce: "2/1s, 60/min"
+  documented: "No published limit for its pages. Sonbal asks at most twice a second; a request waits for its turn."
+health: { path: /ai/aia/selectAPTLttotPblancListView.do }

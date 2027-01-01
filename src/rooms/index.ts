@@ -113,11 +113,15 @@ export class Rooms {
     for (const k of who.keys) {
       const m = all.find((x) => x.keys.includes(k));
       if (m === undefined) continue;
-      if (s.app?.site !== undefined && m.site !== s.app.site) this.store.editMember(m.id, { site: s.app.site });
+      if (s.app?.site !== undefined && m.site !== s.app.site) this.store.editMember(m.id, { site: s.app.site, ...(m.face?.none ? { face: undefined } : {}) });
       if (who.keys.some((x) => !m.keys.includes(x))) this.store.editMember(m.id, { keys: [...new Set([...m.keys, ...who.keys])].slice(-20) });
       return m;
     }
-    return make ? this.store.addMember(who.name, who.keys) : undefined;
+    if (!make) return undefined;
+    const m = this.store.addMember(who.name, who.keys);
+    if (s.app?.site !== undefined) this.store.editMember(m.id, { site: s.app.site });
+    void this.getFaces();
+    return this.store.member(m.id) ?? m;
   }
   /** Whether this session may use the rooms now. */
   uses(s: SessionInfo): boolean {
@@ -125,14 +129,14 @@ export class Rooms {
     return this.enabled() && s.standalone === undefined && this.memberOf(s, true)?.on === true;
   }
 
-  /** Gets the icon of each AI that takes part from its app's own site, one after another. */
+  /** Gets the icon of each AI from its app's own site, one after another: also of one that takes no part, for the list of connected apps. */
   async getFaces(): Promise<void> {
     if (this.asking || this.faceNet === undefined || !this.enabled()) return;
     this.asking = true;
     try {
       const now = this.o.clock.now();
       for (const m of [...this.store.members.values()]) {
-        if (!m.on || m.face?.own || m.face !== undefined && now - m.face.at < (m.face.none ? NO_FACE_MS : FACE_MS)) continue;
+        if (m.hidden || !m.on && sitesOf(m.name, m.site).length === 0 || m.face?.own || m.face !== undefined && now - m.face.at < (m.face.none ? NO_FACE_MS : FACE_MS)) continue;
         let got: Uint8Array | undefined;
         for (const site of sitesOf(m.name, m.site)) if ((got = await siteIcon(site, this.faceNet)) !== undefined) break;
         const at = this.store.member(m.id);

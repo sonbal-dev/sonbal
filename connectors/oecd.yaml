@@ -6,6 +6,10 @@ category: macro
 docs: https://gitlab.algobank.oecd.org/public-documentation/dotstat-migration/-/raw/main/OECD_Data_API_documentation.pdf
 notes: "No key. GET /public/rest/data/<agency>,<dataflow>,<version>/<key>?startPeriod=2020&format=csvfile (CSV pages by lines; jsondata/XML are much larger). Write the '@' of a dataflow id as %40 in a path given to get (e.g. OECD.SDD.STES,DSD_STES%40DF_CLI,4.1); the oecd_data tool does this for you. OECD throttles hard: about 20 queries/minute and 60 downloads/hour, so no health request is declared."
 
+takes:
+  - { path: "/public/rest/data/*", names: [startPeriod, endPeriod, dimensionAtObservation, detail, format, firstNObservations, lastNObservations, updatedAfter, includeHistory] }
+times:
+  - { day: [startPeriod, endPeriod] }
 hosts:
   default: https://sdmx.oecd.org
 
@@ -23,8 +27,8 @@ tools:
     input:
       dataflow: { type: string, required: true, description: "<agency>,<dataflow>,<version>, e.g. OECD.SDD.STES,DSD_STES@DF_CLI,4.1" }
       key: { type: string, default: all, description: "Dimension filter, e.g. KOR+USA.M.LI...AA...H, or all" }
-      start: { type: string, description: "startPeriod, e.g. 2020 or 2020-01" }
-      end: { type: string, description: "endPeriod" }
+      start: { type: string, description: "First period: 2020, 2020-01 (YYYY-MM) or 2020-Q1" }
+      end: { type: string, description: "Last period, itself included, written like start: YYYY-MM" }
       format: { type: string, default: csvfile, enum: [csvfile, csvfilewithlabels, jsondata, genericdata], description: "Leave csvfile: one observation a line. csvfilewithlabels adds the names of the codes." }
     request:
       path: "/public/rest/data/{{dataflow|path}}/{{key|path}}"

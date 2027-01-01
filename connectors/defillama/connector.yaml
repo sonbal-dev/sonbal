@@ -20,6 +20,10 @@ routes:
   - { prefix: /pools, host: yields }
   - { prefix: /chartLendBorrow, host: yields }
 
+# Measured 2027-01-01 over 102 days: a chain's daily change goes with its coin's close of the day before (Ethereum 0.95,
+# Avalanche 0.94, Solana 0.89), not with that of the same day (0.07, -0.10, 0.06).
+units:
+  - { paths: [/v2/historicalChainTvl*], unit: "tvl in USD; a day's value is the one at 00:00 UTC of that day, when it began, so it belongs beside prices of the day BEFORE" }
 headers_allowed: []
 cache: { ttl: 300 }
 limits:
@@ -29,7 +33,7 @@ health: { path: /v2/chains }
 
 tools:
   - name: chains
-    description: "Current TVL of every chain (name, tvl in USD, tokenSymbol, gecko_id)."
+    description: "Current TVL of every chain (name, tvl in USD, tokenSymbol, gecko_id), the largest first."
     request: { path: /v2/chains }
   - name: tvl
     description: "Current TVL in USD of one protocol, over all its chains (a single number). To find the largest, or one chain's: defillama_ranking."

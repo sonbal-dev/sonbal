@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, render, renderSafe, tabled } from "../../src/core/envelope.js";
+import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, render, renderSafe, rowsForSave, tabled } from "../../src/core/envelope.js";
 import { whereProblem } from "../../src/core/where.js";
 import { Redactor } from "../../src/core/redact.js";
 
@@ -7,6 +7,16 @@ const r = () => new Redactor();
 const parse = (s: string) => JSON.parse(s);
 
 describe("render", () => {
+  it("pages a text without line breaks by characters, to its end and without gaps", () => {
+    const xml = Array.from({ length: 1200 }, (_, i) => `<item><dong>"홍천읍" ${i}😀</dong></item>`).join(""); let got = "", offset: number | undefined = 0, calls = 0;
+    while (offset !== undefined) {
+      const out = parse(render({ ok: true, data: xml }, { max_chars: 9000, offset }, r())); got += out.data; calls++;
+      expect(out.page).toMatchObject({ unit: "characters", offset, total: xml.length }); offset = out.page.next_offset;
+      if (offset !== undefined) expect(out.truncated.hint).toContain(`offset=${offset}`); else expect(out).not.toHaveProperty("truncated");
+    }
+    expect(got).toBe(xml); expect(calls).toBeGreaterThan(3);
+    expect(parse(render({ ok: true, data: "short" }, {}, r()))).not.toHaveProperty("page");
+  });
   it("pages whole items without gaps", () => {
     const rows = Array.from({ length: 2000 }, (_, i) => ({ i, name: `item${i}`, pad: "x".repeat(100) }));
     const env = { ok: true, data: { rows, meta: "m" } };
@@ -306,7 +316,7 @@ describe("where: a filter that matches nothing, and conditions it does not know"
   it("whereProblem names a condition given as an object, and passes values, lists and ~substrings", () => {
     expect(whereProblem({ url: "~pdf", tab: [1, 2], ok: true, none: null })).toBeUndefined();
     expect(whereProblem(undefined)).toBeUndefined();
-    expect(whereProblem({ url: { contains: "pdf" } })).toContain('"~pdf"');
+    expect(whereProblem({ url: { startsWith: "pdf" } })).toContain('"~pdf"');
     expect(whereProblem({ tab: [{ gt: 1 }] })).toContain("tab");
     expect(whereProblem(["url"] as never)).toContain("object");
   });
@@ -611,4 +621,52 @@ it("a tool's own list path that the picked fields left out, or that the answer l
   expect(JSON.parse(render(env, { fields: ["count"] }, r(), ["routes"])).data).toEqual({ count: 2 });
   expect(JSON.parse(render(env, { fields: ["minutes"] }, r(), ["routes"])).data.routes).toEqual([{ minutes: 5 }, { minutes: 7 }]);
   expect(JSON.parse(render({ ok: true, data: { count: 0 } }, { where: { minutes: "<9" } }, r(), ["routes"])).data).toEqual({ count: 0 });
+});
+
+it("a field written with the number of a row (chart.result.0.events) is understood, and one that stands nowhere is said", () => {
+  const env = { ok: true, source: "s", data: { chart: { result: [{ meta: { price: 34.52 }, events: { dividends: { a: 1 } }, timestamp: Array.from({ length: 300 }, (_, i) => i) }], error: null } } } as never;
+  for (const field of ["chart.result.0.events", "chart.result[0].events", "events"]) {
+    const text = render(env, { fields: [field] }, new Redactor());
+    expect(text, field).toContain("dividends"); expect(text, field).not.toContain("timestamp");
+  }
+  expect(render(env, { fields: ["chart.result.0.meta.price"] }, new Redactor())).toContain("34.52");
+  expect(render(env, { fields: ["nosuch"] }, new Redactor())).toContain('"missing_fields":["nosuch"]');
+  // What stands beside data is in the answer: it is not called missing.
+  const beside = render({ ...(env as object), summary: { change_pct: 1 } } as never, { fields: ["events", "summary"] }, new Redactor());
+  expect(beside).toContain("change_pct"); expect(beside).not.toContain("missing_fields");
+});
+
+it("lists side by side are cut alike: a day keeps its own weather on every page", () => {
+  const n = 122, days = Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10));
+  const whole = { latitude: 37.5, daily_units: { time: "iso8601" }, daily: { time: days, temperature_2m_max: days.map((_, i) => i + 0.5), weather: days.map((_, i) => `weather of day number ${i}`) } };
+  const seen: string[] = [];
+  let offset: number | undefined = 0, calls = 0;
+  while (offset !== undefined && calls++ < 20) {
+    const r = JSON.parse(render({ ok: true, data: whole, endpoint: "GET https://x.test/a", connector: "x" } as never, { max_chars: 4000, offset }, new Redactor()));
+    const d = r.data.daily;
+    expect([d.time.length, d.temperature_2m_max.length]).toEqual([d.weather.length, d.weather.length]);
+    d.time.forEach((t: string, i: number) => { const k = days.indexOf(t); expect([d.temperature_2m_max[i], d.weather[i]]).toEqual([k + 0.5, `weather of day number ${k}`]); seen.push(t); });
+    expect(r.page.cut_alike).toMatch(/time, temperature_2m_max: lists side by side/);
+    offset = r.page.next_offset;
+  }
+  expect(seen).toEqual(days); expect(calls).toBeGreaterThan(1);
+  // Yahoo's: times here, prices two objects further down. It came as a piece of JSON text.
+  const chart = { chart: { result: [{ meta: { symbol: "AAPL" }, timestamp: days.map((_, i) => 1767364200 + i * 86400), indicators: { quote: [{ close: days.map((_, i) => 100.123456 + i), volume: days.map((_, i) => 1e7 + i) }], adjclose: [{ adjclose: days.map((_, i) => 99.123456 + i) }] } }] } };
+  const y = JSON.parse(render({ ok: true, data: chart, endpoint: "GET https://x.test/a", connector: "x" } as never, { max_chars: 3000, offset: 30 }, new Redactor())).data.chart.result[0];
+  expect(y.timestamp[0]).toBe(1767364200 + 30 * 86400); expect(y.indicators.quote[0].close[0]).toBe(130.123456); expect(y.indicators.adjclose[0].adjclose.length).toBe(y.timestamp.length);
+  // All of it fits: nothing is touched.
+  expect(JSON.parse(render({ ok: true, data: whole, endpoint: "GET https://x.test/a", connector: "x" } as never, { max_chars: 60000 }, new Redactor())).data).toEqual(whole);
+});
+
+it("a file of rows gets lists side by side as rows, a .json the answer as it came", () => {
+  const data = { latitude: 1, daily: { time: ["2026-06-01", "2026-06-02"], high: [20, 21] } }, env = { ok: true, data, connector: "x" } as never;
+  expect(rowsForSave(env, {} as never, undefined, true)).toEqual({ data: [{ time: "2026-06-01", high: 20 }, { time: "2026-06-02", high: 21 }], main: [] });
+  expect(rowsForSave(env, {} as never).data).toEqual(data);
+});
+
+it("an order under another name is order_by, unless the rows have a column of that name", () => {
+  const rows = [3, 1, 2, 5, 4].map((v) => ({ value: v })), got = (data: unknown, where: Record<string, unknown>) => JSON.parse(render({ ok: true, data, connector: "x" } as never, { max_chars: 4000, where, fmt: "json" } as never, new Redactor())).data;
+  for (const where of [{ order: "-value", limit: 2 }, { order: "value desc", limit: "2" }, { $order: "value desc 2" }, { sort: "-value", top: 2 }, { orderBy: "value desc", limit: 2 }]) expect(got(rows, where), JSON.stringify(where)).toEqual([{ value: 5 }, { value: 4 }]);
+  expect(got(rows, { sort: "value", value: ">2" })).toEqual([{ value: 3 }, { value: 4 }, { value: 5 }]);
+  expect(got([{ order: "buy", value: 1 }, { order: "sell", value: 2 }], { order: "sell" })).toEqual([{ order: "sell", value: 2 }]);
 });

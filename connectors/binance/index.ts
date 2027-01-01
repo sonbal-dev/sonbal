@@ -11,6 +11,7 @@ import { SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Envelope, PreparedRequest, QueryPairs } from "../../src/core/types.js";
 import { asObject, bad, tool } from "../../src/connectors/helpers.js";
 
+const CHEAP = "Futures list very cheap coins by the thousand (1000PEPEUSDT, 1000SHIBUSDT, 1MBABYDOGEUSDT); a coin may also be only in market spot, or only in futures.";
 const HOSTS: Array<[prefix: string, host: string]> = [
   ["/papi/", "papi"],
   ["/fapi/", "fapi"],
@@ -302,6 +303,7 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
       const path = `${FUT[a.market as string]}/fundingRate`;
       let env = await ctx.get("binance", path, { params, cacheTtl: 30 });
       let note: string | undefined;
+      if (env.ok && a.start === undefined && Array.isArray(env.data) && env.data.length < limit && env.data.length >= 200) note = `${limit} rows were asked for and the newest ${env.data.length} came, all that Binance gives without a start: give start for a longer period`;
       const full = (rows: unknown): boolean => Array.isArray(rows) && rows.length === limit;
       if (env.ok && a.start !== undefined && !whole && full(env.data)) note = `only the first ${limit} of the period: leave limit out for all of it`;
       for (let page = env.data, n = 1; whole && env.ok && full(page); n++) {
@@ -313,6 +315,7 @@ const tools: NonNullable<ConnectorModule["tools"]> = {
         page = next.data;
         env = { ...env, data: [...(env.data as unknown[]), ...(page as unknown[])] };
       }
+      if (env.ok && Array.isArray(env.data) && env.data.length === 0) note = `no rows: nothing was settled in this period, or there is no ${String(params.symbol)} here (Binance answers both the same way). ${CHEAP}`;
       if (note !== undefined) env = { ...env, note };
       return annotate(env, ctx, {
         asOfMs: lastOf(env.data).fundingTime,
@@ -454,7 +457,7 @@ export const binance: ConnectorModule = {
   prepare,
   softError(data) {
     const d = data as { code?: unknown; msg?: unknown } | null;
-    if (d && typeof d === "object" && typeof d.code === "number" && d.code < 0 && "msg" in d) return `Binance error ${d.code}: ${String(d.msg)}`;
+    if (d && typeof d === "object" && typeof d.code === "number" && d.code < 0 && "msg" in d) return `Binance error ${d.code}: ${String(d.msg)}${d.code === -1121 ? ` ${CHEAP}` : ""}`;
     return undefined;
   },
   // -1021: the timestamp was outside recvWindow. Fetch the server clock again and let the pipeline rebuild the request.

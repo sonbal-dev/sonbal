@@ -15,6 +15,7 @@ build/
 # agent working notes (local only)
 .superpowers/
 test/.cache/
+.vitest/
 
 # Comparison test answers (may hold account data)
 bench/runs/

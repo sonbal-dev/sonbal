@@ -182,6 +182,46 @@ describe("relay", () => {
   });
 });
 
+describe("relay: a read whose answer was lost", () => {
+  /** The answer streams of the first `cut` tool calls end without the answer, as when another program takes the link. */
+  function cutting(cut: number, calls: string[]): typeof fetch {
+    return async (input, init) => {
+      const res = await fetch(input, init);
+      if (init?.method !== "POST" || typeof init.body !== "string" || !init.body.includes('"tools/call"')) return res;
+      calls.push(init.body);
+      if (calls.length > cut) return res;
+      await res.text();   // it ran; its answer goes no further
+      return new Response(new ReadableStream({ start: (c) => c.error(Object.assign(new Error("aborted"), { code: "ECONNRESET" })) }), { status: res.status, headers: res.headers });
+    };
+  }
+
+  it("is asked for again once, when the hub's list says that the tool only reads", async () => {
+    const h = await hub(), calls: string[] = [];
+    const s = await shim(h, h.pair().device_token, { relay: { fetch: cutting(1, calls) } });
+    await s.client.listTools();
+    expect(text(await get(s, "/hello"))).toMatchObject({ ok: true });
+    expect([calls.length, s.undelivered.length]).toEqual([2, 0]);
+  });
+
+  it("lost twice is told, with the way to call again", async () => {
+    const h = await hub(), calls: string[] = [];
+    const s = await shim(h, h.pair().device_token, { relay: { fetch: cutting(9, calls) } });
+    await s.client.listTools();
+    const env = text(await get(s, "/hello"));
+    expect(env).toMatchObject({ ok: false, cause: "outcome_unknown", next_steps: ["This call only reads: call it again the same way."] });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a call that may change something is never sent again", async () => {
+    const h = await hub(), calls: string[] = [];
+    const s = await shim(h, h.pair().device_token, { relay: { fetch: cutting(1, calls) } });
+    await s.client.listTools();
+    const env = text(await s.client.callTool({ name: "send", arguments: { connector: "echo2", path: "/hello", method: "POST" } }, CallToolResultSchema));
+    expect(env).toMatchObject({ ok: false, cause: "outcome_unknown" });
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe("relay: what a failed attempt may have done", () => {
   /** A link reset on every tools/call POST (the request may have reached the hub); other requests pass. */
   function resetting(bodies: string[]): typeof fetch {

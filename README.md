@@ -17,8 +17,8 @@ AI는 똑똑하지만 손발이 없습니다. 내 증권 계좌를 못 보고, �
 
 <table align="center">
   <tr>
-    <td align="center" width="130"><b>70곳</b><br>서비스</td>
-    <td align="center" width="130"><b>33곳</b><br>키 없이</td>
+    <td align="center" width="130"><b>76곳</b><br>서비스</td>
+    <td align="center" width="130"><b>39곳</b><br>키 없이</td>
     <td align="center" width="130"><b>10곳</b><br>주문</td>
     <td align="center" width="130"><b>0원</b><br>이용료</td>
   </tr>
@@ -59,7 +59,7 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 
 - **Claude 앱의 채팅만 쓴다면** [최신 릴리스](https://github.com/sonbal-dev/sonbal/releases/latest)에서 `sonbal.mcpb`를 받아 두 번 누릅니다.
 - **업데이트**는 설치 명령을 다시 실행하면 됩니다. **제거**는 `sonbal uninstall`입니다.
-- Windows 11과 Linux에서 확인했습니다. macOS는 아직 실제 기기에서 확인하지 못했습니다.
+- Windows 11과 Linux에서 확인했습니다. macOS는 GitHub의 Mac에서 설치, 실행, 시세 조회와 자동 시험만 확인했고, 사용자 Chrome 조작과 붙여넣기는 아직 확인하지 못했습니다.
 
 자세한 내용은 [설치 안내](docs/ko/INSTALL.md)에 있습니다.
 
@@ -74,9 +74,10 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 | "비트코인 펀딩비 거래소별로 비교해 줘" | 바이낸스, 바이비트, OKX, 하이퍼리퀴드를 한 번에 조회합니다 |
 | "코스피, S&P 500, 금, 비트코인의 월별 상관관계 보여 줘" | 날짜를 맞춰 한 표로 만들고 상관계수까지 계산합니다 |
 | "배추랑 삼겹살 작년보다 올랐어?" | 농수축산물 소매가격을 어제, 지난주, 작년과 견줍니다 |
-| "이 공고문 한글 파일 읽고 마감일 정리해 줘" | HWP, HWPX, PDF, DOCX, XLSX를 글로 바꿔 읽습니다 |
+| "이 공고문 한글 파일 읽고 마감일 정리해 줘" | HWP, HWPX, PDF, DOCX, ODT, PPTX, XLSX, XLS를 글로 바꿔 읽습니다 |
 | "이 페이지 표만 뽑아 줘" | 화면이 다 그려져야 나오는 페이지도 브라우저로 열어 읽습니다 |
 | "헬리오시티 84㎡ 시세랑 최근 실거래가 알려 줘" | KB부동산과 네이버 부동산을 함께 봅니다 |
+| "망원동 빌라 올해 얼마에 팔렸어?" | 동네 빌라 매매를 지번, 크기, 평당가와 함께 모아 줍니다 |
 
 **내 키나 로그인으로**
 
@@ -115,7 +116,7 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 | **증권사** | 한국투자증권, 키움, NH투자증권, DB증권 |
 | **거래소** | 업비트, 빗썸, 바이낸스, Bybit, OKX, Gate, Hyperliquid, Deribit |
 | **한국 데이터** | 공공데이터포털, KOSIS, 한국은행 ECOS, OpenDART, 예탁결제원, 국가법령정보, 서울·경기 데이터 |
-| **부동산** | KB부동산, 네이버 부동산, 한국부동산원 R-ONE |
+| **부동산** | KB부동산, 네이버 부동산, 아실, 호갱노노, 리치고, 밸류맵, 디스코, 청약홈, 한국부동산원 R-ONE |
 | **세계 경제** | FRED, IMF, OECD, 세계은행, ECB, BLS, BEA, 미국 재무부, CFTC |
 | **시세** | Yahoo, Finnhub, Tiingo, Twelve Data, CoinGecko, CoinMarketCap |
 | **생활** | 카카오, 네이버 캘린더, TMAP, 항공권·호텔 검색, 고속버스, 국내 공항 운항, 날씨와 미세먼지, 주유소, 문 연 약국과 병원, 장바구니 물가 |
@@ -130,7 +131,7 @@ curl -fsSL https://github.com/sonbal-dev/sonbal/releases/latest/download/install
 - 거래 승인은 AI가 혼자 거래하는 것을 막습니다. 같은 PC에서 도는 다른 프로그램까지 막지는 못하니, 실제 돈은 승인 방식을 "매번 확인"으로 두고 화면을 직접 보세요.
 - 기본은 허용입니다. AI가 파일, 브라우저, 집 안 네트워크를 어디까지 쓸지는 `sonbal open allow`에서 고릅니다.
 - 필터는 규칙을 만들기 전에는 아무 일도 하지 않습니다. 규칙을 만들면 그 규칙이 적용되는 페이지의 글이 판단을 위해 OpenRouter와 모델 회사로 나갑니다.
-- KB부동산, 네이버 부동산, Yahoo 등은 비공식 주소를 씁니다. 답에 그렇게 표시됩니다.
+- KB부동산, 네이버 부동산, 아실, 호갱노노, 리치고, 밸류맵, 디스코, Yahoo 등은 비공식 주소를 씁니다. 답에 그렇게 표시됩니다.
 
 ## 도움말과 문서
 

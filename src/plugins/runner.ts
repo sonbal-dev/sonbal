@@ -3,7 +3,7 @@
 // Keys go to the child with each call only.
 import { fork, type ChildProcess } from "node:child_process";
 import { killTree } from "../core/kill-tree.js";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRAND } from "../brand.js";
@@ -19,6 +19,8 @@ export class PluginCallError extends Error {
   constructor(message: string, readonly shape: PluginErrorShape & { kind: "plugin" | "timeout" | "crash" | "start" }) { super(message); }
 }
 
+/** Where a path really is. Under the permission model Node also reads every link on the way and is refused: behind one (macOS's /var, a linked home) no plugin started. */
+const resolved = (p: string): string => { if (process.platform === "win32") return p; try { return realpathSync(p); } catch { return p; } };
 /**
  * Node's permission model for a sandboxed plugin (policy.plugin_sandbox on): it reads the host and its own folder,
  * writes only its state folder, uses the network (a renderer fetches pages), and gets child processes, workers, addons
@@ -53,9 +55,10 @@ export class PluginRunner {
   private start(): Promise<void> {
     if (this.ready) return this.ready;
     mkdirSync(this.stateDir, { recursive: true });
-    const child = fork(this.host, [this.entry], {
+    const at = this.sandbox ? resolved : (p: string): string => p;
+    const child = fork(at(this.host), [at(this.entry)], {
       // Its own state folder, not the plugin folder: a process working in a folder keeps Windows from removing it.
-      cwd: this.stateDir, execArgv: this.sandbox ? sandboxArgs(this.host, this.sandbox.dir, this.stateDir, this.sandbox.uses) : [], windowsHide: true, serialization: "advanced", stdio: ["ignore", "ignore", "pipe", "ipc"],
+      cwd: at(this.stateDir), execArgv: this.sandbox ? sandboxArgs(at(this.host), at(this.sandbox.dir), at(this.stateDir), this.sandbox.uses) : [], windowsHide: true, serialization: "advanced", stdio: ["ignore", "ignore", "pipe", "ipc"],
       // Nothing of the daemon's environment that names its own home or keys; the plugin gets its keys per call.
       env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith(`${BRAND.envPrefix}_`))),
     });
@@ -114,7 +117,7 @@ export class PluginRunner {
       };
       signal?.addEventListener("abort", onAbort, { once: true });
       this.calls.set(id, { child, resolve: (v) => { done(); resolve(v); }, reject: (e) => { done(); reject(e); } });
-      child.send({ id, method, params, keys, stateDir: this.stateDir } satisfies CallMessage);
+      child.send({ id, method, params, keys, stateDir: this.sandbox ? resolved(this.stateDir) : this.stateDir } satisfies CallMessage);
     });
   }
 

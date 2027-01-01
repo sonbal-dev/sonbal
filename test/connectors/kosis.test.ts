@@ -1,14 +1,16 @@
 // kosis_data finds how many classifications a table has by itself.
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { forgetFound } from "../../connectors/kosis.js";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import { GET, REPO_CONNECTORS, testCore } from "../helpers/test-core.js";
 
+beforeEach(forgetFound);
 /** A table with `levels` classifications, answering as KOSIS does (checked 2026-12-23: 20 names objL when one is missing, 21 when one is too many). */
 async function table(levels: number, badCode = "") {
   const core = await testCore({
     builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "kosis.default.api_key": "fakeKosisKey123456" },
     respond: (r) => {
-      const q = r.url.searchParams, n = ["objL1", "objL2", "objL3", "objL4"].filter((k) => q.get(k)).length;
+      const q = r.url.searchParams, n = ["objL1", "objL2", "objL3", "objL4", "objL5", "objL6"].filter((k) => q.get(k)).length;
       const json = badCode !== "" && [...q.values()].includes(badCode) ? { err: "21", errMsg: "잘못된 요청 변수를 호출 하였습니다." }
         : n < levels ? { err: "20", errMsg: "필수요청변수값이 누락되었습니다. (objL)" } : n > levels ? { err: "21", errMsg: "잘못된 요청 변수를 호출 하였습니다." } : [{ C1: "00", DT: "1" }];
       return { status: 200, json };
@@ -37,6 +39,11 @@ describe("kosis_data", () => {
     expect(env.note).toMatch(/3 classifications: obj2 and obj3 added as ALL/);
     expect(core.requests).toHaveLength(3);
     expect(core.requests[2]!.url.searchParams.get("objL1")).toBe("00");
+  });
+  it("knows the table the next time, reaches more than four, and finds out anew when what it knew is wrong", async () => {
+    const { core, ask } = await table(5); expect((await ask({ obj1: "00" })).note).toMatch(/5 classifications/); expect(core.requests).toHaveLength(5);
+    const again = await ask({ obj1: "00", latest: 2 }); expect(again).toMatchObject({ ok: true, note: expect.stringMatching(/5 classifications: obj2 and obj3 and obj4 and obj5 added as ALL/) }); expect(core.requests).toHaveLength(6);
+    const other = await table(2); expect((await other.ask({ obj1: "00" })).note).toMatch(/2 classifications: obj2 added as ALL/);
   });
   it("leaves out an ALL the table has no classification for", async () => {
     const { ask } = await table(1);

@@ -17,6 +17,8 @@ export const HOME_CONNECT_MS = 1_000;
 export const HOME_CHECK_MS = 60_000;
 /** Sooner once after it went down: a busy hub is often only slow for a moment. */
 export const HOME_RECHECK_MS = 10_000;
+/** A connection that timed out is taken for a busy moment when a request went through this lately. */
+export const HOME_WORKED_MS = 5_000;
 /** The hub names at most this many addresses. */
 export const HOME_HOSTS_MAX = 8;
 
@@ -49,6 +51,8 @@ export class HomeLink {
   private checking: Promise<void> | undefined;
   private last: HomeState | undefined;
   private stopped = false;
+  /** When a request last went through at home. */
+  private workedAt = 0;
   private readonly publicFetch: typeof fetch;
 
   constructor(private readonly o: HomeLinkOptions) { this.publicFetch = o.fetch ?? fetch; }
@@ -88,9 +92,13 @@ export class HomeLink {
     const address = this.where;
     if (address === undefined || url === undefined || url.origin !== this.o.base || !plain) return this.publicFetch(input, init);
     try {
-      return await this.send(address, url, init ?? {}, body as string | Uint8Array | undefined);
+      const res = await this.send(address, url, init ?? {}, body as string | Uint8Array | undefined);
+      this.workedAt = Date.now();
+      return res;
     } catch (e) {
       if (!(e instanceof NotConnected)) throw e;
+      // One slow connection while others get through is a busy computer, not a lost network: only this request takes the other way.
+      if (/ETIMEDOUT/.test(e.message) && Date.now() - this.workedAt < HOME_WORKED_MS) return this.publicFetch(input, init);
       if (this.address === address) { this.address = undefined; this.o.log?.(`home link down (${e.message}); using ${this.o.base}`); this.changed(); setTimeout(() => { void this.check(); }, this.o.recheckMs ?? HOME_RECHECK_MS).unref(); }
       return this.publicFetch(input, init);
     }
@@ -122,6 +130,7 @@ export class HomeLink {
         await res.arrayBuffer();
         if (res.status !== 200) continue;
         this.address = h;
+        this.workedAt = Date.now();
         this.o.log?.(`home link up (${h}, encrypted)`);
         return true;
       } catch (e) {
@@ -149,7 +158,12 @@ export class HomeLink {
     if (!res.ok || !Array.isArray(data?.hosts)) throw new Error(`the hub did not take the key (HTTP ${res.status})`);
     this.hosts = data.hosts.filter((h): h is string => typeof h === "string" && /^[^\s/@]+:\d{1,5}$/.test(h)).slice(0, HOME_HOSTS_MAX);
     this.key = key;
-    this.agent?.destroy();
+    // Answers still coming over the connections of the old key are let finish; only idle ones are closed.
+    const old = this.agent;
+    if (old !== undefined) {
+      (old as unknown as { keepAlive: boolean }).keepAlive = false;
+      for (const s of Object.values(old.freeSockets).flat()) s?.destroy();
+    }
     this.agent = new Agent({ keepAlive: true, maxCachedSessions: 0 });
   }
 

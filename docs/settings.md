@@ -57,7 +57,7 @@ web:
 | `browser.upload_dirs` | any folder | The only folders files may be uploaded from. | you |
 | `browser.block_admin` | `false` | `true`: the AI may not work these settings pages in the browser. | you |
 | `browser.run.permissions` | `full` | What the AI's own browser code may do: anything, or (`sandbox`) read and write the workspace and start no programs. | you |
-| `browser.tell_changes` | `true` | After a press, the AI is told what changed on the page. `false`: only that it was pressed, up to a second sooner. | AI |
+| `browser.tell_changes` | `true` | After a press, the AI is told what changed on the page, without what keeps changing by itself (prices, banners, chats). `false`: only that it was pressed, up to a second sooner. | AI |
 | `browser.engines.agent_browser` | `pinned` | The browser engine: the tested version, or the `latest`. | you |
 | `browser.trace` | `false` | Keeps every browser command in `logs/browser-trace/`, to look into a problem. | AI |
 

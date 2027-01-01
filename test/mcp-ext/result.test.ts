@@ -4,6 +4,14 @@ import { namedTools, toEnvelope } from "../../src/mcp-ext/result.js";
 const o = { connector: "fx", tool: "t", restarted: false };
 
 describe("toEnvelope", () => {
+  it("does not call a bare error a success", () => {
+    const of = (structuredContent: Record<string, unknown>) => toEnvelope({ content: [], structuredContent }, o);
+    expect(of({ error: "No accommodations found" })).toMatchObject({ ok: false, cause: "upstream_error", error: expect.stringContaining("No accommodations found") });
+    expect(of({ status: "error", message: "unknown place", suggestions: [1] })).toMatchObject({ ok: false, error: expect.stringContaining("unknown place"), data: { suggestions: [1] } });
+    expect(of({ status: "no_data", message: "none today" })).toMatchObject({ ok: true });
+    expect(of({ error: null })).toMatchObject({ ok: true });
+  });
+
   it("drops the text when it only repeats the structured content (compact or pretty JSON)", () => {
     const sc = { a: 1, list: [{ b: "x" }] };
     for (const text of [JSON.stringify(sc), JSON.stringify(sc, null, 2)]) {

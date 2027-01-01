@@ -1,5 +1,6 @@
 // egen_open_now: which pharmacies or clinics around a place are open at this moment, from the emergency-care portal's own
 // map search. The portal says itself whether a place is open now (OPERATIONYN), holidays included, and lists those first.
+import { closedByRemark } from "./remark.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
@@ -36,6 +37,13 @@ async function pointOf(ctx: ConnectorContext, place: string): Promise<{ lat: num
   return { lat: Number(d.y), lon: Number(d.x), name: [text(d.place_name), text(d.address_name)].filter(Boolean).join(", ") };
 }
 
+/** The public holiday a day is in Korea, by name; "" for none, undefined when that could not be learned. */
+async function holidayOf(ctx: ConnectorContext, day: string): Promise<string | undefined> {
+  const env = await ctx.use("nagerdate_holidays", { country: "KR", year: Number(day.slice(0, 4)) }).catch(() => undefined);
+  if (env === undefined || !env.ok || !Array.isArray(env.data)) return undefined;
+  return text(env.data.filter(isRecord).find((r) => r.date === day && r.day_off !== false)?.localName);
+}
+
 async function openNow(raw: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
   const v = validateInput(INPUT, raw);
   if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
@@ -48,9 +56,9 @@ async function openNow(raw: Record<string, unknown>, ctx: ConnectorContext): Pro
   const point = at as { lat: number; lon: number; name: string };
   const open: Row[] = [];
   let last: Envelope | undefined, total = 0, more = false;
-  const ask = (page: number, order: "accuracy" | "distance"): Promise<Envelope> => {
+  const ask = (page: number, order: "accuracy" | "distance", holidayY = ""): Promise<Envelope> => {
     const form = { lat: String(point.lat), lon: String(point.lon), emogdesc: "", silson24: "N", radius: String(a.km), order, currentPageNum: String(page),
-      ...(hospital ? { emogemdv: "", prtcode: a.department === undefined ? "" : department, bscddesc: "", emogeryn: "", emogbaby: "" } : { holidayY: "" }) };
+      ...(hospital ? { emogemdv: "", prtcode: a.department === undefined ? "" : department, bscddesc: "", emogeryn: "", emogbaby: "" } : { holidayY }) };
     return ctx.get("egen", `/egen/retrieve_${hospital ? "hospital" : "pharmacy"}_list.do`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded; charset=UTF-8" }, body: new URLSearchParams(form).toString() });
   };
   const listOf = (env: Envelope): Row[] | undefined => (isRecord(env.data) && Array.isArray(env.data.list) ? env.data.list.filter(isRecord) : undefined);
@@ -66,23 +74,32 @@ async function openNow(raw: Record<string, unknown>, ctx: ConnectorContext): Pro
     if (here.length < list.length || list.length < PAGE) break;
     more = page === MOST_PAGES;
   }
-  const today = DAYS[new Date(ctx.now() + 9 * 36e5).getUTCDay()]!;
+  const day = new Date(ctx.now() + 9 * 36e5).toISOString().slice(0, 10), holiday = await holidayOf(ctx, day);
+  // On 1 January 2027 every clinic of Haeundae was given with its hours of a Friday; 27 of its 88 pharmacies open on holidays.
+  const today = holiday ? "HOLIDAY" : DAYS[new Date(ctx.now() + 9 * 36e5).getUTCDay()]!;
   const shown = (r: Row): Row => ({
-    name: text(r.TITLE), km: Number(r.DISTANCE2), hours_today: text(r[today]) || null, ...(text(r.HOLIDAY) !== "" ? { hours_on_holidays: text(r.HOLIDAY) } : {}),
+    name: text(r.TITLE), km: Number(r.DISTANCE2), hours_today: text(r[today]) || null, ...(!holiday && text(r.HOLIDAY) !== "" ? { hours_on_holidays: text(r.HOLIDAY) } : {}),
     phone: text(r.TEL), address: text(r.ADDRROAD), ...(hospital ? { type: text(r.CATEGORY2) } : {}), ...(text(r.OPN_BIGO) !== "" ? { remark: text(r.OPN_BIGO) } : {}),
   });
   const clock = new Date(ctx.now() + 9 * 36e5).toISOString().slice(11, 16);
   // None open: which of the nearest opens first later today.
-  const near = open.length > 0 || total === 0 ? undefined : await ask(1, "distance");
-  const next = near?.ok ? (listOf(near) ?? []).filter((r) => /^\d\d:\d\d/.test(text(r[today])) && text(r[today]).slice(0, 5) > clock)
+  // On a holiday few of the nearest open at all: pharmacies are asked for by that, clinics have no such condition there, but come all at once.
+  const looked = open.length > 0 || total === 0 ? [] : [await ask(1, "distance", holiday ? "Y" : "")];
+  const near = looked.filter((e) => e.ok).flatMap((e) => listOf(e) ?? []);
+  const next = near.length > 0 ? near.filter((r) => /^\d\d:\d\d/.test(text(r[today])) && text(r[today]).slice(0, 5) > clock)
     .sort((x, y) => text(x[today]).slice(0, 5).localeCompare(text(y[today]).slice(0, 5)) || Number(x.DISTANCE2) - Number(y.DISTANCE2)).slice(0, 5).map(shown) : [];
-  const rows = open.sort((x, y) => Number(x.DISTANCE2) - Number(y.DISTANCE2)).slice(0, Math.min(50, Math.max(1, a.limit))).map(shown);
+  open.sort((x, y) => Number(x.DISTANCE2) - Number(y.DISTANCE2));
+  const shut = holiday ? open.filter((r) => closedByRemark(text(r.OPN_BIGO), day, holiday)) : [], truly = open.filter((r) => !shut.includes(r));
+  const rows = truly.slice(0, Math.min(50, Math.max(1, a.limit))).map(shown);
   const { data: _d, ...rest } = last!;
   const notes = [`Open at ${clock} (KST), as the places reported their hours: tell the user to call before going`,
     ...(rows.length === 0 ? [`None of the ${total} within ${a.km} km is open now${a.km === 1 ? "; try km: 3" : hospital ? "; an emergency room (응급실) is open day and night: call 119" : "; 119 tells which pharmacy is open at night, and common medicines are sold in 24-hour convenience stores"}`] : []),
-    ...(next.length > 0 ? ["opens_next: of the ten nearest, the ones that open first later today (on a public holiday go by hours_on_holidays)"] : []),
-    ...(more ? ["there are more than listed"] : open.length > rows.length ? [`the nearest ${rows.length} of ${open.length}; limit gives more`] : [])];
-  return { ...rest, params: { near: point.name, kind: a.kind, km: a.km }, data: { near: point.name, open_now: open.length, of: total, list: rows, ...(next.length > 0 ? { opens_next: next } : {}) }, note: notes.join(". ") };
+    ...(holiday ? [`Today is a public holiday (${holiday}): hours_today are the hours each place gives for holidays, and one without them is most likely closed today`] : []),
+    ...(shut.length > 0 ? [`remark_says_closed_today: the portal counts ${shut.length === 1 ? "this one" : `these ${shut.length}`} as open, but the place's own remark says that it is closed today, so open_now and list leave ${shut.length === 1 ? "it" : "them"} out`] : []),
+    ...(next.length > 0 ? [`opens_next: of the ${near.length} nearest${holiday && !hospital ? " that open on holidays" : ""}, the ones that open first later today${holiday === undefined ? " (whether today is a public holiday could not be looked up: on one go by hours_on_holidays)" : ""}`]
+      : holiday && near.length > 0 ? [`none of the ${near.length} nearest gives hours for later today: 129 and 119 tell which clinic or pharmacy is on duty`] : []),
+    ...(more ? ["there are more than listed"] : truly.length > rows.length ? [`the nearest ${rows.length} of ${truly.length}; limit gives more`] : [])];
+  return { ...rest, params: { near: point.name, kind: a.kind, km: a.km }, data: { near: point.name, open_now: truly.length, of: total, list: rows, ...(shut.length > 0 ? { remark_says_closed_today: shut.slice(0, 5).map(shown) } : {}), ...(next.length > 0 ? { opens_next: next } : {}) }, note: notes.join(". ") };
 }
 
 export const egen: ConnectorModule = {

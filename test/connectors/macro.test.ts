@@ -104,11 +104,20 @@ describe("macro_series", () => {
     expect(JSON.stringify(env)).not.toContain("fakeEcosKey");
   });
 
-  it("ecos without start and end is a bad_request without a request", async () => {
+  it("ecos takes any usual date and fills in what was not given", async () => {
+    const span = async (id: string, extra: Record<string, unknown>) => { const core = await macro({ respond }); await run(core, { series_id: id, ...extra }); return core.requests[0]!.url.pathname.split("/").slice(10, 12).join(" "); };
+    expect(await span("901Y009/M/0", { start: "2025-08", end: "2026-02-10" })).toBe("202508 202602");
+    expect(await span("722Y001/D/0101000", { start: "2026", end: "2026-02" })).toBe("20260101 20260228");
+    expect(await span("200Y001/Q/10101", { start: "2025-05-01", end: "2026Q1" })).toBe("2025Q2 2026Q1");
+    expect(await span("200Y001/A/10101", { start: "2020-01-01", end: 2025 })).toBe("2020 2025");
+    expect(await span("901Y009/M/0", { end: "2026-06" })).toMatch(/^2021\d\d 202606$/);
+    expect(await span("722Y001/D/0101000", { start: "20260101" })).toMatch(/^20260101 20\d{6}$/);
     const core = await macro({ respond });
-    const env = await run(core, { series_id: "722Y001/D/0101000", start: "20260101" });
-    expect(env).toMatchObject({ ok: false, cause: "bad_request", provider_chosen: "ecos" });
-    expect(env.error).toMatch(/start and end/);
+    expect(String((await run(core, { series_id: "722Y001/D/0101000", end: "20260102" })).note)).toContain("no start was given: read from 2025");
+  });
+
+  it("ecos with a short id is a bad_request without a request", async () => {
+    const core = await macro({ respond });
     const short = await run(core, { series_id: "722Y001/D", provider: "ecos", start: "2026", end: "2026" });
     expect(short).toMatchObject({ ok: false, cause: "bad_request" });
     expect(core.requests).toHaveLength(0);
@@ -164,14 +173,6 @@ describe("macro_series", () => {
     expect(env.next_steps).toContain("series_id is a bls id; the same series may have a different id at fred, ecos, dbnomics; macro_series does not retry on another source");
     expect(env.next_steps.join(" ")).not.toMatch(/inferred/);                // provider was given
     expect(new Set(core.requests.map((r) => r.url.hostname))).toEqual(new Set(["api.bls.gov"]));
-  });
-
-  it("ecos with an empty start or end is a bad_request without a request", async () => {
-    const core = await macro({ respond });
-    for (const extra of [{ start: "", end: "20260102" }, { start: "20260101", end: "" }, { start: "", end: "" }]) {
-      expect(await run(core, { series_id: "722Y001/D/0101000", ...extra })).toMatchObject({ ok: false, cause: "bad_request" });
-    }
-    expect(core.requests).toHaveLength(0);
   });
 
   it("a failure of an inferred source says so and how to override it", async () => {

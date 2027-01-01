@@ -432,3 +432,35 @@ describe("server tokens (daemon side)", () => {
     await expect(Promise.resolve(serverCommands(owner, { unavailable: LOCKED })["server-tokens"]!({}, ctx()))).rejects.toThrow(LOCKED);
   });
 });
+
+describe("a return address that was refused", () => {
+  const HARK = "https://agent.example.org/api/mcp/oauth/callback";
+  const register = (h: Hub, uris: string[], name = "Agent"): Promise<Res> => h.req("POST", "/oauth/register", { json: { client_name: name, redirect_uris: uris } });
+
+  it("is shown for an hour and the owner allows it with one press, once", async () => {
+    const h = await hub(), cookie = await h.cookie(), first = await register(h, [HARK]);
+    expect(first.status).toBe(400); expect(first.body).toContain("/remote");   // the app shows this text to its user
+    const view = JSON.parse((await h.req("GET", "/api/remote", { headers: { cookie } })).body);
+    expect(view.refused_returns).toMatchObject([{ uri: HARK, host: "agent.example.org", name: "Agent" }]);
+    const page = (await h.req("GET", "/remote", { headers: { cookie } })).body; expect(page).toContain("agent.example.org"); expect(page).toContain(`data-allow="${HARK}"`);
+    // Only what was refused, and only by the owner.
+    expect((await h.req("POST", "/api/remote/return", { headers: { cookie }, json: { allow: "https://other.example.org/cb" } })).status).toBe(404);
+    expect((await h.req("POST", "/api/remote/return", { json: { allow: HARK } })).status).toBeGreaterThanOrEqual(400);
+    expect(core.config.get().server.oauth.extra_redirects).not.toContain(HARK);
+    expect((await h.req("POST", "/api/remote/return", { headers: { cookie }, json: { allow: HARK } })).status).toBe(200);
+    expect(core.config.get().server.oauth.extra_redirects).toEqual(["https://app.example.com/cb", "ftp://bad.example.com/cb", HARK]);
+    expect((await register(h, [HARK])).status).toBe(201);
+    expect(JSON.parse((await h.req("GET", "/api/remote", { headers: { cookie } })).body).refused_returns).toEqual([]);
+    expect((await h.req("POST", "/api/remote/return", { headers: { cookie }, json: { remove: HARK } })).status).toBe(200);
+    expect((await register(h, [HARK])).status).toBe(400);
+  });
+
+  it("keeps only what could be allowed, a few, and forgets them after an hour", async () => {
+    const h = await hub(), cookie = await h.cookie(), listed = async (): Promise<Array<{ uri: string; name?: string }>> => JSON.parse((await h.req("GET", "/api/remote", { headers: { cookie } })).body).refused_returns;
+    await register(h, ["http://10.0.0.5/cb"]); await register(h, ["https://user@evil.example.org/cb"]); expect(await listed()).toEqual([]);
+    for (let i = 0; i < 7; i++) await register(h, [`https://a${i}.example.org/cb`], `\u202e<b>${i}</b>`);
+    const l = await listed(); expect(l.map((r) => r.uri)).toEqual([6, 5, 4, 3, 2].map((i) => `https://a${i}.example.org/cb`)); expect(l[0]!.name).toBe("<b>6</b>");
+    expect((await h.req("GET", "/remote", { headers: { cookie } })).body).not.toContain("<b>6</b>");
+    clock.advance(3_600_000); expect(await listed()).toEqual([]);
+  });
+});

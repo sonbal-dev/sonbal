@@ -7,8 +7,11 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { CONVERT_BUSY_ADVICE, convert } from "../../src/web/convert/index.js";
 import { GARBLED_NOTE, garbledText, pdfToMarkdown } from "../../src/web/convert/pdf.js";
 import { hwpxToMarkdown } from "../../src/web/convert/hwpx.js";
+import { odtToMarkdown } from "../../src/web/convert/odt.js";
 import { docxToMarkdown } from "../../src/web/convert/docx.js";
+import { pptxToMarkdown } from "../../src/web/convert/pptx.js";
 import { xlsxToMarkdown } from "../../src/web/convert/xlsx.js";
+import { sniff } from "../../src/web/sniff.js";
 import { markdownTable } from "../../src/web/convert/table.js";
 import { readZip } from "../../src/web/convert/zip.js";
 import { SonbalError } from "../../src/core/types.js";
@@ -146,15 +149,15 @@ describe("xlsxToMarkdown", () => {
     expect(r.notes).toEqual([]);
   });
 
-  it("shows 5,000 rows of a sheet and says how many there are; each sheet's rows are named when a long one comes first", () => {
-    const rows = Array.from({ length: 5200 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i + 1}</v></c></row>`).join("");
+  it("shows 30,000 rows of a sheet and says how many there are; each sheet's rows are named when a long one comes first", () => {
+    const rows = Array.from({ length: 30200 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i + 1}</v></c></row>`).join("");
     const one = `<row r="1"><c r="A1"><v>7</v></c></row>`;
     const r = xlsxToMarkdown(zip({ ...workbook(["Big", "Next"]), "xl/worksheets/sheet1.xml": sheet(rows), "xl/worksheets/sheet2.xml": sheet(one) }));
-    expect(r.markdown.split("\n").filter((l) => /^\| \d+ \|$/.test(l)).length).toBe(5001); // row 1 is the header
-    expect(r.markdown).toContain("| 5000 |");
-    expect(r.markdown).not.toContain("| 5001 |");
-    expect(r.notes).toContain("Big: 5200 rows in total, first 5000 shown (save_original keeps the whole file)");
-    expect(r.notes).toContain("sheets, in this order: Big (5000 rows), Next (1 row)");
+    expect(r.markdown.split("\n").filter((l) => /^\| \d+ \|$/.test(l)).length).toBe(30001); // row 1 is the header
+    expect(r.markdown).toContain("| 30000 |");
+    expect(r.markdown).not.toContain("| 30001 |");
+    expect(r.notes).toContain("Big: 30200 rows in total, first 30000 shown (save_original keeps the whole file)");
+    expect(r.notes).toContain("sheets, in this order: Big (30000 rows), Next (1 row)");
   });
 
   it("a wide workbook stops at 200,000 cells, but no sheet at less than 200 rows", () => {
@@ -165,7 +168,7 @@ describe("xlsxToMarkdown", () => {
     expect(r.notes).toContain("More: 4500 rows in total, first 200 shown (save_original keeps the whole file)");
   });
 
-  it("reads the head of a sheet whose XML is about 40 MB: the first 5,000 rows, the total from its dimension; other sheets go on", () => {
+  it("reads the head of a sheet whose XML is about 40 MB: the first 30,000 rows, the total from its dimension; other sheets go on", () => {
     const n = 450_000;
     const rows: string[] = [];
     for (let i = 1; i <= n; i++) rows.push(`<row r="${i}" spans="1:2"><c r="A${i}"><v>${i}</v></c><c r="B${i}" t="inlineStr"><is><t>row text</t></is></c></row>`);
@@ -178,11 +181,11 @@ describe("xlsxToMarkdown", () => {
     }, { level: 1 });
     const r = xlsxToMarkdown(bytes);
     const shown = r.markdown.split("\n").filter((l) => /^\| \d+ \| row text \|$/.test(l));
-    expect(shown).toHaveLength(5000);   // row 1 is the header row of the table
-    expect(r.markdown).toContain("| 5000 | row text |");
-    expect(r.markdown).not.toContain("| 5001 |");
+    expect(shown).toHaveLength(30000);   // row 1 is the header row of the table
+    expect(r.markdown).toContain("| 30000 | row text |");
+    expect(r.markdown).not.toContain("| 30001 |");
     expect(r.markdown).toContain("## Small\n\n| small sheet |");
-    expect(r.notes).toEqual([`Huge: about ${n.toLocaleString("en-US")} rows in total (from the sheet's dimension), first 5000 rows shown; only the start of its ${Math.round(big.length / 1048576)} MB of XML was read (save_original keeps the whole file)`, "sheets, in this order: Huge (5000 rows), Small (1 row)"]);
+    expect(r.notes).toEqual([`Huge: about ${n.toLocaleString("en-US")} rows in total (from the sheet's dimension), first 30000 rows shown; only the start of its ${Math.round(big.length / 1048576)} MB of XML was read (save_original keeps the whole file)`, "sheets, in this order: Huge (30000 rows), Small (1 row)"]);
   });
 
   it("a big stored sheet without a dimension whose first 200 rows pass 8 MB: the rows that fit, and the count is not known", () => {
@@ -519,5 +522,76 @@ describe("pages that are no article", () => {
     const r = read(page(`<article><h1>Plan agreed</h1>${p.repeat(5)}</article>`, `<aside>Related: other news</aside>`));
     expect(r.markdown).toContain("The committee met");
     expect(r.notes.join()).not.toContain("not an article");
+  });
+});
+
+describe("a raised number beside an ordinary one", () => {
+  it("HWPX: '26 before 40만원 stays two", () => {
+    const run = (id: number, t: string): string => `<hp:run charPrIDRef="${id}"><hp:t>${t}</hp:t></hp:run>`;
+    const files = {
+      "Contents/header.xml": '<hh:head xmlns:hh="h"><hh:refList><hh:charProperties><hh:charPr id="1"/><hh:charPr id="2"><hh:supscript/></hh:charPr></hh:charProperties></hh:refList></hh:head>',
+      "Contents/section0.xml": `<hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p>${run(1, "(H200) ")}${run(2, "'26")}${run(1, "40만원, 1")}${run(1, "2장, m")}${run(2, "2")}</hp:p></hs:sec>`,
+    };
+    expect(hwpxToMarkdown(zip(files)).markdown).toBe("(H200) '26 40만원, 12장, m2");
+  });
+});
+
+describe("odtToMarkdown", () => {
+  const odt = (body: string, styles = ""): Uint8Array => zip({ mimetype: "application/vnd.oasis.opendocument.text", "content.xml": `<office:document-content xmlns:office="o" xmlns:text="t" xmlns:table="b" xmlns:draw="d" xmlns:style="y"><office:automatic-styles>${styles}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>` });
+  const p = (t: string): string => `<text:p>${t}</text:p>`;
+  it("reads headings, paragraphs, spaces, lists and footnotes; remarks are left out", () => {
+    const r = odtToMarkdown(odt(`<text:h text:outline-level="2">개요</text:h>${p('가<text:s text:c="3"/>나<text:line-break/>다<office:annotation><text:p>메모</text:p></office:annotation>')}<text:list><text:list-item>${p("하나")}<text:list><text:list-item>${p("안")}</text:list-item></text:list></text:list-item></text:list>${p('끝<text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>각주</text:p></text:note-body></text:note>')}`));
+    expect(r.markdown).toBe("## 개요\n\n가 나  \n다\n\n- 하나\n  - 안\n\n끝[1]\n\n[1] 각주");
+  });
+  it("reads a table standing in a box, with merged and repeated cells in their places", () => {
+    const cell = (t: string, a = ""): string => `<table:table-cell ${a}>${p(t)}</table:table-cell>`;
+    const table = `<table:table><table:table-header-rows><table:table-row>${cell("제목", 'table:number-columns-spanned="3"')}<table:covered-table-cell table:number-columns-repeated="2"/></table:table-row></table:table-header-rows><table:table-row>${cell("서울", 'table:number-rows-spanned="2"')}${cell("0", 'table:number-columns-repeated="2"')}</table:table-row><table:table-row><table:covered-table-cell/>${cell("1")}${cell("2")}</table:table-row></table:table>`;
+    expect(odtToMarkdown(odt(p(`<draw:frame><draw:text-box>${table}</draw:text-box></draw:frame>`))).markdown).toBe("| 제목 |  |  |\n| --- | --- | --- |\n| 서울 | 0 | 0 |\n| 서울 | 1 | 2 |");
+  });
+  it("keeps a raised number apart, and tells a file it cannot read", () => {
+    const span = (s: string, t: string): string => `<text:span text:style-name="${s}">${t}</text:span>`;
+    expect(odtToMarkdown(odt(p(`${span("T1", "'26")}${span("T2", "40만원")}`), '<style:style style:name="T1"><style:text-properties style:text-position="super 58%"/></style:style><style:style style:name="T2"><style:text-properties style:text-position="0% 100%"/></style:style>')).markdown).toBe("'26 40만원");
+    expect(() => odtToMarkdown(zip({ mimetype: "x" }))).toThrow(SonbalError);
+  });
+});
+
+describe("pptx", () => {
+  const NS = 'xmlns:a="a" xmlns:p="p" xmlns:r="r" xmlns:c="c" xmlns:dgm="d" xmlns:mc="m"';
+  const para = (t: string, pr = ""): string => `<a:p>${pr}<a:r><a:t>${t}</a:t></a:r></a:p>`;
+  const sp = (ph: string, body: string): string => `<p:sp><p:nvSpPr><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:txBody>${body}</p:txBody></p:sp>`;
+  const slide = (tree: string, more = ""): Uint8Array => strToU8(`<p:sld ${NS}${more}><p:cSld><p:spTree>${tree}</p:spTree></p:cSld></p:sld>`);
+  const rels = (...r: Array<[string, string, string]>): Uint8Array => strToU8(`<Relationships>${r.map(([id, type, target]) => `<Relationship Id="${id}" Type="http://x/${type}" Target="${target}"/>`).join("")}</Relationships>`);
+  const file = zipSync({
+    // The show's order is not that of the file names.
+    "ppt/presentation.xml": strToU8(`<p:presentation ${NS}><p:sldIdLst><p:sldId id="1" r:id="rId2"/><p:sldId id="2" r:id="rId1"/><p:sldId id="3" r:id="rId3"/></p:sldIdLst></p:presentation>`),
+    "ppt/_rels/presentation.xml.rels": rels(["rId1", "slide", "slides/slide1.xml"], ["rId2", "slide", "slides/slide2.xml"], ["rId3", "slide", "/ppt/slides/slide3.xml"]),
+    "ppt/slides/slide2.xml": slide(sp('<p:ph type="ctrTitle"/>', para("사업 설명회")) + sp('<p:ph type="sldNum"/>', para("1")) + sp('<p:ph idx="1"/>', para("신청 대상", '<a:pPr lvl="1"/>') + para("서울 거주", '<a:pPr lvl="2"/>') + para("신청 기간", '<a:pPr lvl="1"/>'))),
+    "ppt/slides/_rels/slide2.xml.rels": rels(["rId9", "notesSlide", "../notesSlides/notesSlide1.xml"]),
+    "ppt/notesSlides/notesSlide1.xml": strToU8(`<p:notes ${NS}><p:cSld><p:spTree>${sp('<p:ph type="sldNum"/>', para("1"))}${sp('<p:ph type="body" idx="1"/>', para("천천히 말한다"))}</p:spTree></p:cSld></p:notes>`),
+    "ppt/slides/slide1.xml": slide(`<p:grpSp>${sp("", para("상자 글"))}</p:grpSp>
+      <mc:AlternateContent><mc:Choice>${sp("", para("새 모양"))}</mc:Choice><mc:Fallback>${sp("", para("옛 모양"))}</mc:Fallback></mc:AlternateContent>
+      <p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc gridSpan="2"><a:txBody>${para("구분")}</a:txBody></a:tc><a:tc hMerge="1"/></a:tr><a:tr><a:tc><a:txBody>${para("금액")}</a:txBody></a:tc><a:tc><a:txBody>${para("10")}</a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>
+      <p:graphicFrame><a:graphic><a:graphicData><c:chart r:id="rId5"/></a:graphicData></a:graphic></p:graphicFrame>
+      <p:graphicFrame><a:graphic><a:graphicData><dgm:relIds r:dm="rId6"/></a:graphicData></a:graphic></p:graphicFrame>`, ' show="0"'),
+    "ppt/slides/_rels/slide1.xml.rels": rels(["rId5", "chart", "../charts/chart1.xml"], ["rId6", "diagramData", "../diagrams/data1.xml"]),
+    "ppt/charts/chart1.xml": strToU8(`<c:chartSpace ${NS}><c:chart><c:title><c:tx><c:rich>${para("달성률")}</c:rich></c:tx></c:title><c:plotArea><c:barChart><c:ser><c:tx><c:strRef><c:strCache><c:pt idx="0"><c:v>실적</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:numRef><c:numCache><c:formatCode>yyyy\\-mm\\-dd</c:formatCode><c:pt idx="0"><c:v>46023</c:v></c:pt><c:pt idx="1"><c:v>46054</c:v></c:pt></c:numCache></c:numRef></c:cat><c:val><c:numRef><c:numCache><c:formatCode>0%</c:formatCode><c:pt idx="0"><c:v>0.60000000000000009</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`),
+    "ppt/diagrams/data1.xml": strToU8(`<dgm:dataModel ${NS}><dgm:ptLst><dgm:pt><dgm:t>${para("접수")}</dgm:t></dgm:pt><dgm:pt type="parTrans"><dgm:t><a:p/></dgm:t></dgm:pt><dgm:pt><dgm:t>${para("심사")}</dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>`),
+    "ppt/slides/slide3.xml": slide("<p:pic/><p:pic/>"),
+  });
+
+  it("gives the slides in the order of the show, with lists, tables, charts, diagrams and notes", () => {
+    const r = pptxToMarkdown(file);
+    expect(r.markdown).toBe([
+      "## Slide 1: 사업 설명회", "- 신청 대상\n  - 서울 거주\n- 신청 기간", "Speaker notes: 천천히 말한다",
+      "## Slide 2 (hidden in the show)", "상자 글", "새 모양", "| 구분 | 구분 |\n| --- | --- |\n| 금액 | 10 |",
+      "Chart: 달성률", "| chart | 실적 |\n| --- | --- |\n| 2026-01-01 | 60% |\n| 2026-02-01 |  |", "- 접수\n- 심사",
+      "## Slide 3", "(2 pictures, no other text)",
+    ].join("\n\n"));
+    expect(r.pages).toBe(3);
+    expect(r.notes[0]).toContain("2 pictures on the slides not included");
+  });
+  it("is known by its content, whatever the server calls it", () => {
+    expect(sniff({ bytes: file, contentType: "application/octet-stream", url: "https://a.invalid/download.do" }).format).toBe("pptx");
+    expect(() => pptxToMarkdown(zipSync({ "a.txt": strToU8("x") }))).toThrow(/no ppt\/presentation.xml/);
   });
 });

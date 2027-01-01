@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BUILTIN_MODULES } from "../../src/connectors/builtin.js";
 import { render } from "../../src/core/envelope.js";
 import { GET, readAll, REPO_CONNECTORS, testCore } from "../helpers/test-core.js";
+import { chartRows } from "../../connectors/coingecko/index.js";
 
 const KEY = "fakeCgProApiKey0000001";
 const cg = (secrets: Record<string, string> = {}, user?: Record<string, string>) =>
@@ -86,4 +87,16 @@ describe("coingecko plan", () => {
     const bad = await cg({}, { "coingecko.yaml": yaml("  default: https://api.coingecko.com") });
     expect(bad.registry.errors().map((e) => e.message).join("\n")).toMatch(/hosts must stay those of the built-in coingecko/);
   });
+});
+
+it("the chart says that a day's row is the price at its start, in whatever currency was asked", async () => {
+  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "coingecko.default.api_key": "CG-fakeKey1234567890" }, respond: () => ({ status: 200, json: { prices: [[Date.parse("2026-02-05T00:00:00Z"), 73059]] } }) });
+  const r = await core.registry.get("coingecko")!.module.tools!.market_chart!.handler({ id: "bitcoin", days: 360, vs_currency: "krw" }, core.pipeline.context("coingecko", undefined, GET));
+  expect(r.data).toEqual([{ date: "2026-02-05", price: 73059, market_cap: null, volume_24h: null }]); expect(r.unit).toMatch(/in KRW; .*00:00 UTC of that day.*close of the day BEFORE/);
+});
+it("the chart is one row for each time, a day's by its date and the newest by its minute", () => {
+  const day = Date.parse("2026-12-31T00:00:00Z"), now = Date.parse("2026-12-31T20:37:05Z");
+  expect(chartRows({ prices: [[day, 50], [now, 49]], market_caps: [[day, 900], [now, null]], total_volumes: [[day, 7]] })).toEqual([
+    { date: "2026-12-31", price: 50, market_cap: 900, volume_24h: 7 }, { date: "2026-12-31T20:37Z", price: 49, market_cap: null, volume_24h: null }]);
+  expect(chartRows({ error: "coin not found" })).toBeUndefined();
 });

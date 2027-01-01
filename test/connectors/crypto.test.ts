@@ -18,7 +18,7 @@ const HYPE = [
 const FAKE: Record<string, FakeReply> = {
   "fapi.binance.com/fapi/v1/premiumIndex": { status: 200, json: { symbol: "BTCUSDT", markPrice: "60000.10", lastFundingRate: "0.0001", nextFundingTime: NEXT } },
   "fapi.binance.com/fapi/v1/fundingInfo": { status: 200, json: [{ symbol: "ETHUSDT", fundingIntervalHours: 4 }, { symbol: "BTCUSDT", fundingIntervalHours: 8 }] },
-  "api.bybit.com/v5/market/tickers": { status: 200, json: { retCode: 0, result: { list: [{ symbol: "BTCUSDT", fundingRate: "0.00005", markPrice: "60002", nextFundingTime: String(NEXT), openInterest: "777" }] } } },
+  "api.bybit.com/v5/market/tickers": { status: 200, json: { retCode: 0, result: { list: [{ symbol: "BTCUSDT", fundingRate: "0.00005", markPrice: "60002", nextFundingTime: String(NEXT), openInterest: "777", singleOpenInterest: "388.5" }] } } },
   "api.bybit.com/v5/market/instruments-info": { status: 200, json: { retCode: 0, result: { list: [{ symbol: "BTCUSDT", fundingInterval: 240 }] } } },
   "www.okx.com/api/v5/public/funding-rate": { status: 200, json: { code: "0", data: [{ instId: "BTC-USDT-SWAP", fundingRate: "0.0002", fundingTime: String(NEXT), nextFundingTime: String(NEXT + 8 * 3_600_000) }] } },
   "api.gateio.ws/api/v4/futures/usdt/contracts/BTC_USDT": { status: 200, json: { name: "BTC_USDT", funding_rate: "0.0000205", funding_interval: 14400, funding_next_apply: NEXT / 1000, mark_price: "60003" } },
@@ -28,6 +28,33 @@ const respondWith = (over: Record<string, FakeReply> = {}) => (r: Recorded): Fak
   ({ ...FAKE, ...over })[`${r.url.hostname}${r.url.pathname}`];
 
 describe("crypto_funding_compare", () => {
+  it("finds a coin that a venue lists by the thousand, and gives its price for one coin", async () => {
+    const none = { status: 400, json: { code: -1121, msg: "Invalid symbol." } }, core = await crypto({
+      respond: (r) => {
+        const u = new URL(r.url), symbol = u.searchParams.get("symbol"), linear = (list: unknown[]): FakeReply => ({ status: 200, json: { retCode: 0, result: { list } } });
+        if (u.pathname === "/fapi/v1/premiumIndex") {
+          const row = { symbol: "1000PEPEUSDT", markPrice: "0.00375", lastFundingRate: "-0.0002", nextFundingTime: NEXT };
+          return symbol === null ? { status: 200, json: [{ symbol: "BTCUSDT" }, row] } : symbol === "1000PEPEUSDT" ? { status: 200, json: row } : none;
+        }
+        if (u.pathname === "/fapi/v1/fundingInfo") return { status: 200, json: [{ symbol: "1000PEPEUSDT", fundingIntervalHours: 4 }] };
+        if (u.pathname === "/v5/market/instruments-info") return linear([{ symbol, fundingInterval: 480 }]);
+        if (u.pathname === "/v5/market/tickers") {
+          const row = { symbol: "PEPE1000USDT", fundingRate: "0.0001", markPrice: "0.0038", nextFundingTime: String(NEXT), singleOpenInterest: "2000" };
+          return symbol === null ? linear([{ symbol: "1000PEPEPERP" }, row]) : symbol === "PEPE1000USDT" ? linear([row]) : { status: 200, json: { retCode: 10001, retMsg: "params error: symbol invalid", result: {} } };
+        }
+        if (u.pathname === "/info") return { status: 200, json: [{ universe: [{ name: "BTC" }, { name: "kPEPE" }] }, [{ funding: "0", markPx: "1" }, { funding: "0.00001", markPx: "0.00374", openInterest: "50" }]] };
+        return { status: 404, json: {} };
+      },
+    });
+    for (const base of ["pepe", "1000PEPE", "kPEPE"]) {
+      const by = Object.fromEntries((await run(core, { base })).data.map((r: { exchange: string }) => [r.exchange, r]));
+      expect(by.binance).toMatchObject({ ok: true, symbol: "1000PEPEUSDT", interval_hours: 4, mark_price: 0.00000375, contract_note: expect.stringContaining("1,000 coins") });
+      expect(by.bybit).toMatchObject({ ok: true, symbol: "PEPE1000USDT", mark_price: 0.0000038, open_interest: "2000000" });
+      expect(by.hyperliquid).toMatchObject({ ok: true, symbol: "kPEPE-PERP (USDC)", mark_price: 0.00000374, open_interest: "50000" });
+    }
+    const btc = (await run(core, { base: "NOPE" })).data; expect(btc.every((r: { ok: boolean }) => !r.ok)).toBe(true); expect(btc[0].error).toContain("1000PEPEUSDT"); expect(btc[1].error).toContain("SHIB1000USDT");
+  });
+
   it("compares five venues and computes 8h-equivalent and annualized rates", async () => {
     const core = await crypto({ respond: respondWith() });
     const env = await run(core, { base: "btc" });
@@ -41,7 +68,7 @@ describe("crypto_funding_compare", () => {
       next_funding_time: { utc: "2026-11-18T16:00:00Z" }, computed: { rate_8h_equiv: 0.0001, annualized_pct: 10.95 },
     });
     expect(by.binance.semantics).toMatch(/lastFundingRate/);
-    expect(by.bybit).toMatchObject({ ok: true, interval_hours: 4, open_interest: "777", computed: { rate_8h_equiv: 0.0001, annualized_pct: 10.95 } });
+    expect(by.bybit).toMatchObject({ ok: true, interval_hours: 4, open_interest: "388.5", computed: { rate_8h_equiv: 0.0001, annualized_pct: 10.95 } });
     expect(by.okx).toMatchObject({ ok: true, symbol: "BTC-USDT-SWAP", interval_hours: 8, funding_rate: 0.0002, computed: { rate_8h_equiv: 0.0002, annualized_pct: 21.9 } });
     expect(by.gateio).toMatchObject({ ok: true, symbol: "BTC_USDT", interval_hours: 4, mark_price: 60003, next_funding_time: { utc: "2026-11-18T16:00:00Z" }, computed: { rate_8h_equiv: 0.000041 } });
     expect(by.hyperliquid).toMatchObject({

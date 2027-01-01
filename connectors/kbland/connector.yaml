@@ -4,13 +4,14 @@ kind: http
 title: "KB부동산 (단지 KB시세·실거래가·매물, 통계 자료실; unofficial)"
 category: korea-realestate
 docs: https://data.kbland.kr/kbstats/wmh
-notes: "Unofficial: KB has no public Open API; these are the addresses the kbland.kr pages themselves read (api.kbland.kr), which may change without notice. Complexes: kbland_search finds a complex (COMPLEX_NO = 단지기본일련번호); kbland_complex, kbland_types (주택형 with 면적일련번호 and the current KB시세 per type), kbland_price (KB시세 of one type), kbland_price_history (KB시세 over many years), kbland_trades (실거래가), kbland_volume, kbland_trades_detail (실거래 with 최고/최저가 flags), kbland_listings (매물 of a complex, signed in), kbland_area_listings (매물 of a 동 or 구 under a price, signed in), kbland_area_complexes (단지 of a 동 or 구 by size, age, price), kbland_asking_chart (호가 차트), kbland_dongs, kbland_public_price (공시가격), kbland_redevelopment, kbland_schools, kbland_agents; by area: kbland_regions, kbland_dong_complexes, kbland_map (단지 in a box), kbland_region_price (average 시세, 평당가 and 전세가율 of every 시도, 시군구 or 동, by name). Prices are in 만원. 매물 (listings): kbland_listings sends the site's own POST /land-property/propList/main from the user's signed-in kbland.kr tab in Chrome (KB sign-in required; not signed in answers needs_user, and the user signs in there); kbland_asking_chart has the highest and lowest price asked now and 시세 by month, read directly. Without a sign-in, the 매물 counts and averages are in kbland_types, kbland_price and kbland_map. Villas (매물종별구분 08) use /land-complex/vlaHscmDtail/...; describe(kbland, search) lists every address found in the site (apis.json). Statistics: kbland_files lists the published files for a date range: 주월간구분 0 weekly (주간 아파트 시계열 xlsx, 보도자료), 1 monthly (월간 주택/오피스텔 시계열 xlsx, 보고서 pdf, 보도자료 docx). Each entry has 파일경로, 파일명, 원본파일명, 기준년월일, 내용. Read a file with read_url(\"https://api.kbland.kr/land-extra/statistics/getfiledown?urlpath=<파일경로>/<파일명>&filename=<원본파일명>\") (the monthly 시계열 is about 15 MB with sheets 매매APT, 전세APT, PIR, 매수우위, 평균매매, 중위매매...; use save_original to keep the whole xlsx). The time-series files sit under //kbstar/land/statc/tmsr/... rather than the month folder: take the path the list gives. kbland_series reads one sheet of the newest 시계열 xlsx in full (dates by the columns asked for); the 데이터허브 JSON (GET /bfmstat/weekMnthlyHuseTrnd/priceIndex, data-api.kbland.kr) answers only when the xlsx cannot be read, for the weekly apartment 매매/전세 지수 (its dataList ends with one extra number, the last change). Cite KB부동산 as the source. Official government series of the same kind are in the rone connector (한국부동산원)."
+notes: "Unofficial: KB has no public Open API; these are the addresses the kbland.kr pages themselves read (api.kbland.kr), which may change without notice. Complexes: kbland_search finds a complex (COMPLEX_NO = 단지기본일련번호); kbland_complex, kbland_types (주택형 with 면적일련번호 and the current KB시세 per type), kbland_price (KB시세 of one type), kbland_price_history (KB시세 over many years), kbland_trades (실거래가), kbland_volume, kbland_trades_detail (실거래 with 최고/최저가 flags), kbland_listings (매물 of a complex, signed in), kbland_area_listings (매물 of a 동 or 구 under a price, signed in), kbland_area_complexes (단지 of a 동 or 구, or near a station, by size, age, price), kbland_asking_chart (호가 차트), kbland_dongs, kbland_public_price (공시가격), kbland_villa (KB시세 of each home of a 빌라), kbland_redevelopment, kbland_schools, kbland_agents; by area: kbland_regions, kbland_dong_complexes, kbland_map (단지 in a box), kbland_complex_screener (complexes of a whole region by how their KB시세 moved in 1 to 12 months, by 갭 or 전세가율), kbland_price_records (신고가, 신저가, 상승·하락 거래 of a region), kbland_region_price (average 시세, 평당가 and 전세가율 of every 시도, 시군구 or 동, by name). Prices are in 만원. 매물 (listings): kbland_listings sends the site's own POST /land-property/propList/main from the user's signed-in kbland.kr tab in Chrome (KB sign-in required; not signed in answers needs_user, and the user signs in there); kbland_asking_chart has the highest and lowest price asked now and 시세 by month, read directly. Without a sign-in, the 매물 counts and averages are in kbland_types, kbland_price and kbland_map. Villas (매물종별구분 08) use /land-complex/vlaHscmDtail/...; describe(kbland, search) lists every address found in the site (apis.json). Statistics: kbland_files lists the published files for a date range: 주월간구분 0 weekly (주간 아파트 시계열 xlsx, 보도자료), 1 monthly (월간 주택/오피스텔 시계열 xlsx, 보고서 pdf, 보도자료 docx). Each entry has 파일경로, 파일명, 원본파일명, 기준년월일, 내용. Read a file with read_url(\"https://api.kbland.kr/land-extra/statistics/getfiledown?urlpath=<파일경로>/<파일명>&filename=<원본파일명>\") (the monthly 시계열 is about 15 MB with sheets 매매APT, 전세APT, PIR, 매수우위, 평균매매, 중위매매...; use save_original to keep the whole xlsx). The time-series files sit under //kbstar/land/statc/tmsr/... rather than the month folder: take the path the list gives. kbland_series reads one sheet of the newest 시계열 xlsx in full (dates by the columns asked for); the 데이터허브 (data.kbland.kr) has more: 시장심리, PIR, 선도아파트, 오피스텔, 인허가·착공·준공, 청약통장, 미분양, 인구 이동, 가구, 토지 거래량 and 지가: describe(kbland, search: \"datahub\") lists them with their inputs, get reads them; the 데이터허브 JSON (GET /bfmstat/weekMnthlyHuseTrnd/priceIndex, data-api.kbland.kr) answers only when the xlsx cannot be read, for the weekly apartment 매매/전세 지수 (its dataList ends with one extra number, the last change). Cite KB부동산 as the source. Official government series of the same kind are in the rone connector (한국부동산원)."
 
 hosts:
   default: https://api.kbland.kr
   datahub: https://data-api.kbland.kr
 routes:
   - { prefix: /bfmstat/, host: datahub }
+  - { prefix: /bfmpub/, host: datahub }
 # 매물 lists need a KB sign-in: kbland_listings is sent from the user's signed-in kbland.kr tab in Chrome, with the
 # site's own bearer token read from its accessToken_ cookie inside the tab (design 2026-12-18-browser-session-requests).
 session:
@@ -58,6 +59,7 @@ limits:
   documented: "No published limit (unofficial endpoint). Sonbal spaces requests like a person browsing: one per 2 seconds, 20 a minute; a request waits for its turn."
 errors:
   - { when: { eq: { dataBody.message: "No Data." } }, message: "KB부동산 has nothing for this number or these conditions (No Data.)", no_data: true }
+  - { when: { eq: { dataBody.message: "userinfo Error." } }, message: "KB부동산 gives this only to a signed-in user ({{dataBody.resultCode}}), and a call from here carries no sign-in: kbland_listings has nearly every field of a 매물, and the user's own kbland.kr page the rest" }
   - { when: { eq: { dataBody.message: "Parameter validation error." } }, message: "KB부동산 refused a value of the request ({{dataBody.resultCode}}: {{dataBody.message}})" }
   - { when: { all: [{ exists: dataHeader.resultCode }, { ne: { dataHeader.resultCode: "10000" } }] }, message: "KB부동산 {{dataHeader.resultCode}}: {{dataHeader.message}}" }
 health: { path: /land-extra/statistics/reference, params: { "주월간구분": "1", "기준년월시작일": "2026-11-01", "기준년월종료일": "2026-11-30" } }
@@ -85,32 +87,34 @@ tools:
     result:
       drop: [dataBody.data.data.HSCM.data.DEAL_AMT, dataBody.data.data.HSCM.data.TNANT_AMT, dataBody.data.data.HSCM.data.DEAL_CNT, dataBody.data.data.HSCM.data.TNANT_CNT, dataBody.data.data.HSCM.data.MRPAY_CNT, dataBody.data.data.HSCM.data.OBJ_IDNFR, dataBody.data.data.HSCM.data.SLND_PERTY_CD, dataBody.data.data.HSCM.data.SLND_PERTY_ORD, dataBody.data.data.HSCM.data.HSCM_NM_EXT, dataBody.data.data.HSCM.data.BUBADDR_SHORT, dataBody.data.data.HSCM.data.ARNO, dataBody.data.data.HSCM.data.TOTALADDRESS, dataBody.data.data.HSCM.data.TOTALARNO, dataBody.data.data.HSCM.data.SQRMSR_SCOP_FSQ, dataBody.data.data.HSCM.data.HSCM_TAG, dataBody.data.data.HSCM.data.HSCM_HASH_TAG, dataBody.data.data.HSCM.data.SELOT_PSNM, dataBody.data.data.HSCM.data.COLLECTION, dataBody.data.data.HSCM.data.RPSNT_SQRMSR_NO, dataBody.data.data.VILLA.data.OBJ_IDNFR, dataBody.data.data.VILLA.data.SLND_PERTY_CD, dataBody.data.data.VILLA.data.SLND_PERTY_ORD, dataBody.data.data.VILLA.data.HSCM_NM_EXT, dataBody.data.data.VILLA.data.BUBADDR_SHORT, dataBody.data.data.VILLA.data.ARNO, dataBody.data.data.VILLA.data.TOTALADDRESS, dataBody.data.data.VILLA.data.TOTALARNO, dataBody.data.data.VILLA.data.SQRMSR_SCOP_FSQ, dataBody.data.data.VILLA.data.HSCM_TAG, dataBody.data.data.VILLA.data.HSCM_HASH_TAG, dataBody.data.data.VILLA.data.SELOT_PSNM, dataBody.data.data.VILLA.data.COLLECTION, dataBody.data.data.VILLA.data.RPSNT_SQRMSR_NO, dataBody.data.fltrMap]
   - name: complex
-    description: "A complex's basic facts: 준공, 세대수, 동수, 주소, 용적률, 재건축여부, 난방, 주차..."
+    description: "A complex's basic facts: 준공, 세대수, 동수, 주소, 용적률, 재건축여부, 난방, 주차... 매매건수, 전세건수 and 월세건수 are postings, a home again for every 중개사 that posted it (994 for 206 homes): how many homes are for sale is total of kbland_listings with brief: true."
     input: { complex: { type: integer, required: true, description: "단지기본일련번호 (from kbland_search)" } }
     request: { path: /land-complex/complex/main, params: { "단지기본일련번호": "{{complex}}" } }
   - name: price
-    description: "Current KB시세 of one 주택형 (시세: 매매/전세 일반·상한·하한가, 변동, 시세기준년월일; 매물 평균; 만원)."
+    description: "Current KB시세 of one 주택형 (시세: 매매/전세 일반·상한·하한가, 변동, 시세기준년월일; 매물 평균; 만원). To compare complexes or sizes use kbland_types: it has the same 시세 of every size of a complex in one request, where this takes two for each size."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types" }
+      area: { type: integer, description: "Only a size the user named: its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types. None named: leave it out, do not guess 84; the size with the most homes is taken and said" }
     request: { path: /land-price/price/BasePrcInfoNew, params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}" } }
   - name: price_history
     description: "KB시세 of one 주택형 over time (만원). Many years in one call: from and to (from: \"2016\"), one row for each year, or each: \"month\"; without them, all there is. One year with 상한가, 하한가 and 월세 too: year."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types" }
+      area: { type: integer, description: "Only a size the user named: its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types. None named: leave it out, do not guess 84; the size with the most homes is taken and said" }
       year: { type: string, pattern: '^\d{4}$', description: "One year only, YYYY, by month with 상한가, 하한가 and 월세" }
       from: { type: string, description: "First year or month: 2016 or 2016-03" }
       to: { type: string, description: "Last year or month; left out: now" }
       each: { type: string, enum: [year, month], description: "year: the last month of each year; month: every month. Left out: by month up to 3 years, by year above" }
     request: { path: /land-price/price/WholQuotList, params: { "단지기본일련번호": "{{complex}}", "면적일련번호": "{{area}}", "기준년": "{{year}}" } }
   - name: trades
-    description: "실거래가 of a complex or of one size, newest first (계약년월·일, 매매실거래금액 / 보증금액·월세, 해당층수, 취소 여부; 만원). 총갯수 and 총페이지수 say how many pages there are."
+    description: "실거래가 of a complex or of one size, newest first; of a period (최근 1년): from (계약년월·일, 매매실거래금액 / 보증금액·월세, 해당층수, 취소 여부; 만원). 총갯수 and 총페이지수 say how many pages there are."
     names: { kind: trade }
     input:
       complex: { type: integer, required: true }
       area: { type: integer, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types; left out: all sizes of the complex" }
       trade: { type: string, enum: ["0", "1", "2", "전세", "월세"], words: { 매매: "1", 전월세: "2", 전체: "0" }, default: "0", description: "매매, 전세, 월세, or 전월세 for the two together; left out: all" }
+      from: { type: string, description: "Every trade since this day, month or year (2026-01-01, 2026-01, 2026), without counting pages; size is then not used" }
+      to: { type: string, description: "Up to this day, month or year; left out: now" }
       page: { type: integer, default: 1 }
       size: { type: integer, default: 50 }
     request:
@@ -132,6 +136,8 @@ tools:
       complex: { type: integer, required: true }
       area: { type: integer, required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types" }
       trade: { type: string, enum: ["0", "1", "2", "전세", "월세"], words: { 매매: "1", 전월세: "2", 전체: "0" }, default: "0", description: "매매, 전세, 월세, or 전월세 for the two together; left out: all" }
+      from: { type: string, description: "Every trade since this day, month or year (2026-01-01, 2026-01, 2026), without counting pages; size is then not used" }
+      to: { type: string, description: "Up to this day, month or year; left out: now" }
       page: { type: integer, default: 1 }
       size: { type: integer, default: 20 }
     request:
@@ -142,30 +148,31 @@ tools:
     description: "호가 차트 of one 주택형: what the site's chart shows: 매물매매·매물전세 최고가 and 최저가 of the 매물 there are now (KB keeps no past asking prices), and by month KB시세 (매매/전세일반거래가), 실거래 average and count, 전세가율 (만원). No sign-in needed."
     input:
       complex: { type: integer, required: true }
-      area: { type: integer, required: true, description: "A size people say, its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types; without it KB answers No Data (31210)" }
+      area: { type: integer, description: "Only a size the user named: its exclusive area (84 = 전용 84㎡), or a 면적일련번호 from kbland_types. None named: leave it out, do not guess 84; the size with the most homes is taken and said" }
       from: { type: string, description: "First year or month: 2025 or 2025-03; left out: the last 12 months" }
       to: { type: string, description: "Last year or month; left out: now" }
     request:
       path: /land-price/price/complex/preSaleChart
-      params: { "단지기본일련번호": "{{complex}}", "거래구분": "0", "조회구분": "2", "면적그룹여부": "0", "면적일련번호": "{{area}}", "조회시작일": "{{from}}", "조회종료일": "{{to}}" }
+      params: { "단지기본일련번호": "{{complex}}", "거래구분": "0", "조회구분": "0", "면적그룹여부": "0", "면적일련번호": "{{area}}", "조회시작일": "{{from}}", "조회종료일": "{{to}}" }
   - name: dongs
     description: "Buildings (동) of the complex: 동명, 동일련번호, 건물최고층수, 사용승인일."
     input: { complex: { type: integer, required: true } }
     request: { path: /land-complex/complexComm/dongList, params: { "단지기본일련번호": "{{complex}}" } }
     result: { rows: dataBody.data }
   - name: public_price
-    description: "공시가격 per building (전용면적, 최소/최대공시가격 in 원, 공시년월일). KB has it for some complexes only; for one home and for the rest: https://www.realtyprice.kr (공동주택 공시가격)."
+    description: "공시가격 per building (전용면적, 최소/최대공시가격 in 원, 공시년월일). KB has it for some complexes only; for one home by 동 and 호: naverland_home; for the rest: https://www.realtyprice.kr (공동주택 공시가격)."
     input:
       complex: { type: integer, required: true }
       area: { type: integer, description: "A size people say, its exclusive area (84 = 전용 84㎡); left out: every building" }
     request: { path: /land-complex/complex/pubLandPriceByDong, params: { "단지기본일련번호": "{{complex}}" } }
     result: { rows: dataBody.data }
   - name: redevelopment
-    description: "재건축·재개발 project of the complex (개발사업명, 사업진행상태, 시공사, 예상세대수, 단계별 일자)."
+    description: "재건축·재개발 project of one complex (개발사업명, 사업진행상태, 시공사, 예상세대수, 단계별 일자). A whole 구 of Seoul with every project and its stage is one call to the city's list: read_url({url: https://cleanup.seoul.go.kr/cleanup/bsnssttus/lscrMainIndx.do?scupBsnsSttus.signguCode=11710&pageSize=300, table: 진행단계}) (11710 송파구: the first five digits of its 법정동코드)."
     input: { complex: { type: integer, required: true } }
     request: { path: /land-complex/complex/rdvlpInfo, params: { "단지기본일련번호": "{{complex}}" } }
+    result: { empty_note: "KB has no 재건축 project for this complex, which does NOT mean there is none: KB lacks some (개포우성1,2차 has its 추진위원회승인 in Seoul's list). Before saying so look at the city's list named in this tool's description (Seoul), else at the notices of the 구청 or 시청" }
   - name: schools
-    description: "Schools around the complex (학교명, 거리 m, 전체학생수, 학급당학생수, 배정여부 1: the complex is assigned to it, 배정동): 학교과정분류구분 01 어린이집, 02 유치원, 03 초등, 04 중학교, 05 고등학교."
+    description: "Schools around the complex (학교명, 거리 m, 전체학생수, 학급당학생수, 배정동: the buildings assigned to it; 배정여부 tells nothing: 1 on every 초등학교, 0 on every 중학교 and 고등학교): 학교과정분류구분 01 어린이집, 02 유치원, 03 초등, 04 중학교, 05 고등학교."
     input:
       complex: { type: integer, required: true }
       level: { type: string, enum: ["01", "02", "03", "04", "05"], words: { 어린이집: "01", 유치원: "02", 초등: "03", 초등학교: "03", 중등: "04", 중학교: "04", 고등: "05", 고등학교: "05" }, default: "03", description: "Kind of school: 01 daycare, 02 kindergarten, 03 elementary, 04 middle, 05 high school." }
@@ -174,7 +181,7 @@ tools:
       params: { "단지기본일련번호": "{{complex}}", "학교과정분류구분": "{{level}}", "페이지사용여부": "N", "현재페이지": "1", "페이지갯수": "50" }
     result: { rows: dataBody.data, drop: [wgs84포인트, wgs84폴리곤, 학교과정분류구분, 물건식별자] }
   - name: agents
-    description: "Real-estate agencies KB shows for the complex (중개업소명, 대표자명, 주소, 전화); how many 매물 each has is not in it."
+    description: "The two or three 중개업소 that report the prices of the complex to KB, behind its KB시세 (중개업소명, 대표자명, 주소, 전화). NOT all agents of the complex: those with 매물 there, and how many each has, are naverland_realtors."
     input: { complex: { type: integer, required: true } }
     request: { path: /land-complex/complexResteBrhs/list, params: { "단지기본일련번호": "{{complex}}" } }
     result: { rows: dataBody.data }

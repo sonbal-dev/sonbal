@@ -27,6 +27,8 @@ routes:
   - { prefix: /sapi/, host: api }
   - { prefix: /api/, host: api }
 
+times:
+  - { ms: [startTime, endTime] }
 credentials:
   api_key:
     label: API key
@@ -77,6 +79,8 @@ moved:
   - { from: /papi/v1/um/conditional/allOpenOrders, to: "DELETE /papi/v1/um/algo/allOpenOrders (symbol)", since: "2026-04-28" }
 
 cache: { ttl: 3 }
+row_names:
+  - { paths: ["*Klines", "*klines"], names: [open_time, open, high, low, close, volume, close_time, quote_volume, trades, taker_buy_volume, taker_buy_quote_volume, unused] }
 limits:
   enforce: "15/s, 1000/min"
   documented: "Request WEIGHT per IP: USDⓈ-M 2,400/min, spot 6,000/min, Portfolio Margin 6,000/min (weights vary: premiumIndex all-symbols 10, depth up to 20). Watch upstream.used_weight[\"x-mbx-used-weight-1m\"]. 429 → back off (Retry-After); continuing after 429 → 418 IP ban (2 min–3 days). exchangeInfo + developers.binance.com (checked 2026-11-17)"

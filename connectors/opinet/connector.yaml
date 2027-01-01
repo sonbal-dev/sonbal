@@ -4,7 +4,7 @@ kind: http
 title: Korean petrol stations and pump prices (오피넷, opinet.co.kr)
 category: travel-info
 docs: https://www.opinet.co.kr/searRgSelect.do
-notes: "No key. The cheapest petrol stations of a Korean district, city or province now (주유소, 휘발유, 경유): opinet_stations. It asks the address of the site's own search page (POST /searRgSelect.do), which is not a published API and may change. Averages of the country and each province: read_url(\"https://www.opinet.co.kr/user/main/mainView.do\")."
+notes: "No key. The cheapest petrol stations around a place (near: 강남역), or of a Korean district, city or province now (주유소, 휘발유, 경유): opinet_stations. It asks the address of the site's own search page (POST /searRgSelect.do), which is not a published API and may change. Averages of the country and each province: read_url(\"https://www.opinet.co.kr/user/main/mainView.do\")."
 
 hosts:
   default: https://www.opinet.co.kr

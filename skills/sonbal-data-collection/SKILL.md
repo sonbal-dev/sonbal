@@ -17,7 +17,7 @@ Goal: a dataset that is complete for the asked range, consistent across series, 
 - Long answers: follow `page.next_offset` until it is gone, or `save: "<file>.csv"` to write the whole result to a file.
 - Only some rows needed: `where` compares, sorts and adds up (`{"date": ">=2026-01-01"}`, `{"order_by": "marcap desc 10"}`, `{"group_by": "month(date) mean close"}`); `page.numbers` gives the sum, mean, lowest and highest of a long list.
 - Several independent reads: `batch({calls: [...]})`, up to 20 at a time.
-- Several series on the same dates, their correlation or difference: `align({series: [{name, tool, args}], every: "month"})`.
+- Several series on the same dates, their correlation or difference: `align({series: [{name, tool, args}], every: "month"})`. Hours of two exchanges: leave `every` out, or `every: "hour"` (UTC). A ratio, a spread or a conversion for every day: `formula: "gold / silver"`. How a correlation moved over time: `correlation_by: "month"`.
 - A period before listing comes back as `coverage`, not an error: treat it as no data.
 
 ## 3. Align

@@ -15,7 +15,7 @@ Goal: an answer built on primary sources in the local language and in English, w
 - Structured data has connectors: `opendart_*`, `ecos_series`, `krx_*`, `datagokr` (`find("<topic>")`).
 
 ## 2. Read pages
-- `read_url(url)` reads HTML, PDF, HWP/HWPX, DOCX and XLSX into Markdown from the user's own network.
+- `read_url(url)` reads HTML, PDF, HWP/HWPX, DOCX, ODT, PPTX, XLSX and XLS into Markdown from the user's own network.
 - One point of a long page or document: `read_url(url, {search: "<words>"})`; one table: `table: "<words of its heading>"`.
 - Long pages come in parts: follow `page.next_offset` until it is gone.
 - If the body looks missing: `read_url(url, {render: "always", mode: "full"})`; for changed content add `fresh: true`.

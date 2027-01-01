@@ -27,6 +27,17 @@ export function annotate(env: Envelope, o: { asOf: unknown; unit: string; freque
   return { ...env, as_of: o.asOf, unit: o.unit, frequency: o.frequency, ...(o.adjusted !== undefined ? { adjusted: o.adjusted } : {}) };
 }
 
+/**
+ * An ETF's payouts among the daily rows, for adjusted prices: KIS lowers the prices before each 분배락 (flng_cls_code 03) by it,
+ * which it does not do for a stock's dividend. KODEX 200 stood 1.3 % lower in September 2026 than it was traded.
+ */
+export function payoutsSaid(rows: readonly unknown[]): string | undefined {
+  const cuts = rows.map(asObject).filter((r) => r.flng_cls_code === "03" && Number(r.prtt_rate) !== 0).map((r) => ({ day: String(r.stck_bsop_date), pct: Math.abs(Number(r.prtt_rate)) })).sort((a, b) => b.day.localeCompare(a.day));
+  if (cuts.length === 0) return undefined;
+  const day = (d: string): string => d.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
+  return `this fund's payouts are in it (분배락: ${cuts.slice(0, 6).map((c) => `${day(c.day)} ${c.pct}%`).join(", ")}${cuts.length > 6 ? ` and ${cuts.length - 6} before` : ""}): the prices before each day are lowered by it, so a change over the period is with payouts, and an old price is not what it was traded at. As traded: adjusted: false`;
+}
+
 /** Said of a raw read whose header tr_cont is M or F: KIS holds more rows. */
 export const KIS_MORE = "KIS has more rows: the same call again with headers tr_cont N and the CTX_AREA_* values of this answer in params";
 
@@ -45,4 +56,14 @@ export async function everyKisPart(ctx: ConnectorContext, path: string, headers:
     const data = asObject(env.data), next = Object.fromEntries(keys.map((k) => [k, String(data[k.toLowerCase()] ?? "")]));
     return Object.values(next).some((v) => v.trim() !== "") ? next : undefined;
   });
+}
+
+/**
+ * KIS adjusts the prices of a foreign stock for a split and leaves the volume (tvol) as it was traded, so the days before
+ * look eight times quieter than they were. The traded value (tamt) is as it was too: over volume and close it jumps then
+ * (a day of wild trading moves it by some tenths, a split of 3 for 2 by half).
+ */
+export function volumeNotAdjusted(rows: readonly unknown[]): boolean {
+  const per = rows.flatMap((r) => { const x = r as Record<string, unknown>, v = Number(x.tamt) / (Number(x.tvol) * Number(x.clos)); return Number.isFinite(v) && v > 0 ? [v] : []; });
+  return per.length > 1 && Math.max(...per) / Math.min(...per) > 1.4;
 }

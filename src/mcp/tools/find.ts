@@ -7,10 +7,12 @@ import { webSearch } from "../web-search.js";
 import { ownTools, topicTools } from "../../connectors/topics.js";
 import { loadMap, registrableDomain, searchMap, suggestedId } from "../../connectors/map.js";
 import type { Core } from "../../core/index.js";
-import type { ToolSpec } from "../toolset.js";
+import type { ToolSpec, Toolset } from "../toolset.js";
 
 const MAX_RESULTS = 20;
 
+/** A company can have an MCP server and a connector to its web site here, both by one name: which is which. */
+export const titleOf = (def: { kind: string; title: string }): string => (def.kind === "mcp" && !/\bmcp\b/i.test(def.title) ? `${def.title} [MCP server]` : def.title);
 const split = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** The words of a text, kept: every search goes over the same names and descriptions. Callers do not change the array. */
 const known = new Map<string, string[]>();
@@ -96,7 +98,7 @@ const FIND_DESCRIPTION = "Search the available connectors and their tools by key
   + "Returns the best matches first with whether each is usable (keys registered). Follow with describe(connector). "
   + "An empty query lists every connector in use by category, with its tools; category limits the answer to one category.";
 
-export function findTool(core: Core): ToolSpec {
+export function findTool(core: Core, toolset?: Pick<Toolset, "own">): ToolSpec {
   return {
     name: "find",
     description: FIND_DESCRIPTION,
@@ -145,7 +147,7 @@ export function findTool(core: Core): ToolSpec {
           const topic = onTopic(id); r.score += topic.score / 2;   // a tool says more than its whole connector
           r.why.push(...topic.why);
           const bundle = c.def.kind === "bundle" ? { kind: "bundle" as const, members: c.def.members ?? [] } : {};
-          if (r.score > 0) found.push({ type: "connector", id, title: c.def.title, ...common, ...bundle, tools: mine.map((e) => e.name), why: r.why.join("; "), score: r.score });
+          if (r.score > 0) found.push({ type: "connector", id, title: titleOf(c.def), ...common, ...bundle, tools: mine.map((e) => e.name), why: r.why.join("; "), score: r.score });
         }
         if (kind !== "connector" && kind !== "api" && kind !== "map") {
           for (const e of mine) {
@@ -161,6 +163,11 @@ export function findTool(core: Core): ToolSpec {
             if (r.score > 0) found.push({ type: "tool", id: e.name, title: brief(describe(e.tool)), full: describe(e.tool), ...common, tools: [], ...listing, why: `tool of ${id}; ${r.why.join("; ")}`, score: r.score });
           }
         }
+      }
+      // Sonbal's own tools, by their name: find("align") named only tools that mention it.
+      if (kind !== "connector" && kind !== "api" && kind !== "map" && only === undefined) {
+        const own = toolset?.own(String(a.query).trim().toLowerCase());
+        if (own !== undefined) found.push({ type: "tool", id: own.name, title: brief(own.description), full: own.description, usable: true, tools: [], why: "the tool of this name", score: 100 });
       }
       // A hub: tools of attached PCs' MCP servers, one entry per PC.
       if (kind !== "connector" && kind !== "api" && kind !== "map" && query.length > 0 && only === undefined) {

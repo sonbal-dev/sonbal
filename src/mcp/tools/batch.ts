@@ -1,9 +1,10 @@
 // batch: several reads in one call, run in parallel. Each item goes through the normal pipeline (limits, cache,
 // audit, redaction), so a failing item fails alone. The list of results is what the view options page over.
 import { bareName } from "../names.js";
-import type { Envelope } from "../../core/types.js";
+import type { Envelope, ViewOptions } from "../../core/types.js";
 import { stepCall, withMain, type ToolSpec, type Toolset } from "../toolset.js";
 import { fail } from "./common.js";
+import { withRowNames } from "./row-names.js";
 import { DEFAULT_MAX_CHARS, HARD_MAX_CHARS, narrow, notAllIn, numbersIn, rowsOf, tabled } from "../../core/envelope.js";
 import { withFormat } from "../../core/save.js";
 import { whereProblem } from "../../core/where.js";
@@ -108,6 +109,8 @@ export function batchTool(toolset: Toolset): ToolSpec {
         let run = await ask(inner);
         const rest = pageTable ? undefined : toolset.forWhere(tool, run, args?.where, inner);
         if (rest !== undefined) { const whole = await ask(rest); if (whole.ok) run = whole; }
+        // The item's fields and where are kept back from get, which names the columns of candles for them.
+        if (tool === "get" && args !== undefined) run = withRowNames(run, String(inner.path), toolset.connectorDef(String(inner.connector)), Object.fromEntries(Object.entries(args).filter(([k]) => ITEM_KEYS.includes(k))) as ViewOptions);
         const env = pageTable ? run : narrow(run, args?.fields as string[] | undefined, args?.where as Record<string, unknown> | undefined);
         if (typeof args?.save === "string" && args.save.trim() !== "") return stepItem(i, tool, await toolset.saveItem(env, withFormat(args.save, document && !pageTable), t));
         const numbers = document || v?.save ? undefined : numbersIn(env);

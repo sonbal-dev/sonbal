@@ -395,7 +395,7 @@ function endOf(h: El): El {
   return at;
 }
 
-const FILE_NAME = /\.(?:hwpx?|pdf|docx?|xlsx?|pptx?|csv|zip)(?=$|[\s\u00a0\])(&?#])/i, FILES_MAX = 20;
+const FILE_NAME = /\.(?:hwpx?|pdf|docx?|odt|xlsx?|pptx?|csv|zip)(?=$|[\s\u00a0\])(&?#])/i, FILES_MAX = 20;
 /** A link that says only what it does; the file's name is in its title or beside it (the boards of many ministries). */
 const DOWNLOAD = /^(?:(?:파일|첨부 ?파일)\s*)?(?:다운로드|내려 ?받기|받기|저장|download)(?:\s*(?:file|파일))?$/i;
 function fileName(a: El, text: string): string | undefined {

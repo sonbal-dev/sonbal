@@ -38,3 +38,8 @@ describe("a price over its days", () => {
     expect(monthly).toEqual({ from: "2024-01-01", to: "2025-03-01", first: 100, last: 80, change_pct: -20, note: expect.stringContaining("1d") });
   });
 });
+
+it("the lowest and highest are told by a name that differs, not by the day or the family all rows share", () => {
+  const rows = ["코스피", "코스피 200", "건설"].map((IDX_NM, i) => ({ date: "2026-12-29", IDX_CLSS: "KOSPI", IDX_NM, rate: [1, 3, -2][i] }));
+  expect(numbersOf(rows)?.rate).toMatchObject({ min_at: "건설", max_at: "코스피 200" });
+});

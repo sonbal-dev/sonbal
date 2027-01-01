@@ -4,10 +4,16 @@ kind: http
 title: Nager.Date (public holidays and long weekends, 100+ countries)
 category: travel-info
 docs: https://date.nager.at/Api
-notes: "No key. GET /api/v3/PublicHolidays/{year}/{countryCode} (holidays: date, localName, name, global, counties for regional ones, types), /api/v3/LongWeekend/{year}/{countryCode} (long weekends and whether a bridge day is needed), /api/v3/NextPublicHolidays/{countryCode}, /api/v3/AvailableCountries, /api/v3/CountryInfo/{countryCode}. Country codes are ISO 3166-1 alpha-2. An unknown country answers 404."
+notes: "No key. GET /api/v3/PublicHolidays/{year}/{countryCode} (holidays: date, localName, name, global, counties for regional ones, types), /api/v3/LongWeekend/{year}/{countryCode} (long weekends and whether a bridge day is needed), /api/v3/NextPublicHolidays/{countryCode}, /api/v3/AvailableCountries, /api/v3/CountryInfo/{countryCode}. Country codes are ISO 3166-1 alpha-2. A country the source does not have (TH, TW, MY, IN, PH ...) answers 204 with nothing; the tool nagerdate_holidays takes those from Google Calendar's holiday calendars."
 
+takes:
+  - { path: "/api/v3/PublicHolidays/*", names: [], only: true }
 hosts:
   default: https://date.nager.at
+  # The countries the default has not (Thailand, Taiwan, ...): Google Calendar's public holiday calendars.
+  calendar: https://calendar.google.com
+routes:
+  - { prefix: /calendar/ical/, host: calendar }
 
 headers_allowed: []
 cache: { ttl: 86400 }
@@ -15,12 +21,3 @@ limits:
   enforce: "5/s"
   documented: "No limit documented (date.nager.at/Api, checked 2026-12-19)."
 health: { path: /api/v3/NextPublicHolidays/KR }
-
-tools:
-  - name: long_weekends
-    description: "Long weekends of a country in a year: start and end date, day count, and whether a bridge day off is needed."
-    input:
-      country: { type: string, pattern: '^[A-Za-z]{2}$', required: true, description: "ISO alpha-2 code" }
-      year: { type: integer, required: true }
-    request:
-      path: "/api/v3/LongWeekend/{{year}}/{{country|path}}"

@@ -4,11 +4,14 @@ kind: http
 title: Bybit (v5 API)
 category: crypto
 docs: https://bybit-exchange.github.io/docs/v5/market/tickers
-notes: "No key: public market data. Blocked from US IPs. GET /v5/market/tickers?category=linear&symbol=BTCUSDT (fundingRate, nextFundingTime, openInterest); /v5/market/funding/history; /v5/market/open-interest; /v5/market/instruments-info (fundingInterval in minutes); /v5/market/kline. retCode other than 0 is reported as an error with retMsg. With keys (API key and secret, HMAC), private paths are signed in the core: /v5/account/wallet-balance?accountType=UNIFIED, /v5/position/list, /v5/order/realtime, /v5/execution/list, /v5/asset/... Orders, cancels, amends, transfers and withdrawals (POST /v5/order/*, /v5/asset/transfer/*, /v5/asset/withdraw/*) are trades and wait for the user's approval; send them with send."
+notes: "No key: public market data. Blocked from US IPs. GET /v5/market/tickers?category=linear&symbol=BTCUSDT (fundingRate, nextFundingTime; openInterest adds longs and shorts, singleOpenInterest is one side, as other venues give it); /v5/market/funding/history; /v5/market/open-interest; /v5/market/instruments-info (fundingInterval in minutes); /v5/market/kline. retCode other than 0 is reported as an error with retMsg. With keys (API key and secret, HMAC), private paths are signed in the core: /v5/account/wallet-balance?accountType=UNIFIED, /v5/position/list, /v5/order/realtime, /v5/execution/list, /v5/asset/... Orders, cancels, amends, transfers and withdrawals (POST /v5/order/*, /v5/asset/transfer/*, /v5/asset/withdraw/*) are trades and wait for the user's approval; send them with send."
 
 hosts:
   default: https://api.bybit.com
 
+times:
+  - { path: "/v5/market/*kline", ms: [start, end] }
+  - { ms: [startTime, endTime] }
 credentials:
   api_key: { label: API key, required: false, env: [BYBIT_API_KEY] }
   api_secret: { label: API secret, required: false, env: [BYBIT_API_SECRET] }
@@ -19,11 +22,17 @@ effects:
 money: true
 headers_allowed: []
 cache: { ttl: 3 }
+row_names:
+  - { paths: ["/v5/market/*kline"], names: [start_time, open, high, low, close, volume, turnover] }
 limits:
   enforce: "120/5s"
   documented: "600 requests per 5 s per IP; IP over-limit → HTTP 403 'access too frequent' for ≥10 min; retCode 10006; headers X-Bapi-Limit-*. bybit-exchange.github.io/docs/v5/rate-limit (checked 2026-11-17)"
 errors:
+  - { when: { eq: { retCode: 10001, retMsg: "params error: symbol invalid" } }, message: "Bybit 10001: params error: symbol invalid. Perpetuals of very cheap coins go by the thousand here (1000PEPEUSDT, SHIB1000USDT): get /v5/market/tickers with category linear and no symbol lists every name." }
+  - { when: { eq: { retCode: 10001, retMsg: "params error: Symbol Invalid" } }, message: "Bybit 10001: params error: Symbol Invalid. Perpetuals of very cheap coins go by the thousand here (1000PEPEUSDT, SHIB1000USDT): get /v5/market/tickers with category linear and no symbol lists every name." }
   - { when: { exists: retCode, ne: { retCode: 0 } }, message: "Bybit {{retCode}}: {{retMsg}}" }
+# The most a page holds differs by path, so none is asked for: the cursor goes on until it is empty.
+paginate: { type: cursor, param: cursor, next: result.nextPageCursor, items: result.list, paths: [/v5/market/instruments-info, /v5/market/open-interest, /v5/market/risk-limit, /v5/order/realtime, /v5/order/history, /v5/execution/list, /v5/position/list, /v5/position/closed-pnl, /v5/account/transaction-log] }
 health: { path: /v5/market/time }
 
 tools:
@@ -35,19 +44,21 @@ tools:
     request:
       path: /v5/market/tickers
       params: { category: "{{category}}", symbol: "{{symbol|upper}}" }
-    result: { rows: result.list }
+    result:
+      rows: result.list
+      meta: { open_interest_note: "openInterest and openInterestValue add the longs and the shorts: twice what Binance, OKX or Hyperliquid give. To compare venues take singleOpenInterest (in coins for linear, in US dollars for inverse) and singleOpenInterestValue." }
   - name: funding_history
     description: "Funding rate history of a perpetual, newest first (fundingRate per settlement, fundingRateTimestamp in ms)."
     input:
       symbol: { type: string, required: true, description: "e.g. BTCUSDT" }
       category: { type: string, default: linear, enum: [linear, inverse], description: "linear: contracts paid in USDT or USDC (BTCUSDT). inverse: contracts paid in the coin (BTCUSD)." }
-      startTime: { type: integer, description: "Epoch ms; give endTime with it" }
-      endTime: { type: integer, description: "Epoch ms" }
+      startTime: { type: [integer, string], description: "A day (2026-12-01, UTC) or epoch ms; give endTime with it" }
+      endTime: { type: [integer, string], description: "A day, itself included (2026-12-31, UTC), or epoch ms" }
       limit: { type: integer, default: 200, description: "1-200" }
     request:
       path: /v5/market/funding/history
-      params: { category: "{{category}}", symbol: "{{symbol|upper}}", startTime: "{{startTime}}", endTime: "{{endTime}}", limit: "{{limit}}" }
-    result: { rows: result.list }
+      params: { category: "{{category}}", symbol: "{{symbol|upper}}", startTime: "{{startTime|epoch_ms}}", endTime: "{{endTime|epoch_ms_end}}", limit: "{{limit}}" }
+    result: { rows: result.list, most: { rows: result.list, count: 200, next: "the same call again with endTime = the fundingRateTimestamp of the last row minus 1 (and the same startTime)" } }
   - name: balance
     description: "Wallet balance with keys (result.list[0]: totalEquity, totalWalletBalance, totalAvailableBalance; coin[]: coin, equity, walletBalance, usdValue, unrealisedPnl)."
     input:

@@ -10,6 +10,7 @@ import { type Envelope, SonbalError, type SessionInfo } from "../core/types.js";
 import { absentOnPhone, filterPhone, heldOnPhone, parseScreen } from "../filter/phone.js";
 import type { CatalogTool } from "./catalog.js";
 import { WAITING_CONFIRM } from "./catalog.js";
+import { noteHangul, refuseHangul } from "./hangul.js";
 import { mcpEffect, mcpToolName, toolMatches } from "./module.js";
 import { namedTools, toEnvelope } from "./result.js";
 import { closestApps, NO_SUCH_APP } from "./no-such-app.js";
@@ -38,7 +39,8 @@ export interface McpRunContext {
 
 export async function runMcpTool(core: Core, def: ConnectorDef, t: CatalogTool, args: Record<string, unknown>, ctx: McpRunContext): Promise<Envelope> {
   try {
-    return await runChecked(core, def, t, args, ctx);
+    refuseHangul(def, t.name, args);
+    return noteHangul(await runChecked(core, def, t, args, ctx), def, t.name, args);
   } catch (e) {
     if (e instanceof SonbalError) return { ok: false, error: core.redactor.redact(e.message), cause: e.cause, source: `mcp:${def.id}`, endpoint: t.name, ...e.extra };
     throw e;

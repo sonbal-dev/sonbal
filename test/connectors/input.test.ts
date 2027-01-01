@@ -9,6 +9,36 @@ describe("input validation", () => {
     expect(validateInput(s, { country: "일본" })).toEqual({ ok: false, errors: ['"country" has not the form it needs: "일본" (ISO code, e.g. JP)'] });
     expect(validateInput(s, { date: "22 Dec" })).toMatchObject({ ok: false });
   });
+  it("a bare date is written with dashes where the field asks for them, and only there", () => {
+    const f = (description: string) => ({ d: { type: "string", description } }) as const, as = (description: string, d: unknown) => { const r = validateInput(f(description), { d }); return r.ok ? r.value.d : r.errors; };
+    expect(as("First day, YYYY-MM-DD", "20261230")).toBe("2026-12-30"); expect(as("First day, YYYY-MM-DD", "2026.12.30")).toBe("2026-12-30"); expect(as("YYYY-MM. Left out: the newest", "202612")).toBe("2026-12");
+    expect(as("First month, YYYY-MM (or a day, YYYY-MM-DD)", "202612")).toBe("2026-12");
+    expect([as("DEAL_YMD: YYYYMM, e.g. 202611", "2026-11"), as("First day, YYYYMMDD", "2026.12.30"), as("First day, YYYYMMDD", "20261230"), as("YYYYMM", "2026-13"), as("a code", "2026-11")]).toEqual(["202611", "20261230", "20261230", "2026-13", "2026-11"]);
+    for (const [said, d] of [["First day, YYYY-MM-DD", "2026-12-30"], ["First day, YYYY-MM-DD", "202612"], ["YYYY-MM", "20261230"], ["YYYY-MM-DD (also YYYYMMDD)", "20261230"], ["YYYY-MM-DD", "20261340"], ["a code", "20261230"], ["YYYY-MM-DD or epoch ms", "1798588800000"]] as const) expect(as(said, d)).toBe(d);
+  });
+  it("a month in Korean words, and a month's first or last day where a month is wanted", () => {
+    const as = (description: string, d: string, pattern?: string) => { const r = validateInput({ d: { type: "string", description, ...(pattern ? { pattern } : {}) } }, { d }); return r.ok ? r.value.d : "refused"; };
+    expect(as("First month, YYYYMM", "2026년 11월", "^\\d{6}$")).toBe("202611"); expect(as("First month, YYYYMM", "2026-11-01", "^\\d{6}$")).toBe("202611"); expect(as("Last month, YYYYMM", "2026-11-30", "^\\d{6}$")).toBe("202611");
+    expect(as("Last month, YYYYMM", "2026-11-15", "^\\d{6}$")).toBe("refused"); expect(as("YYYY-MM. Left out: now", "20240229")).toBe("2024-02"); expect(as("YYYY-MM. Left out: now", "2026년 3월")).toBe("2026-03");
+    expect(as("First day, YYYY-MM-DD", "2026년 3월 5일")).toBe("2026-03-05"); expect(as("First day, YYYYMMDD", "2026년 3월 5일", "^\\d{8}$")).toBe("20260305"); expect(as("a name", "2026년 3월")).toBe("2026년 3월");
+  });
+  it("takes a price in Korean words in the unit the field names, and leaves one that is not plain", () => {
+    const input = { price_max: { type: "integer", description: "매매가 at most, in 만원 as KB answers (50000 = 5억)" }, deposit_max: { type: "integer", description: "At most, in 원 (30억 = 3000000000)" }, gap_max: { type: "integer", description: "at most" }, size: { type: "integer", description: "How many, not 만원" } } as const;
+    const as = (k: string, v: unknown) => (inTheirCase({ [k]: v }, input as never) as Record<string, unknown>)[k];
+    expect(["10억", "3억 5천", "3억5,000만원", "3억 5000", "1.5억", "5천만", "5,000만 원"].map((v) => as("price_max", v))).toEqual([100000, 35000, 35000, 35000, 15000, 5000, 5000]);
+    expect(["10억", "3억 5천만원"].map((v) => as("deposit_max", v))).toEqual([1_000_000_000, 350_000_000]);
+    for (const [k, v] of [["price_max", "50000"], ["price_max", "5천"], ["price_max", "10억~12억"], ["price_max", 100000], ["gap_max", "1억"], ["size", "1억"]] as const) expect(as(k, v)).toBe(v);
+    expect(takenAs({ price_max: "10억" }, { price_max: 100000 })).toContain('"10억" as 100000');
+  });
+  it("takes a size with its unit where a size people say is asked for, and not where the unit would be lost", () => {
+    const input = { area: { type: "integer", description: "A size people say, its exclusive area" }, pyeong: { type: "array", items: { type: "integer" }, description: "Sizes people say (84 = 전용 84㎡)" }, area_min: { type: "number", description: "전용면적 ㎡, at least" } } as const;
+    expect(validateInput(input as never, { area: "33평" })).toMatchObject({ ok: true, value: { area: 33 } });
+    expect(validateInput(input as never, inTheirCase({ area: "전용 84.9㎡", pyeong: ["59㎡", "34평형"] }, input as never) as never)).toMatchObject({ ok: true, value: { area: 84, pyeong: [59, 34] } });
+    for (const area of [84.96, "84.96"]) expect(validateInput(input as never, { area })).toMatchObject({ ok: true, value: { area: 84 } });
+    expect(validateInput({ n: { type: "integer" } } as never, { n: 84.96 })).toMatchObject({ ok: false });
+    expect(validateInput(input as never, { area_min: "100평" })).toMatchObject({ ok: false });
+    expect(validateInput(input as never, { area: "33층" })).toMatchObject({ ok: false });
+  });
   it("coerces, defaults and rejects input", () => {
     const s = { n: { type: "integer", required: true }, f: { type: "boolean", default: false }, m: { type: "string", enum: ["spot", "um"] } } as const;
     expect(validateInput(s, { n: "5", m: "um" })).toEqual({ ok: true, value: { n: 5, f: false, m: "um" } });
@@ -85,6 +115,13 @@ describe("input validation", () => {
     expect(underNearName({ symbols: "A" }, { symbol: { type: "string", required: true } })).toEqual({ symbol: "A" });
     expect(underNearName({ code: "005930" }, { symbol: { type: "string", required: true } })).toEqual({ symbol: "005930" });
     expect(underNearName({ query: "GOLD" }, { name: { type: "string", required: true } })).toEqual({ name: "GOLD" });
+    // KB's tools take area and region, Naver's pyeong and near, for the same thing.
+    const trades = { complex: { type: "integer" as const, required: true }, pyeong: { type: "integer" as const, required: true } }, listings = { near: { type: "string" as const }, size: { type: "integer" as const }, pyeong: { type: "array" as const } };
+    expect(underNearName({ complex: 1, area: 84 }, trades)).toEqual({ complex: 1, pyeong: 84 }); expect(underNearName({ complex: 1, size: 84 }, trades)).toEqual({ complex: 1, pyeong: 84 });
+    expect(underNearName({ complex: 1, size: 5 }, trades)).toEqual({ complex: 1, size: 5 }); expect(underNearName({ complex: 1, size: 5, days: 3 }, trades)).toEqual({ complex: 1, size: 5, days: 3 });   // five rows, no type no. 5
+    expect(underNearName({ complex: 1, pyeong: 84, size: 20 }, trades)).toEqual({ complex: 1, pyeong: 84, size: 20 });
+    expect(underNearName({ region: "마포구", size: 20 }, listings)).toEqual({ near: "마포구", size: 20 }); expect(underNearName({ near: "마포구" }, { region: { type: "string", required: true } })).toEqual({ region: "마포구" });
+    expect(underNearName({ complex: 1, ho: "401" }, { complex: trades.complex, home: { type: "string" } })).toEqual({ complex: 1, home: "401" });
     for (const same of [{ series: "A", foo: 1 }, { title: "A" }, { series_title: "A" }, { series: "A", series_id: "B" }]) expect(underNearName(same, s)).toEqual(same);
     // The usual names of a period's start and end and of a number of rows, also for optional arguments.
     const span = { endpoint: { type: "string", required: true }, start: { type: "string" }, end: { type: "string" }, rows: { type: "integer" } } as const;

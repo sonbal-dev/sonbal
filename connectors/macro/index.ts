@@ -26,8 +26,8 @@ const INPUT: Record<string, InputField> = {
     type: "string", enum: ["auto", "fred", "ecos", "bls", "dbnomics"], default: "auto",
     description: "auto picks the source from the id: STAT/CYCLE/ITEM starting with a digit is ecos, other A/B/C is dbnomics, ids starting CU CE LN WP PR JT EI SU (10+ characters) are bls, the rest fred. Some ids exist at both fred and bls (e.g. CUUR0000SA0 is read from bls): give provider to choose.",
   },
-  start: { type: ["string", "number"], description: "YYYY-MM-DD (also YYYYMMDD, YYYY-MM, YYYY). ecos: in the cycle's format (D 20260101, M 202601, Q 2026Q1, A 2026), required. bls: only the year counts." },
-  end: { type: ["string", "number"], description: "Same as start." },
+  start: { type: ["string", "number"], description: "YYYY-MM-DD (also YYYYMMDD, YYYY-MM, YYYY). ecos: also 2026Q1; without it the last year of days, 5 years of months, 20 years of quarters or years. bls: only the year counts." },
+  end: { type: ["string", "number"], description: "Same as start; today when left out." },
   params: { type: "object", description: "Extra query parameters for the source (fred, bls, dbnomics; ecos takes none)." },
 };
 
@@ -93,15 +93,35 @@ async function fred(a: Record<string, unknown>, ctx: ConnectorContext): Promise<
   return shaped(env, "fred", data, series);
 }
 
+/** A day, month or year said in any usual form, in the form of the Bank of Korea's cycle: its first period for a start, its last for an end. */
+export function inCycle(said: unknown, cycle: string, end: boolean): string {
+  const t = String(said).trim().toUpperCase(), m = /^(\d{4})(?:[-./]?(\d{2})(?:[-./]?(\d{2}))?)?$/.exec(t);
+  if (m === null) return t.replace(/^(\d{4})-([QS]\d)$/, "$1$2");
+  const y = m[1]!, mm = m[2] ?? (end ? "12" : "01"), month = Number(mm);
+  if (month < 1 || month > 12) return t;
+  const dd = m[3] ?? (end ? String(new Date(Date.UTC(Number(y), month, 0)).getUTCDate()) : "01");
+  switch (cycle) {
+    case "A": return y;
+    case "S": return `${y}S${month <= 6 ? 1 : 2}`;
+    case "Q": return `${y}Q${Math.ceil(month / 3)}`;
+    case "M": return y + mm;
+    case "SM": return `${y}${mm}S${Number(dd) <= 15 ? 1 : 2}`;
+    case "D": return y + mm + dd;
+    default: return t;
+  }
+}
+/** Years read when no start is given: about as many values as a reader can use. */
+const ECOS_YEARS: Record<string, number> = { D: 1, SM: 3, M: 5 };
+
 async function ecos(a: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
   const id = String(a.series_id).trim();
   const parts = id.replace(/^\/+|\/+$/g, "").split("/");
   if (parts.length < 3) return bad("ecos series_id must be STAT_CODE/CYCLE/ITEM1[/ITEM2...], e.g. 722Y001/D/0101000", "ecos");
-  if (!a.start || !a.end) {
-    return bad("ecos needs start and end in the cycle's format (D 20260101, M 202601, Q 2026Q1, A 2026)", "ecos");
-  }
-  const [stat, cycle, ...items] = parts as [string, string, ...string[]];
-  const path = `/api/StatisticSearch/{key}/json/kr/1/${ECOS_MAX_ROWS}/${segments([stat, cycle, String(a.start), String(a.end), ...items].join("/"))}`;
+  const [stat, said, ...items] = parts as [string, string, ...string[]], cycle = said.toUpperCase();
+  const today = msStamp(ctx.now(), "Asia/Seoul")!.local.slice(0, 10);
+  const end = inCycle(a.end || today, cycle, true);
+  const start = inCycle(a.start || `${Number(/^\d{4}/.exec(end)?.[0] ?? today.slice(0, 4)) - (ECOS_YEARS[cycle] ?? 20)}${/^\d{4}(.+)$/.exec(inCycle(today, "D", false))![1]}`, cycle, false);
+  const path = `/api/StatisticSearch/{key}/json/kr/1/${ECOS_MAX_ROWS}/${segments([stat, cycle, start, end, ...items].join("/"))}`;
   const env = await ctx.get("ecos", path);
   if (!env.ok) return failed(env, "ecos");
   const rows = asObject(asObject(env.data).StatisticSearch).row;
@@ -109,7 +129,7 @@ async function ecos(a: Record<string, unknown>, ctx: ConnectorContext): Promise<
   const data: Obs[] = list.map((r) => ({ date: String(r.TIME), value: num(r.DATA_VALUE) }));
   const r0 = list[0] ?? {};
   const item = [1, 2, 3, 4].map((i) => text(r0[`ITEM_NAME${i}`])).filter((s) => s !== null).join(" / ");
-  return shaped(env, "ecos", data, {
+  return shaped(a.start ? env : { ...env, note: [`no start was given: read from ${start}`, env.note].filter(Boolean).join(". ") }, "ecos", data, {
     id, title: text(r0.STAT_NAME), item, units: text(r0.UNIT_NAME), frequency: cycle, weight: r0.WGT ?? null,
   });
 }
@@ -193,10 +213,12 @@ export const macro: ConnectorModule = {
           // Dates and shapes are checked before anything is sent.
           if (provider !== "ecos") { day(a.start); day(a.end); }
           if (!ctx.usable(provider)) {
+            // While the hub that holds the keys is away, that is the reason, not a missing key.
+            const why = ctx.unusableReason(provider), away = why?.cause === "unreachable";
             return withNote({
-              ok: false, cause: "not_configured", provider_chosen: provider,
-              error: `macro_series needs ${provider} for this series, and its keys are not registered.`,
-              next_steps: ctx.unusableReason(provider)?.next_steps ?? [askKey(provider)],
+              ok: false, cause: away ? "unreachable" : "not_configured", provider_chosen: provider,
+              error: away ? why.error : `macro_series needs ${provider} for this series, and its keys are not registered.`,
+              next_steps: why?.next_steps ?? [askKey(provider)],
             });
           }
           const env = await RUN[provider](a, ctx);

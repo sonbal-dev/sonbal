@@ -18,9 +18,10 @@ browser reads it: the installed Chrome or Edge with a separate profile.
 | YouTube | A video: its facts (channel, date, length, views) and description. A search, a channel or a playlist: the first entries with length, views and age, without a browser; `render: "always"` scrolls for more. |
 | Search page (Naver, DuckDuckGo) | Each result once: title with address, site, date, text. Advertisements and pictures are left out. |
 | PDF | The text layer, pages separated by `---`. A scan has no text; a note says so. |
-| DOCX, HWPX | Text and tables. |
+| DOCX, ODT, HWPX | Text and tables. |
+| PPTX | Each slide under its number and title: texts, tables, the numbers behind charts, the words of diagrams, speaker notes. Pictures are counted, not read. |
 | HWP 5 | Text and tables, no pictures. The first read downloads a converter module of about 4 MB. Encrypted and distribution-only documents cannot be read. |
-| XLSX | Each sheet as a table, up to 5,000 rows and 500 columns a sheet and 200,000 cells a workbook; a note says how many rows were left out. |
+| XLSX, XLS | Each sheet as a table, up to 30,000 rows and 500 columns a sheet and 200,000 cells a workbook; a note says how many rows were left out. XLS files of Excel 5 and later are read; one locked with a password is not. |
 | JSON, text | As they are. |
 | Image address | A link; see it with `images: "attach"` or `read_image`. |
 
@@ -78,7 +79,8 @@ A session of an attached PC saves on that PC (originals up to 20 MB). A remote s
 
 ## `read_image`
 
-`read_image(url)` returns one PNG, JPEG, WebP, AVIF or GIF of at most 1.2 MB.
+`read_image(url)` returns one PNG, JPEG, WebP, AVIF or GIF of at most 1.2 MB. Where the site cuts the request off or
+refuses it, the picture is taken through your own browser, as `read_url` does for pages.
 
 ## How a read goes
 

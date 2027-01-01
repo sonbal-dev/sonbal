@@ -38,6 +38,7 @@ tools:
     request:
       path: /query
       params: { function: TIME_SERIES_DAILY, symbol: "{{symbol|upper}}", outputsize: "{{outputsize}}" }
+    result: { meta: { reach: "outputsize compact (the default) gives the last 100 trading days only. A longer period: equity_ohlcv" } }
   - name: quote
     description: "Latest price, change and volume of one symbol (\"Global Quote\")."
     input:

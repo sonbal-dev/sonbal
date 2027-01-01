@@ -1,5 +1,6 @@
 // wikivoyage_guide: a guide's text, whole or one of its sections. A country's guide has a hundred thousand characters, and
 // what a traveller asks (the visa, the way in from the airport) stands in one part of it.
+import { koreanPlace } from "../../src/connectors/place-name.js";
 import type { ConnectorModule } from "../../src/connectors/api.js";
 import { validateInput } from "../../src/connectors/input.js";
 import type { InputField } from "../../src/connectors/schema.js";
@@ -19,6 +20,16 @@ export function parts(text: string): Part[] {
 const plain = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 export const wikivoyage: ConnectorModule = {
+  around: {
+    // The guides are English: 후쿠오카 found none.
+    search: async (run, args, ctx) => {
+      const said = String(args.query ?? "").trim(), at = /[가-힣]/.test(said) ? await koreanPlace(ctx, said) : undefined, title = at === "unanswered" ? undefined : at?.english;
+      const r = await run(title === undefined ? args : { ...args, query: title });
+      if (!r.ok) return r;
+      if (title !== undefined) return { ...r, note: [r.note, `searched "${title}", the English name of ${said}`].filter(Boolean).join("; ") };
+      return /[가-힣]/.test(said) && Array.isArray(r.data) && r.data.length === 0 ? { ...r, note: `No guide was found: they are in English, and no English name of "${said}" was found. Search with it (Fukuoka, Da Nang).` } : r;
+    },
+  },
   tools: {
     guide: {
       description: "A Wikivoyage travel guide as plain text, whole or one section: section \"Get in\" has the visa and entry rules of a country and how to get there, \"Get around\" the transport, \"Eat\", \"Sleep\", \"Stay safe\". Give section when the question is about one of these; the whole guide is long (follow page.next_offset).",

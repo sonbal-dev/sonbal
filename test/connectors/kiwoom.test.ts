@@ -122,6 +122,13 @@ describe("kiwoom_investor_ranking", () => {
     expect(JSON.parse(sent.body!)).toEqual({ strt_dt: "20261221", end_dt: "20261224", trde_tp: "2", mrkt_tp: "001", invsr_tp: "9000", stex_tp: "3" });
   });
 
+  it("says that KRX and Nextrade are counted together, and counts KRX alone when asked", async () => {
+    expect((await ask({ from: "20261221", to: "20261224" })).env.note).toContain("KRX and Nextrade (NXT) together");
+    const { core, env } = await ask({ from: "20261221", to: "20261224", venue: "krx" });
+    expect(env.note).toContain("trades on KRX alone");
+    expect(JSON.parse(core.requests.find((r) => r.headers["api-id"] === "ka10058")!.body!)).toMatchObject({ stex_tp: "1" });
+  });
+
   it("keeps funds when asked, says when the list could not be read, and asks KOSDAQ without the list", async () => {
     expect((await ask({ from: "20261221", funds: true })).env.data).toHaveLength(3);
     expect((await ask({ from: "20261221" }, { return_code: 9, return_msg: "no" })).env.note).toContain("could not be read");

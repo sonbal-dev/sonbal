@@ -24,9 +24,17 @@ credentials:
 
 headers_allowed: []
 cache: { ttl: 30 }
+row_names:
+  - { paths: ["/api/v3/coins/*/ohlc"], names: [time, open, high, low, close] }
 limits:
   enforce: "100/min, 10000/month"
   documented: "Demo key: 100 calls/minute, 10,000 calls/month; 4xx/5xx also count; 429. coingecko.com/en/api/pricing (checked 2026-11-17). Pro plan (plan: pro): raise limits.coingecko in config.yaml."
+errors:
+  # The reason stands two levels down: a 401 for 3 years of prices read as a wrong key.
+  - { when: { eq: { error.status.error_code: 10012 } }, message: "CoinGecko 10012: {{error.status.error_message}} Ask for 365 days or less; a longer period of daily prices: crypto_ohlcv" }
+  - { when: { exists: error.status.error_message }, message: "CoinGecko {{error.status.error_code}}: {{error.status.error_message}}" }
+  - { when: { exists: status.error_message }, message: "CoinGecko {{status.error_code}}: {{status.error_message}}" }
+paginate: { type: page, param: page, size_param: per_page, size: 250, start: 1, items: ".", paths: [/api/v3/coins/markets] }
 health: { path: /api/v3/ping }
 
 tools:
@@ -43,11 +51,11 @@ tools:
       params: { ids: "{{ids|lower}}", vs_currencies: "{{vs_currencies|lower}}", include_market_cap: "{{include_market_cap}}", include_24hr_vol: "{{include_24hr_vol}}", include_24hr_change: "{{include_24hr_change}}" }
     result: { empty_note: "no coin has these ids: find the id with get coingecko /api/v3/search?query=<name>" }
   - name: market_chart
-    description: "Price, market cap and volume history of one coin: prices, market_caps and total_volumes as [epoch ms, value] pairs (granularity follows days)."
+    description: "Price, market cap and volume history of one coin, one row for each time: date (UTC), price, market_cap, volume_24h (the volume of the 24 hours before). By 5 minutes for 1 day, by the hour up to 90 days, by the day beyond; interval daily gives days. A day's row is the price at its start, 00:00 UTC (the close of the day before on an exchange's chart); daily closes: crypto_ohlcv. The last row is now."
     input:
       id: { type: string, required: true, description: "CoinGecko id, e.g. bitcoin" }
       vs_currency: { type: string, default: usd, description: "Currency of the prices, e.g. usd or krw." }
-      days: { type: string, default: "30", description: "1, 7, 30, 90, 365 (the Demo plan reaches back 365 days)" }
+      days: { type: integer, default: 30, description: "1, 7, 30, 90, 365 (the Demo plan reaches back 365 days)" }
       interval: { type: string, enum: [daily], description: "daily forces one point per day" }
     request:
       path: "/api/v3/coins/{{id|lower}}/market_chart"

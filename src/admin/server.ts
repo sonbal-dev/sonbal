@@ -47,6 +47,7 @@ import { locksScreen } from "./screens/locks.js";
 import { nodesScreen } from "./screens/nodes.js";
 import { ownerScreen } from "./screens/owner.js";
 import { remoteScreen } from "./screens/remote.js";
+import { RefusedReturns } from "../server/oauth/refused.js";
 import { roomFileRoute, roomsScreen, roomWatchRoute } from "./screens/rooms.js";
 import { FILE_LINK_PATH } from "../rooms/links.js";
 import { WATCH_PATH } from "../rooms/wake.js";
@@ -81,9 +82,10 @@ export function createAdmin(
   const { auth, isOwner, banners, base, send, json, html, redirect } = cx;
   const { ownerPages, signOut } = ownerScreen(cx);
   const secrets = secretsScreen(cx);
+  const refused = new RefusedReturns(core.clock);
   // Each address belongs to one screen, so their order says nothing.
   const screens: Screen[] = [
-    menuScreen(cx), homeScreen(cx), secrets.route, approvalsScreen(cx), locksScreen(cx), backupScreen(cx), browserScreen(cx), allowScreen(cx), filterScreen(cx), remoteScreen(cx), nodesScreen(cx), stepScreen(cx), roomsScreen(cx),
+    menuScreen(cx), homeScreen(cx), secrets.route, approvalsScreen(cx), locksScreen(cx), backupScreen(cx), browserScreen(cx), allowScreen(cx), filterScreen(cx), remoteScreen(cx, refused), nodesScreen(cx), stepScreen(cx), roomsScreen(cx),
   ];
   const roomFile = roomFileRoute(cx), roomWatch = roomWatchRoute(cx);
   core.rooms.links.base = base;
@@ -92,7 +94,7 @@ export function createAdmin(
   const srv = o.server;
   const oauth = srv?.oauth === undefined ? undefined : createOAuthRoutes({
     ...srv.oauth, scopeKnown: () => toolset.scopeKnown(), owner: srv.owner, base: () => srv.publicBase, isOwner, clock: core.clock, audit: core.audit, log: core.log,
-    extraRedirects: () => core.config.get().server.oauth.extra_redirects,
+    extraRedirects: () => core.config.get().server.oauth.extra_redirects, refused,
     // A locked or unreadable store gives no answer: the consent page then words it so that it is true either way.
     chatApproval: () => { try { return core.tradeSettings.get().chat_approval; } catch { return undefined; } },
   });

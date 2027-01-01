@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
-import { describe, expect, it } from "vitest";
-import { acquireLock, releaseLock } from "../../src/daemon/lock.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { acquireLock, BEAT_MS, keepLock, releaseLock } from "../../src/daemon/lock.js";
 import { tmpHome } from "../helpers/tmp-home.js";
 import { tmpDir } from "../helpers/tmp-dir.js";
 
@@ -25,9 +25,19 @@ describe("acquireLock", () => {
     const p = tmpHome();
     writeFileSync(p.daemonLock, JSON.stringify({ pid: process.pid, nonce: "other", created: Date.now() - 2000 }));
     expect(await acquireLock(p, no)).toBe(false);
-    writeFileSync(p.daemonLock, JSON.stringify({ pid: process.pid, nonce: "other", created: Date.now() - 20_000 }));
+    const made = Date.now() - 20_000;
+    writeFileSync(p.daemonLock, JSON.stringify({ pid: process.pid, nonce: "other", created: made }));
+    utimesSync(p.daemonLock, made / 1000, made / 1000);
     expect(await acquireLock(p, yes)).toBe(false);   // past the grace, but answering
     expect(await acquireLock(p, no)).toBe(true);     // past the grace and silent
+  });
+
+  it("a holder that touched its lock lately is there although it does not answer in time; one that stopped is not", async () => {
+    const p = tmpHome(), lock = (touched: number): void => { writeFileSync(p.daemonLock, JSON.stringify({ pid: process.pid, nonce: "busy", created: Date.now() - 600_000 })); utimesSync(p.daemonLock, (Date.now() - touched) / 1000, (Date.now() - touched) / 1000); };
+    lock(5_000);
+    expect(await acquireLock(p, no)).toBe(false);
+    lock(60_000);
+    expect(await acquireLock(p, no)).toBe(true);
   });
 
   it("the lock records pid, nonce and creation time", async () => {
@@ -105,4 +115,25 @@ describe("acquireLock", () => {
       expect(results.filter((r) => r === "lost")).toHaveLength(5);
     }
   }, 60_000);
+});
+
+describe("keepLock", () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it("touches the lock it holds, and says once when another live daemon has it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const p = tmpHome(), lost: number[] = [];
+    expect(await acquireLock(p, no)).toBe(true);
+    const old = (Date.now() - 60_000) / 1000;
+    utimesSync(p.daemonLock, old, old);
+    const stop = keepLock(p, (pid) => lost.push(pid));
+    vi.advanceTimersByTime(BEAT_MS);
+    expect(Date.now() - statSync(p.daemonLock).mtimeMs).toBeLessThan(10_000);
+    writeFileSync(p.daemonLock, JSON.stringify({ pid: 999_999, nonce: "dead", created: Date.now() }));
+    vi.advanceTimersByTime(BEAT_MS);
+    expect(lost).toEqual([]);
+    writeFileSync(p.daemonLock, JSON.stringify({ pid: process.ppid, nonce: "other", created: Date.now() }));
+    vi.advanceTimersByTime(3 * BEAT_MS);
+    expect(lost).toEqual([process.ppid]);
+    stop();
+  });
 });

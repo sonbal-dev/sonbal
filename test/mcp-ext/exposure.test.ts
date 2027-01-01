@@ -44,6 +44,20 @@ describe("external MCP tools: exposure, find, describe, use", () => {
     expect(text(r2)).toMatch(/b is required/);
   }, 40_000);
 
+  it("a search in describe tells what a server's tool takes, and so does its list for one not in the tool list", async () => {
+    const c = await withFixture(), seen = data(await c.call("describe", { connector: "fx", search: "add" })) as { tools: Array<Record<string, unknown>> };
+    const add = seen.tools.find((t) => t.name === "fx_add")!; expect(add).not.toHaveProperty("input"); expect(add.takes).toBe("a (required, number), b (required, number)"); expect(add.input_schema).toContain('describe("fx", "fx_add")');
+    const all = (data(await c.call("describe", { connector: "fx" })) as { tools: Array<Record<string, unknown>> }).tools;
+    expect(all.find((t) => t.name === "fx_add")).toMatchObject({ takes: expect.stringContaining("a (required") }); expect(all.find((t) => t.name === "fx_echo")).not.toHaveProperty("takes");
+    expect(text(await c.call("use", { tool: "fx_add", args: { a: 1 } }))).toContain('describe(\\"fx\\", \\"fx_add\\") shows what each of its inputs means');
+  }, 40_000);
+
+  it("a name the tool does not have is told before the server drops it", async () => {
+    const c = await withFixture(), r = text(await c.call("use", { tool: "fx_echo", args: { text: "hi", loud: true } }));
+    expect(r).toMatch(/bad_request/); expect(r).toMatch(/loud is not among its inputs; it takes text/);
+    const near = await c.call("use", { tool: "fx_echo", args: { text_name: "hi" } }); expect(data(near)).toBe("hi"); expect(text(near)).toContain("taken as: text_name as text");
+  }, 40_000);
+
   it("an excluded tool is not offered, and use says why", async () => {
     const c = await withFixture();
     const found = data(await c.call("find", { query: "crash" })) as Array<{ id: string }>;

@@ -72,6 +72,8 @@ export interface OAuthRouteOptions {
   base: () => string | undefined;
   /** server.oauth.extra_redirects, read on every use. */
   extraRedirects: () => string[];
+  /** Told of the return addresses refused, for the owner to allow. */
+  refused?: { note(uris: readonly string[], name?: unknown): void };
   /** The trade setting chat_approval at this moment; undefined when it cannot be read. Shown on the consent page. */
   chatApproval?: () => "any_session" | "local_only" | undefined;
   /** The hub's tools and connectors, which the rules of an app's limits are read against. */
@@ -132,7 +134,7 @@ function sameString(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** A coding agent's loopback callback reduced to what must match when the port is ignored; undefined for anything else. */
+/** A loopback redirect reduced to what must match when the port is ignored; undefined for anything else. */
 function loopbackKey(uri: string): string | undefined {
   if (!loopbackCallback(uri)) return undefined;
   const u = new URL(uri);
@@ -266,7 +268,7 @@ export function createOAuthRoutes(o: OAuthRouteOptions): OAuthRoutes {
     }
     let v: { client_name?: string; redirect_uris: string[] };
     try { v = validateRegistration(body, o.extraRedirects()); } catch (e) {
-      if (e instanceof OAuthError) throw new Refused(400, e.code, e.message);
+      if (e instanceof OAuthError) { if (e.returns) o.refused?.note(e.returns.uris, e.returns.name); throw new Refused(400, e.code, e.message); }
       throw e;
     }
     const c = s.registerClient({ ...v, kind: "dcr" });
@@ -303,7 +305,9 @@ export function createOAuthRoutes(o: OAuthRouteOptions): OAuthRoutes {
       s.putCimdClient(c);
       return c;
     } catch (e) {
-      if (e instanceof OAuthError && !cached) {
+      // A refused return address is not kept as a failure: once the owner allows it, the next try works.
+      if (e instanceof OAuthError && e.returns) o.refused?.note(e.returns.uris, e.returns.name);
+      else if (e instanceof OAuthError && !cached) {
         while (cimdFailed.size >= CIMD_FAIL_MAX) cimdFailed.delete(cimdFailed.keys().next().value!);
         cimdFailed.set(id, { until: now + CIMD_FAIL_CACHE_MS, message: e.message });
       }
@@ -342,6 +346,7 @@ export function createOAuthRoutes(o: OAuthRouteOptions): OAuthRoutes {
     const redirect_uri = p.get("redirect_uri") ?? "";
     if (redirect_uri === "") return fail(400, "The request has no redirect_uri.");
     if (!redirectAllowed(redirect_uri, o.extraRedirects()) || !registeredRedirect(client.redirect_uris, redirect_uri)) {
+      if (registeredRedirect(client.redirect_uris, redirect_uri)) o.refused?.note([redirect_uri], client.client_name);
       return fail(400, `The redirect URI ${JSON.stringify(redirect_uri.slice(0, 200))} is not one this client registered, or this hub does not allow it.`);
     }
 

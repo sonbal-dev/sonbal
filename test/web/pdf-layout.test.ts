@@ -73,3 +73,22 @@ describe("pageText", () => {
     expect(shortLeaders("and so on... then")).toBe("and so on... then");
   });
 });
+
+describe("a line written out of order", () => {
+  /** [text, x, width, height, raised] as a Korean government PDF of 2026-12-31 has them: the Hangul first, numbers and marks after. */
+  const put = (...p: [string, number, number, number?, number?][]): PdfItem[] => p.map(([str, x, width, h = 14, up = 0], i) => ({ str, transform: [h, 0, 0, h, x, 500 + up], width, height: str === " " ? 0 : h, hasEOL: i === p.length - 1 }));
+  it("is read from left to right: dates, amounts, marks between words", () => {
+    expect(pageText(put(["위해", 372, 28], [" ", 400, 1.5], ["월", 421.5, 14], [" ", 436, 1.6], ["일", 458, 14], ["12", 405.8, 16], [" ", 422, 1.4], ["31", 442.5, 15.8], ["부터", 472, 28]))).toBe("위해 12월 31일부터");
+    expect(pageText(put(["산 학 연", 57, 50.2], ["·", 70.5, 4.7], [" ", 75, 0.9], ["·", 88.5, 4.7], ["의", 107, 14]))).toBe("산·학·연의");
+    expect(pageText(put(["(H200)", 217, 36, 12], [" ", 253, 1], ["'26", 259.5, 10, 7.5, 5.3], ["만원", 283, 24, 12], ["40", 270, 13, 12], ["→", 310, 11, 12]))).toBe("(H200) '26 40만원 → ".trim());
+  });
+  it("a word drawn several times for its outline is there once, and numbers grown together are two", () => {
+    expect(pageText(put(["붙임", 73.8, 30], ["붙임", 73.9, 30], ["붙임", 74.4, 30], [" ", 104, 20], ["개정", 136, 30]))).toBe("붙임 개정");
+    expect(pageText(put(["119,818205,024", 283, 62], [" ", 346, 9], ["-", 360, 5]))).toBe("119,818 205,024 -");
+    expect(pageText(put(["$5,000", 50, 40], ["1", 90, 3, 7, 5]))).toBe("$5,000 1");
+  });
+  it("lines in order, and two small lines beside a large title, stay as they were written", () => {
+    expect(pageText(put(["of the", 50, 30], [" ", 80, 4], ["model", 84, 30]))).toBe("of the model");
+    expect(pageText(put(["Form ", 50, 18, 7], ["W-9", 70, 50, 24], ["(Rev. March 2024)", 50, 60, 7, -11]))).toBe("Form W-9(Rev. March 2024)");
+  });
+});

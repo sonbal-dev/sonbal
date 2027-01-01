@@ -28,6 +28,21 @@ describe("FocusKeeper", () => {
     expect(await front()).toBe(user.window);
   });
 
+  it("gives it back too when a link opens a tab in the session's own window, but not where the user pressed it there", async () => {
+    const k = new FocusKeeper();
+    const work = await open(false), user = await open(true); await vi.advanceTimersByTimeAsync(5_000);
+    const tab = (await b.chrome.tabs.create({ windowId: work.window, url: "https://a.example/2" })).id as number;
+    const back = k.giveBack(tab, work.tab);
+    await b.chrome.windows.update(work.window, { focused: true });   // Chrome brings it up right after
+    await settled(back);
+    expect(await front()).toBe(user.window);
+
+    await b.chrome.windows.update(work.window, { focused: true });
+    await vi.advanceTimersByTimeAsync(90);   // the press, then the tab
+    await settled(k.giveBack(tab, work.tab));
+    expect(await front()).toBe(work.window);
+  });
+
   it("leaves a pop-up alone where the user works in the session's window, came from another app, or it has no window of its own", async () => {
     const k = new FocusKeeper();
     const work = await open(true), popup = await open(true);

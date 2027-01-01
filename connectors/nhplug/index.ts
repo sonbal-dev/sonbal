@@ -3,6 +3,7 @@
 // none), with the keys in the query string, and each issuance sends the user a security alert: it is kept in the vault
 // and reused, and issued again only on 401 / IGW40043 (never on 429). One app key sees all accounts, so act_no comes
 // from the chosen profile's account_no.
+import { saysClose, saysWhichDay } from "../../src/connectors/krx-day.js";
 import { nhplugRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
 import { everyPart } from "../../src/connectors/broker/every-page.js";
@@ -12,6 +13,7 @@ import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { CAUSES, SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Cause, Envelope, PreparedRequest } from "../../src/core/types.js";
 import { asObject, canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
+import { koreanQuote } from "../../src/connectors/stock-name.js";
 
 const ID = "nhplug";
 const DEFAULT_LIFETIME_S = 86_400;
@@ -114,6 +116,8 @@ function softError(data: unknown): string | SoftError | undefined {
   // Success is HTTP 200; errors come with another status (the core reports those). A 200 with a gateway code is rare.
   const code = codeOf(data);
   if (code === "IGW42902") return { message: `nhplug ${code}: ${messageOf(data)}`, cause: "rate_limited", retry_in_s: 1 };
+  // "00200 입력정보 오류입니다." came as HTTP 200 without any output, and read as a success (2027-01-01).
+  if (code !== "" && !/^0+$/.test(code) && /오류/.test(messageOf(data)) && !Object.keys(asObject(data)).some((k) => /^Output/i.test(k))) return { message: `nhplug ${code}: ${messageOf(data)}` };
   return undefined;
 }
 
@@ -130,7 +134,17 @@ const whole = (name: string, v: unknown): string => {
   return String(n);
 };
 
-const quote: Handler = (a, ctx) => ctx.get(ID, "/krstock/quote/v1/currentPrice", { params: { iem_cd: code6(a.symbol), market_cd: String(a.market ?? "KRX") } });
+const quote: Handler = koreanQuote("NH", (d) => asObject(asObject(d).Output_0).stck_prpr, async (a, ctx) => {
+  const krx = String(a.market ?? "KRX") === "KRX";
+  let env = await saysWhichDay(await ctx.get(ID, "/krstock/quote/v1/currentPrice", { params: { iem_cd: code6(a.symbol), market_cd: String(a.market ?? "KRX") } }), ctx, krx);
+  const all = asObject(env.data), d = asObject(all.Output_0), price = Number(d.stck_prpr), base = Number(d.stck_prdy_clpr);
+  // NH sends the change without its sign, and the field for the sign empty: 삼성전자 fell 4,600 and read as a rise (2026-12-30).
+  if (env.ok && price > 0 && base > 0 && price < base) {
+    const fall = (v: unknown): unknown => (typeof v === "number" ? -Math.abs(v) : v);
+    env = { ...env, data: { ...all, Output_0: { ...d, prdy_vrss: fall(d.prdy_vrss), prdy_ctrt: fall(d.prdy_ctrt) } }, note: [env.note, "prdy_vrss and prdy_ctrt are negative for a fall: NH sends them without the sign, set here from the close of the day before; in Output_1 the sign 1F is a fall, 1E a rise"].filter(Boolean).join("; ") };
+  }
+  return krx ? saysClose(env, ctx, { code: code6(a.symbol), price, base, close: Number(d.main_cls_prpr) || undefined }) : env;
+});
 /** An account's list (Output_1) to its end: NH sends a cts with every answer, and the flag Y when more follows. */
 const account = (ctx: ConnectorContext, path: string, params: Record<string, unknown>): Promise<Envelope> =>
   everyPart<string>("Output_1", (cts) => ctx.get(ID, path, { params, ...(cts !== undefined ? { headers: { cts } } : {}) }), (env) => {
@@ -192,7 +206,7 @@ export const nhplug: ConnectorModule = {
     return { ...(cts ? { cts } : {}), ...(flag ? { cts_flag: flag } : {}), ...(flag === "Y" ? { more_follows: "NH has more rows: the same call again with the header cts as given here" } : {}) };
   },
   tools: {
-    quote: tool({ symbol: { type: "string", required: true, description: "6-digit stock code." }, market: { type: "string", enum: ["KRX", "NXT", "UNT"], description: "KRX (default), NXT or UNT (combined)." } },
+    quote: tool({ symbol: { type: "string", required: true, description: "6-digit stock code, or the company's name." }, market: { type: "string", enum: ["KRX", "NXT", "UNT"], description: "KRX (default), NXT or UNT (combined)." } },
       "Current price of a domestic stock. Needs the app key, no account.", quote),
     balance: tool({ market: { type: "string", enum: ["UNT", "KRX", "NXT"], description: "Whose price values the shares: UNT (default) both exchanges, KRX or NXT alone." }, extended: { type: "boolean", description: "Include extended hours (default regular session)." } },
       "Domestic stock balance of the profile's account (account=<profile>, whose account_no fills act_no). Never places orders.", balance),

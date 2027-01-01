@@ -553,8 +553,26 @@ describe("built-in connector kis", () => {
     it("kis_daily takes any date form, the period and unadjusted prices", async () => {
       const core = await kis({ secrets: FAKE_KIS });
       const env = await run(core, "daily", { symbol: "005930", start: "2023/01/02", end: "20230630", period: "W", adjusted: false });
-      expect(q(core)).toMatchObject({ FID_INPUT_DATE_1: "20230102", FID_INPUT_DATE_2: "20230630", FID_PERIOD_DIV_CODE: "W", FID_ORG_ADJ_PRC: "1" });
+      // One week earlier: KIS leaves out the week in which the first day falls.
+      expect(q(core)).toMatchObject({ FID_INPUT_DATE_1: "20221226", FID_INPUT_DATE_2: "20230630", FID_PERIOD_DIV_CODE: "W", FID_ORG_ADJ_PRC: "1" });
       expect(env).toMatchObject({ frequency: "weekly", adjusted: false });
+    });
+
+    it("abroad a fall is negative: KIS sends diff without its sign", async () => {
+      const row = { xymd: "20261231", clos: "134.8500", sign: "5", diff: "1.8200", rate: "-1.33" };
+      const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname.includes("/overseas-price/") ? { status: 200, json: { rt_cd: "0", output: { last: "134.8500", sign: "5", diff: "1.8200", rate: "-1.33" }, output2: [row, { ...row, sign: "2", rate: " 1.33" }] } } : undefined) });
+      expect((await run(core, "quote", { symbol: "NVDA", market: "overseas_stock", exchange: "NAS" })).data).toMatchObject({ output: { diff: "-1.8200" } });
+      expect((await run(core, "daily", { symbol: "NVDA", market: "overseas_stock", exchange: "NAS", end: "2026-12-31" })).data).toMatchObject({ output2: [{ diff: "-1.8200" }, { diff: "1.8200" }] });
+    });
+
+    it("kis_daily begins with the week, month or year of the start", async () => {
+      const days = async (period: string, start: string, from: string[]) => {
+        const core = await kis({ secrets: FAKE_KIS, respond: (r) => (r.url.pathname.endsWith("/inquire-daily-itemchartprice") ? { status: 200, json: { rt_cd: "0", output1: {}, output2: from.map((d) => ({ stck_bsop_date: d, stck_clpr: "1" })) } } : undefined) });
+        return ((await run(core, "daily", { symbol: "005930", start, end: "2023-06-30", period })).data as { output2: { stck_bsop_date: string }[] }).output2.map((r) => r.stck_bsop_date);
+      };
+      expect(await days("M", "2023-05-10", ["20230630", "20230531", "20230428"])).toEqual(["20230630", "20230531"]);
+      expect(await days("W", "2023-06-14", ["20230619", "20230612", "20230605"])).toEqual(["20230619", "20230612"]);
+      expect(await days("Y", "2022-03-01", ["20230630", "20221229", "20211230"])).toEqual(["20230630", "20221229"]);
     });
 
     it("kis_daily with a bad date makes no request and lists the accepted forms", async () => {

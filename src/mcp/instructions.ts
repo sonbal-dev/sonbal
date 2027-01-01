@@ -21,7 +21,7 @@ Keys: secret_request(connector) opens a page where the user types it. Never ask 
 Writes: get sends only reads; send(connector, path, method, ...) changes state. Trades (orders, cancels, transfers on a real-money host) wait for the user's approval: on needs_approval do not resend; approval_result(id) reads the outcome (help("approvals")). On still_running do not resend: the result comes with your next call (late_results) or call_result(call_id).
 New APIs: connector_add(id, definition) from a small YAML.
 
-Web: read_url(url) reads a page or document (HTML, PDF, HWPX, DOCX, XLSX, JSON), read_image(url) an image. Not curl or another HTTP client: it paces each site. One page of a site at a time.
+Web: read_url(url) reads a page or file (HTML, PDF, HWPX, DOCX, ODT, PPTX, XLS(X), JSON), read_image(url) an image. Not curl or another HTTP client: it paces each site. One page of a site at a time.
 Browser: browser, browser_run, browser_read drive the user's signed-in Chrome; help("browser"). "From now on ...": call remember. remembered.user_wants: this user's requests of earlier chats; do them. Realtime quotes and fills: help("realtime").
 The user keeps notes for every AI (remembered.lessons): on remembered.learn add one before your final answer: remember({about, lesson}), what you judge helps whoever is next.
 Settings: config.

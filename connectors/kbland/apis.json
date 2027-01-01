@@ -1,6 +1,6 @@
 {
  "as_of": "2026-12-19",
- "source": "kbland.kr web app requests and bundle (unofficial; no public API document); extended 2026-12-19 with every api.kbland.kr address in the site JS (all 199 files)",
+ "source": "kbland.kr web app requests and bundle (unofficial; no public API document); extended 2026-12-19 with every api.kbland.kr address in the site JS (all 199 files); the data hub (data.kbland.kr) added 2026-12-31 from what its pages ask for",
  "apis": [
   {
    "id": "land-complex.serch.intgraSerch",
@@ -5368,6 +5368,439 @@
    "path": "/land-auth/auth/marketing/StpulReCnsnt",
    "name": "마케팅 약관 재동의 여부 (read; seen in a signed-in tab)",
    "group": "auth > auth",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.price.v1.api.invstTblAptSearch",
+   "method": "GET",
+   "path": "/land-extra/price/v1/api/invstTblAptSearch",
+   "name": "투자테이블: KB시세, 전세가율, 갭 and their change of every type of a region. kbland_complex_screener reads it",
+   "group": "datahub > 투자테이블",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.hub.v1.api.rank.yearNewHighPriceList",
+   "method": "GET",
+   "path": "/land-extra/hub/v1/api/rank/yearNewHighPriceList",
+   "name": "1년 신고가 실거래 순위. kbland_price_records reads it",
+   "group": "datahub > 실거래가랭킹",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.hub.v1.api.rank.allNewHighPriceList",
+   "method": "GET",
+   "path": "/land-extra/hub/v1/api/rank/allNewHighPriceList",
+   "name": "역대 신고가 실거래 순위. kbland_price_records reads it",
+   "group": "datahub > 실거래가랭킹",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.hub.v1.api.rank.yearNewLowPriceList",
+   "method": "GET",
+   "path": "/land-extra/hub/v1/api/rank/yearNewLowPriceList",
+   "name": "1년 신저가 실거래 순위. kbland_price_records reads it",
+   "group": "datahub > 실거래가랭킹",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.hub.v1.api.rank.allNewLowPriceList",
+   "method": "GET",
+   "path": "/land-extra/hub/v1/api/rank/allNewLowPriceList",
+   "name": "역대 신저가 실거래 순위. kbland_price_records reads it",
+   "group": "datahub > 실거래가랭킹",
+   "fields": {}
+  },
+  {
+   "id": "land-extra.hub.v1.api.rank.upDownPriceList",
+   "method": "GET",
+   "path": "/land-extra/hub/v1/api/rank/upDownPriceList",
+   "name": "상승·하락 실거래 순위 (직전 거래 대비). kbland_price_records reads it",
+   "group": "datahub > 실거래가랭킹",
+   "fields": {}
+  },
+  {
+   "id": "bfmstat.hrtIndx.trmSppsIndx",
+   "method": "GET",
+   "path": "/bfmstat/hrtIndx/trmSppsIndx",
+   "name": "매수우위지수 by month: 매도자많음, 비슷함, 매수자많음 (부동산 시장심리)",
+   "group": "datahub > 시장심리",
+   "fields": {
+    "매매전세코드": "01 매매, 02 전세",
+    "월간주간구분코드": "01 monthly, 02 weekly",
+    "selectedTab": "0",
+    "period": "years: 5",
+    "조회기간": "5",
+    "탭구분코드": "0 매수우위, by the tab of the page",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000"
+   }
+  },
+  {
+   "id": "bfmstat.hrtIndx.areaHrtIndx",
+   "method": "GET",
+   "path": "/bfmstat/hrtIndx/areaHrtIndx",
+   "name": "매수우위지수, 매매가격전망지수, 매매거래활발지수 of every 시도 in one month",
+   "group": "datahub > 시장심리",
+   "fields": {
+    "매매전세코드": "01",
+    "월간주간구분코드": "01",
+    "selectedTab": "0",
+    "period": "5",
+    "탭구분코드": "0",
+    "조회시작일자": "202612",
+    "조회종료일자": "202612"
+   }
+  },
+  {
+   "id": "bfmstat.pir.pirPrgrsList",
+   "method": "GET",
+   "path": "/bfmstat/pir/pirPrgrsList",
+   "name": "PIR (소득 대비 주택가격) by quarter: 주택가격, 가구소득, PIR",
+   "group": "datahub > PIR",
+   "fields": {
+    "기간코드": "00 all",
+    "지역리스트": "1100000000,4100000000,2800000000"
+   }
+  },
+  {
+   "id": "bfmstat.kbleadapt50.areaIndxAndAptPrcIndxAndRankgList",
+   "method": "GET",
+   "path": "/bfmstat/kbleadapt50/areaIndxAndAptPrcIndxAndRankgList",
+   "name": "KB 선도아파트 50 지수 and the ranking of its complexes",
+   "group": "datahub > 선도아파트",
+   "fields": {
+    "TOP코드": "T20",
+    "TOP코드명": "TOP20",
+    "기간코드": "months: 24",
+    "기준조건코드": "A01",
+    "법정동코드": "1100000000",
+    "변동률여부": "0",
+    "지역명": "서울"
+   }
+  },
+  {
+   "id": "bfmstat.weekMnthlyHuseTrnd.priceIndex",
+   "method": "GET",
+   "path": "/bfmstat/weekMnthlyHuseTrnd/priceIndex",
+   "name": "매매·전세 가격지수 of every region by week or month",
+   "group": "datahub > 주택가격동향",
+   "fields": {
+    "기간": "years: 2",
+    "매매전세코드": "01 매매, 02 전세",
+    "매물종별구분": "01 아파트",
+    "월간주간구분코드": "01 monthly, 02 weekly",
+    "지역코드": "",
+    "조회시작일자": "",
+    "조회종료일자": "",
+    "type": "false",
+    "메뉴코드": "1"
+   }
+  },
+  {
+   "id": "bfmstat.office.stapDealAmtIndexInqury",
+   "method": "GET",
+   "path": "/bfmstat/office/stapDealAmtIndexInqury",
+   "name": "오피스텔 매매가격지수 by month: 서울, 수도권, 5개광역시 and the 권역 of 서울",
+   "group": "datahub > 오피스텔",
+   "fields": {
+    "periodType": "30 monthly, 40 yearly",
+    "areaCd": "0000",
+    "시작년월": "202512",
+    "종료년월": "202612"
+   }
+  },
+  {
+   "id": "bfmstat.office.stapDealTnantRatioInqury",
+   "method": "GET",
+   "path": "/bfmstat/office/stapDealTnantRatioInqury",
+   "name": "오피스텔 전세가율 (매매전세비율) by month: 서울, 수도권, 5개광역시 and the 권역 of 서울",
+   "group": "datahub > 오피스텔",
+   "fields": {
+    "periodType": "30 monthly, 40 yearly",
+    "areaCd": "0000",
+    "시작년월": "202512",
+    "종료년월": "202612"
+   }
+  },
+  {
+   "id": "bfmstat.office.stapRentlYildInqury",
+   "method": "GET",
+   "path": "/bfmstat/office/stapRentlYildInqury",
+   "name": "오피스텔 임대수익률 by month: 서울, 수도권, 5개광역시 and the 권역 of 서울",
+   "group": "datahub > 오피스텔",
+   "fields": {
+    "periodType": "30 monthly, 40 yearly",
+    "areaCd": "0000",
+    "시작년월": "202512",
+    "종료년월": "202612"
+   }
+  },
+  {
+   "id": "bfmstat.office.stapGnralTranAmtInqury",
+   "method": "GET",
+   "path": "/bfmstat/office/stapGnralTranAmtInqury",
+   "name": "오피스텔 매매·전세 일반거래가 by month: 서울, 수도권, 5개광역시 and the 권역 of 서울",
+   "group": "datahub > 오피스텔",
+   "fields": {
+    "periodType": "30 monthly, 40 yearly",
+    "areaCd": "0000",
+    "시작년월": "202512",
+    "종료년월": "202612"
+   }
+  },
+  {
+   "id": "bfmpub.huse.huseSplyArsltInqury",
+   "method": "GET",
+   "path": "/bfmpub/huse/huseSplyArsltInqury",
+   "name": "주택 공급: 인허가, 착공, 분양(승인), 준공 실적 by year since 2007",
+   "group": "datahub > 주택공급",
+   "fields": {
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "dtailDataSelct": "1"
+   }
+  },
+  {
+   "id": "bfmpub.huse.scipJoinPrstusInqury",
+   "method": "GET",
+   "path": "/bfmpub/huse/scipJoinPrstusInqury",
+   "name": "청약통장 가입 건수 (종합저축, 청약저축, 부금, 예금) by month",
+   "group": "datahub > 주택공급",
+   "fields": {
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "scipClsfiDstic": "00"
+   }
+  },
+  {
+   "id": "land-extra.lots.v1.api.aptMovinCnt",
+   "method": "GET",
+   "path": "/land-extra/lots/v1/api/aptMovinCnt",
+   "name": "아파트 입주 물량 by year: 수도권, 비수도권",
+   "group": "datahub > 주택공급",
+   "fields": {
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "기간구분": "2"
+   }
+  },
+  {
+   "id": "land-extra.lots.v1.api.aptSelotCnt",
+   "method": "GET",
+   "path": "/land-extra/lots/v1/api/aptSelotCnt",
+   "name": "아파트 분양 물량 by year",
+   "group": "datahub > 주택공급",
+   "fields": {
+    "기간구분": "2",
+    "상세비중구분": "1",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000"
+   }
+  },
+  {
+   "id": "land-extra.lots.v1.api.aptSelotInfoList",
+   "method": "GET",
+   "path": "/land-extra/lots/v1/api/aptSelotInfoList",
+   "name": "아파트 분양 단지 목록 of the months asked",
+   "group": "datahub > 주택공급",
+   "fields": {
+    "임대포함여부": "1",
+    "정렬구분": "1",
+    "정렬순서": "1",
+    "조회시작년월": "202609",
+    "조회종료년월": "202706",
+    "페이지번호": "1",
+    "페이지목록수": "50"
+   }
+  },
+  {
+   "id": "bfmpub.huse.huseDealTranQantyList",
+   "method": "GET",
+   "path": "/bfmpub/huse/huseDealTranQantyList",
+   "name": "주택 매매 거래량 of the country and the 시도 by year, against the average of 5 years",
+   "group": "datahub > 거래량",
+   "fields": {
+    "trmDstic": "1 yearly, 4 by the last months",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000"
+   }
+  },
+  {
+   "id": "bfmpub.huse.dtailBasePerTranQantyList",
+   "method": "GET",
+   "path": "/bfmpub/huse/dtailBasePerTranQantyList",
+   "name": "주택 거래량 by kind of home (단독, 다가구, 다세대, 연립, 아파트) by month",
+   "group": "datahub > 거래량",
+   "fields": {
+    "trmDstic": "3",
+    "husePtrnDstic": "1",
+    "dtailBaseDstic": "1",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "시작년월": "202510",
+    "종료년월": "202610"
+   }
+  },
+  {
+   "id": "bfmpub.huse.notSelotPrstuslnqury",
+   "method": "GET",
+   "path": "/bfmpub/huse/notSelotPrstuslnqury",
+   "name": "미분양 by month",
+   "group": "datahub > 미분양",
+   "fields": {
+    "periodType": "30",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "시작년월": "202510",
+    "종료년월": "202610"
+   }
+  },
+  {
+   "id": "bfmpub.huse.scalNotSelotlnqury",
+   "method": "GET",
+   "path": "/bfmpub/huse/scalNotSelotlnqury",
+   "name": "준공 후 미분양 and 미분양 by size",
+   "group": "datahub > 미분양",
+   "fields": {
+    "periodType": "30",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "selotSqrmsrCd": "0003",
+    "분양부문코드": "0003",
+    "시작년월": "202510",
+    "종료년월": "202610"
+   }
+  },
+  {
+   "id": "bfmpub.huse.areaNotSelotlnqury",
+   "method": "GET",
+   "path": "/bfmpub/huse/areaNotSelotlnqury",
+   "name": "미분양 of every 시도 in one month",
+   "group": "datahub > 미분양",
+   "fields": {
+    "selectType": "1",
+    "조회기준년월": "202610"
+   }
+  },
+  {
+   "id": "bfmpub.ppltn.totalPpltnList",
+   "method": "GET",
+   "path": "/bfmpub/ppltn/totalPpltnList",
+   "name": "인구 by month with the change",
+   "group": "datahub > 인구",
+   "fields": {
+    "areaCd": "areaCd",
+    "periodType": "30",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "시작년월": "202511",
+    "종료년월": "202611"
+   }
+  },
+  {
+   "id": "bfmpub.ppltn.trngngList",
+   "method": "GET",
+   "path": "/bfmpub/ppltn/trngngList",
+   "name": "인구 이동: 전입, 전출, 순이동 by month",
+   "group": "datahub > 인구",
+   "fields": {
+    "areaCd": "areaCd",
+    "periodType": "30",
+    "trngngDstic": "10",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "시작년월": "202511",
+    "종료년월": "202611"
+   }
+  },
+  {
+   "id": "bfmpub.ppltn.movinResnList",
+   "method": "GET",
+   "path": "/bfmpub/ppltn/movinResnList",
+   "name": "전입 사유 (직업, 가족, 주택, 교육) by year",
+   "group": "datahub > 인구",
+   "fields": {
+    "areaCd": "areaCd",
+    "movinResn": "all",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000"
+   }
+  },
+  {
+   "id": "bfmpub.ppltn.ppltnEstmnList",
+   "method": "GET",
+   "path": "/bfmpub/ppltn/ppltnEstmnList",
+   "name": "장래 인구 추계",
+   "group": "datahub > 인구",
+   "fields": {
+    "areaCd": "areaCd",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000"
+   }
+  },
+  {
+   "id": "bfmpub.ppltn.hshlPrstusList",
+   "method": "GET",
+   "path": "/bfmpub/ppltn/hshlPrstusList",
+   "name": "가구 현황 by age of the householder",
+   "group": "datahub > 가구",
+   "fields": {
+    "dtailDataSelct": "1",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "ageDsticList": "1,2,3,4,5,6,7,0"
+   }
+  },
+  {
+   "id": "bfmpub.ppltn.ftrHshlEstmnList",
+   "method": "GET",
+   "path": "/bfmpub/ppltn/ftrHshlEstmnList",
+   "name": "장래 가구 추계 by age of the householder",
+   "group": "datahub > 가구",
+   "fields": {
+    "dtailDataSelct": "1",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "ageDsticList": "1,2,3,4,5,6,7,0"
+   }
+  },
+  {
+   "id": "bfmpub.lnprFlxblRt.landTranQantyList",
+   "method": "GET",
+   "path": "/bfmpub/lnprFlxblRt/landTranQantyList",
+   "name": "토지 거래량 (필지, 면적) by month",
+   "group": "datahub > 토지",
+   "fields": {
+    "periodType": "30",
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "탭이름": "토지거래량_전체",
+    "토지거래항목코드": "T1",
+    "차트종류": "영역차트",
+    "거래주체": "",
+    "거래규모": "",
+    "용도지역코드": "",
+    "토지건물용도코드": "",
+    "시작년월": "202510",
+    "종료년월": "202610"
+   }
+  },
+  {
+   "id": "bfmpub.lnprFlxblRt.landMaktIndxList",
+   "method": "GET",
+   "path": "/bfmpub/lnprFlxblRt/landMaktIndxList",
+   "name": "토지시장 소비심리지수 by month",
+   "group": "datahub > 토지",
+   "fields": {
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "시작년월": "202511",
+    "종료년월": "202611"
+   }
+  },
+  {
+   "id": "bfmpub.lnprFlxblRt.areaBtnCmprList",
+   "method": "GET",
+   "path": "/bfmpub/lnprFlxblRt/areaBtnCmprList",
+   "name": "지가변동률 by month, of two regions",
+   "group": "datahub > 토지",
+   "fields": {
+    "법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "비교지역법정동코드": "전국 0000000000, a 시도 1100000000, a 시군구 1171000000",
+    "시작년월": "202510",
+    "종료년월": "202610",
+    "탭이름": "지역간비교_지가변동률"
+   }
+  },
+  {
+   "id": "bfmpub.lnprFlxblRt.topRisngDclinHirk5CntArea",
+   "method": "GET",
+   "path": "/bfmpub/lnprFlxblRt/topRisngDclinHirk5CntArea",
+   "name": "지가 상승·하락 상위 5개 시군구",
+   "group": "datahub > 토지",
    "fields": {}
   }
  ]

@@ -237,6 +237,10 @@ export function startRelay(o: RelayOptions): Relay {
   let replay: { id: Id; answer: (m: JSONRPCMessage) => void } | undefined;
   /** Shim requests not answered yet, by id. */
   const pending = new Map<Id, JSONRPCRequest>();
+  /** Tools the hub's list marks as only reading: a lost answer of theirs is asked for again, once. */
+  const readers = new Set<string>();
+  const askedAgain = new Set<Id>();
+  const onlyReads = (r: JSONRPCRequest): boolean => r.method === "tools/call" && readers.has(String((r.params as { name?: unknown } | undefined)?.name));
   let failures = 0;
   let state: RelayState = "up";
   let closed = false;
@@ -259,7 +263,8 @@ export function startRelay(o: RelayOptions): Relay {
           error: u.reason === "lost"
             ? `The hub's answer did not arrive (${u.cause}); the outcome is unknown: it may have run on the hub.`
             : `The link to the hub broke while the request was on its way (${u.cause}); the outcome is unknown: it may have run on the hub.`,
-          next_steps: ["Check audit_query on the hub for this call and its result before repeating a write.", "Check the current state with a read before sending again."],
+          next_steps: onlyReads(u.request) ? ["This call only reads: call it again the same way."]
+            : ["Check audit_query on the hub for this call and its result before repeating a write.", "Check the current state with a read before sending again."],
         };
       case "refused":
         return {
@@ -277,6 +282,13 @@ export function startRelay(o: RelayOptions): Relay {
     // one that may have reached the hub, or whose answer was lost, counts as unreachable: this PC may answer it.
     const repeatable = given.request.method !== "tools/call" && (given.reason === "maybe_ran" || given.reason === "lost");
     const u: Undelivered = { ...given, ...(repeatable ? { reason: "unreachable" as const } : {}), cause: redact(given.cause) };
+    if (u.reason === "lost" && onlyReads(u.request) && !askedAgain.has(u.request.id) && !closed) {
+      askedAgain.add(u.request.id);
+      log(`relay: the answer of a read was lost (${u.cause}); asking again`);
+      relay.send(u.request);
+      return;
+    }
+    askedAgain.delete(u.request.id);
     pending.delete(u.request.id);
     let handled = false;
     try { handled = o.onUndelivered?.(u) === true; } catch (e) { log(`relay: onUndelivered failed: ${errorText(e)}`); }
@@ -344,7 +356,12 @@ export function startRelay(o: RelayOptions): Relay {
     if (answer && replay !== undefined && m.id === replay.id) { replay.answer(m); return; }
     if (answer) {
       if (initPending && init !== undefined && m.id === init.id) { initPending = false; learnVersion(t, m); }
-      if (m.id !== undefined) pending.delete(m.id);
+      if (m.id !== undefined) { pending.delete(m.id); askedAgain.delete(m.id); }
+      const tools = isJSONRPCResultResponse(m) ? (m.result as { tools?: unknown }).tools : undefined;
+      if (Array.isArray(tools)) for (const t of tools as { name?: unknown; annotations?: { readOnlyHint?: unknown } }[]) {
+        if (typeof t?.name !== "string") continue;
+        if (t.annotations?.readOnlyHint === true) readers.add(t.name); else readers.delete(t.name);
+      }
     }
     o.deliverToShim(m);
   }
@@ -469,7 +486,7 @@ export function startRelay(o: RelayOptions): Relay {
     }
   }
 
-  return {
+  const relay: Relay = {
     send(msg) {
       const run = chain.then(() => forward(msg)).catch((e: unknown) => log(`relay: forwarding failed: ${errorText(e)}`));
       chain = run;
@@ -494,4 +511,5 @@ export function startRelay(o: RelayOptions): Relay {
     get state() { return state; },
     get inFlight() { return pending.size; },
   };
+  return relay;
 }

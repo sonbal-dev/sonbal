@@ -224,11 +224,11 @@ describe("core tools (registration and schemas)", () => {
     expect(asText.ok, JSON.stringify(asText)).toBe(true);
     expect(asText.page?.missing_fields).toEqual(["nope"]);
     expect(parse(await s.call("describe", { connector: "echo", fields: "id, title" })).ok).toBe(true);
-    // A where condition given as an object is refused with the grammar, before the tool runs (it would match nothing).
-    const badWhere = parse(await s.call("describe", { connector: "echo", where: '{"id":{"contains":"ec"}}' }));
+    // A where condition given as an object of an unknown word is refused with the grammar, before the tool runs (it would match nothing).
+    const badWhere = parse(await s.call("describe", { connector: "echo", where: '{"id":{"looks_like":"ec"}}' }));
     expect(badWhere).toMatchObject({ ok: false, cause: "bad_request" });
     expect(badWhere.error).toContain('"~');
-    expect(parse(await s.call("get", { connector: "echo", path: "/x", where: { id: { contains: "e" } } }))).toMatchObject({ ok: false, cause: "bad_request" });
+    expect(parse(await s.call("get", { connector: "echo", path: "/x", where: { id: { looks_like: "e" } } }))).toMatchObject({ ok: false, cause: "bad_request" });
     // A tool that changes something takes the options that shape its answer, never offset (it would run again) or save.
     expect(parse(await s.call("secret_set", { connector: "echo", field: "token", value: "x", offset: 5 }))).toMatchObject({ ok: false, cause: "bad_request" });
     expect(parse(await s.call("secret_set", { connector: "echo", field: "token", value: "x", save: "x.json" }))).toMatchObject({ ok: false, cause: "bad_request" });
@@ -633,7 +633,10 @@ describe("save", () => {
     const none = parse(await o.call("get", { connector: "echo", path: "/x", save: "n.csv", fields: ["i"] }));
     expect(none.data.rows).toBe(6);
     const dict = await tc({ secrets: KEY, respond: () => ({ status: 200, json: { rows: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`k${i}`, { v: i }])) } }) });
-    const d = parse(await dict.call("get", { connector: "echo", path: "/x", save: "d.csv", where: { v: 1 } }));
+    const kept = parse(await dict.call("get", { connector: "echo", path: "/x", save: "k.csv", where: { v: 1 } }));
+    expect(kept.save_error).toBeUndefined();
+    expect(kept.data.rows).toBe(1);   // records under their names are rows to a filter
+    const d = parse(await dict.call("get", { connector: "echo", path: "/x", save: "d.csv", where: { other: 1 } }));
     expect(d.ok).toBe(true);
     expect(d.save_error).toMatchObject({ cause: "bad_request" });
     expect(d.data.rows).toBeDefined();

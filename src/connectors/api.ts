@@ -76,6 +76,8 @@ export type PrepareResult = Omit<PreparedRequest, "origin"> & { host?: string };
 export interface SoftError {
   message: string; cause?: "rate_limited" | "outcome_unknown" | "not_configured" | "bad_request" | "upstream_error";
   retry_in_s?: number; next_steps?: string[];
+  /** The answer is broken by chance (an empty body where there is always one): a read is sent once more, a second later. */
+  again?: boolean;
 }
 
 /** One function of a provider's API, from its official list: describe(connector, search) and find search these. */

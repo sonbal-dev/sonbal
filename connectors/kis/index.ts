@@ -3,11 +3,13 @@
 // and retry on the one-per-minute issuance limit), and the account fields (CANO, ACNT_PRDT_CD) filled from the profile.
 // Tools: quotes, bars and account inquiries; the domestic cash order, cancel and order status are in orders.ts (trades are described
 // for approval and say how to look an unclear order up).
+import { officialClose, saysClose, saysCloses, saysWhichDay } from "../../src/connectors/krx-day.js";
+import { stockCodeOf } from "../../src/connectors/stock-name.js";
 import { withAmounts } from "../../src/core/amounts.js";
 import { kisRealtime } from "./realtime.js";
 import { DIVIDENDS, DIVIDENDS_SAYS, DIVIDEND_YIELD, DIVIDEND_YIELD_SAYS, dividends, dividendYield } from "./dividends.js";
 import { SHORT_SALE, SHORT_SALE_SAYS, shortSale, shortRanking } from "./short.js";
-import { annotate, compact, DAY_MS, DOMESTIC_QUOTE, everyKisPart, INTERNAL_PATHS, isPaper, KIS_MORE, KST, PAPER_HOST, type Params, todayKst } from "./common.js";
+import { annotate, compact, DAY_MS, DOMESTIC_QUOTE, everyKisPart, INTERNAL_PATHS, isPaper, KIS_MORE, KST, PAPER_HOST, type Params, todayKst, payoutsSaid, volumeNotAdjusted } from "./common.js";
 import { badArg, CANCEL_INPUT, cancelOrder, describeTrade, ORDER_INPUT, orderLookupHint, orderStatus, placeOrder, STATUS_INPUT } from "./orders.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
 import { catalogEntryFor } from "../../src/connectors/catalog.js";
@@ -232,6 +234,18 @@ export function nearestFuture(symbol: string, now: number): [string, string] | u
   return out as [string, string];
 }
 
+/** A domestic stock by its code or its company's name, and KIS's price of 0 for a code it does not have told as what it is. */
+const ofAStock = (ask: (a: Params, ctx: ConnectorContext) => Promise<Envelope>) => async (a: Params, ctx: ConnectorContext): Promise<Envelope> => {
+  if (String(a.market ?? "domestic_stock") !== "domestic_stock") return ask(a, ctx);
+  const at = await stockCodeOf(ctx, String(a.symbol).trim());
+  if ("error" in at) return { ok: false, cause: "bad_request", ...at };
+  const env = await ask({ ...a, symbol: at.code }, ctx);
+  if (!env.ok) return env;
+  const d = asObject(env.data), now = asObject(d.output ?? d.output1);
+  if (String(now.stck_prpr ?? "") === "0" && String(now.stck_mxpr ?? "0") === "0") return { ok: false, cause: "bad_request", error: `KIS has no stock with the code ${at.code}: it answered with a price of 0`, next_steps: ['The code by the company\'s name: opendart_company({corp_code: "<name>"}) (stock_code). A stock taken off the market has no price here: equity_ohlcv or datagokr_stock_price has its past ones.'] };
+  return at.note === undefined ? env : { ...env, note: [at.note, env.note].filter(Boolean).join("; ") };
+};
+
 async function quote(a: Params, ctx: ConnectorContext): Promise<Envelope> {
   const market = String(a.market);
   const symbol = String(a.symbol).trim();
@@ -242,6 +256,7 @@ async function quote(a: Params, ctx: ConnectorContext): Promise<Envelope> {
     env = await ctx.get("kis", "/uapi/overseas-price/v1/quotations/price", {
       headers: { tr_id: "HHDFS00000300" }, params: { AUTH: "", EXCD: String(a.exchange).toUpperCase(), SYMB: symbol.toUpperCase() },
     });
+    if (env.ok) { const d = asObject(env.data); env = { ...env, data: { ...d, output: withItsSign(d.output) } }; }
   } else if (market === "domestic_futures" || market === "domestic_futures_night") {
     const night = market === "domestic_futures_night", nearest = nearestFuture(symbol, ctx.now());
     const read = (code: string): Promise<Envelope> => ctx.get("kis", "/uapi/domestic-futureoption/v1/quotations/inquire-price", {
@@ -270,7 +285,11 @@ async function quote(a: Params, ctx: ConnectorContext): Promise<Envelope> {
     });
   }
   if (market === "domestic_stock" && env.ok) env = { ...env, data: withAmounts(env.data, KRW_NAMES) };
-  return annotate(env, { asOf: { note: "real-time snapshot at retrieved_at (KIS may delay overseas quotes)" }, frequency: "snapshot", unit: QUOTE_UNIT[market]! });
+  const said = annotate(env, { asOf: { note: "real-time snapshot at retrieved_at (KIS may delay overseas quotes)" }, frequency: "snapshot", unit: QUOTE_UNIT[market]! });
+  if (market === "domestic_futures") return saysWhichDay(said, ctx);
+  if (market !== "domestic_stock") return said;
+  const o = asObject(asObject(said.data).output);
+  return saysClose(await saysWhichDay(said, ctx), ctx, { code: symbol, price: Number(o.stck_prpr), base: Number(o.stck_sdpr) });
 }
 
 /** What a caller also writes for a market: an exchange or a country (not NYSE or AMEX: they need exchange too, whose default is NASDAQ). */
@@ -361,8 +380,9 @@ async function ranking(a: Params, ctx: ConnectorContext): Promise<Envelope> {
       ...(cap !== undefined ? { market_cap_eok: cap } : {}), ...(traded !== undefined && !untraded ? { traded_value: traded } : {}),
     };
   });
-  return annotate({ ...env, data: withAmounts(data, KRW_NAMES), note: `${untraded ? "nothing has traded today yet: price and market cap are the last close's" : "today's session, or the last one before the market opens"}${data.some((r) => r.preferred) ? "; preferred: true marks preferred shares (우선주), which many rankings of companies leave out" : ""}${code === "0000" && (by === "volume" || by === "traded_value") ? "; the two markets together include ETFs and ETNs: ask for kospi or kosdaq to have companies only" : ""}` },
-    { asOf: { note: "real-time snapshot at retrieved_at" }, frequency: "snapshot", unit: "price and traded_value in KRW; market_cap_eok in 억원 (10,000 = 1조원); volume in shares; change_pct against the previous close" });
+  const said = await saysWhichDay(annotate({ ...env, data: withAmounts(data, KRW_NAMES), note: `${untraded ? "nothing has traded today yet: price and market cap are the last close's" : "today's session, or the last one before the market opens"}${data.some((r) => r.preferred) ? "; preferred: true marks preferred shares (우선주), which many rankings of companies leave out" : ""}${code === "0000" && (by === "volume" || by === "traded_value") ? "; the two markets together include ETFs and ETNs: ask for kospi or kosdaq to have companies only" : ""}` },
+    { asOf: { note: "real-time snapshot at retrieved_at" }, frequency: "snapshot", unit: "price and traded_value in KRW; market_cap_eok in 억원 (10,000 = 1조원); volume in shares; change_pct against the previous close" }), ctx);
+  return untraded ? said : saysCloses(said, ctx, said.data as typeof data, (r, i) => { const won = Math.abs(Number(asObject(output[i]).prdy_vrss)); return Number(r.change_pct) < 0 ? -won : won; });
 }
 
 const SCREEN_INPUT: Record<string, InputField> = {
@@ -421,13 +441,29 @@ async function screen(a: Params, ctx: ConnectorContext): Promise<Envelope> {
     ...(large.length > asked.length ? [`${large.length - asked.length} smaller stocks were NOT read (at most ${SCREEN_MOST} a call): raise min_cap_eok or say so`] : []),
     ...(unread.length > 0 ? [`${unread.length} could NOT be read, say so: ${unread.slice(0, 10).join(", ")}`] : []),
   ];
-  return annotate({ ...first, data: withAmounts(data, KRW_NAMES), note: say.join("; ") },
-    { asOf: { note: "prices at retrieved_at, at most 10 minutes old" }, frequency: "snapshot", unit: "price, eps, bps in KRW; market_cap_eok in 억원 (10,000 = 1조원); per and pbr are KIS's own, on the last reported earnings" });
+  return saysClose(annotate({ ...first, data: withAmounts(data, KRW_NAMES), note: say.join("; ") },
+    { asOf: { note: "prices at retrieved_at, at most 10 minutes old" }, frequency: "snapshot", unit: "price, eps, bps in KRW; market_cap_eok in 억원 (10,000 = 1조원); per and pbr are KIS's own, on the last reported earnings" }), ctx);
 }
 
 const PERIOD_NAME: Record<string, string> = { D: "daily", W: "weekly", M: "monthly", Y: "yearly" };
 /** What equity_ohlcv calls the indexes. */
 const INDEX_NAMES: Record<string, string> = { "0001": "KOSPI", "1001": "KOSDAQ", "2001": "KOSPI200" };
+/** Abroad KIS sends the change in price (diff) without its sign, beside a rate that has one: 1.82 for a fall. sign 4 and 5 are falls. */
+function withItsSign(row: unknown): unknown {
+  const r = asObject(row);
+  return /^[45]$/.test(String(r.sign)) && typeof r.diff === "string" && /^\s*\d/.test(r.diff) && Number(r.diff) > 0 ? { ...r, diff: `-${r.diff.trim()}` } : row;
+}
+
+/** KIS leaves out the week, month or year the first day falls in (from 2026-11-01 no November): asked from one period earlier, and what ends before the start is dropped. */
+const ONE_PERIOD: Record<string, number> = { W: 7, M: 31, Y: 366 };
+function fromItsPeriod(env: Envelope, period: string, start: string | undefined): Envelope {
+  const d = asObject(env.data), rows = d.output2;
+  if (!env.ok || start === undefined || ONE_PERIOD[period] === undefined || !Array.isArray(rows)) return env;
+  // A week's bar bears its first trading day, a month's and a year's the last.
+  const first = period === "W" ? compact(minusDays(start, 6)) : compact(start).slice(0, period === "M" ? 6 : 4);
+  return { ...env, data: { ...d, output2: rows.filter((r) => { const day = String(asObject(r).stck_bsop_date ?? ""); return day === "" || day.slice(0, first.length) >= first; }) } };
+}
+
 const OVERSEAS_GUBN: Record<string, string> = { D: "0", W: "1", M: "2" };
 
 async function daily(a: Params, ctx: ConnectorContext): Promise<Envelope> {
@@ -445,20 +481,22 @@ async function daily(a: Params, ctx: ConnectorContext): Promise<Envelope> {
     env = await ctx.get("kis", "/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice", {
       headers: { tr_id: "FHKST03010100" }, cacheTtl: 60,
       params: {
-        FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: symbol, FID_INPUT_DATE_1: compact(start ?? minusDays(end, 140)), FID_INPUT_DATE_2: compact(end),
+        FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: symbol, FID_INPUT_DATE_1: compact(start === undefined ? minusDays(end, 140) : minusDays(start, ONE_PERIOD[period] ?? 0)), FID_INPUT_DATE_2: compact(end),
         FID_PERIOD_DIV_CODE: period, FID_ORG_ADJ_PRC: adjusted ? "0" : "1",
       },
     });
+    env = fromItsPeriod(env, period, start);
     latestKey = "stck_bsop_date"; timezone = KST; unit = "KRW; acml_vol shares";
   } else if (market === "domestic_index") {
     // KRX sector and market indexes (업종): 0001 KOSPI, 1001 KOSDAQ, 2001 KOSPI 200. Index levels have no adjustment.
     env = await ctx.get("kis", "/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice", {
       headers: { tr_id: "FHKUP03500100" }, cacheTtl: 60,
       params: {
-        FID_COND_MRKT_DIV_CODE: "U", FID_INPUT_ISCD: symbol, FID_INPUT_DATE_1: compact(start ?? minusDays(end, 140)), FID_INPUT_DATE_2: compact(end),
+        FID_COND_MRKT_DIV_CODE: "U", FID_INPUT_ISCD: symbol, FID_INPUT_DATE_1: compact(start === undefined ? minusDays(end, 140) : minusDays(start, ONE_PERIOD[period] ?? 0)), FID_INPUT_DATE_2: compact(end),
         FID_PERIOD_DIV_CODE: period,
       },
     });
+    env = fromItsPeriod(env, period, start);
     latestKey = "stck_bsop_date"; timezone = KST; unit = "index points (bstp_nmix_prpr close, _oprc open, _hgpr high, _lwpr low); acml_vol as KIS reports it";
     return annotate({ ...env, ...cutNote(env, latestKey, start, INDEX_NAMES[symbol] ?? symbol) }, { asOf: { latest_bar: latestOf(env, latestKey), timezone }, frequency: PERIOD_NAME[period]!, unit });
   } else {
@@ -470,13 +508,20 @@ async function daily(a: Params, ctx: ConnectorContext): Promise<Envelope> {
     });
     latestKey = "xymd"; timezone = "exchange local date"; unit = "local currency of the exchange";
     // KIS takes no start here and always sends 100 bars: the ones before the day asked for are left out.
+    if (env.ok && Array.isArray(asObject(env.data).output2)) { const d = asObject(env.data); env = { ...env, data: { ...d, output2: (d.output2 as unknown[]).map(withItsSign) } }; }
     const all = asObject(env.data).output2;
     if (env.ok && start !== undefined && Array.isArray(all)) {
       const kept = all.filter((r) => String(asObject(r)[latestKey] ?? "") >= compact(start));
       env = { ...env, ...cutNote(env, latestKey, start, symbol), data: { ...asObject(env.data), output2: kept } };
     }
+    const shown = asObject(env.data).output2;
+    if (env.ok && adjusted && Array.isArray(shown) && volumeNotAdjusted(shown)) env = { ...env, note: [env.note, "a split is in these bars: the prices are adjusted for it, tvol (volume) before it is not (KIS leaves it as traded). equity_ohlcv gives both adjusted"].filter(Boolean).join("; ") };
   }
-  return annotate({ ...env, ...(market === "domestic_stock" ? cutNote(env, latestKey, start, symbol) : {}) }, { asOf: { latest_bar: latestOf(env, latestKey), timezone }, frequency: PERIOD_NAME[period]!, unit, adjusted });
+  const cut = market === "domestic_stock" ? cutNote(env, latestKey, start, symbol).note : undefined, paid = market === "domestic_stock" && adjusted ? payoutsSaid((asObject(env.data).output2 as unknown[] | undefined) ?? []) : undefined;
+  const said = annotate({ ...env, ...(cut !== undefined || paid !== undefined ? { note: [cut, paid].filter(Boolean).join("; ") } : {}) }, { asOf: { latest_bar: latestOf(env, latestKey), timezone }, frequency: PERIOD_NAME[period]!, unit, adjusted });
+  const day = market === "domestic_stock" && env.ok ? (await officialClose(ctx, symbol))?.date : undefined, newest = String(latestOf(env, latestKey));
+  if (day === undefined || end < day || newest > compact(day) || (period === "D" && newest !== compact(day))) return said;
+  return saysClose(said, ctx, { code: symbol, price: Number(asObject((asObject(env.data).output2 as unknown[])[0]).stck_clpr) });
 }
 
 /** Said where a period longer than one call gives came back cut: it was asked for piece by piece, a dozen calls. */
@@ -501,7 +546,7 @@ const DAILY_INPUT: Record<string, InputField> = {
   end: { type: "string", description: "last day; default today in Korea. Overseas returns 100 bars ending at this day" },
   market: { type: "string", enum: ["domestic_stock", "domestic_index", "overseas_stock"], default: "domestic_stock", description: "domestic_stock, domestic_index (KRX indexes) or overseas_stock" },
   period: { type: "string", enum: ["D", "W", "M", "Y"], default: "D", description: "D, W, M or Y (Y: domestic only)" },
-  adjusted: { type: "boolean", default: true, description: "true = KIS adjusted prices (수정주가: splits, rights issues and other capital changes; cash dividends are not adjusted, so this is not a total-return series)" },
+  adjusted: { type: "boolean", default: true, description: "true = KIS adjusted prices (수정주가: splits, rights issues and other capital changes, and the payouts of an ETF; a stock's cash dividends are not adjusted, so this is not a total-return series)" },
   exchange: EXCHANGE,
 };
 
@@ -663,7 +708,7 @@ export const kis: ConnectorModule = {
     return { ...(cont ? { tr_cont: cont } : {}), ...(/^[MF]$/.test(cont?.trim() ?? "") ? { more_follows: KIS_MORE } : {}), ...(given > 0 && all > given ? { rows_missing: `these are the largest ${given} of the ETF's ${all} holdings; KIS gives no more: say so, and read the manager's page for the rest` } : {}) };
   },
   tools: {
-    quote: tool(QUOTE_INPUT, "Current price of a domestic or overseas stock or futures contract. Of a domestic stock also: hts_frgn_ehrt 외국인 지분율(소진율) %, frgn_hldn_qty shares held by foreigners, per, pbr, eps, bps, hts_avls 시가총액 in 억원 (hts_avls_read says it in words), w52_hgpr and w52_lwpr 52-week high and low. Needs no account.", quote),
+    quote: tool(QUOTE_INPUT, "Current price of a domestic or overseas stock or futures contract. Of a domestic stock also: hts_frgn_ehrt 외국인 지분율(소진율) %, frgn_hldn_qty shares held by foreigners, per, pbr, eps, bps, hts_avls 시가총액 in 억원 (hts_avls_read says it in words), w52_hgpr and w52_lwpr 52-week high and low. Needs no account.", ofAStock(quote)),
     ranking: tool(RANKING_INPUT, "Today only (a week, month or year: datagokr_stock_movers). Korean stocks ranked by market value (시가총액 순위), by won or shares traded today (거래대금, 거래량 상위), by today's rise or fall (급등주, 급락주), or by shares sold short (공매도 상위): rank, code, name, price, change_pct, volume. "
       + "Use it for any \"top N of KOSPI or KOSDAQ\"; do not guess the names and quote them one by one. Needs no account.", ranking),
     dividend_yield: tool(DIVIDEND_YIELD, DIVIDEND_YIELD_SAYS, async (a, ctx) => {
@@ -679,7 +724,7 @@ export const kis: ConnectorModule = {
       + "One call reads them all; do not quote stocks one by one for it. It takes about half a minute for 200 stocks. Needs no account.", screen),
     daily: tool(DAILY_INPUT, "For more than 100 days, or several stocks side by side or in one file, do not split it into calls of this tool: equity_ohlcv and align give all of it at once. Daily, weekly, monthly or yearly bars of a domestic stock, a KRX index (KOSPI, KOSDAQ, KOSPI 200) or an overseas stock (up to 100 bars per call, 50 of an index). "
       + "Net buying by foreigners, institutions and individuals (외국인·기관·개인 순매수) by day is not here but in get: one stock: get({connector: \"kis\", path: \"/uapi/domestic-stock/v1/quotations/inquire-investor\", headers: {tr_id: \"FHKST01010900\"}, params: {FID_COND_MRKT_DIV_CODE: \"J\", FID_INPUT_ISCD: \"005930\"}}), the last 30 days; "
-      + "the whole market: path /uapi/domestic-stock/v1/quotations/inquire-investor-daily-by-market, tr_id FHPTJ04040000, params {fid_cond_mrkt_div_code: \"U\", fid_input_iscd: \"0001\", fid_input_iscd_1: \"KSP\", fid_input_iscd_2: \"0001\", fid_input_date_1: \"<last day, YYYYMMDD>\", fid_input_date_2: \"<the same day>\"} (KOSDAQ: 1001, KSQ, 1001), 300 days back from it. frgn_, orgn_, prsn_ntby_tr_pbmn: net buying in million won.", daily),
+      + "the whole market: path /uapi/domestic-stock/v1/quotations/inquire-investor-daily-by-market, tr_id FHPTJ04040000, params {fid_cond_mrkt_div_code: \"U\", fid_input_iscd: \"0001\", fid_input_iscd_1: \"KSP\", fid_input_iscd_2: \"0001\", fid_input_date_1: \"<last day, YYYYMMDD>\", fid_input_date_2: \"<the same day>\"} (KOSDAQ: 1001, KSQ, 1001), 300 days back from it. frgn_, orgn_, prsn_ntby_tr_pbmn: net buying in million won.", ofAStock(daily)),
     balance: tool(BALANCE_INPUT, "Own-account inquiry (balance, positions, deposit, assets) of the profile named in account; the profile's account number is filled in. Never places orders.", balance),
     order: tool(ORDER_INPUT,
       "Domestic stock cash order (limit or market) from the account of the profile named in account. On the real host it is a trade: "

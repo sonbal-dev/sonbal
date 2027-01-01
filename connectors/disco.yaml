@@ -1,0 +1,16 @@
+sonbal: 1
+id: disco
+kind: http
+title: "디스코 (disco.re; unofficial): 빌라·단독·오피스텔·토지·건물 실거래, 지번까지"
+category: korea-realestate
+docs: https://www.disco.re/
+notes: "Unofficial: 디스코 has no public API; these are the addresses its own map reads, open without a sign-in. What it is good for: 매매 of 연립·다세대 (빌라) of a whole 동 with lot number and building name, which the ministry's API gives only to keys approved for it, and the newest 매매, 전세 and 월세 contracts of a 동. Kinds by number (type, i): 0 단독·다가구, 1 토지, 2 연립·다세대, 3 아파트, 4 오피스텔, 5 상업용건물, 7 상가·사무실, 8 공장·창고, 12 숙박시설. Amounts are in 만원."
+hosts:
+  default: https://www.disco.re
+defaults:
+  headers: { X-Requested-With: XMLHttpRequest, Referer: "https://www.disco.re/" }
+cache: { ttl: 1800 }
+limits:
+  enforce: "1/2s, 20/min"
+  documented: "No published limit (unofficial site). Sonbal asks at most once in 2 seconds, 20 times a minute; a request waits for its turn."
+health: { path: /detail/get_recent_real_price/, params: { code: "1168010100", address: "서울특별시 강남구 역삼동", limit: "5", offset: "0" } }

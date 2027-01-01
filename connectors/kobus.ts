@@ -67,7 +67,10 @@ async function timetable(a: Rec, ctx: ConnectorContext): Promise<Envelope> {
     const again = page.ok ? await allRoutes(0) : page;
     first = again.ok ? await askDay(asked[0]!) : again;
   }
-  const answers = [first, ...await Promise.all(asked.slice(1).map(askDay))].map((r): Envelope => (unknown(r)
+  const given = [first, ...await Promise.all(asked.slice(1).map(askDay))];
+  // Right after the page was opened one route can still come back "F" while the ones beside it are answered.
+  if (given.some(unknown) && given.some((r) => r.ok && !unknown(r))) for (const [i, r] of given.entries()) if (unknown(r)) given[i] = await askDay(asked[i]!);
+  const answers = given.map((r): Envelope => (unknown(r)
     ? { ...r, ok: false, cause: "upstream_error", error: "the site did not take the route: this says nothing about its buses", next_steps: [`Call kobus_timetable again in a minute, or see ${SITE}.`] } : r));
   const failed = answers.find((r) => !r.ok);
   if (failed !== undefined && answers.every((r) => !r.ok)) return failed;

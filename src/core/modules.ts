@@ -1,7 +1,7 @@
 // Optional modules (and, through installTarball, the browser engines): pinned npm tarballs downloaded on first use into `<home>/modules/<name>@<version>/`, verified
 // against a sha512 integrity, extracted safely (no absolute paths, no `..`) and marked installed with a `.ok` file.
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -269,8 +269,9 @@ export function requireModule<T>(dir: string, o: { fresh?: boolean } = {}): T {
   const req = createRequire(join(dir, "package.json"));
   if (o.fresh) {
     const norm = (p: string): string => (process.platform === "win32" ? p.toLowerCase() : p);
-    const base = norm(resolve(dir) + sep);
-    for (const k of Object.keys(req.cache)) if (norm(k).startsWith(base)) delete req.cache[k];
+    // The cache goes by the resolved path: a home behind a link kept the old files.
+    const bases = [resolve(dir), realpathSync(dir)].map((p) => norm(p + sep));
+    for (const k of Object.keys(req.cache)) if (bases.some((b) => norm(k).startsWith(b))) delete req.cache[k];
   }
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { main?: string };
   return req(`./${pkg.main ?? "index.js"}`) as T;

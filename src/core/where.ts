@@ -10,8 +10,9 @@ export const isCondition = (key: string): boolean => key !== ORDER_KEY && key !=
 type Op = ">" | ">=" | "<" | "<=";
 interface Bound { op: Op; num?: number; day?: string }
 /** The operators as other query languages name them. */
-const NAMED: Readonly<Record<string, Op>> = { gt: ">", gte: ">=", ge: ">=", lt: "<", lte: "<=", le: "<=", min: ">=", max: "<=", ">": ">", ">=": ">=", "<": "<", "<=": "<=" };
-const opOf = (k: string): Op | undefined => NAMED[k.replace(/^\$/, "").toLowerCase()];
+const NAMED: Readonly<Record<string, Op>> = { gt: ">", gte: ">=", ge: ">=", lt: "<", lte: "<=", le: "<=", min: ">=", max: "<=", from: ">=", start: ">=", since: ">=", to: "<=", end: "<=", until: "<=", ">": ">", ">=": ">=", "<": "<", "<=": "<=" };
+/** The operator a word stands for: gte, >=, from. */
+export const opOf = (k: string): Op | undefined => NAMED[k.replace(/^\$/, "").toLowerCase()];
 
 export function cellText(v: unknown): string {
   if (v === undefined || v === null) return "";
@@ -29,13 +30,28 @@ function dayOf(text: string): string | undefined {
   return m ? m[1]! + m[2]!.padStart(2, "0") + (m[3]?.padStart(2, "0") ?? "") : undefined;
 }
 
+/** A moment given in Unix milliseconds or seconds (2001 to 2038) as 2026-12-30T08:00:00 in UTC; no other text. */
+function unixOf(text: string): string | undefined {
+  const ms = /^1\d{12}$/.test(text) ? Number(text) : /^1\d{9}$/.test(text) ? Number(text) * 1000 : undefined;
+  return ms === undefined ? undefined : new Date(ms).toISOString().slice(0, 19).toLowerCase();
+}
+
 const parsed = new Map<string, Bound[] | null>();
 /** The bounds a text condition states, or null when it is an ordinary value. */
 function boundsOf(text: string): Bound[] | null {
   const known = parsed.get(text);
   if (known !== undefined) return known;
   let out: Bound[] | null = null;
-  if (/^[<>]/.test(text)) {
+  // "2026-12-01~2026-12-05", "100..200", "2026-01 to 2026-03": from the one to the other. A dash between is not read so: 010-1234.
+  const span = /^([^<>~!]+?)\s*(?:\.{2,3}|[~〜∼]|\sto\s)\s*([^<>~!]+)$/.exec(text);
+  if (span) {
+    const [a, b] = [span[1]!, span[2]!].map((t) => ({ day: dayOf(t), num: numberOf(t) })) as [Omit<Bound, "op">, Omit<Bound, "op">];
+    const both = (k: "day" | "num"): boolean => a[k] !== undefined && b[k] !== undefined;
+    if (both("day") || both("num")) {
+      const of = (x: Omit<Bound, "op">): Omit<Bound, "op"> => ({ ...(both("num") ? { num: x.num! } : {}), ...(both("day") ? { day: x.day! } : {}) });
+      out = [{ op: ">=", ...of(a) }, { op: "<=", ...of(b) }];
+    }
+  } else if (/^[<>]/.test(text)) {
     out = [];
     for (const part of text.split(/(?=[<>])/)) {
       const m = /^([<>]=?)\s*(.+?)\s*(?:and|,|&+)?\s*$/.exec(part);
@@ -52,7 +68,8 @@ const holds = (op: Op, d: number): boolean => (op === ">" ? d > 0 : op === ">=" 
 
 function within(actual: string, b: Bound): boolean {
   if (b.day !== undefined) {
-    const day = dayOf(actual);
+    // A time in milliseconds met no date: ">=2026-12-30" kept none of Binance's funding times (2027-01-01). 20261230 may be an amount.
+    const day = dayOf(actual) ?? (b.num === undefined ? dayOf(unixOf(actual) ?? "") : undefined);
     // Told to the month, a bound compares months.
     if (day !== undefined) { const a = day.slice(0, b.day.length); return holds(b.op, a < b.day ? -1 : a > b.day ? 1 : 0); }
   }
@@ -60,9 +77,15 @@ function within(actual: string, b: Bound): boolean {
   return n !== undefined && holds(b.op, n - b.num!);
 }
 
-/** {gte: 1, lt: 5} as ">=1 <5"; undefined when it is not only such operators. */
+/** {gte: 1, lt: 5} as ">=1 <5", {contains: "서울"} as "~서울", {between: [1, 5]} as ">=1 <=5"; undefined when it is none of these. */
 function boundsText(v: Obj): string | undefined {
   const keys = Object.keys(v);
+  if (keys.length === 1) {
+    const word = keys[0]!.replace(/^\$/, "").toLowerCase(), of = v[keys[0]!];
+    if (["contains", "includes", "like"].includes(word) && typeof of === "string") { const text = of.replace(/^%+|%+$/g, "").trim(); return text === "" ? undefined : `~${text}`; }
+    if (["ne", "neq", "not", "!="].includes(word) && scalar(of)) return `!=${String(of)}`;
+    if (word === "between" && Array.isArray(of) && of.length === 2) return boundsText({ gte: of[0], lte: of[1] });
+  }
   if (keys.length === 0 || !keys.every((k) => opOf(k) !== undefined && ["string", "number"].includes(typeof v[k]))) return undefined;
   const text = keys.map((k) => `${opOf(k)}${String(v[k])}`).join(" ");
   return boundsOf(text.toLowerCase()) ? text : undefined;
@@ -79,11 +102,11 @@ export function whereProblem(where: unknown): string | undefined {
   if (!isObj(where)) return 'where must be an object: {"field": value | [values] | "~substring" | ">=100"}';
   for (const [key, v] of Object.entries(where)) {
     if (key === ORDER_KEY) {
-      if (typeof v !== "string" || orderOf(where) === undefined) return 'where.order_by is a text: a field, then asc or desc, then how many rows to keep, e.g. {"order_by": "close desc 10"}';
+      if (orderOf(where) === undefined) return 'where.order_by is a text: a field, then asc or desc, then how many rows to keep, e.g. {"order_by": "close desc 10"}';
       continue;
     }
     if (key === GROUP_KEY) {
-      if (groupOf(where) === undefined) return 'where.group_by is a text: the field to group by, then what to reckon of which field (sum, mean, median, min, max), e.g. {"group_by": "itmsNm sum trPrc"}, {"group_by": "month(date) mean close, max high"}; the field alone counts the rows';
+      if (groupOf(where) === undefined) return 'where.group_by is a text: the field to group by, then what to reckon of which field (sum, mean, median, min, max, first, last, std), e.g. {"group_by": "itmsNm sum trPrc"}, {"group_by": "month(date) mean close, max high"}; the field alone counts the rows';
       continue;
     }
     if (key === CHANGES_KEY) {
@@ -99,13 +122,35 @@ export function whereProblem(where: unknown): string | undefined {
   return undefined;
 }
 
-/** Whether a cell meets a condition; case-insensitive, any option of a list may match. */
+/**
+ * The brands of Korean apartments the ministry's list writes in two or more ways, put into one (counted in 5,884 names of 63 districts, 2026-10:
+ * 아이파크 99 and IPARK, I-PARK, I'PARK 20; e편한세상 80 and 이편한세상 26; SK뷰 4, SKVIEW 14, 에스케이뷰 11). "~아이파크" found none of 문수로2차IPARK1단지,
+ * and an empty list reads as "no sale". Takes lower-case text.
+ */
+const BRANDS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(?<![a-z])i['’\-\s]?park(?![a-z])/g, "아이파크"], [/(?:이|e\s*-?\s*)편한\s?세상/g, "e편한세상"], [/(?:sk|에스케이)\s*(?:view|뷰)/g, "sk뷰"],
+  [/(?:s|에스)\s*-?\s*클래스/g, "s클래스"], [/케이씨씨/g, "kcc"], [/디엠씨/g, "dmc"], [/엘에이치/g, "lh"], [/지에스/g, "gs"], [/(?<![a-z])the\s*sharp(?![a-z])/g, "더샵"],
+];
+export const oneSpelling = (lower: string): string => BRANDS.reduce((s, [from, to]) => s.replace(from, to), lower);
+
+/** Whether a cell meets a condition; case-insensitive, any option of a list may match. null is an empty cell or none: tables show both so. */
 export function meets(cell: unknown, expected: unknown): boolean {
-  const actual = cellText(cell);
+  const actual = cellText(cell), brand = oneSpelling(actual);
+  // Not that: a list of such means none of them.
+  const nots = (Array.isArray(expected) ? expected : [expected]).map((e) => /^\s*(?:!=|<>|!(?=~))\s*(.*)$/s.exec(isObj(e) ? boundsText(e) ?? "" : typeof e === "string" ? e : "")?.[1]);
+  if (nots.every((n) => n !== undefined)) return nots.every((n) => !meets(cell, n));
   return (Array.isArray(expected) ? expected : [expected]).some((e) => {
+    if (e === null && actual === "") return true;
     const want = (isObj(e) ? boundsText(e) ?? cellText(e) : String(e)).trim().toLowerCase();
-    if (want.startsWith("~")) return actual.includes(want.slice(1));
-    if (actual === want) return true;
+    if (want.startsWith("~")) return actual.includes(want.slice(1)) || brand.includes(oneSpelling(want.slice(1)));
+    if (actual === want || brand === oneSpelling(want)) return true;
+    // A month or a day asked of dates, however the column writes them (20261205, a time): "2026-12" kept none of its days.
+    if (/^\d{4}-\d{2}(?:-\d{2})?$/.test(want) && dayOf(unixOf(actual) ?? actual)?.startsWith(want.replace(/-/g, ""))) return true;
+    const star = /^(\*|%(?=.*%$))?([^*]+?)([*%])?$/.exec(want);   // 2026-12-*, *서울*, %서울%
+    if (star && (star[1] !== undefined || star[3] === "*")) {
+      const part = star[2]!;
+      if (star[3] === undefined ? actual.endsWith(part) : star[1] === undefined ? actual.startsWith(part) : actual.includes(part)) return true;
+    }
     const bounds = boundsOf(want);
     return bounds !== null && bounds.every((b) => within(actual, b));
   });
@@ -135,7 +180,9 @@ export function notCompared<T>(rows: readonly T[], where: Obj, at: (row: T, fiel
 export interface Order { field: string; desc: boolean; top?: number }
 /** The order_by of a filter: "field", "field desc", "field desc 10", "-field 10". */
 export function orderOf(where: Obj | undefined): Order | undefined {
-  const given = where?.[ORDER_KEY];
+  const raw = where?.[ORDER_KEY], one = isObj(raw) ? Object.entries(raw) : [];
+  // ["close", "desc"] and {"close": "desc"} say the same.
+  const given = Array.isArray(raw) && raw.length <= 3 && raw.every(scalar) ? raw.join(" ") : one.length === 1 && scalar(one[0]![1]) ? `${one[0]![0]} ${String(one[0]![1]).replace(/^-1$/, "desc").replace(/^1$/, "asc")}` : raw;
   if (typeof given !== "string") return undefined;
   const m = /^\s*(-?)(.+?)(?:[\s:]+(asc|desc|ascending|descending))?(?:[\s:]+(?:limit\s+)?(\d+))?\s*$/i.exec(given);
   if (!m || m[2]!.trim() === "") return undefined;
@@ -175,6 +222,18 @@ export function changesOf(where: Obj | undefined): Changes | undefined {
   return m ? { field: m[1]!.trim(), by: m[2]!.trim() } : { field: given.trim() };
 }
 
+/** Whether a list goes back in time, by the first column whose day differs between its ends; a number is a time only in a column named so (a volume has ten digits too). */
+function newestFirst<T>(rows: readonly T[], at: (row: T, field: string) => { value: unknown } | undefined): boolean {
+  const first = rows[0], last = rows.at(-1);
+  if (rows.length < 2 || !isObj(first)) return false;
+  const ends = (k: string, read: (t: string) => string | undefined): [string, string] | undefined => {
+    const a = read(cellText(at(first, k)?.value)), b = read(cellText(at(last!, k)?.value));
+    return a !== undefined && b !== undefined && a !== b ? [a, b] : undefined;
+  };
+  const keys = Object.keys(first);
+  const days = keys.map((k) => ends(k, dayOf)).find(Boolean) ?? keys.filter((k) => /time|date|^ts$|^t$/i.test(k)).map((k) => ends(k, unixOf)).find(Boolean);
+  return days !== undefined && days[0] > days[1];
+}
 /**
  * The first row and each whose value is another than the one before it in time: a policy rate comes as 2,500 days alike.
  * A list with its newest row first is read from its end, so that the day of the change stays and not the last day before it.
@@ -182,22 +241,39 @@ export function changesOf(where: Obj | undefined): Changes | undefined {
 export function changed<T>(rows: readonly T[], c: Changes, at: (row: T, field: string) => { value: unknown } | undefined): T[] {
   if (!rows.some((r) => at(r, c.field) !== undefined)) return [...rows];
   const value = (r: T): string => { const t = cellText(at(r, c.field)?.value), n = numberOf(t); return n !== undefined ? String(n) : t; };
-  const first = rows[0]!, last = rows.at(-1)!, days = isObj(first) ? Object.keys(first).map((k) => [dayOf(cellText(at(first, k)?.value)), dayOf(cellText(at(last, k)?.value))]).find(([a, b]) => a !== undefined && b !== undefined && a !== b) : undefined;
-  const newestFirst = days !== undefined && days[0]! > days[1]!;
+  const backwards = newestFirst(rows, at);
   const before = new Map<string, string>(), kept: T[] = [];
-  for (const r of newestFirst ? [...rows].reverse() : rows) {
+  for (const r of backwards ? [...rows].reverse() : rows) {
     const v = value(r), of = c.by === undefined ? "" : cellText(at(r, c.by)?.value);
     if (v === "" || before.get(of) === v) continue;
     before.set(of, v); kept.push(r);
   }
-  return newestFirst ? kept.reverse() : kept;
+  return backwards ? kept.reverse() : kept;
 }
 
 // ---- groups ----------------------------------------------------------------------------------------------------------
 
-type Reckon = "sum" | "mean" | "median" | "min" | "max";
-const RECKON: Readonly<Record<string, Reckon>> = { sum: "sum", total: "sum", mean: "mean", avg: "mean", average: "mean", median: "median", min: "min", max: "max" };
-type Span = "year" | "month" | "day";
+type Reckon = "sum" | "mean" | "median" | "min" | "max" | "first" | "last" | "std";
+const RECKON: Readonly<Record<string, Reckon>> = { sum: "sum", total: "sum", mean: "mean", avg: "mean", average: "mean", median: "median", min: "min", max: "max", first: "first", last: "last", std: "std", stdev: "std" };
+type Span = "year" | "quarter" | "month" | "week" | "weekday" | "day" | "hour";
+/** first, last and std are names of columns too (last: a ticker's price): they reckon only before the name of a field. */
+const PLAIN = "sum|total|mean|avg|average|median|min|max|count", WORDS = `(?:(?:${PLAIN})(?:[\\s,]|$)|(?:first|last|stdev|std)\\s+(?!(?:${PLAIN})\\b)[^\\s,])`;
+const HEAD = new RegExp(`^(.*?)(?:[\\s,:]+(?=${WORDS})(.*))?$`, "is"), PARTS = new RegExp(`,|\\s+(?=${WORDS})`, "i");
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** The year, quarter, month, week (its Monday), weekday, day or hour a cell falls in; null when it is no date. */
+function spanOf(span: Span, text: string): string | null {
+  const unix = unixOf(text), day = dayOf(unix ?? text);
+  if (day === undefined) return null;
+  const y = day.slice(0, 4), m = day.slice(4, 6), d = day.slice(6, 8);
+  if (span === "year") return y;
+  if (span === "quarter") return `${y}-Q${Math.ceil(Number(m) / 3)}`;
+  if (span === "month") return `${y}-${m}`;
+  if (d === "") return null;
+  if (span === "day") return `${y}-${m}-${d}`;
+  if (span === "hour") { const h = /^\S{8,10}[t\s]+(\d{2})/.exec(unix ?? text)?.[1]; return h === undefined ? null : h; }
+  const at = Date.UTC(Number(y), Number(m) - 1, Number(d)), w = new Date(at).getUTCDay();
+  return span === "weekday" ? WEEKDAYS[w]! : new Date(at - ((w + 6) % 7) * 864e5).toISOString().slice(0, 10);
+}
 export interface Group { by: Array<{ field: string; span?: Span }>; of: Array<{ how: Reckon; field: string }> }
 
 /** The group_by of a filter: "name", "name sum amount", "name, size mean price, max price", "month(date) sum volume"; or {by, sum, mean, ...}. */
@@ -206,16 +282,17 @@ export function groupOf(where: Obj | undefined): Group | undefined {
   const given = isObj(raw) ? asText(raw) : raw;
   if (typeof given !== "string") return undefined;
   // "sum(amount)" reads as "sum amount"; year(...) and month(...) stay.
-  const text = given.replace(/\b(sum|total|mean|avg|average|median|min|max|count)\s*\(\s*([^()]*?)\s*\)/gi, "$1 $2").trim();
-  const m = /^(.*?)(?:[\s,:]+(?=(?:sum|total|mean|avg|average|median|min|max|count)(?:\s|$))(.*))?$/is.exec(text)!;
+  const text = given.replace(/\b(sum|total|mean|avg|average|median|min|max|count|first|last|stdev|std)\s*\(\s*([^()]*?)\s*\)/gi, "$1 $2").trim();
+  const m = HEAD.exec(text)!;
   const by = m[1]!.split(",").map((f) => f.trim()).filter(Boolean).map((f) => {
-    const span = /^(year|month|day)\s*\(\s*(.+?)\s*\)$/i.exec(f);
+    const span = /^(year|quarter|month|weekday|week|day|hour)\s*\(\s*(.+?)\s*\)$/i.exec(f);
     return span ? { field: span[2]!, span: span[1]!.toLowerCase() as Span } : { field: f };
   });
   if (by.length === 0) return undefined;
   const of: Group["of"] = [];
   let how: Reckon | undefined;
-  for (const part of (m[2] ?? "").split(",").map((p) => p.trim()).filter(Boolean)) {
+  // "count mean price median price" is three things: read as one, only the count came, and "apt: count, mean price" grouped nothing.
+  for (const part of (m[2] ?? "").split(PARTS).map((p) => p.trim()).filter(Boolean)) {
     const word = /^(\w+)(?:\s+(.+))?$/.exec(part), named = word ? word[1]!.toLowerCase() : "";
     if (named === "count") continue;   // the rows are counted anyway
     if (RECKON[named] !== undefined) how = RECKON[named];
@@ -245,6 +322,9 @@ export function notCounted<T>(rows: readonly T[], g: Group, at: (row: T, field: 
 const near = (n: number): number => Number(n.toPrecision(12));
 function reckon(how: Reckon, v: number[]): number | null {
   if (v.length === 0) return null;
+  if (how === "first") return v[0]!;
+  if (how === "last") return v.at(-1)!;
+  if (how === "std") { const mean = v.reduce((a, b) => a + b, 0) / v.length; return v.length < 2 ? null : near(Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (v.length - 1))); }
   if (how === "min" || how === "max") return v.reduce((a, b) => ((how === "max" ? b > a : b < a) ? b : a));
   if (how === "median") { const s = [...v].sort((a, b) => a - b), h = s.length >> 1; return near(s.length % 2 === 1 ? s[h]! : (s[h - 1]! + s[h]!) / 2); }
   const sum = v.reduce((a, b) => a + b, 0);
@@ -255,12 +335,11 @@ function reckon(how: Reckon, v: number[]): number | null {
 export function grouped<T>(rows: readonly T[], g: Group, at: (row: T, field: string) => { value: unknown } | undefined): Obj[] | undefined {
   if (rows.length > 0 && !g.by.some((b) => rows.some((r) => at(r, b.field) !== undefined))) return undefined;
   const groups = new Map<string, { head: unknown[]; rows: number; v: number[][] }>();
-  for (const row of rows) {
+  for (const row of newestFirst(rows, at) ? [...rows].reverse() : rows) {   // first and last are told in time
     const head = g.by.map(({ field, span }) => {
       const value = at(row, field)?.value;
       if (span === undefined) return value ?? null;
-      const day = dayOf(cellText(value));
-      return day === undefined ? null : span === "year" ? day.slice(0, 4) : span === "month" ? `${day.slice(0, 4)}-${day.slice(4, 6)}` : `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
+      return spanOf(span, cellText(value));
     });
     const key = JSON.stringify(head.map(cellText));
     let e = groups.get(key);
@@ -273,6 +352,8 @@ export function grouped<T>(rows: readonly T[], g: Group, at: (row: T, field: str
     ...Object.fromEntries(names.map((n, i) => [n, e.head[i]])), rows: e.rows, ...Object.fromEntries(g.of.map(({ how, field }, i) => [`${how}_${field}`, reckon(how, e.v[i]!)])),
   }) as Obj);
   const inTime = g.by.some((b) => b.span !== undefined), first = g.of[0] ? `${g.of[0].how}_${g.of[0].field}` : "rows";
+  const week = names[g.by.findIndex((b) => b.span === "weekday")];
+  if (week !== undefined) { const at = (r: Obj): number => { const i = WEEKDAYS.indexOf(String(r[week])); return i < 0 ? 9 : (i + 6) % 7; }; return out.sort((a, b) => at(a) - at(b)); }
   return ordered(out, inTime ? { field: names[g.by.findIndex((b) => b.span !== undefined)]!, desc: false } : { field: first, desc: true }, (r, k) => ({ value: r[k] }));
 }
 /** The order asked for, in the names a grouped row has: "trPrc" is its sum_trPrc, "count" its rows. */

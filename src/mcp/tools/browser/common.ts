@@ -12,6 +12,7 @@ import { clientKey } from "../../calls/tracker.js";
 import type { Session } from "../../session.js";
 import { withAuditDetail, type EnvelopeImage, type ToolCtx } from "../../toolset.js";
 import { SAVED_LOGIN_HINT, signInRule } from "../../../web/control/sign-in-rule.js";
+import { watchNoise } from "../../../web/control/after-press.js";
 import { CdpError, INVALID_PARAMS } from "../../../web/control/cdp.js";
 import { probeVisibility, PROBE_MS } from "../../../web/control/diagnose.js";
 import type { DialogPolicy, OpenDialog } from "../../../web/control/dialogs.js";
@@ -564,6 +565,8 @@ export async function runBrowserCall(core: Core, t: ToolCtx, a: Record<string, u
         // The last guard (Gap 15): what the page autofilled is held before the answer is rendered.
         await guardAutofill(running, deadline);
         const at = tab ?? opened.current(), host = o.label === "browser_login" || at === undefined ? "" : hostOfTab(opened, at);
+        // Until the next call: what the page changes by itself is no answer to the press that comes then.
+        if (at !== undefined && core.config.get().browser.tell_changes && !opened.quiet.isQuiet(at) && s.live) void watchNoise(opened, at);
         if (at !== undefined && host !== "" && signInRule(core, host) !== "never" && await opened.autofill.signInWaits(at, host)) lead.push(SAVED_LOGIN_HINT);
         return done;
       } catch (e) {

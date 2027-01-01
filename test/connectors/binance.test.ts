@@ -190,6 +190,15 @@ describe("built-in connector binance", () => {
     expect(times.every((r) => r.url.hostname === "fapi.binance.com")).toBe(true);
   });
 
+  it("signs again after waiting for a slot: the time in a signature is not older than a second", async () => {
+    const clock = fakeClock(), late: number[] = [];
+    const core = await bn({ clock, secrets: FAKE_BINANCE, config: "limits:\n  binance: \"1/20s\"\n",
+      respond: (req) => { if (req.url.pathname.endsWith("/time")) return { status: 200, json: { serverTime: clock.now() } }; if (req.url.pathname === "/papi/v1/balance") { late.push(clock.now() - Number(req.url.searchParams.get("timestamp"))); return { status: 200, json: [] }; } return undefined; } });
+    for (let i = 0; i < 3; i++) expect((await call(core, "/papi/v1/balance")).ok).toBe(true);
+    expect(Math.max(...clock.slept)).toBeGreaterThan(5000);
+    expect(late.map((ms) => Math.abs(ms) <= 1000)).toEqual([true, true, true]);
+  });
+
   it("returns upstream errors as-is", async () => {
     const core = await bn({ respond: () => ({ status: 451, json: { code: 0, msg: "Service unavailable from a restricted location" } }) });
     const env = await core.pipeline.call(premium, GET);
@@ -337,6 +346,9 @@ describe("built-in connector binance", () => {
       const latest = await run(core, "funding_history", { symbol: "BTCUSDT" });
       expect(last(core).url.searchParams.get("limit")).toBe("100");
       expect(latest.note).toBeUndefined();
+      // Without a start Binance gives 500 at most, whatever limit says: they stood as all there is.
+      const few = await bn({ respond: () => ({ status: 200, json: all.slice(-500) }) });
+      expect((await run(few, "funding_history", { symbol: "BTCUSDT", limit: 1000 })).note).toMatch(/1000 rows were asked for and the newest 500 came.*give start/);
     });
 
     it("premium_index upper-cases the symbol, lists all when omitted, and supports cm", async () => {

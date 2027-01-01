@@ -47,7 +47,7 @@ tools:
       total: SttsApiTbl.0.head.0.list_total_count
       fields: [STATBL_ID, STATBL_NM, DTACYCLE_CD, DATA_START_YY, DATA_END_YY, RPSTUI_NM]
   - name: items
-    description: "Items and classifications of one R-ONE table (rows: ITM_TAG 분류 is a region or class, whose ITM_ID is class in rone_data; ITM_ID, ITM_NM, ITM_FULLNM, UI_NM unit)."
+    description: "Items and classifications of one R-ONE table (rows: ITM_TAG 분류 is a region or class, whose ITM_ID is class in rone_data; 그룹 a region where 분류 is something else, whose ITM_ID is group; 항목 what is measured, item; ITM_ID, ITM_NM, ITM_FULLNM, UI_NM unit)."
     input:
       table: { type: string, required: true, description: "STATBL_ID, e.g. A_2024_00901" }
       page: { type: integer, default: 1 }
@@ -60,20 +60,22 @@ tools:
       total: SttsApiTblItm.0.head.0.list_total_count
       fields: [ITM_TAG, ITM_ID, ITM_NM, ITM_FULLNM, UI_NM]
   - name: data
-    description: "Values of one R-ONE table for one period, or for every period from start to end in one call (rows: CLS_NM, CLS_FULLNM region path, ITM_NM, DTA_VAL value, UI_NM unit, WRTTIME_DESC). head list_total_count is the total."
+    description: "Values of one R-ONE table for one period, or for every period from start to end in one call, of one region by its name (region: \"청주시 흥덕구\") or of all (rows: CLS_NM, CLS_FULLNM region path, ITM_NM, DTA_VAL value, UI_NM unit, WRTTIME_DESC). head list_total_count is the total."
     input:
       table: { type: string, required: true, description: "STATBL_ID" }
       cycle: { type: string, required: true, enum: [YY, HY, QY, MM, WK], description: "DTACYCLE_CD: YY year, HY half, QY quarter, MM month, WK week" }
       period: { type: string, description: "One period (WRTTIME_IDTFR_ID): 2026 with cycle YY, 202610 (month), 202650 (week 50)" }
       start: { type: string, description: "Several periods in one call: the first, in the form of the cycle (202601); then leave period out" }
       end: { type: string, description: "The last period, with start (202612)" }
-      class: { type: string, description: "CLS_ID: one region or class (from rone_items)" }
+      region: { type: string, description: "One region by its name, whatever number the table has for it: 서울, \"서울 중구\", \"청주시 흥덕구\"" }
+      group: { type: string, description: "GRP_ID: the ITM_ID of a row of rone_items whose ITM_TAG is 그룹 (in tables of trades by buyer or kind the regions)" }
+      class: { type: string, description: "CLS_ID: the ITM_ID of a row of rone_items whose ITM_TAG is 분류 (a region, or a kind)" }
       item: { type: string, description: "ITM_ID: one item (from rone_items)" }
       page: { type: integer, default: 1 }
       rows: { type: integer, default: 1000 }
     request:
       path: /r-one/openapi/SttsApiTblData.do
-      params: { STATBL_ID: "{{table}}", DTACYCLE_CD: "{{cycle}}", WRTTIME_IDTFR_ID: "{{period}}", START_WRTTIME: "{{start}}", END_WRTTIME: "{{end}}", CLS_ID: "{{class}}", ITM_ID: "{{item}}", pIndex: "{{page}}", pSize: "{{rows}}" }
+      params: { STATBL_ID: "{{table}}", DTACYCLE_CD: "{{cycle}}", WRTTIME_IDTFR_ID: "{{period}}", START_WRTTIME: "{{start}}", END_WRTTIME: "{{end}}", GRP_ID: "{{group}}", CLS_ID: "{{class}}", ITM_ID: "{{item}}", pIndex: "{{page}}", pSize: "{{rows}}" }
     result:
       rows: SttsApiTblData.1.row
       total: SttsApiTblData.0.head.0.list_total_count

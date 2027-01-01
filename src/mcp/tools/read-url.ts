@@ -141,7 +141,7 @@ export async function attachImages(core: Core, r: ReadResult, max: number, t: To
 export function readUrlTool(core: Core): ToolSpec {
   return {
     name: "read_url",
-    description: "Read a web page or document (HTML, PDF, HWPX, DOCX, XLSX, JSON, text) at an http(s) address into Markdown (it only reads: to click, right-click, hover, type or drag and see what the page does then, use browser_run or browser instead, never guess it from the text), "
+    description: "Read a web page or document (HTML, PDF, HWPX, DOCX, ODT, PPTX, XLSX, XLS, JSON, text) at an http(s) address into Markdown (it only reads: to click, right-click, hover, type or drag and see what the page does then, use browser_run or browser instead, never guess it from the text), "
       + "from this machine with its own network. data is the Markdown; long results come in character parts: while page.next_offset is set, "
       + "call again with offset=next_offset (later parts come from a 5-minute cache). steps lists every attempt; notes say what to keep in mind "
       + "(cut results, fallbacks, a page that needs a browser). Page frames are read in place. To give the user a file, no other tool is needed: save: \"page.md\" writes the whole Markdown, save: \"table.csv\" the largest table of the page.",

@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StateRepair } from "../../src/core/durable.js";
@@ -19,6 +19,20 @@ describe("limiter", () => {
     expect(ws.map((w) => [w.calls, w.seconds])).toEqual([[10, 1], [50, 3600], [1000, 86400], [5, 10], [10000, 2592000]]);
     expect(ws[1]!.label).toBe("50/hour"); expect(ws[3]!.label).toBe("5/10s");
     expect(() => parseWindows("10/x")).toThrow(/Invalid rate limit/);
+  });
+  it("a day of a time zone begins anew at midnight there, not 24 hours after each call", async () => {
+    const clock = fakeClock(), H = 3_600_000;
+    const sinceMidnight = (clock.now() + 9 * H) % (24 * H);
+    await clock.sleep(24 * H - sinceMidnight + 23 * H);   // 23:00 in Korea
+    const lim = new RateLimiter(parseWindows("2/d+9"), "portal", { clock });
+    await lim.acquire(); await lim.acquire();
+    expect(lim.usage()[0]).toMatchObject({ used: 2, remaining: 0, resets_in_s: 3600 });
+    await expect(lim.acquire()).rejects.toThrow(/2\/day from 00:00 UTC\+9 used up/);
+    await clock.sleep(H);
+    expect(lim.usage()[0]).toMatchObject({ used: 0, remaining: 2 });
+    await lim.acquire();
+    expect(() => parseWindows("5/h+9")).toThrow(/only a day takes a time zone/);
+    expect(halve("10/s, 9500/d+9")).toBe("5/s,4750/d+9");
   });
   it("a short window paces calls evenly; a long one only counts", async () => {
     const clock = fakeClock();
@@ -299,12 +313,19 @@ describe("limiter file writes from the store", () => {
       await l.acquire(); await l.acquire();
       expect(() => readFileSync(file, "utf8")).toThrow();
       await vi.advanceTimersByTimeAsync(1000);
+      for (let i = 0; i < 5000 && !existsSync(file); i++) await new Promise((r) => setImmediate(r));   // the disk is waited for beside everything else
       expect(JSON.parse(readFileSync(file, "utf8")).stamps).toHaveLength(2);
       await l.acquire();
       store.flush();
       expect(JSON.parse(readFileSync(file, "utf8")).stamps).toHaveLength(3);
       l.blockUntil(60, "429");
       expect(JSON.parse(readFileSync(file, "utf8")).blocked_until).toBeGreaterThan(0);
+      // A write that still waits for the disk does not go over a later one: the block stays on file.
+      const m = store.for("other", "default", "5/h"), other = join(dir, "other.json");
+      await m.acquire(); vi.advanceTimersByTime(1000); m.blockUntil(60, "429");
+      for (let i = 0; i < 300; i++) await new Promise((r) => setImmediate(r));
+      expect(JSON.parse(readFileSync(other, "utf8")).blocked_until).toBeGreaterThan(0);
+      expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
     } finally { vi.useRealTimers(); }
   });
 });

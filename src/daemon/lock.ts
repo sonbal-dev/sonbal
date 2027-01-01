@@ -1,13 +1,18 @@
 // Single-instance lock (state/daemon.lock). Content: {"pid","nonce","created"}; a bare pid is the old form.
 // A holder counts as gone when its pid is dead, or alive but no daemon answers the handshake (pid reused by
-// another program). Contenders that find the same stale lock replace it one at a time: each must first create
+// another program). A holder touches its lock every few seconds (keepLock): one that did so lately is there however slowly it
+// answers. On 2027-01-01 a daemon with 23 requests at work stood still for 3 to 4 s at a time, a client that waited 1.5 s for its
+// greeting started a second one, and for an hour the two took the link to the hub from each other every few seconds.
+// Contenders that find the same stale lock replace it one at a time: each must first create
 // the takeover marker (daemon.lock.takeover) exclusively, then checks the lock is still the stale one it judged.
 import { randomBytes } from "node:crypto";
-import { linkSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { linkSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import type { Paths } from "../core/paths.js";
 
 /** A lock this new keeps its holder even if nothing answers yet (the daemon is still starting up). */
 export const START_GRACE_MS = 15_000;
+/** How often a holder touches its lock, and how long after that it still counts as there without answering. */
+export const BEAT_MS = 3_000, BEAT_STALE_MS = 30_000;
 /** A takeover marker this old was left by a contender that crashed mid-takeover. */
 const MARKER_STALE_MS = 5_000;
 
@@ -48,6 +53,8 @@ function readRaw(file: string): string | undefined {
 function ageMs(file: string): number {
   try { return Math.abs(Date.now() - statSync(file).mtimeMs); } catch { return Infinity; }
 }
+
+const touchedAt = (file: string): number => { try { return statSync(file).mtimeMs; } catch { return 0; } };
 
 /** Exclusive create. False when the file exists (or cannot be created right now, e.g. a pending delete on Windows). */
 function createExclusive(file: string, text: string): boolean {
@@ -126,9 +133,28 @@ export async function acquireLock(p: Paths, probe: () => Promise<boolean>): Prom
   } else {
     const live = alive(h.pid);
     if (live && h.kind === "json" && Math.abs(Date.now() - h.created) < START_GRACE_MS) return false;
+    // Touched after it was made (a daemon of an older version never does that), and lately.
+    if (live && h.kind === "json" && ageMs(file) < BEAT_STALE_MS && touchedAt(file) - h.created > BEAT_MS / 2) return false;
     if (live && (await probe())) return false;
   }
   return takeOver(file, raw, nonce);
+}
+
+/**
+ * Keeps showing that this process holds the lock, and looks whether it still does. `lost` is called once when another live
+ * daemon has taken it: two daemons of one home must not go on side by side, and clients find only the one that has the lock.
+ */
+export function keepLock(p: Paths, lost: (pid: number) => void): () => void {
+  const file = p.daemonLock;
+  const timer = setInterval(() => {
+    const raw = readRaw(file), h = raw === undefined ? undefined : parse(raw);
+    if (h?.kind === "json" && held.has(h.nonce)) { const now = new Date(); try { utimesSync(file, now, now); } catch { /* busy: the next beat */ } return; }
+    if (h === undefined || h.kind === "unreadable" || h.pid === process.pid || !alive(h.pid)) return;
+    clearInterval(timer);
+    lost(h.pid);
+  }, BEAT_MS);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
 /** Removes the lock if this process holds it. Never throws. */

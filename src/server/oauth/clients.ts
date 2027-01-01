@@ -20,8 +20,7 @@ export const MAX_REDIRECT_URIS = 10;
 export const MAX_URI_CHARS = 2_000;
 export const MAX_CLIENT_NAME_CHARS = 100;
 const AUTH_METHODS = new Set(["none", "client_secret_post", "client_secret_basic"]);
-const LOOPBACK_CALLBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
-const LOOPBACK_EXTRA_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Whitespace, C0/C1 controls and backslashes: the URL parser drops or rewrites these, so a raw URI with any is refused. */
 const UNSAFE_URI_CHARS = /[\s\u0000-\u001f\u007f-\u009f\\]/;
 /** Control characters, and the bidirectional formatting marks that can make a name on the consent page read differently. */
@@ -29,7 +28,8 @@ const NAME_STRIP = /[\p{Cc}؜‎‏‪-‮⁦-⁩]/gu;
 
 /** An OAuth error with its RFC 6749 / RFC 7591 code (`invalid_redirect_uri`, `invalid_client_metadata`, `invalid_client`). */
 export class OAuthError extends Error {
-  constructor(readonly code: string, message: string) {
+  /** `returns`: the return addresses this was refused for, which the owner may allow. */
+  constructor(readonly code: string, message: string, readonly returns?: { uris: string[]; name?: unknown }) {
     super(message);
     this.name = "OAuthError";
   }
@@ -44,14 +44,15 @@ function parseUri(uri: unknown): URL | undefined {
 }
 
 /**
- * A coding agent's loopback redirect: `http://localhost/callback` or `http://127.0.0.1/callback`, any port or none, with
- * at most one plain path part after it (Codex sends `/callback/<id>`; Claude Code sends none),
- * a query allowed (RFC 8252 7.3), no fragment, no userinfo. Compared part by part after parsing, never as a pattern.
+ * The loopback redirect of a program on the owner's computer: `http` to `localhost`, `127.0.0.1` or `[::1]`, any port or none
+ * (RFC 8252 7.3), any plain path (`/callback` of Claude Code, `/callback/<id>` of Codex, `/mcp/oauth/callback/<id>` of others) and a
+ * query. The answer never leaves the computer the sign-in is opened on, so the path says nothing about safety. No fragment, no
+ * userinfo, no percent-encoding or dot parts in the path: it is compared as written. Compared part by part after parsing, never as a pattern.
  */
 export function loopbackCallback(uri: string): boolean {
   const u = parseUri(uri);
   if (!u || uri.includes("#")) return false;
-  return u.protocol === "http:" && LOOPBACK_CALLBACK_HOSTS.has(u.hostname) && /^\/callback(\/[\w-]{1,100})?$/.test(u.pathname) && u.username === "" && u.password === "";
+  return u.protocol === "http:" && LOOPBACK_HOSTS.has(u.hostname) && /^http:\/\/[^/?\\]+(\/[\w.~/-]*)?(\?.*)?$/i.test(uri) && !/\/\.{1,2}(\/|\?|$)/.test(uri) && u.username === "" && u.password === "";
 }
 
 /**
@@ -62,11 +63,11 @@ export function validExtraRedirect(uri: string): boolean {
   const u = parseUri(uri);
   if (!u || uri.includes("#") || u.username !== "" || u.password !== "" || u.hostname === "") return false;
   if (u.protocol === "https:") return true;
-  return u.protocol === "http:" && LOOPBACK_EXTRA_HOSTS.has(u.hostname);
+  return u.protocol === "http:" && LOOPBACK_HOSTS.has(u.hostname);
 }
 
 /**
- * The redirect rule: the claude.ai callback exactly; the loopback `/callback` of Claude Code and Codex on any port; otherwise only an
+ * The redirect rule: the claude.ai callback exactly; a loopback address on any port and path (a program on the owner's computer); otherwise only an
  * entry of `extra` (from `server.oauth.extra_redirects`) matched exactly, and only when that entry is a valid one.
  */
 export function redirectAllowed(uri: string, extra: string[]): boolean {
@@ -117,8 +118,9 @@ export function validateRegistration(body: unknown, extra: string[]): { client_n
   const refused = redirect_uris.find((u) => !redirectAllowed(u, extra));
   if (refused !== undefined) {
     throw new OAuthError("invalid_redirect_uri",
-      `Redirect URI ${quote(refused)} is not allowed. Allowed: ${CLAUDE_CALLBACK}, http://localhost:<port>/callback, http://127.0.0.1:<port>/callback, ` +
-      "and the addresses the owner lists in server.oauth.extra_redirects.");
+      `Redirect URI ${quote(refused)} is not allowed. Allowed: ${CLAUDE_CALLBACK}, an http address on localhost, 127.0.0.1 or [::1] (any port and path), ` +
+      "and the addresses the owner allowed. The owner can allow this one now: on the admin page, Settings, Apps and PCs (/remote), then connect again.",
+      { uris: redirect_uris.filter((u) => !redirectAllowed(u, extra)), name: body.client_name });
   }
   const method = body.token_endpoint_auth_method;
   if (method !== undefined && (typeof method !== "string" || !AUTH_METHODS.has(method))) {
@@ -242,7 +244,9 @@ export async function fetchCimd(clientId: string, o: CimdOptions): Promise<OAuth
   }
   const extra = o.extra ?? [];
   const allowed = client.redirect_uris.filter((u) => redirectAllowed(u, extra));
-  if (allowed.length === 0) throw refuse(clientId, "lists no redirect URI this hub allows.");
+  if (allowed.length === 0) {
+    throw new OAuthError("invalid_client", refuse(clientId, "lists no redirect URI this hub allows. The owner can allow it now: on the admin page, Settings, Apps and PCs (/remote), then connect again.").message, { uris: client.redirect_uris, name: client.client_name });
+  }
   return { ...client, redirect_uris: allowed };
 }
 

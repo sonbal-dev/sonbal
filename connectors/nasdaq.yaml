@@ -30,7 +30,7 @@ tools:
   - name: datatable
     description: "Rows of one Nasdaq Data Link table: datatable.data holds lists in the order of datatable.columns; meta.next_cursor_id continues (pass it as cursor_id)."
     input:
-      table: { type: string, required: true, description: "<publisher>/<table>, e.g. WIKI/PRICES" }
+      table: { type: string, required: true, description: "<publisher>/<table>, e.g. WIKI/PRICES (US prices up to 2018-03-27 only; newer ones: equity_ohlcv)" }
       ticker: { type: string, description: "Ticker filter, for tables that have one" }
       columns: { type: string, description: "Columns to return, comma-separated (qopts.columns)" }
       per_page: { type: integer, default: 1000, description: "qopts.per_page" }

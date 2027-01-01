@@ -22,7 +22,7 @@ const MAX_MATCHED_CHARS = 2000;
 const MAX_RULE_BYTES = 64 * 1024;
 const REFRESH_EVERY_MS = 1000;
 
-const FORMATS = ["html", "pdf", "hwp", "hwpx", "docx", "xlsx", "image", "json", "text", "binary"] as const satisfies readonly WebFormat[];
+const FORMATS = ["html", "pdf", "hwp", "hwpx", "docx", "odt", "pptx", "xls", "xlsx", "image", "json", "text", "binary"] as const satisfies readonly WebFormat[];
 
 const EXAMPLE = 'for example "/{blogId}/{logNo}", "/PostView.naver", "/pdf/*" or "/docs/**"';
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;

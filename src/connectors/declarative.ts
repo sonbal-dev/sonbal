@@ -1,5 +1,6 @@
 // Declarative http connector engine: turns a ConnectorDef into prepare / softError / tools.
 import { withAmounts } from "../core/amounts.js";
+import { ofItsOwnCount, rowsIn } from "../core/envelope.js";
 import { KEY_EXPIRES } from "../core/key-expiry.js";
 import { parseJsonExact } from "../core/json-exact.js";
 import type { ConnectorDef, ToolDecl, InputField } from "./schema.js";
@@ -205,6 +206,7 @@ function dayBefore(end: unknown, days: number, now: number): string {
 const HOW_MANY = /^(?:count|limit|rows|size|num|page_size|per_page|max_results)$/;
 /** Arguments that take a list on to its next rows, unlike a day, up to which a series goes. */
 const PAGED = ["page", "cursor", "offset", "skip"];
+const FROM = /^(?:start|from|since|begin|start_date|start_time|startTime)$/;
 const GO_ON = /^(?:to|end|until|before|end_time|endTime|end_date|cursor|page|offset|after)$/;
 /**
  * Asked for 500 rows and given 200: a provider cuts such a number to its own most and does not say so. A round number
@@ -227,10 +229,23 @@ function upToTheMost(most: { rows: string; count: number; next: string } | undef
 }
 
 /** How to get the rows this call did not bring. */
-function theRest(def: ConnectorDef, input: Record<string, InputField> | undefined): string {
+function theRest(def: ConnectorDef, input: Record<string, InputField> | undefined, total?: number): string {
+  // 100 of 729 days of an index: the tool takes a number of rows, so all of them are one call away.
+  const size = Object.entries(input ?? {}).find(([k, f]) => HOW_MANY.test(k) && f.type === "integer");
+  if (size !== undefined && total !== undefined && total <= Math.min(size[1].max ?? 1000, 1000) && !/\b(?:most|up to|at most)\b|\d-\d/.test(size[1].description ?? "")) return `call it again with ${size[0]}: ${total}`;
   if (def.paginate !== undefined) return "call it again with the same arguments and all: true";
   const on = Object.keys(input ?? {}).filter((k) => GO_ON.test(k));
+  // Of a period asked for from both sides, the missing rows may be the newest or the oldest: "end" alone sent an AI the wrong way.
+  const from = Object.keys(input ?? {}).find((k) => FROM.test(k)), to = on.find((k) => !PAGED.includes(k));
+  if (from !== undefined && to !== undefined && !on.some((k) => PAGED.includes(k))) return `look at the first and last row to see which part of the period is missing, and call it again with "${from}" and "${to}" around that part`;
   return on.length > 0 ? `call it again with the argument ${on.map((k) => `"${k}"`).join(" or ")} for the next ones` : "ask for a narrower part with its arguments";
+}
+
+/** A count the provider puts beside its rows, told with this tool's own way to the rest of them. */
+function byItsCount(def: ConnectorDef, t: ToolDecl, env: Envelope): Envelope {
+  if (!env.ok || (env as { [PART_OF]?: unknown })[PART_OF] !== undefined) return env;
+  const rows = rowsIn(env), part = rows === undefined ? undefined : ofItsOwnCount(env.data, rows);
+  return part === undefined ? env : { ...env, [PART_OF]: { ...part, rest: theRest(def, t.input, part.total) } satisfies PartOf } as Envelope;
 }
 
 function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
@@ -238,7 +253,9 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
   const names = { ...providerNames(t.input, t.request.params, t.request.form, t.request.json), ...t.names };
   return {
     description: t.description, ...(t.input ? { input: t.input } : {}), ...(Object.keys(names).length > 0 ? { names } : {}), effect,
-    async handler(args: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
+    handler: async (args: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> => byItsCount(def, t, await run(args, ctx)),
+  };
+  async function run(args: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
       const v = validateInput(t.input, args);
       if (!v.ok) return { ok: false, cause: "bad_request", error: v.errors.join("; ") };
       const vars = v.value;
@@ -268,9 +285,9 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
         : method === "GET" && opts.body === undefined
           ? await ctx.get(def.id, path, opts)
           : await ctx.send(def.id, path, method, opts));
-      if (env.ok && ruleOf(def, true)(env.data) !== undefined) return { ...env, data: [] };   // its note says why (the pipeline's)
+      if (env.ok && ruleOf(def, true)(env.data) !== undefined) return { ...env, data: [], ...(t.result?.empty_note !== undefined ? { note: [env.note, t.result.empty_note].filter(Boolean).join(". ") } : {}) };   // its note says why (the pipeline's)
       const fewer = (list: unknown): string | undefined => (Array.isArray(list) ? fewerThanAsked(t.input, args, list.length) : undefined);
-      const partly = (e: Envelope, here: number, total?: number): Envelope => Object.assign(e, { [PART_OF]: { here, ...(total !== undefined ? { total } : {}), rest: theRest(def, t.input) } satisfies PartOf });
+      const partly = (e: Envelope, here: number, total?: number): Envelope => Object.assign(e, { [PART_OF]: { here, ...(total !== undefined ? { total } : {}), rest: theRest(def, t.input, total) } satisfies PartOf });
       if (!env.ok) return env;
       if (!t.result) {
         const less = fewer(env.data);
@@ -321,8 +338,7 @@ function makeTool(def: ConnectorDef, t: ToolDecl): Module["tools"][string] {
         for (const [k, val] of Object.entries(meta)) if (!Object.hasOwn(out, k)) out[k] = val;
       }
       return out;
-    },
-  };
+  }
 }
 
 /** The provider refused the access token a sign-in request carried (oauth2.expired_status, default 401). */

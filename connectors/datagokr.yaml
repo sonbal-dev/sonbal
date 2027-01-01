@@ -4,13 +4,16 @@ kind: http
 title: "Public Data Portal (공공데이터포털, data.go.kr)"
 category: korea-public
 docs: https://www.data.go.kr/
-notes: "GET /<org id>/<service>/<operation>?..., e.g. /1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2?resultType=json&likeSrtnCd=005930&numOfRows=10 (금융위원회_주식시세정보). The FSC (금융위원회) KRX datasets that replace the KRX OPEN API have tools (stock_price, index_price, listed_items, product_price, bond_price, derivative_price, commodity_price); the ESG ones are plain paths: /1160100/GetESGIdxInfoService_V2/getESGIdxInfo_V2 (ESG indices), /1160100/GetESGPdInfoService_V2/getESGPrdInfo_V2 (ESG products), /1160100/GetCMSctBondInfoService_V2/getSocialBondStatus_V2 (social bonds, trDt). Travel (checked 2026-12-19): /B551011/KorService2/searchKeyword2 and the other KorService2 operations (관광공사 국문 관광정보; MobileOS=ETC, MobileApp=Sonbal, _type=json; success code 0000); /1262000/TravelAlarmService2/getTravelAlarmList2 (여행경보) and /1262000/EntranceVisaService2/getEntranceVisaList2 (입국허가요건) (returnType=JSON, cond[country_iso_alp2::EQ]=JP); /B090041/openapi/service/SpcdeInfoService/getRestDeInfo (공휴일; solYear, solMonth, _type=json). Other travel datasets, each with its paths on data.go.kr/data/<id>/openapi.do: 15101753 관광공사 영문, 15101933 고캠핑, 15101914 관광사진, 15135102 반려동물 동반여행, 15101897 무장애 여행, 15128555 관광지 집중률 예측, 15128560 연관 관광지, 15101974 두루누비, 15101972 지역별 방문자수, 15076239 외교부 안전공지, 15076244 특별여행주의보 (service discontinued), 15075354 재외공관, 15084084 기상청 단기예보, 15059468 중기예보. Common filters: basDt, beginBasDt, endBasDt, likeSrtnCd, isinCd, itmsNm, likeItmsNm. Since 2026-12-17 the FSC datasets are KOGL type 1 (source credit; commercial use allowed), per the KRX migration guide. Each service must be approved for the key on data.go.kr first. serviceKey is added from the Decoding key and percent-encoded exactly once (do not pass it yourself). Many services answer XML unless resultType=json (or _type=json) is given. Error code 30 = key not registered for the service, 22 = daily limit exceeded, 31 = key validity expired (renew the usage period on data.go.kr); XML OpenAPI_ServiceResponse error answers are reported as errors. all: true pages the FSC services (/1160100/...) by pageNo (100 rows per page unless numOfRows is given) until totalCount; other services answer in one page, and an XML answer comes back as its first page."
+notes: "Shops, offices, commercial buildings, factories and warehouses sold: datagokr_shop_trades. Real estate without a tool here (checked 2026-12-30, _type=json): /1613000/BldRgstHubService/getBrTitleInfo (건축물대장 표제부: 대지면적, 연면적, 용적률, 용도, 사용승인일, 주차) with sigunguCd (5 digits), bjdongCd (the next 5 of the 법정동코드), bun and ji in 4 digits, e.g. 0414 and 0103. GET /<org id>/<service>/<operation>?..., e.g. /1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2?resultType=json&likeSrtnCd=005930&numOfRows=10 (금융위원회_주식시세정보). The FSC (금융위원회) KRX datasets that replace the KRX OPEN API have tools (stock_price, index_price, listed_items, product_price, bond_price, derivative_price, commodity_price); the ESG ones are plain paths: /1160100/GetESGIdxInfoService_V2/getESGIdxInfo_V2 (ESG indices), /1160100/GetESGPdInfoService_V2/getESGPrdInfo_V2 (ESG products), /1160100/GetCMSctBondInfoService_V2/getSocialBondStatus_V2 (social bonds, trDt). Travel (checked 2026-12-19): /B551011/KorService2/searchKeyword2 and the other KorService2 operations (관광공사 국문 관광정보; MobileOS=ETC, MobileApp=Sonbal, _type=json; success code 0000); /1262000/TravelAlarmService2/getTravelAlarmList2 (여행경보) and /1262000/EntranceVisaService2/getEntranceVisaList2 (입국허가요건) (returnType=JSON, cond[country_iso_alp2::EQ]=JP); /B090041/openapi/service/SpcdeInfoService/getRestDeInfo (공휴일; solYear, solMonth, _type=json). Other travel datasets, each with its paths on data.go.kr/data/<id>/openapi.do: 15101753 관광공사 영문, 15101933 고캠핑, 15101914 관광사진, 15135102 반려동물 동반여행, 15101897 무장애 여행, 15128555 관광지 집중률 예측, 15128560 연관 관광지, 15101974 두루누비, 15101972 지역별 방문자수, 15076239 외교부 안전공지, 15076244 특별여행주의보 (/1262000/SptravelWarningServiceV2/getSptravelWarningListV2, in datagokr_travel_alert), 15075354 재외공관, 15084084 기상청 단기예보, 15059468 중기예보. Common filters: basDt, beginBasDt, endBasDt, likeSrtnCd, isinCd, itmsNm, likeItmsNm. Since 2026-12-17 the FSC datasets are KOGL type 1 (source credit; commercial use allowed), per the KRX migration guide. Each service must be approved for the key on data.go.kr first. serviceKey is added from the Decoding key and percent-encoded exactly once (do not pass it yourself). Many services answer XML unless resultType=json (or _type=json) is given. Error code 30 = key not registered for the service, 22 = daily limit exceeded, 31 = key validity expired (renew the usage period on data.go.kr); XML OpenAPI_ServiceResponse error answers are reported as errors. all: true pages the FSC services (/1160100/...) by pageNo (100 rows per page unless numOfRows is given) until totalCount; other services answer in one page, and an XML answer comes back as its first page."
 
 hosts:
   default: https://apis.data.go.kr
   odcloud: https://api.odcloud.kr
 routes:
-  - { prefix: /api/gov24, host: odcloud }
+  # Everything under /api/ is there: gov24, the 청약홈 statistics (/api/ApplyhomeInfoDetailSvc/v1/...), file data (/api/<number>/v1/uddi:...).
+  - { prefix: /api/, host: odcloud }
+moved:
+  - { from: /1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade, to: "/1613000/RTMSDataSvcRHTrade2/getRTMSDataSvcRHTrade2 (the same parameters; or datagokr_home_deals with home: villa, kind: sale)" }
 
 credentials:
   service_key:
@@ -26,44 +29,61 @@ headers_allowed: []
 cache: { ttl: 300 }
 limits:
   # Each approved service has its own daily quota: one group per service this connector knows; any other service
-  # shares "other". No per-second limit is published; calls are spaced at 10/s.
+  # is counted by itself too (each: the first two parts of its path). The portal counts from midnight to midnight in Korea (+9). No per-second limit is published; calls are spaced at 10/s.
   enforce: "10/s"
   groups:
-    - { name: stock, match: { path: "/1160100/GetStockSecuritiesInfoService_V2/*" }, enforce: "9500/d" }
-    - { name: index, match: { path: "/1160100/GetMarketIndexInfoService_V2/*" }, enforce: "9500/d" }
-    - { name: listed, match: { path: "/1160100/GetKrxListedInfoService_V2/*" }, enforce: "9500/d" }
-    - { name: product, match: { path: "/1160100/GetSecuritiesProductInfoService_V2/*" }, enforce: "9500/d" }
-    - { name: bond, match: { path: "/1160100/GetBondSecuritiesInfoService_V2/*" }, enforce: "9500/d" }
-    - { name: derivative, match: { path: "/1160100/GetDerivativeProductInfoService_V2/*" }, enforce: "9500/d" }
-    - { name: general, match: { path: "/1160100/GetGeneralProductInfoService_V2/*" }, enforce: "9500/d" }
-    - { name: apt_trade, match: { path: "/1613000/RTMSDataSvcAptTrade/*" }, enforce: "9500/d" }
-    - { name: apt_rent, match: { path: "/1613000/RTMSDataSvcAptRent/*" }, enforce: "9500/d" }
-    - { name: benefits, match: { path: "/api/gov24/*" }, enforce: "9500/d" }
-    - { name: villa_trade, match: { path: "/1613000/RTMSDataSvcRHTrade/*" }, enforce: "9500/d" }
-    - { name: villa_rent, match: { path: "/1613000/RTMSDataSvcRHRent/*" }, enforce: "9500/d" }
-    - { name: house_trade, match: { path: "/1613000/RTMSDataSvcSHTrade/*" }, enforce: "9500/d" }
-    - { name: house_rent, match: { path: "/1613000/RTMSDataSvcSHRent/*" }, enforce: "9500/d" }
-    - { name: officetel_trade, match: { path: "/1613000/RTMSDataSvcOffiTrade/*" }, enforce: "9500/d" }
-    - { name: officetel_rent, match: { path: "/1613000/RTMSDataSvcOffiRent/*" }, enforce: "9500/d" }
-    - { name: travel_alarm, match: { path: "/1262000/TravelAlarmService2/*" }, enforce: "9500/d" }
-    - { name: visa, match: { path: "/1262000/EntranceVisaService2/*" }, enforce: "9500/d" }
-    - { name: holidays, match: { path: "/B090041/openapi/service/SpcdeInfoService/*" }, enforce: "9500/d" }
-    - { name: tour, match: { path: "/B551011/KorService2/*" }, enforce: "9500/d" }
-    - { name: other, match: {}, enforce: "9500/d" }
-  documented: "Development account: 10,000 calls/day per approved service (operation account 100,000); recovers gradually the next day. Sonbal keeps 9,500 a day per service (limits.groups) and spaces calls at 10/s. data.go.kr 개발계정 (checked 2026-12-21)"
+    - { name: stock, match: { path: "/1160100/GetStockSecuritiesInfoService_V2/*" }, enforce: "9500/d+9" }
+    - { name: index, match: { path: "/1160100/GetMarketIndexInfoService_V2/*" }, enforce: "9500/d+9" }
+    - { name: listed, match: { path: "/1160100/GetKrxListedInfoService_V2/*" }, enforce: "9500/d+9" }
+    - { name: product, match: { path: "/1160100/GetSecuritiesProductInfoService_V2/*" }, enforce: "9500/d+9" }
+    - { name: bond, match: { path: "/1160100/GetBondSecuritiesInfoService_V2/*" }, enforce: "9500/d+9" }
+    - { name: derivative, match: { path: "/1160100/GetDerivativeProductInfoService_V2/*" }, enforce: "9500/d+9" }
+    - { name: general, match: { path: "/1160100/GetGeneralProductInfoService_V2/*" }, enforce: "9500/d+9" }
+    - { name: apt_trade, match: { path: "/1613000/RTMSDataSvcAptTrade/*" }, enforce: "9500/d+9" }
+    - { name: apt_rent, match: { path: "/1613000/RTMSDataSvcAptRent/*" }, enforce: "9500/d+9" }
+    - { name: benefits, match: { path: "/api/gov24/*" }, enforce: "9500/d+9" }
+    - { name: villa_trade, match: { path: "/1613000/RTMSDataSvcRHTrade2/*" }, enforce: "9500/d+9" }
+    - { name: shop_trade, match: { path: "/1613000/RTMSDataSvcNrgTrade/*" }, enforce: "9500/d+9" }
+    - { name: factory_trade, match: { path: "/1613000/RTMSDataSvcInduTrade/*" }, enforce: "9500/d+9" }
+    - { name: building_register, match: { path: "/1613000/BldRgstHubService/*" }, enforce: "9500/d+9" }
+    - { name: villa_rent, match: { path: "/1613000/RTMSDataSvcRHRent/*" }, enforce: "9500/d+9" }
+    - { name: land_trade, match: { path: "/1613000/RTMSDataSvcLandTrade/*" }, enforce: "950/d+9" }   # 1,000 on its page (data/15126466), and refused at that count (2027-01-01)
+    - { name: house_trade, match: { path: "/1613000/RTMSDataSvcSHTrade/*" }, enforce: "9500/d+9" }
+    - { name: house_rent, match: { path: "/1613000/RTMSDataSvcSHRent/*" }, enforce: "9500/d+9" }
+    - { name: officetel_trade, match: { path: "/1613000/RTMSDataSvcOffiTrade/*" }, enforce: "9500/d+9" }
+    - { name: presale_right, match: { path: "/1613000/RTMSDataSvcSilvTrade/*" }, enforce: "9500/d+9" }
+    - { name: officetel_rent, match: { path: "/1613000/RTMSDataSvcOffiRent/*" }, enforce: "9500/d+9" }
+    - { name: travel_alarm, match: { path: "/1262000/TravelAlarmService2/*" }, enforce: "9500/d+9" }
+    - { name: special_advisory, match: { path: "/1262000/SptravelWarningServiceV2/*" }, enforce: "9500/d+9" }
+    - { name: visa, match: { path: "/1262000/EntranceVisaService2/*" }, enforce: "9500/d+9" }
+    - { name: holidays, match: { path: "/B090041/openapi/service/SpcdeInfoService/*" }, enforce: "9500/d+9" }
+    - { name: tour, match: { path: "/B551011/KorService2/*" }, enforce: "9500/d+9" }
+    # Their pages at data.go.kr give 5,000 a day to the two of apartment complexes and 40,000 to those of 청약홈 (2027-01-01).
+    - { name: apt_list, match: { path: "/1613000/AptListService*" }, enforce: "4700/d+9", each: 2 }
+    - { name: apt_basis, match: { path: "/1613000/AptBasisInfoService*" }, enforce: "4700/d+9", each: 2 }
+    - { name: applyhome, match: { path: "/api/Applyhome*" }, enforce: "38000/d+9", each: 2 }
+    # The Ministry of the Interior (population by district) took 7 to 29 s an answer, measured 2027-01-01: 20 s were too few.
+    - { name: interior, match: { path: "/1741000/*" }, enforce: "9500/d+9", each: 2, timeout_s: 60 }
+    - { name: other, match: {}, enforce: "9500/d+9", each: 2 }
+  documented: "Development account: 10,000 calls/day per approved service for most (1,000 for 토지 매매 실거래가, 5,000 for 공동주택 단지 목록 and 기본 정보, 40,000 for 청약홈; the page of each service tells; operation account 100,000); recovers gradually the next day. Sonbal keeps 9,500 a day per service (950, 4,700 and 38,000 for those) (limits.groups) and spaces calls at 10/s. data.go.kr 개발계정 (checked 2026-12-21)"
 errors:
   # 30 on one service while others answer: the key is right and was never approved for this one.
   - when: { eq: { OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode: "30" } }
-    message: "data.go.kr 30: this key is not approved for this service (each service of data.go.kr is applied for once). Tell the user: sign in at https://www.data.go.kr, search the service's name, press 활용신청 (free, usually approved at once), then try again some minutes later. If every service answers this, the key itself is wrong. Until then use another source"
-  - { when: { contains: "<returnReasonCode>30<" }, message: "data.go.kr 30: this key is not approved for this service (each service of data.go.kr is applied for once). Tell the user: sign in at https://www.data.go.kr, search the service's name, press 활용신청 (free, usually approved at once), then try again some minutes later. If every service answers this, the key itself is wrong. Until then use another source" }
+    message: "data.go.kr 30: this key is not approved for this service (each service of data.go.kr is applied for once). Tell the user: sign in at https://www.data.go.kr, search the service's name, press 활용신청 (free, usually approved at once), then try again some minutes later. If that page says it is applied for already (이미 신청 된 데이터입니다), the service has moved: its Base URL on the page is the address now, often the same name with a 2 at the end; call that with get. If every service answers this, the key itself is wrong. Until then use another source"
+  - { when: { contains: "<returnReasonCode>30<" }, message: "data.go.kr 30: this key is not approved for this service (each service of data.go.kr is applied for once). Tell the user: sign in at https://www.data.go.kr, search the service's name, press 활용신청 (free, usually approved at once), then try again some minutes later. If that page says it is applied for already (이미 신청 된 데이터입니다), the service has moved: its Base URL on the page is the address now, often the same name with a 2 at the end; call that with get. If every service answers this, the key itself is wrong. Until then use another source" }
+  - { when: { contains: "<returnReasonCode>12<" }, message: "data.go.kr 12: there is no such service at this address, or it was withdrawn (NO_OPENAPI_SERVICE_ERROR). A service that was replaced is often there under the next number (…Service3 → …Service4): read its Base URL on its page at data.go.kr" }
+  - { when: { contains: "<returnReasonCode>04<" }, message: "data.go.kr 04: HTTP_ERROR. The agency's own server behind data.go.kr does not answer; it is not the parameters, and most often every operation of this service fails alike, so do not vary them. Try once more in some minutes; until then read the agency's own page with read_url, and tell the user this source was down." }
+  - { when: { eq: { OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode: "04" } }, message: "data.go.kr 04: HTTP_ERROR. The agency's own server behind data.go.kr does not answer; it is not the parameters, and most often every operation of this service fails alike, so do not vary them. Try once more in some minutes; until then read the agency's own page with read_url, and tell the user this source was down." }
+  - { when: { contains: "<returnReasonCode>05<" }, message: "data.go.kr 05: SERVICETIMEOUT_ERROR. The agency's own server behind data.go.kr does not answer; it is not the parameters, and most often every operation of this service fails alike, so do not vary them. Try once more in some minutes; until then read the agency's own page with read_url, and tell the user this source was down." }
+  - { when: { eq: { OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode: "05" } }, message: "data.go.kr 05: SERVICETIMEOUT_ERROR. The agency's own server behind data.go.kr does not answer; it is not the parameters, and most often every operation of this service fails alike, so do not vary them. Try once more in some minutes; until then read the agency's own page with read_url, and tell the user this source was down." }
   - { when: { contains: "<returnReasonCode>" }, message: "data.go.kr error (XML OpenAPI_ServiceResponse; returnReasonCode and returnAuthMsg are in data)" }
   - { when: { exists: OpenAPI_ServiceResponse.cmmMsgHeader }, message: "data.go.kr {{OpenAPI_ServiceResponse.cmmMsgHeader.returnReasonCode}}: {{OpenAPI_ServiceResponse.cmmMsgHeader.returnAuthMsg}} ({{OpenAPI_ServiceResponse.cmmMsgHeader.errMsg}})" }
   - { when: { eq: { response.header.resultCode: "03" } }, no_data: true, message: "data.go.kr {{response.header.resultCode}}: {{response.header.resultMsg}}" }
   - { when: { exists: response.header.resultCode, not_in: { response.header.resultCode: ["00", "0", "000", "0000"] } }, message: "data.go.kr {{response.header.resultCode}}: {{response.header.resultMsg}}" }
 # Gateway services page with pageNo and numOfRows; the JSON answer has response.body.{numOfRows, pageNo, totalCount, items.item}.
 # data.go.kr/data/15094808/openapi.do request table and Swagger model getStockPriceInfo_V2_response (checked 2026-11-18).
-# paths: the FSC (금융위원회, org 1160100) services, which share this layout; other services answer in one page.
-paginate: { type: page, param: pageNo, size_param: numOfRows, size: 5000, start: 1, items: response.body.items.item, total: response.body.totalCount, paths: ["/1160100/*"] }
+# paths: the FSC (금융위원회, org 1160100) services and the ministry's 실거래가 (RTMSDataSvc*, which need _type=json), which share this layout. A district can have 2,000 sales a month.
+paginate: { type: page, param: pageNo, size_param: numOfRows, size: 5000, start: 1, items: response.body.items.item, total: response.body.totalCount, paths: ["/1160100/*", "/1613000/RTMSDataSvc*"] }
 health:
   path: /1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2
   params: { resultType: json, numOfRows: "1", likeSrtnCd: "005930" }
@@ -178,11 +198,13 @@ tools:
     request:
       path: "/1160100/GetGeneralProductInfoService_V2/get{{kind}}PriceInfo_V2"
       params: { resultType: json, likeSrtnCd: "{{code}}", isinCd: "{{isin}}", itmsNm: "{{name}}", likeItmsNm: "{{like}}", basDt: "{{date}}", beginBasDt: "{{start}}", endBasDt: "{{end|next_day}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
+    result:
+      meta: { units: "Gold: clpr, mkp, hipr, lopr in won per gram (한 돈 = 3.75 g), trqu in grams. Oil: won per litre, trqu in litres. CertifiedEmissionReduction: won per tonne, trqu in tonnes. trPrc in won" }
   - name: apt_trades
-    description: "The dearest or cheapest sales: add where: {\"order_by\": \"dealAmount desc 5\"} (or asc) instead of reading the list. How many were sold (거래량), of a district, a city or a province by month: datagokr_apt_volume. Here one district and one month a call; for the sales of more months or districts send ONE batch: batch({calls: [{tool: \"datagokr_apt_trades\", args: {region: \"11680\", month: \"202601\", fields: [\"aptNm\", \"dealAmount\", \"dealAmount_read\", \"excluUseAr\", \"dealDay\"]}}, ...]}): each part tells the number, the mean, the lowest and the highest of its sales, which is enough for the dearest sale or the busiest district. Official apartment sale prices from 국토교통부 아파트 매매 실거래가 (RTMS), one district and month: aptNm, umdNm (동), jibun, excluUseAr m², floor, dealAmount (만원, with commas) and dealAmount_read (the same in words, 17억 8,500만원: quote this one), dealYear/dealMonth/dealDay, buildYear, dealingGbn, and contracts cancelled afterwards are left out. Rows in response.body.items.item; totalCount in response.body. The highest and lowest price of a long list are in page.numbers.dealAmount (max, max_at), so a dearest sale needs no reading of all rows. region is the 5-digit 시군구 code (법정동코드 first five digits), e.g. 11680 강남구, 11650 서초구, 11710 송파구; kbland_regions or the 법정동코드 list gives others."
+    description: "The dearest or cheapest sales: add where: {\"order_by\": \"dealAmount desc 5\"} (or asc) instead of reading the list. How many were sold (거래량), of a district, a city or a province by month, and which complexes the most: datagokr_apt_volume. Here one district and one month a call; for the sales of more months or districts send ONE batch: batch({calls: [{tool: \"datagokr_apt_trades\", args: {region: \"11680\", month: \"202601\", fields: [\"aptNm\", \"dealAmount\", \"dealAmount_read\", \"excluUseAr\", \"dealDay\"]}}, ...]}): each part tells the number, the mean, the lowest and the highest of its sales, which is enough for the dearest sale or the busiest district. Official apartment sale prices from 국토교통부 아파트 매매 실거래가 (RTMS), one district and month: aptNm, umdNm (동), jibun, excluUseAr m², floor, dealAmount (만원, with commas) and dealAmount_read (the same in words, 17억 8,500만원: quote this one), dealYear/dealMonth/dealDay, buildYear, dealingGbn, and contracts cancelled afterwards are left out. Rows in response.body.items.item; totalCount in response.body. The highest and lowest price of a long list are in page.numbers.dealAmount (max, max_at), so a dearest sale needs no reading of all rows. region is the 5-digit 시군구 code (법정동코드 first five digits), e.g. 11680 강남구, 11650 서초구, 11710 송파구; kbland_regions or the 법정동코드 list gives others."
     input:
       region: { type: string, pattern: '^(\d{5}|\d{10}|.*[가-힣].*)$', required: true, description: "One district: its name (서울 마포구, 성남시 분당구) or its 5-digit 시군구 code of today (LAWD_CD, e.g. 11680)" }
-      month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611. Several months: batch, one call a month; each item's page.numbers has the count, mean, lowest and highest of all its rows" }
+      month: { type: string, required: true, pattern: "^\\d{6}$", description: "DEAL_YMD: YYYYMM, e.g. 202611. Several months: batch, one call a month; each item's page.numbers has the count, mean, lowest and highest of all its rows" }
       rows: { type: integer, default: 1000, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
       cancelled: { type: boolean, default: false, description: "true: also the contracts that were cancelled afterwards (cdealType O, cdealDay when)" }
@@ -191,10 +213,10 @@ tools:
       params: { _type: json, LAWD_CD: "{{region}}", DEAL_YMD: "{{month}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
     result: { man_won: [dealAmount] }
   - name: apt_rents
-    description: "Official apartment jeonse and monthly rent contracts from 국토교통부 아파트 전월세 실거래가 (RTMS), one district and month: aptNm, umdNm, excluUseAr m², floor, deposit (만원) and deposit_read (the same in words, 5억 5,000만원: quote this one), monthlyRent (만원; 0 = jeonse), contractTerm, contractType (신규/갱신), preDeposit, preMonthlyRent, deal date. Rows in response.body.items.item. region is a district, as in apt_trades. How many contracts, by month and district: datagokr_apt_volume with kind rent."
+    description: "Official apartment jeonse and monthly rent contracts from 국토교통부 아파트 전월세 실거래가 (RTMS), one district and month: aptNm, umdNm, excluUseAr m², floor, deposit (만원) and deposit_read (the same in words, 5억 5,000만원: quote this one), monthlyRent (만원; 0 = jeonse), contractTerm, contractType (신규/갱신), preDeposit, preMonthlyRent, deal date. Rows in response.body.items.item. region is a district, as in apt_trades. How many contracts, by month and district, and which complexes had the most over several months (올해 전세 거래 제일 많은 단지): one call of datagokr_apt_volume with kind rent, from and to; the first few of each month added up miss some."
     input:
       region: { type: string, pattern: '^(\d{5}|\d{10}|.*[가-힣].*)$', required: true, description: "One district: its name (서울 마포구, 성남시 분당구) or its 5-digit 시군구 code of today (LAWD_CD, e.g. 11680)" }
-      month: { type: string, required: true, description: "DEAL_YMD: YYYYMM, e.g. 202611. Several months: batch, one call a month; each item's page.numbers has the count, mean, lowest and highest of all its rows" }
+      month: { type: string, required: true, pattern: "^\\d{6}$", description: "DEAL_YMD: YYYYMM, e.g. 202611. Several months: batch, one call a month; each item's page.numbers has the count, mean, lowest and highest of all its rows" }
       rows: { type: integer, default: 1000, description: "numOfRows" }
       page: { type: integer, default: 1, description: "pageNo" }
     request:
@@ -202,7 +224,7 @@ tools:
       params: { _type: json, LAWD_CD: "{{region}}", DEAL_YMD: "{{month}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
     result: { man_won: [deposit, monthlyRent, preDeposit, preMonthlyRent] }
   - name: travel_alert
-    description: "Travel advisory levels from 외교부 여행경보 (Korean Ministry of Foreign Affairs): country_nm, country_iso_alp2, alarm_lvl (1 여행유의, 2 여행자제, 3 출국권고, 4 여행금지), region_ty (전체/일부), remark (which areas), written_dt. A country can have several rows (one per level and region). Rows in response.body.items.item. Special advisories (특별여행주의보) are not here: their data.go.kr service is discontinued (checked 2026-12-19); read https://www.0404.go.kr/travelAlert/apntStatus/specialTravelCutn with read_url."
+    description: "Travel advisory levels from 외교부 여행경보 (Korean Ministry of Foreign Affairs): country_nm, country_iso_alp2, alarm_lvl (1 여행유의, 2 여행자제, 3 출국권고, 4 여행금지), region_ty (전체/일부), remark (which areas), written_dt. A country can have several rows (one per level and region). Rows in response.body.items.item. special_advisories: 특별여행주의보 in force."
     input:
       country: { type: string, pattern: '^[A-Za-z]{2}$', description: "ISO 3166-1 alpha-2 code, e.g. JP; empty for every country" }
       rows: { type: integer, default: 300, description: "numOfRows" }
@@ -211,7 +233,7 @@ tools:
       path: "/1262000/TravelAlarmService2/getTravelAlarmList2"
       params: { returnType: JSON, "cond[country_iso_alp2::EQ]": "{{country}}", numOfRows: "{{rows}}", pageNo: "{{page}}" }
   - name: entry_visa
-    description: "Entry requirements for Korean passport holders from 외교부 입국허가요건: country, visa-free stay and its conditions for ordinary, official and diplomatic passports, notes. Rows in response.body.items.item."
+    description: "Entry requirements for Korean passport holders from 외교부 입국허가요건: country, whether an ordinary passport needs a visa (ordinary_passport), the visa-free stay and its conditions for ordinary, official and diplomatic passports, notes. Rows in response.body.items.item."
     input:
       country: { type: string, pattern: '^[A-Za-z]{2}$', description: "ISO 3166-1 alpha-2 code, e.g. JP; empty for every country" }
       rows: { type: integer, default: 300, description: "numOfRows" }

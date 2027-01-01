@@ -4,13 +4,13 @@ import { markdownTable } from "./table.js";
 import { childElements, local, parseXml, readZip, type XmlEl } from "./zip.js";
 import type { Converted } from "./index.js";
 
-const SECTION = /^Contents\/section(\d+)\.xml$/i;
+const SECTION = /^Contents\/section(\d+)\.xml$/i, HEADER = "Contents/header.xml";
 const MAX_ROWS = 20_000;
 const MAX_COLS = 200;
 const EXTRA_PARTS = new Set(["header", "footer", "footNote", "endNote"]);
 
 /** Collects page headers, footers and notes so they land after the body, not inside the first paragraph. */
-interface Ctx { extras: string[]; /** Cells beyond the size a table is shown in. */ cut: number }
+interface Ctx { extras: string[]; /** Ids of the letter shapes that are raised or lowered. */ raised: Set<string>; /** Cells beyond the size a table is shown in. */ cut: number }
 
 const squash = (s: string) => s.replace(/[ \t\r\u00a0]+/g, " ").trim();
 
@@ -29,21 +29,38 @@ function runText(t: XmlEl): string {
   return out;
 }
 
+/** A raised number and the one beside it are two: '26 before 40만원 was read as '2640만원. */
+export const joinRaised = (before: string, next: string, changes: boolean): string => before + (changes && /\d$/.test(before) && /^\d/.test(next) ? " " : "") + next;
+
+/** The letter shapes of the file that stand raised or lowered. */
+function raisedShapes(header: Uint8Array | undefined): Set<string> {
+  const out = new Set<string>();
+  const visit = (e: XmlEl): void => { for (const c of childElements(e)) if (local(c) !== "charPr") visit(c); else if (childElements(c).some((x) => /^(?:supscript|subscript)$/.test(local(x)))) out.add(c.getAttribute("id") ?? ""); };
+  const root = header && parseXml(header).documentElement;
+  if (root) visit(root);
+  return out;
+}
+
 interface Inline { text: string; tables: XmlEl[] }
 
 /** The text of a paragraph in reading order; tables are returned separately, notes go to ctx. */
 function inline(p: XmlEl, ctx: Ctx): Inline {
-  let text = "";
+  let text = "", wasRaised = false;
   const tables: XmlEl[] = [];
-  const visit = (e: XmlEl) => {
+  const visit = (e: XmlEl, raised = false) => {
     for (const c of childElements(e)) {
       const name = local(c);
       if (name === "tbl") tables.push(c);
-      else if (name === "t") text += runText(c);
+      else if (name === "t") {
+        const t = runText(c);
+        if (t === "") continue;
+        text = joinRaised(text, t, raised !== wasRaised);
+        wasRaised = raised;
+      }
       else if (EXTRA_PARTS.has(name)) {
         const t = plainBlocks(c, ctx).join("\n\n");
         if (t) ctx.extras.push(t);
-      } else visit(c);
+      } else visit(c, name === "run" ? ctx.raised.has(c.getAttribute("charPrIDRef") ?? "") : raised);
     }
   };
   visit(p);
@@ -150,11 +167,11 @@ function blocksOf(root: XmlEl, out: string[], ctx: Ctx): void {
 }
 
 export function hwpxToMarkdown(bytes: Uint8Array): Converted {
-  const files = readZip(bytes, (n) => SECTION.test(n));
-  const names = Object.keys(files).sort((a, b) => Number(SECTION.exec(a)![1]) - Number(SECTION.exec(b)![1]));
+  const files = readZip(bytes, (n) => SECTION.test(n) || n === HEADER);
+  const names = Object.keys(files).filter((n) => SECTION.test(n)).sort((a, b) => Number(SECTION.exec(a)![1]) - Number(SECTION.exec(b)![1]));
   if (names.length === 0) throw new SonbalError("bad_request", "the HWPX file has no Contents/section*.xml");
   const blocks: string[] = [];
-  const ctx: Ctx = { extras: [], cut: 0 };
+  const ctx: Ctx = { extras: [], raised: raisedShapes(files[HEADER]), cut: 0 };
   for (const n of names) {
     const root = parseXml(files[n]!).documentElement;
     if (root) blocksOf(root, blocks, ctx);

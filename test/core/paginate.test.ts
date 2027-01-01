@@ -605,5 +605,10 @@ describe("paginate format", () => {
     // A service outside the FSC paths answers in one page.
     const other = parse(await o.call("get", { connector: "datagokr", path: "/B552015/NpsBplcInfoInqireServiceV2/getBassInfoSearchV2", all: true }));
     expect(other.pages).toMatchObject({ complete: true, stopped: "not_paged" });
+    // One that says itself that it has more was called whole: 1,000 of the 2,022 sales of a month.
+    totalCount = 2022;
+    const some = parse(await o.call("get", { connector: "datagokr", path: "/B552015/NpsBplcInfoInqireServiceV2/getBassInfoSearchV2", params: { pageNo: 1 }, all: true }));
+    expect(some.pages).toMatchObject({ complete: false, stopped: "not_paged", total: 2022 });
+    expect(some.pages_note).toContain("2 of 2022 rows");
   });
 });

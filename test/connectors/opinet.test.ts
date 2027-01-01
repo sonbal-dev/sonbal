@@ -40,6 +40,29 @@ describe("opinet_stations", () => {
     expect(all.env.note).toContain("the 2 cheapest of 3");
     expect((await run({ region: "경기" })).seen).toEqual(["경기도 ?", "경기도 고양시"]);
   });
+  it("near a place: the stations of every district the circle touches, each with how far it is", async () => {
+    const pages: Record<string, string> = {
+      강남구: [block({ B027_P: "1789", OS_NM: "멀리", UNI_ID: "D1", GIS_X_COOR: "319000", GIS_Y_COOR: "544000" }), block({ B027_P: "1799", OS_NM: "강남", UNI_ID: "D2", GIS_X_COOR: "314600", GIS_Y_COOR: "544300" })].join("\n"),
+      서초구: block({ B027_P: "1795", OS_NM: "서초", UNI_ID: "E1", GIS_X_COOR: "314000", GIS_Y_COOR: "543000" }),
+    };
+    const sent: string[] = [];
+    const c = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "kakao.default.rest_api_key": "fakeKakaoRestKey0123456789" }, respond: (r) => {
+      const path = r.url.pathname, q = r.url.searchParams;
+      if (path.endsWith("keyword.json")) return { status: 200, json: { documents: q.get("query") === "강남역" ? [{ place_name: "강남역 2호선", address_name: "서울 강남구 역삼동 858", x: "127.028", y: "37.498" }] : [] } };
+      if (path.endsWith("transcoord.json")) return { status: 200, json: { documents: [{ x: 314200, y: 544400 }] } };
+      if (path.endsWith("coord2regioncode.json")) return { status: 200, json: { documents: [{ region_1depth_name: "서울특별시", region_2depth_name: Number(q.get("x")) < 127.02 ? "서초구" : "강남구" }] } };
+      const gu = new URLSearchParams(r.body!).get("SIGUNGU_NM");
+      if (gu === null) return { status: 200, text: JSON.stringify({ result: ["강남구", "서초구", "송파구"].map((n) => ({ SIGUNGU_NM: n })) }), headers: { "content-type": "text/html;charset=UTF-8" } };
+      sent.push(gu);
+      return { status: 200, text: `<html><script>${pages[gu] ?? ""}</script></html>`, headers: { "content-type": "text/html;charset=UTF-8" } };
+    } });
+    const ask = (args: Record<string, unknown>) => c.registry.get("opinet")!.module.tools!.stations!.handler(args, c.pipeline.context("opinet", undefined, { tool: "opinet_stations", session: TEST_SESSION, mode: "get" }));
+    const env = await ask({ near: "강남역" });
+    expect(env, String(env.error)).toMatchObject({ ok: true, data: { near: "강남역 2호선, 서울 강남구 역삼동 858", km: 3, stations_counted: 2, stations: [{ name: "서초", km: 1.4, price: 1795 }, { name: "강남", km: 0.4, price: 1799 }] } });
+    expect(sent.sort()).toEqual(["강남구", "서초구"]);
+    expect(await ask({ near: "없는곳" })).toMatchObject({ ok: false, error: expect.stringContaining("no place is called") });
+    expect(await ask({})).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("give near") });
+  });
   it("names the choices for a place it does not have", async () => {
     expect((await run({ region: "서울", district: "해운대구" })).env).toMatchObject({ ok: false, cause: "bad_request", error: expect.stringContaining("마포구, 중구") });
     const no = await run({ region: "도쿄" });

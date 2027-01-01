@@ -111,3 +111,10 @@ describe("a company by its stock code or name", () => {
     expect(JSON.stringify(e)).not.toContain("k-secret-1");
   });
 });
+
+it("key_accounts takes DART's own names for the year and the report", async () => {
+  const { underNearName } = await import("../../src/connectors/input.js"), { REPO_CONNECTORS: dir, testCore: make } = await import("../helpers/test-core.js"), { BUILTIN_MODULES: mods } = await import("../../src/connectors/builtin.js");
+  const core = await make({ builtinDir: dir, builtinModules: mods }), input = core.registry.get("opendart")!.module.tools!.key_accounts!.input!;
+  expect(underNearName({ corp_code: "005930", bsns_year: "2025", reprt_code: "11014" }, input)).toEqual({ corp_code: "005930", year: "2025", report: "11014" });
+  expect(underNearName({ corp_code: "005930", bsns_year: "2025" }, input)).toEqual({ corp_code: "005930", year: "2025" });
+});

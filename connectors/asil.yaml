@@ -1,0 +1,18 @@
+sonbal: 1
+id: asil
+kind: http
+title: "아실 (asil.kr; unofficial): 매물 증감, 입주물량, 미분양, 실거래 순위"
+category: korea-realestate
+docs: https://asil.kr/
+notes: "Unofficial: 아실 has no public API; these are the addresses its own pages read. Asked what 아실 says ONE complex is worth: 아실 has no 시세 of its own. The page of a complex lists the contracts reported to the ministry, and sends their prices encoded: do not read that page. The same contracts are in naverland_trades and kbland_trades; the 시세 are KB (kbland_types) and 한국부동산원 and 부동산뱅크 (naverland_price_now). Say so in the answer. What Naver and KB do not keep is here: how many 매물 each complex had on a day of the past (asil_listing_change), which complexes are completed when (asil_movein). A region is the front of the 법정동코드 (11 서울, 11680 강남구, 1168010600 대치동); the tools take names. The pages for 갭투자 (data_gap_deal.jsp) and 외지인 투자 (data_moveinout.jsp) stopped in March and June 2024: say so when they are used. A parameter without a value has to be sent empty, or the answer is a single \"[\"."
+hosts:
+  default: https://asil.kr
+# Without the address of one of its own pages the site answers with an empty page.
+defaults:
+  headers: { Referer: "https://asil.kr/app/pricegap_of_area.jsp?os=pc" }
+headers_allowed: [referer]
+cache: { ttl: 1800 }
+limits:
+  enforce: "1/2s, 20/min"
+  documented: "No published limit (unofficial site). Sonbal asks at most once in 2 seconds, 20 times a minute; a request waits for its turn."
+health: { path: /app/include/searchArea.jsp, params: { is_all_gu: "true", type: "", area: "11680" } }

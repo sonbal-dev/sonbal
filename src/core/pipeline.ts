@@ -14,10 +14,12 @@ import { BRAND } from "../brand.js";
 import type { ConnectorContext, PrepareResult, RawRequest, SoftError, UpstreamResponse } from "../connectors/api.js";
 import { sourceOrder } from "../connectors/bundle.js";
 import { catalogEntryFor } from "../connectors/catalog.js";
+import { notItsNames } from "../connectors/param-names.js";
+import { inItsUnits } from "../connectors/units.js";
 import { splitPath } from "../connectors/paths.js";
 import { limiterName, profileBase, profileHost } from "../connectors/profiles.js";
 import type { LoadedConnector } from "../connectors/registry.js";
-import type { ConnectorDef } from "../connectors/schema.js";
+import type { ConnectorDef, LimitGroup } from "../connectors/schema.js";
 import { getPath } from "../connectors/template.js";
 import { adminPageRefusal, requestBlockedOrigins } from "./admin-origin.js";
 import { auditSession, type AuditApproval, type AuditRecord } from "./audit.js";
@@ -27,7 +29,7 @@ import type { SendResult } from "./http.js";
 import type { Core } from "./index.js";
 import { phases, timed } from "./phases.js";
 import { backoffSeconds, effectiveSpec, limitSpec, LimiterChain, parseWindows, RateLimited, type Limiter, type RateLimiter } from "./limiter.js";
-import { fetchAll, MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, type PagesInfo } from "./pages.js";
+import { fetchAll, MAX_PAGES_DEFAULT, MAX_PAGES_LIMIT, NOTHING_MATCHED, type PagesInfo } from "./pages.js";
 import { checkPolicy, type PolicyDecision } from "./policy.js";
 import type { SecretUse } from "./secrets.js";
 import { headerNames, sendResultOf, type SiteRequest } from "./site-request.js";
@@ -71,6 +73,8 @@ const BINARY_NOTE = "Binary body. File output (save) ships in stage 2; document 
 const DEFAULT_PROFILE = "default";
 
 const ERROR_BODY_CHARS = 2_000;
+/** A wait for a limiter slot after which a request signed with the time is signed again. */
+const STALE_SIGNATURE_MS = 1000;
 const READ_RETRIES = 2;
 const SHORT_RETRY_AFTER_S = 5;        // a 429 asking for longer is reported, not retried
 const MAX_RETRY_WAIT_MS = 8_000;
@@ -114,6 +118,8 @@ function maskAccount(value: unknown, names: readonly string[], accountValues: re
 /** What is known about one call so far; every exit builds its envelope and audit record from it. */
 export interface Flow {
   o: CallOptions;
+  /** What of the request was put into the unit the address takes. */
+  told?: string;
   connector: string;
   account?: string;
   method: string;
@@ -196,6 +202,8 @@ function retryAfterSeconds(value: string | null, nowMs: number): number | undefi
  */
 /** account beside a question about accounts (a balance sheet, a bank) is taken for a part of the question. */
 const NOT_THE_QUESTION = "account only says which of the user's saved keys to use, nothing about the data: leave it out and call again. To keep some rows of the answer use where: {\"<column>\": \"<value>\"}.";
+/** The wait before a read whose answer was broken (SoftError.again) is sent once more. */
+const AGAIN_AFTER_MS = 1_000;
 const SOFT_CAUSES = new Set<string>(["rate_limited", "outcome_unknown", "not_configured", "bad_request", "upstream_error"]);
 type SoftCause = NonNullable<SoftError["cause"]>;
 
@@ -205,6 +213,7 @@ function softOf(v: string | SoftError | undefined): SoftError | undefined {
   const out: SoftError = { message: v.message };
   if (typeof v.cause === "string" && SOFT_CAUSES.has(v.cause)) out.cause = v.cause as SoftCause;
   if (typeof v.retry_in_s === "number" && Number.isFinite(v.retry_in_s) && v.retry_in_s > 0) out.retry_in_s = Math.ceil(v.retry_in_s);
+  if (v.again === true) out.again = true;
   if (Array.isArray(v.next_steps)) out.next_steps = v.next_steps.filter((x): x is string => typeof x === "string");
   return out;
 }
@@ -271,6 +280,8 @@ export class Pipeline {
       this.siteCheck(c, f);
       this.checkAccount(c, req.account);
       this.checkKeys(c, req.account, f.o.session);
+      const units = inItsUnits(c.def, req);
+      if (units.told !== undefined) { req = units.req; f.told = units.told; }
       const split = splitPath(req.path, req.params);
       const origins = this.candidateOrigins(c.def, split.path, req.account);
       const shownOrigin = origins.length === 1 ? origins[0]! : "";
@@ -409,7 +420,7 @@ export class Pipeline {
         : Promise.resolve({ ok: false, cause: "bad_request", error: `Tool ${tool} cannot be called from connector code here (no tool runner is attached).` }),
       usable: (id) => this.core.registry.usable(id),
       unusableReason: (id) => {
-        const why = this.unusable(id, undefined);
+        const why = keysAway(this.unusable(id, undefined), id, o.session);
         if (why === undefined) return undefined;
         // A connector the config switched off counts as not configured, as it did for connector code before.
         return { cause: why.cause, error: why.error, next_steps: why.next_steps };
@@ -674,10 +685,10 @@ export class Pipeline {
       const main = this.core.limiters.for(id, name, spec);
       if (p === undefined) return main;
       const parts: RateLimiter[] = [main];
-      const q = { origin: p.origin, method: p.method, path: p.path, headers: { ...(callerHeaders ?? {}), ...p.headers }, params: p.query };
-      const group = c.def.limits?.groups?.find((g) => requestMatches(g.match, c.def, q));
+      const group = this.groupOf(c, p, callerHeaders);
       if (group) {
-        parts.push(this.core.limiters.for(id, name, effectiveSpec(group.enforce, c.def, standalone), { key: `g:${group.name}`, label: `${id} ${group.name} group` }));
+        const apart = group.each === undefined ? "" : `:/${p.path.split("/").filter(Boolean).slice(0, group.each).join("/")}`;
+        parts.push(this.core.limiters.for(id, name, effectiveSpec(group.enforce, c.def, standalone), { key: `g:${group.name}${apart}`, label: `${id} ${group.name}${apart} group` }));
       }
       const api = this.apiLimit(c, p);
       if (api) {
@@ -692,6 +703,12 @@ export class Pipeline {
         next_steps: [`Fix limits.${id} in the config file (or limits.enforce or limits.hosts in the connector), e.g. 10/s, 50/h, 1000/d.`],
       });
     }
+  }
+
+  /** The first limits.groups entry a request matches. */
+  private groupOf(c: LoadedConnector, p: PreparedRequest, callerHeaders?: Record<string, string>): LimitGroup | undefined {
+    const q = { origin: p.origin, method: p.method, path: p.path, headers: { ...(callerHeaders ?? {}), ...p.headers }, params: p.query };
+    return c.def.limits?.groups?.find((g) => requestMatches(g.match, c.def, q));
   }
 
   /** The API-list entry with its own limit that a request is, when exactly one entry has its method and path. */
@@ -771,7 +788,10 @@ export class Pipeline {
     };
     for (let round = 0; ; round++) {
       this.restCheck(f, id, prepared);
+      const queued = this.core.clock.now();
       await this.take(limiter, id, f.effect);
+      // A signature holds the time it was made, and exchanges take it for 5 seconds or so: made again after a wait for a slot.
+      if (prepared.volatileParams?.length && reprepare && this.core.clock.now() - queued > STALE_SIGNATURE_MS) prepared = await reprepare();
       await sendOnce();
       // A block answer is never sent again: the rest starts in respond.
       if (this.blockQuote(sent, f.url) !== undefined) break;
@@ -779,8 +799,15 @@ export class Pipeline {
       // retry_in_s and a new limiter slot. Writes and trades are never sent again.
       if (f.effect === "read" && sent.status >= 200 && sent.status < 300) {
         const soft = this.softAnswer(c, f, data, sent);
-        if (soft?.cause === "rate_limited" && !f.o.signal?.aborted) {
+        // One that says to wait longer than a minute (a day's quota) is told at once, not slept through.
+        if (soft?.cause === "rate_limited" && (soft.retry_in_s ?? 1) <= 60 && !f.o.signal?.aborted) {
           await this.sleepUnlessAborted((soft.retry_in_s ?? 1) * 1000, f.o.signal);
+          if (!f.o.signal?.aborted) {
+            await this.take(limiter, id, f.effect, soft.message);
+            await sendOnce();
+          }
+        } else if (soft?.again === true && !f.o.signal?.aborted) {
+          await this.sleepUnlessAborted(AGAIN_AFTER_MS, f.o.signal);
           if (!f.o.signal?.aborted) {
             await this.take(limiter, id, f.effect, soft.message);
             await sendOnce();
@@ -938,7 +965,7 @@ export class Pipeline {
       if (soft) { env.error = soft.message; env.cause = "upstream_error"; }
       else {
         const none = c.module.noData?.(data);
-        if (none !== undefined) env.note = `nothing matched: ${this.core.redactor.redact(none)}`;
+        if (none !== undefined) env.note = `${NOTHING_MATCHED}${this.core.redactor.redact(none)}`;
       }
       env.data = data;
     }
@@ -981,6 +1008,13 @@ export class Pipeline {
       else env.next_steps = [said, ...((env.next_steps as string[] | undefined) ?? [])];
     }
 
+    if (f.told !== undefined) env.note = [f.told, env.note].filter((x) => x !== undefined).join(" ");
+    if (prepared.method === "GET" && (env.ok || sent.status === 400 || sent.status === 422)) {
+      const names = [...new Set(prepared.query.map(([k]) => k))];
+      const said = names.length === 0 ? undefined : notItsNames(c.def, c.module.catalog?.length ? catalogEntryFor(c.module.catalog, "GET", prepared.path) : undefined, prepared.path, names, env.ok);
+      if (said !== undefined) { if (env.ok) env.note = [said, env.note].filter((x) => x !== undefined).join(" "); else env.next_steps = [said, ...((env.next_steps as string[] | undefined) ?? [])]; }
+    }
+
     // The provider works and has nothing under this name: the way to the right one, instead of another guess.
     if (sent.status === 404 && env.next_steps === undefined && typeof env.data !== "string") {
       const finders = Object.keys(c.module.tools ?? {}).filter((n) => /(?:^|_)(?:search|place|tables|items|types|regions|complexes)$/.test(n)).map((n) => `${id}_${n}`);
@@ -1001,8 +1035,14 @@ export class Pipeline {
       if (sent.status === 418 || sent.status === 429) limiter.blockUntil(backoffSeconds(sent.status, sent.headers, data, clock.now()), `HTTP ${sent.status} from ${id}`);
       this.blockedAnswer(env, c, f, prepared, started, data, approvalId);
     } else if (sent.status === 418 || sent.status === 429) {
-      const wait = backoffSeconds(sent.status, sent.headers, data, clock.now());
-      limiter.blockUntil(wait, `HTTP ${sent.status} from ${id}`);
+      // A connector that reads in the answer until when (a day's quota used up) knows better than the minute taken for none.
+      // The group rests an hour at most at a time: the owner may be given more meanwhile.
+      // A broker's code knows that its limit is free again in a second; the minute taken for none stopped the account for 60.
+      const known = soft?.cause === "rate_limited" && soft.retry_in_s !== undefined && soft.retry_in_s <= 10 ? soft.retry_in_s : undefined;
+      const short = sent.status === 429 ? known ?? c.def.limits?.back_off_s : undefined;
+      const wait = Math.max(backoffSeconds(sent.status, sent.headers, data, clock.now(), short === undefined ? undefined : () => limiter.shortRest(short)), soft?.cause === "rate_limited" ? soft.retry_in_s ?? 0 : 0);
+      const told = soft?.cause === "rate_limited" && wait > 3600 ? { why: soft.message, until: clock.now() + wait * 1000 } : undefined;
+      limiter.blockUntil(Math.min(wait, 3600), `HTTP ${sent.status} from ${id}`, told);
       if (f.effect === "read") {
         Object.assign(env, { cause: "rate_limited", rate_limited: true, retry_in_s: Math.ceil(wait), alternatives: this.alternatives(id) });
       } else if (soft?.cause === "outcome_unknown") {
@@ -1088,11 +1128,15 @@ export class Pipeline {
     return { url, init };
   }
 
+  /**
+   * A read waits its turn for as long as the per-minute windows make it (several complexes asked at once failed after 30 s and were asked again;
+   * the client gets still_running meanwhile). A write waits 30 s: an order must not go out a minute after it was meant.
+   */
   /** Takes a limiter slot; when none is left the call ends as rate_limited (`after` says what happened before). */
   /** @internal used by TradeFlow */
   async take(limiter: Limiter, id: string, effect: Effect | undefined, after?: string): Promise<void> {
     try {
-      await timed("wait_limit", () => limiter.acquire());
+      await timed("wait_limit", () => limiter.acquire(effect === "read" ? 75_000 : 30_000));
     } catch (e) {
       if (!(e instanceof RateLimited)) throw e;
       throw new Stop({
@@ -1122,12 +1166,13 @@ export class Pipeline {
       return false;
     };
     const host = unbracket(new URL(p.origin).hostname);
+    const own = this.groupOf(c, p)?.timeout_s, limitS = own ?? c.def.timeout_s;
     for (let attempt = 0; ; attempt++) {
       let res: SendResult;
       try {
         // A trade never follows a redirect: it would re-send the approved order to a path nobody approved.
         res = await http.send(url, init, f.effect === "trade" ? "none" : c.def.redirects ?? "none", follow, f.o.signal,
-          c.def.timeout_s !== undefined ? { timeoutMs: c.def.timeout_s * 1000 } : {});
+          limitS !== undefined ? { timeoutMs: limitS * 1000 } : {});
         this.cuts.answered(host);
       } catch (e) {
         if (e instanceof SonbalError && (e.extra.net as { kind?: string } | undefined)?.kind === "reset") {
@@ -1135,7 +1180,8 @@ export class Pipeline {
           this.restCheck(f, id, p);
         }
         // A provider that let a whole time-out pass once more is not asked a third time: a batch waited a minute for it.
-        if (e instanceof SonbalError && (e.extra.net as { kind?: string } | undefined)?.kind === "timeout" && attempt >= 1) throw e;
+        // One given a longer time of its own is not asked twice.
+        if (e instanceof SonbalError && (e.extra.net as { kind?: string } | undefined)?.kind === "timeout" && attempt >= (own === undefined ? 1 : 0)) throw e;
         if (f.o.signal?.aborted || attempt >= retries || !(e instanceof SonbalError && e.cause === "unreachable")) throw e;
         await clock.sleep(500 * 2 ** (attempt + 1));
         await this.take(limiter, id, f.effect, e.message);

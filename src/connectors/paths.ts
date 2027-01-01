@@ -14,7 +14,7 @@ export function toParams(params: Record<string, unknown> | undefined): QueryPair
   return out;
 }
 
-const BAD_PATH = "path must be a path on the connector's host: only the part after the host, e.g. /v1/ticker (no scheme, host, '\\', '#', '@' or dot segments). An address on another host is read with read_url";
+const BAD_PATH = "path must be a path on the connector's host: only the part after the host, e.g. /v1/ticker (no scheme, host, '\\', '#', user@host or dot segments). An address on another host is read with read_url; one on a second host of this connector needs the account or the path that leads to it (describe shows them)";
 
 function isDotSegment(seg: string): boolean {
   let s = seg;
@@ -28,7 +28,7 @@ export function splitPath(path: string, params?: Record<string, unknown>): { pat
   let p = (path ?? "").trim();
   if (!p) throw new SonbalError("bad_request", "path is required");
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(p) || p.includes("://") || p.startsWith("//") || p.includes("\\") || p.includes("#") || p.split("?", 1)[0]!.includes("@")) {
+  if (/[\u0000-\u001f\u007f]/.test(p) || p.includes("://") || p.startsWith("//") || p.includes("\\") || p.includes("#") || (!p.startsWith("/") && p.split("?", 1)[0]!.includes("@"))) {
     throw new SonbalError("bad_request", BAD_PATH);
   }
   if (!p.startsWith("/")) p = "/" + p;
@@ -38,6 +38,8 @@ export function splitPath(path: string, params?: Record<string, unknown>): { pat
     query = [...new URLSearchParams(p.slice(q + 1)).entries()];
     p = p.slice(0, q);
   }
+  // OECD writes its tables DSD_STES@DF_CLI. After the first "/" an @ names no user of a host; it is sent as %40.
+  p = p.replaceAll("@", "%40");
   if (p.split("/").some(isDotSegment)) throw new SonbalError("bad_request", BAD_PATH);
   return { path: p, params: [...query, ...toParams(params)] };
 }

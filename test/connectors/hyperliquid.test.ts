@@ -15,6 +15,14 @@ const CTXS = [{ funding: "0.0000125", openInterest: "321.5", markPx: "60001.5" }
 const answer = (data: unknown) => (): FakeReply => ({ status: 200, json: data });
 
 describe("hyperliquid_info", () => {
+  it("takes days as well as epoch ms, also inside req", async () => {
+    const core = await hl({ respond: answer([]) });
+    await info(core, { type: "fundingHistory", coin: "ETH", startTime: "2026-12-01", endTime: "2026-12-05" });
+    await info(core, { type: "candleSnapshot", req: { coin: "ETH", interval: "1d", startTime: "2026-12-01", endTime: 1796515200000 } });
+    expect(core.requests.map((r) => JSON.parse(r.body!))).toEqual([
+      { type: "fundingHistory", coin: "ETH", startTime: Date.UTC(2026, 11, 1), endTime: Date.UTC(2026, 11, 6) - 1 },
+      { type: "candleSnapshot", req: { coin: "ETH", interval: "1d", startTime: Date.UTC(2026, 11, 1), endTime: 1796515200000 } }]);
+  });
   it("metaAndAssetCtxs is merged by index into rows { name, maxLeverage, ...ctx } with a note", async () => {
     const core = await hl({ respond: answer([META, CTXS]) });
     const env = await info(core, { type: "metaAndAssetCtxs" });
@@ -62,6 +70,20 @@ describe("hyperliquid_info", () => {
     await info(core, { type: "candleSnapshot", req: { coin: "BTC", interval: "1h", startTime: 1 }, dex: "xyz" });
     expect(JSON.parse(core.requests[0]!.body!)).toEqual({ type: "candleSnapshot", req: { coin: "BTC", interval: "1h", startTime: 1 }, dex: "xyz" });
     expect(core.requests[0]!.method).toBe("POST");
+  });
+
+  it("fundingHistory goes on past the 500 rates of one answer, to the end of the period", async () => {
+    const all = Array.from({ length: 1230 }, (_, i) => ({ coin: "BTC", fundingRate: "0.0000125", time: 1_700_000_000_000 + i * 3_600_000 }));
+    const core = await hl({ respond: (r) => {
+      const b = JSON.parse(r.body!) as { startTime: number; endTime?: number };
+      return { status: 200, json: all.filter((x) => x.time >= b.startTime && x.time <= (b.endTime ?? Infinity)).slice(0, 500) };
+    } });
+    const env = await info(core, { type: "fundingHistory", coin: "BTC", startTime: all[0]!.time });
+    expect(env.data).toEqual(all);
+    expect(env.note).toBeUndefined();
+    expect(core.requests.length).toBe(3);
+    const part = await info(core, { type: "fundingHistory", coin: "BTC", startTime: all[0]!.time, endTime: all[599]!.time });
+    expect((part.data as unknown[]).length).toBe(600);
   });
 
   it("a missing type is bad_request and sends nothing", async () => {

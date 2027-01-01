@@ -36,6 +36,7 @@ limits:
 errors:
   - { when: { eq: { RESULT.CODE: "INFO-200" } }, no_data: true, message: "Seoul {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
   - { when: { exists: RESULT.CODE }, message: "Seoul {{RESULT.CODE}}: {{RESULT.MESSAGE}}" }
+  - { when: { eq: { code: "INFO-200" } }, no_data: true, message: "Seoul subway: no train now. Trains do not run from about 01:00 to 05:00; at other times check the name (강남, without 역; the line as 2호선) and that the station is on a line of the metropolitan subway" }
   - { when: { exists: code }, message: "Seoul subway {{code}}: {{message}}" }
 health: { path: "/{key}/json/SearchInfoBySubwayNameService/1/1/" }
 
@@ -57,6 +58,8 @@ tools:
       end: { type: integer, default: 10, description: "Last row." }
     request:
       path: "/api/subway/{subway_key}/json/realtimeStationArrival/{{start}}/{{end}}/{{station|path}}"
+    result:
+      meta: { how_old: "barvlDt counts from recptnDt, when the line's operator made it: take the time since then off it. Two kinds of rows are off (measured on 2027-01-01): the clock of 신분당선 (1077) runs 1 to 6 minutes ahead, so its recptnDt lies in the future; its arvlMsg2 is right as it stands, do not leave the line out. Rows of 공항철도 (1065) and 경강선 (1081) can be 10 to 20 minutes old: such a train has gone by, say so or skip it." }
   - name: subway_position
     description: "Real-time positions of the trains on one Seoul subway line (realtimePositionList: trainNo, statnNm current station, statnTnm destination, trainSttus 0 entering 1 arrived 2 departed, updnLine 0 up/inner 1 down/outer, directAt express, recptnDt)."
     input:

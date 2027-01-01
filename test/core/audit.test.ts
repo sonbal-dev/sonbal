@@ -27,6 +27,30 @@ afterEach(async () => { vi.useRealTimers(); for (const l of opened.splice(0)) aw
 process.env.SONBAL_TEST_NO_FSYNC = "0";   // this file watches the fsyncs themselves
 
 describe("audit log", () => {
+  it("gives a whole day of 200,000 records when that many are asked for", async () => {
+    const { log, p } = setup({ now: Date.UTC(2026, 10, 17, 23) });
+    const line = (i: number): string => `{"ts":"2026-11-17T12:00:00.${String(i % 1000).padStart(3, "0")}Z","id":"a_${i}","tool":"get"}`;
+    writeFileSync(join(p.audit, "2026-11-17.jsonl"), `${Array.from({ length: 200_000 }, (_, i) => line(i)).join("\n")}\n`);
+    expect((await log.query({ limit: 500_000 })).length).toBe(200_000);
+    expect((await log.query({ limit: 7 })).length).toBe(7);
+  }, 30_000);
+
+  it("lets other work go on while it reads a big day", async () => {
+    const { log, p } = setup({ now: Date.UTC(2026, 10, 17, 23) });
+    const note = "가나다라".repeat(60), line = (i: number): string => `{"ts":"2026-11-17T${String(i % 24).padStart(2, "0")}:00:00.000Z","id":"a_${i}","tool":"get","note":"${note}"}`;
+    writeFileSync(join(p.audit, "2026-11-17.jsonl"), Array.from({ length: 240_000 }, (_, i) => line(i)).join("\n"));
+    let last = performance.now(), longest = 0;
+    const timer = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; }, 5);
+    const got = await log.query({ limit: 100_000, since: "2026-11-17T23:00:00.000Z" });
+    await new Promise((r) => setTimeout(r, 20));   // the timer sees a standstill only after it
+    clearInterval(timer);
+    // Parts end anywhere, also inside a Korean letter: every record of the hour is whole, the last line without a newline too.
+    expect(got).toHaveLength(10_000);
+    expect(got.every((r) => (r as { note?: string }).note === note)).toBe(true);
+    expect((await log.get("a_239999"))?.id).toBe("a_239999");
+    expect(longest).toBeLessThan(110);
+  }, 30_000);
+
   it("writes one redacted line into the local-date file", async () => {
     const { log, p, r } = setup({ now: Date.UTC(2026, 10, 17, 15, 30), tz: "Asia/Seoul" });
     r.register("fakeFredKey123456");

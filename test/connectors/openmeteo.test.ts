@@ -16,10 +16,10 @@ const PLACES: Record<string, Place[]> = {
   "도쿄": [at("도쿄", "도쿄 도", 9733276, "JP")], "두메": [at("두메", "전라남도")], "Kyoto": [at("교토시", "교토부", 1459640, "JP")],
 };
 async function place(args: Record<string, unknown>) {
-  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, respond: (r) => { const n = r.url.searchParams.get("name")!; return { status: 200, json: PLACES[n] ? { results: PLACES[n] } : { generationtime_ms: 0.1 } }; } });
+  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, respond: (r) => { if (r.url.host === "ko.wikipedia.org") return { status: 200, json: { query: { pages: [] } } }; const n = r.url.searchParams.get("name")!; return { status: 200, json: PLACES[n] ? { results: PLACES[n] } : { generationtime_ms: 0.1 } }; } });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const env: any = await core.registry.get("openmeteo")!.module.tools!.place!.handler(args, core.pipeline.context("openmeteo", undefined, GET));
-  return { env, asked: core.requests.map((r) => r.url.searchParams.get("name")) };
+  return { env, asked: core.requests.map((r) => r.url.searchParams.get("name")).filter((x) => x !== null) };
 }
 
 describe("openmeteo_place", () => {

@@ -175,7 +175,7 @@ docker compose restart sonbal
 | `server.secret_entry` | `any` (default): keys can be entered on the public address and on LAN hosts. `lan_only`: only on a LAN host. |
 | `server.oauth.access_ttl_s` | Access token lifetime in seconds. Default `3600`. |
 | `server.oauth.refresh_ttl_days` | Refresh token lifetime in days. Default `30`; renewed, and the token replaced, on each use. |
-| `server.oauth.extra_redirects` | Redirect URIs allowed besides claude.ai's callback and Claude Code's loopback callback (exact https URLs, or http on `localhost`, `127.0.0.1` or `[::1]`). Usually empty. |
+| `server.oauth.extra_redirects` | Redirect URIs allowed besides claude.ai's callback and programs on the computer you sign in on (exact https URLs). **Allow** on the Apps and PCs page adds to it. |
 
 Sonbal reads `server.public_url`, `server.listen`, `server.lan_hosts` and the token lifetimes when it starts:
 restart the container after changing them. The other settings apply as soon as the file is saved.
@@ -278,7 +278,8 @@ claude mcp add --transport http sonbal https://sonbal.example.com/mcp
 
 Then authenticate it from Claude Code (the `/mcp` command, pick `sonbal`; to be confirmed in the field test). A
 browser opens on the hub for the same sign-in and approval. Claude Code receives the answer on
-`http://localhost:<port>/callback` or `http://127.0.0.1:<port>/callback`, which the hub always allows.
+`http://localhost:<port>/callback` or `http://127.0.0.1:<port>/callback`. The hub allows any address on the computer you sign in on (`localhost`, `127.0.0.1`,
+`[::1]`, any port and path), so other programs that sign in through the browser connect the same way.
 
 **Codex.** The sign-in opens in the browser by itself (hub 0.1.20 or later; checked with codex-cli 0.163.0):
 
@@ -286,8 +287,18 @@ browser opens on the hub for the same sign-in and approval. Claude Code receives
 codex mcp add sonbal --url https://sonbal.example.com/mcp
 ```
 
-**ChatGPT (web, desktop, mobile).** Needs one more step, because the hub sends a sign-in back only to addresses it
-knows and ChatGPT has its own for every connection. The steps are OpenAI's as of December 2026 and have not been tried
+**An app that says it cannot sign in, or "Redirect URI ... is not allowed".** After a sign-in the hub sends access only to
+addresses it knows, so an app it has not met is turned away there.
+
+1. On the admin page open **Settings, Apps and PCs**. The app is listed for an hour under **Apps waiting to be allowed**.
+2. Check that the site is the one of the app you have just tried to connect, and press **Allow**. Anyone can send such a
+   request, so go by the site, not by the name.
+3. Connect again in the app, sign in with your owner password and approve.
+
+An allowed address can be removed on the same page under **Addresses and token settings**.
+
+**ChatGPT (web, desktop, mobile).** Has its own return address for every connection, so each one has to be allowed as above.
+You can also put it in beforehand. The steps are OpenAI's as of December 2026 and have not been tried
 with a hub yet; your account or workspace must allow custom MCP servers.
 
 1. In ChatGPT open Plugins, press the plus button, **Add custom MCP server**, and enter the address above.
@@ -303,8 +314,7 @@ with a hub yet; your account or workspace must allow custom MCP servers.
 
 4. Connect in ChatGPT, sign in with your owner password and approve.
 
-If ChatGPT says that the redirect URI is not allowed, the message names the address the hub was given: put exactly that
-one in the list. Codex in the ChatGPT desktop app is connected by the Codex command above.
+Codex in the ChatGPT desktop app is connected by the Codex command above.
 
 The consent page says what you are allowing: the app can use every tool, including keys, writes and trade
 requests. A trade request is asked in that app's chat when the app supports in-chat questions, otherwise on the
@@ -541,6 +551,10 @@ then on the Claude apps on that PC are served by the hub: the same tools, keys, 
 as claude.ai gets. What has to happen on the PC itself still does: key entry pages open in the PC's browser,
 saved files land in the PC's workspace, and notices show on the PC. When the hub cannot be reached, the PC answers
 on its own (below).
+
+Every program on that PC that starts the local connection program shares the PC's attachment: it is not approved on its own
+and is not in the list of apps. Press the PC on the **Apps and PCs** page to see which programs use it, by the names they give
+themselves, and when each was last used. To limit or disconnect one alone, connect it to the hub's own address instead (section 6).
 
 Whether this works with the real Claude Desktop and Claude Code on a PC is to be confirmed in the field test; the
 automated tests drive the local connection program directly.

@@ -258,6 +258,10 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     const dead = await press("dead");
     expect(dead.after).toEqual({ nothing_seen: true });
     expect(dead.hints.join()).toMatch(/before you press again/);
+    // No event comes to the page where a box is already as asked, as under a window of the browser itself.
+    ok(await b({ cmds: ["eval \"document.body.insertAdjacentHTML('beforeend', '<input type=checkbox id=done checked>')\""], ...S }), "a checked box");
+    const lost = ok(await b({ cmd: "check \"#done\"", ...S }), "check");
+    expect(lost.data.output.after, JSON.stringify(lost)).toEqual({ nothing_seen: true, not_reached: true }); expect(lost.hints.join()).toMatch(/never came to the page/);
     expect((await press("ask")).after).toEqual({ dialog: ["Delete 3 photos? / Delete all / Keep"] });
     expect((await press("keep")).after).toMatchObject({ gone: expect.arrayContaining(["Delete 3 photos?"]) });
     expect((await press("fail")).after).toEqual({ flashed: ["Could not save"] });
@@ -282,6 +286,38 @@ describe.skipIf(SKIP !== "")(`the browser tools on a temporary Chrome profile th
     const away = ok(await b({ cmd: "click '#away'", ...S }), "away").data.output;
     expect(away.now_at).toContain("/way");
     expect(away.after).toBeUndefined();
+    ok(await call(x, "browser_tabs", { action: "end", ...S }), "end");
+  }, 120_000);
+
+  it("what changes by itself is no answer to a press; presses in a row each say what they brought; a click by position says what it hit", async () => {
+    const S = { session: "busy" };
+    ok(await b({ cmd: `open ${A}/busy`, ...S }), "open");
+    const press = async (id: string): Promise<{ after: any; hints: string }> => { await sleep(3_600); const e = ok(await b({ cmd: `click "#${id}"`, ...S }), id); return { after: e.data.output.after, hints: (e.hints ?? []).join() }; };
+    const dead = await press("dead");
+    expect(dead.after, JSON.stringify(dead)).toEqual({ nothing_seen: true, left_out: expect.stringMatching(/^\d+ places? that keeps? changing by/) });
+    expect(dead.hints).toMatch(/keeps changing by itself/);
+    // Still there, or gone by the time of the answer.
+    const failed = (await press("fail")).after;
+    expect([...(failed.appeared ?? []), ...(failed.flashed ?? [])], JSON.stringify(failed)).toEqual(["You may not delete this"]);
+    expect((await press("add")).after).toEqual({ appeared: ["Added"], left_out: expect.any(String) });
+    // Its answer is one more line of the chat: not told, and said to be left out.
+    expect((await press("talk")).after).toMatchObject({ nothing_seen: true, left_out: expect.any(String) });
+    ok(await b({ cmd: `open ${A}/after`, ...S }), "calm page");
+    const row = ok(await b({ cmds: ["click '#fail'", "wait 300", "click '#twin'", "click '#dead'"], ...S }), "in a row").data.results;
+    expect(row.map((r: any) => r.output.after), JSON.stringify(row)).toEqual([{ flashed: ["Could not save"] }, undefined, { appeared: ["Saved"] }, { nothing_seen: true }]);
+    const read = ok(await b({ cmds: ["click '#fail'", "wait 300", "get text '#n'"], ...S }), "then read").data.results;
+    expect(read[0].output.after).toEqual({ flashed: ["Could not save"] });
+    const spot = async (id: string): Promise<{ x: number; y: number }> => JSON.parse(ok(await b({ cmd: `eval "(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2 }); })()"`, ...S }), id).data.output.result);
+    const at = await spot("fail"), dl = await spot("dead");
+    const hit = ok(await call(x, "browser_input", { mouse: { ...at, action: "click", expect: "Upload" }, ...S }), "by position").data;
+    expect(hit, JSON.stringify(hit)).toMatchObject({ sent: "mouse", hit: 'button "Upload"', after: { flashed: ["Could not save"] } });
+    const other = (await call(x, "browser_input", { mouse: { ...dl, action: "click", expect: "Upload" }, ...S })).env;
+    expect(other, JSON.stringify(other)).toMatchObject({ ok: false, error: expect.stringMatching(/is button "Save", not "Upload"; nothing was clicked/) });
+    expect(other.next_steps.join()).toMatch(/"Upload" is at CSS px \d+, \d+/);
+    const drawn = ok(await call(x, "browser_input", { mouse: { ...(await spot("drawn")), action: "click", expect: "Play" }, ...S }), "a picture");
+    expect(drawn.data).toMatchObject({ hit: "canvas" });
+    expect(drawn.data.after).toBeUndefined();
+    expect(drawn.hints.join()).toMatch(/no name to read/);
     ok(await call(x, "browser_tabs", { action: "end", ...S }), "end");
   }, 120_000);
 

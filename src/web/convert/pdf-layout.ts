@@ -5,7 +5,7 @@
 /** What pdf.js answers for each piece of text (the parts used). */
 export interface PdfItem { str: string; transform: number[]; width: number; height: number; hasEOL?: boolean }
 
-interface Piece { text: string; from: number; to: number }
+interface Piece { text: string; from: number; to: number; /** The height of its last part. */ size: number }
 type Span = Pick<Piece, "from" | "to">;
 interface Line { text: string; pieces: Piece[]; at: number; size: number }
 
@@ -34,15 +34,72 @@ const BACK = 4;
 
 const numbersIn = (l: Line): number => l.pieces.filter((p) => isNumber(p.text)).length;
 
-function linesOf(items: PdfItem[]): Line[] {
+/** Where a piece stands along and across the way the text runs, so a page of turned text reads like any other. */
+function place(it: PdfItem): { from: number; at: number; size: number } {
+  const [a = 1, b = 0, c = 0, d = 0, x = 0, y = 0] = it.transform, len = Math.hypot(a, b) || 1;
+  return { from: (x * a + y * b) / len, at: (x * b - y * a) / len, size: it.height || Math.hypot(c, d) };
+}
+/** The piece moved along the line by `by`, holding `str`. */
+const moved = (it: PdfItem, by: number, str: string, width: number): PdfItem => {
+  const [a = 1, b = 0, c = 0, d = 0, x = 0, y = 0] = it.transform, len = Math.hypot(a, b) || 1;
+  return { ...it, str, width, transform: [a, b, c, d, x + (by * a) / len, y + (by * b) / len], hasEOL: false };
+};
+/** About how wide a character is beside the others of its string. */
+const weight = (ch: string): number => (/\s/.test(ch) ? 0.3 : /[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7a3\uff00-\uffef]/.test(ch) ? 1 : 0.55);
+/** "산 학 연" written with room for the dots that come later: its words, each at its own place. */
+function words(it: PdfItem): PdfItem[] {
+  if (!/\S\s+\S/.test(it.str)) return [it];
+  const chars = [...it.str], total = chars.reduce((n, ch) => n + weight(ch), 0) || 1, out: PdfItem[] = [];
+  let done = 0, start = 0, word = "";
+  const end = (): void => { if (word !== "") out.push(moved(it, (start / total) * it.width, word, ((done - start) / total) * it.width)); word = ""; };
+  for (const ch of chars) { if (/\s/.test(ch)) end(); else { if (word === "") start = done; word += ch; } done += weight(ch); }
+  end();
+  return out;
+}
+/** Of the usual height of a line's text: pieces further apart than this across the line are not one line; a gap wider than this along it is a space. */
+const SAME_LINE = 0.6, SPACE = 0.12, TWICE = 0.2;
+/**
+ * The pieces of one line from left to right. Documents of the Korean government write the Hangul of a line first and the numbers and marks
+ * after, each at its place: read as written, "12월 31일" was "월 일12 31" and "40만원" was "만원40". A line drawn several times over
+ * for a bold or outlined look is there once.
+ */
+function settled(group: PdfItem[]): PdfItem[] {
+  const seen: Array<{ str: string; from: number; at: number }> = [];
+  const once = group.filter((it) => {
+    if (it.str.trim() === "") return true;
+    const p = place(it), again = seen.some((s) => s.str === it.str && Math.abs(s.from - p.from) < TWICE * p.size && Math.abs(s.at - p.at) < TWICE * p.size);
+    seen.push({ str: it.str, from: p.from, at: p.at });
+    return !again;
+  });
+  // "119,818205,024", one string to the reader of the file: three digits after a comma end a number.
+  for (const [i, it] of once.entries()) if (/,\d{3}\d{1,3},\d{3}/.test(it.str)) once[i] = { ...it, str: it.str.replace(/(,\d{3})(?=\d{1,3},\d{3})/g, "$1 ") };
+  const said = once.filter((it) => it.str.trim() !== ""), at = said.map(place);
+  // The usual size, not the largest: beside a title in large type two small lines may stand.
+  const size = at.map((p) => p.size).sort((a, b) => a - b)[at.length >> 1] ?? 0;
+  const back = at.some((p, i) => i > 0 && p.from < at[i - 1]!.from + said[i - 1]!.width - 0.3 * size);
+  if (!back || at.some((p) => Math.abs(p.at - at[0]!.at) > SAME_LINE * size)) return once;
+  const out: PdfItem[] = [];
+  let to: number | undefined;
+  for (const it of said.flatMap(words).map((x) => ({ x, p: place(x) })).sort((a, b) => a.p.from - b.p.from)) {
+    if (to !== undefined && it.p.from - to > SPACE * size) out.push(moved(it.x, 0, " ", 0));
+    out.push({ ...it.x, hasEOL: false });
+    to = Math.max(to ?? -Infinity, it.p.from + it.x.width);
+  }
+  if (group.at(-1)?.hasEOL) out[out.length - 1] = { ...out.at(-1)!, hasEOL: true };
+  return out;
+}
+
+function linesOf(given: PdfItem[]): Line[] {
+  const items: PdfItem[] = [];
+  for (let i = 0, start = 0; i < given.length; i++) if (given[i]!.hasEOL || i === given.length - 1) { items.push(...settled(given.slice(start, i + 1))); start = i + 1; }
   const lines: Line[] = [];
   let line: Line | undefined;
   for (const it of items) {
-    const [a = 1, b = 0, c = 0, d = 0, x = 0, y = 0] = it.transform;
-    const len = Math.hypot(a, b) || 1;
-    // Along and across the way the text runs, so a page of turned text reads like any other.
-    const from = (x * a + y * b) / len, at = (x * b - y * a) / len, size = it.height || Math.hypot(c, d);
+    const { from, at, size } = place(it);
     line ??= { text: "", pieces: [], at, size: 0 };
+    // Two numbers that touch are two when one is small beside the other: '26, raised, before 40만원; a footnote after a figure.
+    const before = line.pieces.at(-1), apart = before !== undefined && /\d$/.test(line.text) && /^\d/.test(it.str) && Math.min(size, before.size) < 0.8 * Math.max(size, before.size);
+    if (apart) line.text += " ";
     line.text += it.str;
     if (it.str.trim() !== "") {
       if (line.pieces.length === 0) line.at = at;
@@ -52,7 +109,7 @@ function linesOf(items: PdfItem[]): Line[] {
       // A currency sign set apart at its column's edge belongs to the number after it; a percent sign or bracket to the one before.
       if (last !== undefined && gap > -size && /^[$€£¥₩]$/.test(last.text) && isNumber(text)) { last.text += text; last.from = from; last.to = from + it.width; }
       else if (last !== undefined && gap > -size && gap < 2 * size && /^[%)]+$/.test(text) && isNumber(last.text)) { last.text += text; last.to = from + it.width; }
-      else if (near) { last.text += (gap > 0.12 * size || /\s$/.test(line.text.slice(0, -it.str.length)) || /^\s/.test(it.str) ? " " : "") + text; last.to = from + it.width; } else line.pieces.push({ text, from, to: from + it.width });
+      else if (near) { last.text += (apart || gap > 0.12 * size || /\s$/.test(line.text.slice(0, -it.str.length)) || /^\s/.test(it.str) ? " " : "") + text; last.to = from + it.width; last.size = size; } else line.pieces.push({ text, from, to: from + it.width, size });
     }
     if (it.hasEOL) { lines.push(line); line = undefined; }
   }
@@ -80,7 +137,7 @@ function joinSpread(l: Line): void {
     let k = i;
     while (k + 1 < l.pieces.length && LETTER.test(l.pieces[k]!.text) && LETTER.test(l.pieces[k + 1]!.text) && l.pieces[k + 1]!.from - l.pieces[k]!.to <= SPREAD_GAP * l.size) k++;
     const next = l.pieces[k + 1], alone = (before === undefined || isNumber(before.text)) && next !== undefined && isNumber(next.text);
-    if (alone && k > i) { out.push({ text: l.pieces.slice(i, k + 1).map((x) => x.text).join(""), from: p.from, to: l.pieces[k]!.to }); i = k; }
+    if (alone && k > i) { out.push({ text: l.pieces.slice(i, k + 1).map((x) => x.text).join(""), from: p.from, to: l.pieces[k]!.to, size: p.size }); i = k; }
     else out.push(alone && SPREAD.test(p.text) ? { ...p, text: p.text.replace(/ /g, "") } : p);
   }
   l.pieces = out;

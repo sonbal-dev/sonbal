@@ -58,11 +58,13 @@ function refusedSync(f: () => unknown, code: string, text?: RegExp): void {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("redirect rule", () => {
-  it("redirects: the claude.ai callback always; loopback /callback on any port for localhost and 127.0.0.1; extras only when listed", () => {
+  it("redirects: the claude.ai callback always; a program on this computer on any port and path; extras only when listed", () => {
     expect(redirectAllowed("https://claude.ai/api/mcp/auth_callback", [])).toBe(true);
     expect(redirectAllowed("http://localhost:3118/callback", [])).toBe(true);
     expect(redirectAllowed("http://127.0.0.1:55555/callback", [])).toBe(true);
-    for (const bad of ["http://[::1]:5555/callback", "http://localhost:5555/other", "http://127.0.0.1.example.com/callback",
+    // An agent with a path of its own; it was refused before the consent page.
+    for (const own of [`http://127.0.0.1:18748/mcp/oauth/callback/${"a1".repeat(32)}`, "http://[::1]:5555/callback", "http://localhost:5555/other", "http://localhost:5555/", "http://localhost:5555"]) expect(redirectAllowed(own, []), own).toBe(true);
+    for (const bad of ["http://127.0.0.1.example.com/callback", "http://10.0.0.5/callback", "http://[::2]/callback",
       "https://claude.ai/api/mcp/auth_callback/x", "https://evil.example.net/cb"]) expect(redirectAllowed(bad, [])).toBe(false);
     expect(redirectAllowed("https://app.example.com/cb", ["https://app.example.com/cb"])).toBe(true);
   });
@@ -76,7 +78,7 @@ describe("redirect rule", () => {
     for (const bad of [
       `${CALLBACK}/`, `${CALLBACK}?x=1`, `${CALLBACK}#x`, "https://claude.ai/api/mcp/auth_callbac", "https://claude.ai.example.net/api/mcp/auth_callback",
       "http://claude.ai/api/mcp/auth_callback",
-      "https://localhost:3118/callback", "http://localhost:3118/callback/", "http://localhost:3118/callback/a/b", "http://localhost:3118/callback/%2e%2e", "http://example.com/callback/88ccMTMRaS_K", "http://localhost:3118/callback#frag", "http://localhost:3118/callback#",
+      "https://localhost:3118/callback", "http://localhost:3118/callback/../x", "http://localhost:3118/callback/%2e%2e", "http://example.com/callback/88ccMTMRaS_K", "http://localhost:3118/callback#frag", "http://localhost:3118/callback#",
       "http://user@localhost:3118/callback", "http://user:pw@127.0.0.1/callback", "http://localhost.example.com/callback",
       "http://local\nhost/callback", " http://localhost/callback", "http:\\\\localhost\\callback", "http://0.0.0.0/callback",
       "http://localhost/%63allback", "javascript:alert(1)//localhost/callback", "", "not a url",
@@ -108,7 +110,7 @@ describe("dynamic client registration", () => {
     for (const body of [{}, { redirect_uris: [] }, { redirect_uris: CALLBACK }, { redirect_uris: [42] }])
       refusedSync(() => validateRegistration(body, []), "invalid_redirect_uri");
     // One URI outside the rule refuses the whole registration (review focus 3).
-    for (const bad of ["http://[::1]:5555/callback", "http://localhost:5555/other", "http://127.0.0.1.example.com/callback"])
+    for (const bad of ["http://10.0.0.5:5555/callback", "http://127.0.0.1.example.com/callback"])
       refusedSync(() => validateRegistration({ redirect_uris: [CALLBACK, bad] }, []), "invalid_redirect_uri", /not allowed/);
     expect(validateRegistration({ redirect_uris: ["https://app.example.com/cb"] }, ["https://app.example.com/cb"]).redirect_uris)
       .toEqual(["https://app.example.com/cb"]);

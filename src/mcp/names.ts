@@ -1,6 +1,8 @@
 // What an AI writes when it guesses a core tool's arguments, put under the tool's own names. Runs before a token's
 // scope is judged and before anything is recorded, so both see the call that is made.
 import type { Core } from "../core/index.js";
+import { originOf, resolveHost } from "../core/effects.js";
+import type { ConnectorDef } from "../connectors/schema.js";
 
 type Args = Record<string, unknown>;
 const plain = (v: unknown): v is Args => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -31,7 +33,12 @@ function rename(args: Args, same: Readonly<Record<string, readonly string[]>>, o
   return out;
 }
 
-/** A whole address given as a path: the part after the host, when it is the connector's own host. */
+/** Whether the path alone goes to that host. An address on the second host of a connector was sent to its first, without a word. */
+function goesTo(def: ConnectorDef, path: string, origin: string, account: unknown): boolean {
+  try { return resolveHost(def, path, typeof account === "string" ? account : "default").origin === originOf(origin); } catch { return true; }
+}
+
+/** A whole address given as a path: the part after the host, when it is the connector's own host and the path leads there. */
 function ownPath(core: Pick<Core, "registry">, a: Args): Args {
   if (typeof a.path !== "string" || !/^https?:\/\//i.test(a.path.trim())) return a;
   let u: URL;
@@ -39,10 +46,19 @@ function ownPath(core: Pick<Core, "registry">, a: Args): Args {
   if (u.username || u.password) return a;
   const has = (hosts: Record<string, string> | undefined): boolean => Object.values(hosts ?? {}).some((h) => { try { return new URL(h).origin === u.origin; } catch { return false; } });
   const path = `${u.pathname}${u.search}`;
-  if (typeof a.connector === "string") return has(core.registry.get(a.connector)?.def.hosts) ? { ...a, path } : a;
+  if (typeof a.connector === "string") { const def = core.registry.get(a.connector)?.def; return def !== undefined && has(def.hosts) && goesTo(def, u.pathname, u.origin, a.account) ? { ...a, path } : a; }
   // No connector named: the one whose host it is, when that is one.
   const owners = core.registry.list().filter((c) => has(c.def.hosts));
-  return owners.length === 1 ? { ...a, connector: owners[0]!.def.id, path } : a;
+  return owners.length === 1 && goesTo(owners[0]!.def, u.pathname, u.origin, a.account) ? { ...a, connector: owners[0]!.def.id, path } : a;
+}
+
+/** host: "odcloud" or "api.odcloud.kr" beside the path: get takes none, and picks the host by the path. Dropped where the path leads there. */
+function withoutHost(core: Pick<Core, "registry">, a: Args, own: boolean): Args {
+  if (own || typeof a.host !== "string" || typeof a.connector !== "string" || typeof a.path !== "string" || !a.path.startsWith("/")) return a;
+  const hosts = core.registry.get(a.connector)?.def.hosts ?? {}, said = a.host.trim().replace(/\/+$/, "").toLowerCase();
+  const key = Object.keys(hosts).find((k) => { if (k.toLowerCase() === said) return true; try { const u = new URL(hosts[k]!); return u.host === said || u.origin === said; } catch { return false; } });
+  if (key === undefined || !goesTo(core.registry.get(a.connector)!.def, a.path.split("?")[0]!, hosts[key]!, a.account)) return a;
+  const { host: _, ...rest } = a; return rest;
 }
 
 /** describe("kis kis_screen") and describe("kis_screen"): a connector's tool, asked for as if it were the connector. */
@@ -52,6 +68,13 @@ function ofItsTool(core: Pick<Core, "registry">, a: Args): Args {
   if (two && core.registry.get(two[1]!)) return { ...a, connector: two[1]!, tool: two[2]! };
   const id = core.registry.list().map((c) => c.def.id).filter((x) => asked.startsWith(`${x}_`)).sort((x, y) => y.length - x.length)[0];
   return id === undefined || two ? a : { ...a, connector: id, tool: asked };
+}
+
+/** {tool: "equity_ohlcv", symbol: "AAPL"}: the arguments written beside the tool's name, not in args. */
+function putIn(call: Args, own: (k: string) => boolean): Args {
+  if (typeof call.tool !== "string" || call.args !== undefined) return call;
+  const beside = Object.keys(call).filter((k) => k !== "tool" && !own(k));
+  return beside.length === 0 || beside.some((k) => CALL.tool.includes(k) || CALL.args.includes(k)) ? call : { ...Object.fromEntries(Object.entries(call).filter(([k]) => !beside.includes(k))), args: Object.fromEntries(beside.map((k) => [k, call[k]])) };
 }
 
 /** The inner tool's arguments sent as JSON text, as small models do; text that is no object stays, and is refused by its type. */
@@ -67,14 +90,18 @@ export function properNames(core: Pick<Core, "registry">, tool: string, args: un
   if (inner !== undefined && Array.isArray(out[inner])) {
     out = { ...out, [inner]: (out[inner] as unknown[]).map((c) => {
       if (!plain(c)) return c;
-      const one = rename(c, CALL, () => false);
+      const one = inner === "calls" ? putIn(rename(c, CALL, () => false), (k) => k === "i" || k === "label") : rename(c, CALL, () => false);
       return typeof one.tool === "string" && plain(one.args) ? { ...one, args: properNames(core, one.tool, one.args, {}) } : one;
     }) };
   }
+  if (tool === "use") out = putIn(out, (k) => Object.hasOwn(input, k));
+  // table: 1 is the first table; several words to search for are any of them.
+  if (tool === "read_url" && typeof out.table === "number") out = { ...out, table: String(out.table) };
+  if (tool === "read_url" && Array.isArray(out.search) && out.search.length > 0 && out.search.every((x) => typeof x === "string")) out = { ...out, search: out.search.join("|") };
   if (tool === "use" && typeof out.args === "string") out = { ...out, args: fromText(out.args) };
   if (tool === "use" && typeof out.tool === "string" && plain(out.args)) out = { ...out, args: properNames(core, out.tool, out.args, {}) };
   if (tool === "describe") return ofItsTool(core, out);
-  return tool === "get" || tool === "send" ? ownPath(core, out) : out;
+  return tool === "get" || tool === "send" ? withoutHost(core, ownPath(core, out), Object.hasOwn(input, "host")) : out;
 }
 
 /** The ids most like a wrong one: the same letters, one inside the other, or up to two letters apart. */

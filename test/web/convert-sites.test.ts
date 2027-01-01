@@ -40,6 +40,12 @@ describe("shapes real sites use", () => {
     expect(markdown).toContain("[A filing](https://a.test/v?no=20261223000343) Chart [Note](#note)");
   });
 
+  it("the attachments of a board program public offices run have the address its script makes, on any host (울산시)", () => {
+    const html = `<!doctype html><html><head><title>T</title></head><body><h1>도시정비사업 추진현황</h1><p>울산광역시 도시정비사업 추진현황을 붙임과 같이 알려 드립니다. 자세한 내용은 붙임을 보시기 바랍니다.</p><p><a href="#fileDownload" onclick="HHBbs.EncDownFile('/u','BBS_01','y6uEU+f/uY=','QHy5==');  return false;" title="첨부파일 다운로드">추진현황(26.12.01.기준).xlsx (19.4KByte)</a></p></body></html>`;
+    const { markdown } = htmlToMarkdown(html, { baseUrl: "https://city.test/u/metro/bbs/view.do?dataId=1", mode: "full" });
+    expect(markdown).toContain("https://city.test/u/enc/media/bbsFileDown.do?bbsId=BBS_01&atchFileId=y6uEU%2Bf%2FuY%3D&fileSn=QHy5%3D%3D");
+  });
+
   it("a link that covers a card, its words for screen readers only, goes to the card's title (the Bundesbank)", () => {
     const card = (t: string, n: number) => `<li><div><div class="h2"><i class="fa"></i> ${t}</div><p>22.12.2026 Press release <a href="/de/${n}">DE</a></p><p>What it says.</p><div><a href="/en/${n}"><span class="sr-only">${t}</span></a></div></div></li>`;
     const { markdown } = read(`<main><h1>Press releases</h1><ul>${card("Announcement of the basic rate of interest", 1)}${card("German economy in an upswing", 2)}</ul></main>`);

@@ -8,7 +8,9 @@ import type { InputField } from "../../connectors/schema.js";
 import type { Core } from "../../core/index.js";
 import { keyExpiries } from "../../core/key-expiry.js";
 import type { Envelope } from "../../core/types.js";
-import type { ToolSpec } from "../toolset.js";
+import { BRAND } from "../../brand.js";
+import { takes } from "../../mcp-ext/schema-check.js";
+import type { ToolSpec, Toolset } from "../toolset.js";
 import { DEFAULT_PROFILE, fail } from "./common.js";
 import { memberNeedingKeys, membersOf, profileEntries, unknownConnector, usageOf } from "./common.js";
 
@@ -25,7 +27,7 @@ function exampleArgs(input: Record<string, InputField> | undefined): Record<stri
   return out;
 }
 
-type ToolInfo = { name: string; description: string; effect: string; input: Record<string, InputField> } | { name: string; summary: string; effect: string; args: string[] };
+type ToolInfo = { name: string; description: string; effect: string; input: Record<string, InputField> } | { name: string; description: string; effect: string; takes: string; input_schema: string } | { name: string; summary: string; effect: string; args: string[] };
 
 /** A hub: an MCP server on attached PCs, its PCs and tools; with a tool, that tool's input schema. */
 function describeRemote(id: string, remote: RemoteTool[], toolArg: string | undefined): Envelope {
@@ -39,13 +41,18 @@ function describeRemote(id: string, remote: RemoteTool[], toolArg: string | unde
   return { ok: true, data: { id, kind: "mcp", on_pcs: pcs, tools, how: `use("<name>", {args, node: "<PC>"}) runs a tool on that PC (default: the one this session last used); a PC that is off is never replaced by another.` } };
 }
 
+/** The inputs of a server's tool in one line. Searched for, its tools came with "input": {}, as if they took none (2027-01-01). */
+const inputsOf = (schema: object): string => takes(schema, {}).replace(/^it takes /, "") || "nothing";
+
 /** An external MCP server: its state, its tools (effect, listed), and one tool's whole input schema when asked. */
 function describeMcp(core: Core, c: LoadedConnector, exposed: Array<{ name: string; tool: string }>, toolArg: string | undefined): Envelope {
   const { def } = c;
   const entry = core.mcpCatalog.get(def.id);
   const tools = exposed.map((e) => {
     const t = c.module.tools?.[e.tool];
-    return { name: e.name, ...(t?.mcp && t.mcp.tool !== e.tool ? { server_name: t.mcp.tool } : {}), description: t?.description ?? "", effect: t?.effect ?? "write", listed: t?.mcp?.listed === true };
+    return { name: e.name, ...(t?.mcp && t.mcp.tool !== e.tool ? { server_name: t.mcp.tool } : {}), description: t?.description ?? "", effect: t?.effect ?? "write", listed: t?.mcp?.listed === true,
+      // One in the client's tool list has its inputs there.
+      ...(t?.mcp && !t.mcp.listed ? { takes: inputsOf(t.mcp.schema) } : {}) };
   });
   const usable = core.registry.usable(def.id);
   const base = {
@@ -151,7 +158,7 @@ function describeSearch(id: string, catalog: readonly CatalogEntry[] | undefined
   };
 }
 
-export function describeTool(core: Core): ToolSpec {
+export function describeTool(core: Core, toolset?: Pick<Toolset, "own">): ToolSpec {
   return {
     name: "describe",
     description: "Describe one connector: what it is, which keys it needs and which are registered (never their values), "
@@ -171,14 +178,17 @@ export function describeTool(core: Core): ToolSpec {
         // A hub: an MCP server on an attached PC.
         const remote = (core.hubMcp?.tools(t.session.info) ?? []).filter((r) => r.connector === id);
         if (remote.length > 0) return describeRemote(id, remote, typeof a.tool === "string" ? a.tool : undefined);
+        const own = toolset?.own(id);
+        if (own !== undefined) return { ok: true, data: { id, kind: "tool", tool_of: `${BRAND.product} itself, no connector`, effect: own.readOnly ? "read" : "write", description: own.description, input: own.input, call: `call ${id} directly; if it is not in your tool list, use("${id}", {args})` } };
         return unknownConnector(id, core);
       }
       const { def } = c;
       const stored = core.vault.list(id);
       const exposed = core.registry.exposedTools().filter((e) => e.id === id);
       const toolArg = typeof a.tool === "string" ? a.tool : undefined;
-      const full = (e: { name: string; tool: string }) => {
+      const full = (e: { name: string; tool: string }): Extract<ToolInfo, { description: string }> => {
         const t = c.module.tools?.[e.tool];
+        if (t?.mcp) return { name: e.name, description: t.description ?? "", effect: t.effect ?? "write", takes: inputsOf(t.mcp.schema), input_schema: `describe("${id}", "${e.name}") shows what each of these means` };
         return { name: e.name, description: t?.description ?? "", effect: t?.effect ?? "read", input: t?.input ?? {} };
       };
       if (typeof a.search === "string") return describeSearch(id, c.module.catalog, a.search, c.module.catalogInfo, exposed.map(full));
@@ -195,7 +205,7 @@ export function describeTool(core: Core): ToolSpec {
         const f = full(e);
         if (!short) return f;
         const first = /^[\s\S]*?[.;](?=\s|$)/.exec(f.description)?.[0] ?? f.description;
-        return { name: f.name, summary: first, effect: f.effect, args: Object.keys(f.input) };
+        return { name: f.name, summary: first, effect: f.effect, args: "input" in f ? Object.keys(f.input) : [] };
       });
       const examples: Array<{ tool: string; args: Record<string, unknown> }> = [];
       if (def.kind === "bundle") return describeBundle(core, c, tools, exposed[0]);

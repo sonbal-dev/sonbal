@@ -50,6 +50,7 @@ describe("/node/mcp", () => {
     // Each POST is the PC's client at work: the time is kept as an ISO string.
     const last = h.nodes.list()[0]!.last_request;
     expect(last).toBe(new Date(h.core.clock.now()).toISOString());
+    await expect.poll(() => h.nodes.list()[0]!.programs?.map((p) => p.name)).toEqual(["Claude Desktop"]);   // shown to the owner: it was never approved on its own
     await client.close();
   });
 

@@ -34,6 +34,17 @@ describe("templates", () => {
     expect(renderTemplate("{{v|path}}", { v: "a/b c" })).toBe("a/b c");          // outside a path: unchanged
     expect(renderTemplate("/m/{{v|path}}", {}, true)).toBeUndefined();
   });
+  it("a day is taken where a provider wants a moment: the end of it in Korea, or Unix time", () => {
+    const as = (f: string, d: unknown) => renderTemplate(`{{d|${f}}}`, { d });
+    expect(as("korean_day_end", "2026-12-05")).toBe("2026-12-06T00:00:00+09:00"); expect(as("korean_day_end", "20261231")).toBe("2027-01-01T00:00:00+09:00");
+    expect(as("korean_day_end|korean_time", "2026-12-05")).toBe("2026-12-06 00:00:00");
+    for (const t of ["2026-11-01T00:00:00+09:00", "2026-11-01 00:00:00"]) expect(as("korean_day_end", t)).toBe(t);
+    const dec1 = Date.UTC(2026, 11, 1), dec6 = Date.UTC(2026, 11, 6);
+    expect([as("epoch_ms", "2026-12-01"), as("epoch_ms_end", "2026-12-05"), as("epoch_s", "20261201"), as("epoch_s_end", "2026-12-05")]).toEqual([String(dec1), String(dec6 - 1), String(dec1 / 1000), String(dec6 / 1000 - 1)]);
+    expect(as("epoch_ms_end", "2026-12-01T09:00:00+09:00")).toBe(String(dec1)); expect(as("epoch_ms", "2026-12-01 00:00")).toBe(String(dec1));
+    for (const same of [1798761600000, "1798761600000", "yesterday"]) expect(as("epoch_ms", same)).toBe(String(same));
+    expect(as("epoch_ms", undefined)).toBeUndefined();
+  });
   it("next_day is for a provider that leaves the end date out; two_digits for a month", () => {
     expect(renderTemplate("{{d|next_day}}", { d: "20260228" })).toBe("20260301"); expect(renderTemplate("{{d|next_day}}", { d: "2026-12-31" })).toBe("2027-01-01");
     expect(renderTemplate("{{d|next_day}}", { d: "2026-03-20 15:00:00" })).toBe("2026-03-20 15:00:00"); expect(renderTemplate("{{d|next_day}}", {})).toBeUndefined();

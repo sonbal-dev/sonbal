@@ -25,3 +25,11 @@ export function dated(text: string, now = new Date()): string {
     return { "Y-M-D": `${y}-${m}-${day}`, YMD: y + m + day, YM: y + m, Y: y, M: String(d.getUTCMonth() + 1) }[form]!;
   });
 }
+
+/** A month given for a day: its first, or its last (today at the latest, unless the days may lie ahead). */
+export const dayOfMonth = (d: string | undefined, end: boolean, ahead = false): string | undefined => {
+  if (d === undefined || !/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(d)) return d;
+  if (!end) return `${d}-01`;
+  const last = new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5)), 0)).toISOString().slice(0, 10), now = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+  return !ahead && last > now && `${d}-01` <= now ? now : last;
+};

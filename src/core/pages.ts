@@ -7,9 +7,12 @@ import { splitPath } from "../connectors/paths.js";
 import { getPath } from "../connectors/template.js";
 import { num } from "./annotate.js";
 import { wildcard } from "./effects.js";
-import { putAt } from "./envelope.js";
+import { ofItsOwnCount, putAt } from "./envelope.js";
 import { SonbalError, type CallerRequest, type Envelope, type QueryPairs } from "./types.js";
 import { isRecord } from "./util.js";
+
+/** How the note of an answer begins whose provider said that nothing matched (an errors rule with no_data). */
+export const NOTHING_MATCHED = "nothing matched: ";
 
 export const MAX_PAGES_DEFAULT = 50;
 export const MAX_PAGES_LIMIT = 500;
@@ -32,7 +35,16 @@ export interface PagesInfo {
   audit_ids: string[];
 }
 
-const itemsPath = (items: string): string[] => (items === "." ? [] : items.split("."));
+/** The steps of a declared path in this answer; "*" is the one key that stands there, whatever its name (경기데이터드림 puts the rows under the name of the service). */
+function stepsIn(data: unknown, declared: string): string[] {
+  if (declared === ".") return [];
+  let cur = data;
+  return declared.split(".").map((k) => {
+    const only = k === "*" && isRecord(cur) ? Object.keys(cur) : [], key = only.length === 1 ? only[0]! : k;
+    cur = (isRecord(cur) || Array.isArray(cur)) && Object.hasOwn(cur, key) ? (cur as Record<string, unknown>)[key] : undefined;
+    return key;
+  });
+}
 
 /**
  * The rows at a dot path: a list, or one record when an XML-born answer holds a single row as an object. "" or null
@@ -93,11 +105,13 @@ export async function fetchAll(
     // A path the connector does not page answers whole: one plain call, as the caller gave it.
     const env = await call(req, false);
     if (!env.ok) return env;
+    // Not declared as paged is no proof that it is whole: the answer may count more rows than it holds.
+    const rows = rowsAt(env.data, stepsIn(env.data, pg.items)), more = rows === undefined ? undefined : ofItsOwnCount(env.data, rows);
     const info: PagesInfo = {
-      fetched: 1, complete: true, stopped: "not_paged", items: rowsAt(env.data, itemsPath(pg.items))?.length ?? 0,
+      fetched: 1, complete: more === undefined, stopped: "not_paged", items: rows?.length ?? 0, ...(more?.total !== undefined ? { total: more.total } : {}),
       cached_pages: env.cached === true ? 1 : 0, audit_ids: typeof env.audit_id === "string" ? [env.audit_id] : [],
     };
-    return { ...env, pages: info, pages_note: "this path does not page; the answer is whole as sent" };
+    return { ...env, pages: info, pages_note: more === undefined ? "this path does not page; the answer is whole as sent" : `all: true does not follow the pages of this path: this is one page, ${more.here} of ${more.total} rows. Ask for the next with the API's own page arguments` };
   }
   const given = (name: string): string | undefined => lastValue(split.params, name);
   const asked = pg.size_param !== undefined ? given(pg.size_param) : undefined, few = asked !== undefined && atLeast !== undefined && Number(asked) < atLeast;
@@ -126,7 +140,7 @@ export async function fetchAll(
   let before = pg.type === "offset" ? Number(cur) : 0;
   const pagesBefore = pg.type === "page" ? Math.max(0, Number(cur) - (pg.start ?? 1)) : 0;
   const seen = new Set<string>(cur !== undefined && pg.type === "cursor" ? [cur] : []);
-  const path = itemsPath(pg.items);
+  let path: string[] = [];
   const merged: unknown[] = [];
   const envs: Envelope[] = [];
   let total: number | undefined;
@@ -146,8 +160,14 @@ export async function fetchAll(
       };
       break;
     }
-    const rows = rowsAt(env.data, path);
+    if (k === 1) path = stepsIn(env.data, pg.items);
+    const none = typeof env.note === "string" && env.note.includes(NOTHING_MATCHED);
+    const rows = rowsAt(env.data, path) ?? (none && k > 1 ? [] : undefined);
     if (rows === undefined) {
+      // The provider said that nothing matched, or counts none: that is all of it, not a set cut short.
+      if (k === 1 && (none || (pg.total !== undefined && num(getPath(env.data, stepsIn(env.data, pg.total).join("."))) === 0))) {
+        return { ...env, pages: { fetched: 1, complete: true, stopped: "empty_page", items: 0, cached_pages: env.cached === true ? 1 : 0, audit_ids: typeof env.audit_id === "string" ? [env.audit_id] : [] } satisfies PagesInfo };
+      }
       if (k === 1) {
         const info: PagesInfo = {
           fetched: 1, complete: false, stopped: "no_list", items: 0, cached_pages: env.cached === true ? 1 : 0,
@@ -171,8 +191,8 @@ export async function fetchAll(
     if (k === 1 && pagesBefore > 0) before = pagesBefore * (rows.length > 0 ? rows.length : sizeKnown ? size! : 0);
     prevKey = key;
     envs.push(env);
-    merged.push(...rows);
-    if (pg.total !== undefined) total = num(getPath(env.data, pg.total)) ?? total;
+    for (const r of rows) merged.push(r);   // a page may hold 100,000 rows, more than one call takes as arguments
+    if (pg.total !== undefined) total = num(getPath(env.data, stepsIn(env.data, pg.total).join("."))) ?? total;
     const got = before + merged.length;
 
     let next: string | undefined;

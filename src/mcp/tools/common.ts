@@ -123,9 +123,11 @@ export function usageOf(core: Core, id: string, standalone = false): Record<stri
     } catch { out[p] = []; }
     // Each rate-limit group of the key, as "<profile> <group>" (design 2026-12-21).
     for (const g of (def.limits?.groups ?? []).filter((x, i, all) => all.findIndex((y) => y.name === x.name) === i)) {
-      try {
-        out[`${p} ${g.name}`] = core.limiters.for(id, name, effectiveSpec(g.enforce, def, standalone), { key: `g:${g.name}`, label: `${id} ${g.name} group` }).usage();
-      } catch { out[`${p} ${g.name}`] = []; }
+      // Told apart by path: a count for each service used so far. The group itself counts nothing.
+      const parts = g.each === undefined ? [""] : core.limiters.partsOf(id, name, `g:${g.name}:`).map((k) => k.slice(`g:${g.name}`.length));
+      for (const part of parts) try {
+        out[`${p} ${g.name}${part}`] = core.limiters.for(id, name, effectiveSpec(g.enforce, def, standalone), { key: `g:${g.name}${part}`, label: `${id} ${g.name}${part} group` }).usage();
+      } catch { out[`${p} ${g.name}${part}`] = []; }
     }
   }
   return out;

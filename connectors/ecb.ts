@@ -1,6 +1,7 @@
 // ecb_series: the ECB joins several values with "+" inside one place of a key (M.DE+FR.L); whole keys joined that way
 // (M.DE.L+M.FR.L) are answered with an error about the number of dimensions.
 import type { ConnectorModule } from "../src/connectors/api.js";
+import { toldIfEnded } from "../src/connectors/ended.js";
 
 /** Whole keys that differ in one place only, as one key; anything else as it was. */
 export function joinedKey(key: string): string {
@@ -17,5 +18,12 @@ export function joinedKey(key: string): string {
 }
 
 export const ecb: ConnectorModule = {
-  around: { series: (run, args) => run(typeof args.key === "string" ? { ...args, key: joinedKey(args.key.trim()) } : args) },
+  around: {
+    series: async (run, args, ctx) => {
+      const r = await run(typeof args.key === "string" ? { ...args, key: joinedKey(args.key.trim()) } : args);
+      if (typeof r.data !== "string" || args.end !== undefined) return r;
+      const lines = r.data.trim().split(/\r?\n/), at = lines[0]!.split(",").indexOf("TIME_PERIOD");
+      return at < 0 ? r : toldIfEnded(r, { periods: lines.slice(1).map((l) => l.split(",")[at]), now: ctx.now(), next: `Look for the one that goes on: find("<words of it>").` });
+    },
+  },
 };

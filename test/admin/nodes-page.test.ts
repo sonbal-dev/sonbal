@@ -76,6 +76,15 @@ describe("the PCs on the Apps and PCs page", () => {
     expect([old.status, old.headers.get("location")]).toEqual([302, "/remote#pcs"]);
   });
 
+  it("names the programs that use the hub through a PC, with their last use", async () => {
+    const s = await signedIn(), n = s.hub.pair("Desk PC"), at = s.hub.core.clock.now();
+    s.hub.nodes.used(n.node_id, "dsh-mcp-client", true); s.hub.nodes.used(n.node_id, "<b>odd</b>", false);
+    const page = await (await s.api("GET", "/remote")).text();
+    expect(page).toContain("2 programs use it"); expect(page).toContain("dsh-mcp-client"); expect(page).not.toContain("<b>odd</b>"); expect(page).toContain("cannot be approved or disconnected on its own");
+    const api = await (await s.api("GET", "/api/nodes")).json() as { nodes: Array<{ programs: Array<{ name: string }> }> };
+    expect(api.nodes[0]!.programs.map((p) => p.name)).toEqual(["<b>odd</b>", "dsh-mcp-client"]); expect(at).toBeGreaterThan(0);
+  });
+
   it("shows a connected node as connected", async () => {
     const s = await signedIn();
     const n = s.hub.pair("Desk PC");

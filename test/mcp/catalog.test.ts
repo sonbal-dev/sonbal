@@ -21,7 +21,7 @@ const tc = () => connect({ core: REAL, register: REGISTER });
 
 const REAL = { builtinDir: join(__dirname, "..", "..", "connectors"), builtinModules: BUILTIN_MODULES };
 const SIZES: Record<string, number> = { kiwoom: 337, kis: 271, dbsec: 113, nhplug: 55, binance: 727, bybit: 449, okx: 237, upbit: 63, bithumb: 42, hyperliquid: 35, defillama: 29,
-  coingecko: 111, twelvedata: 187, deribit: 187, dbnomics: 9, treasury: 186, fred: 31, alphavantage: 127, krx: 31, opendart: 85, massive: 140, finnhub: 117, cmc: 115, openrouter: 213, tiingo: 40, kbland: 568, naverland: 315, naverpresale: 30 };
+  coingecko: 111, twelvedata: 187, deribit: 187, dbnomics: 9, treasury: 186, fred: 31, alphavantage: 127, krx: 31, opendart: 85, massive: 140, finnhub: 117, cmc: 115, openrouter: 213, tiingo: 40, kbland: 603, naverland: 315, naverpresale: 30 };
 const catalogOf = (id: string): CatalogEntry[] => {
   const dir = join(REAL.builtinDir, id, "connector.yaml");
   const file = JSON.parse(readFileSync(catalogFileOf(existsSync(dir) ? dir : join(REAL.builtinDir, `${id}.yaml`)), "utf8")) as { as_of: string; source: string; apis: CatalogEntry[] };
@@ -145,12 +145,18 @@ describe("connector API catalogs", () => {
     const answer = async (query: string): Promise<{ data: unknown[]; hints?: string[] }> => JSON.parse(text(await t.client.callTool({ name: "find", arguments: { query } }) as never));
     // The exchange's own table of offering prices is a web page, and correlations are align's work.
     for (const q of ["새로 상장한 회사 공모가", "공모주 첫날 수익률", "신규상장 종목"]) expect(JSON.stringify((await answer(q)).hints), q).toMatch(/pubprcCmpStkprcByIssueSub.*38\.co\.kr/);
+    for (const q of ["강서구 공공 전세집 보증금 1억 5천", "LH SH 전세임대 장기전세 입주자모집공고", "행복주택 모집 공고"]) expect(JSON.stringify((await answer(q)).hints), q).toMatch(/kbland_hug_leases.*apply\.lh\.or\.kr/);
+    for (const q of ["강남구 전세 시세", "전세가율 순위"]) expect(JSON.stringify((await answer(q)).hints) ?? "", q).not.toContain("kbland_hug_leases");
     for (const q of ["내일 서울 부산 KTX 첫차", "SRT 시간표", "기차 막차 시간"]) expect(JSON.stringify((await answer(q)).hints), q).toContain("makka.co.kr/train/seoul/busan?date=");
     expect(JSON.stringify((await answer("지하철 막차")).hints) ?? "").not.toContain("makka");
     for (const [q, site] of [["전국 평균 휘발유 가격", "opinet.co.kr"], ["김포공항 주차장 지금 자리 있어?", "airport.co.kr/gimpo"], ["제주공항 주차", "jeju/cms"], ["택배 송장번호로 조회", "trace.cjlogistics.com"], ["강원도 산불 위험", "forestfire.nifos.go.kr"], ["지난주 로또 당첨번호", "dhlottery.co.kr"], ["인천공항 출국장 혼잡 실시간", "airport.kr/ap_ko/6651"], ["강남역 근처 지금 문 연 약국", "search.naver.com"], ["일요일에 여는 약국", "search.naver.com"], ["강남역 근처 지금 문 연 약국", "place_url"], ["올해 최저임금", "minimumwage.go.kr"], ["디딤돌대출 금리랑 조건 알려줘", "FP05030101.jsp"], ["어젯밤 나스닥 왜 떨어졌어?", "ssc=tab.news.all"], ["엔비디아 급등 이유", "ssc=tab.news.all"], ["청년 전세대출 조건", "enhuf.molit.go.kr"], ["올해 서울시 전기차 보조금 얼마야?", "initPsLocalCarPirceAction"], ["올해 근로장려금 신청 조건이 어떻게 돼?", "nts.go.kr"], ["이번 주말 영화 예매율 1위", "kobis.or.kr"], ["요즘 베스트셀러", "yes24.com"], ["다음 주 실적 발표 일정", "api.nasdaq.com"], ["이번 주 경제지표 발표 일정", "ff_calendar_thisweek"], ["하이닉스 영업이익 컨센서스", "comp.wisereport.co.kr"], ["지난달 수출에서 반도체 비중", "korea.kr/briefing"], ["금통위 다음 일정", "crncyPolicyDrcMtg"], ["공공데이터 지하철 승하차 엑셀 파일", "selectDataSetList.do"]] as const) expect(JSON.stringify((await answer(q)).hints), q).toContain(site);
     const own = (q: string): string => ownTools(q, () => true).join(" ");
     for (const [q, said] of [["자동차세 배기량 세율", "지방세법/제127조"], ["6억 아파트 취득세", "지방세법/제11조"], ["증여세 얼마", "제53조"], ["1주택 비과세 아파트", "제89조"], ["임차권등기명령 신청 서류", "easylaw.go.kr"], ["집주인이 보증금을 안 줘요", "easylaw.go.kr"], ["개명 신청 방법", "easylaw.go.kr"], ["여권 재발급 며칠 걸려", "plus.gov.kr/search"], ["전입신고 방법", "plus.gov.kr/search"], ["우체국 택배 5kg 제주 요금", "parcel.epost.go.kr"], ["전세보증보험 보증료", "khug.or.kr"], ["운전면허 갱신 수수료", "selectDiGuide01"], ["헬스장 환불 규정", "소비자분쟁해결기준"], ["아기 예방접종 일정", "예방접종의 실시기준 및 방법"], ["국민연금 예상 수령액", "UHKD7202P0"], ["국민연금 노후 연금액 계산", "UHKD7202P0"], ["korea national pension benefit estimate", "UHKD7202P0"], ["정보처리기사 시험 일정", "crf021"], ["정보처리기사 내년 시험", "announced every late November"], ["수능 일정", "suneung.re.kr"], ["공공기관 채용 공고", "job.alio.go.kr"], ["식품 리콜 회수", "foodsafetykorea"], ["arxiv papers search", "export.arxiv.org"], ["pubmed literature search", "pubmed.ncbi"], ["뮤지컬 예매 순위", "kopis.or.kr"], ["서울 문화행사", "culture.seoul.go.kr"], ["전기차 완속 충전 요금", "148967451"]] as const) expect(own(q), q).toContain(said);
     expect(own("아파트 실거래가")).not.toContain("law.go.kr");
+    for (const q of ["울산 남구에서 올해 제일 많이 떨어진 아파트 34평", "세종시에서 올해 제일 많이 오른 아파트 25평", "전세가 많이 오른 단지"]) expect(own(q), q).toContain("datagokr_apt_moves");
+    for (const q of ["부천 중동 구축 아파트 중에 주차 넉넉한 데", "계단식 아파트 전세"]) expect(own(q), q).toContain("parking_min");
+    expect(own("아파트 이중주차 견인")).not.toContain("parking_min");
+    for (const q of ["올해 많이 오른 종목", "아파트 34평 시세", "왜 집값이 올랐어"]) expect(own(q), q).not.toContain("datagokr_apt_moves");
     for (const [q, part] of [["강남역 2호선 막차 시간", "SearchLastTrainTimeByIDService"], ["지하철 첫차", "SearchSTNTimeTableByIDService"], ["350kWh 전기요금", "CYEEHP00101"], ["타이레놀 이부프로펜 같이 먹어도 돼", "nedrug.mfds.go.kr/searchDrug"],
       ["나라장터 인공지능 용역 입찰공고", "getBidPblancListInfoServcPPSSrch"], ["ECB monetary policy decision", "govcdec/mopo"], ["유럽중앙은행 금리 결정", "govcdec/mopo"], ["KODEX 200 구성종목 비중", "inquire-component-stock-price"], ["ETF 구성종목", "inquire-component-stock-price"]] as const) expect(own(q), q).toContain(part);
     for (const [q, part] of [["서울역 근처 맛집", "SearchLastTrain"], ["KTX 막차 부산역", "SearchLastTrain"], ["한전 주가", "CYEEHP"], ["예약 방법", "nedrug"], ["계약 효능", "nedrug"], ["ETF 순자산", "inquire-component"], ["연말정산 환급", "소비자분쟁"], ["전기차 판매량", "148967451"], ["개인연금 상품", "UHKD7202P0"], ["국민연금 보유 지분", "UHKD7202P0"], ["국민연금 삼성전자 지분율", "UHKD7202P0"], ["IT 회사 채용 공고", "job.alio"], ["자동차 리콜", "foodsafetykorea"], ["시험 성적", "crf021"]] as const) expect(own(q), q).not.toContain(part);
@@ -166,6 +172,7 @@ describe("connector API catalogs", () => {
     expect(own("한국 예금 금리 통계 추이")).not.toContain("topFinGrpNo");
     expect(own("공매도 많은 코스피 종목")).toContain("short_sale");
     for (const q of ["주담대 금리 은행별", "주택담보대출 금리 비교", "전세대출 금리 제일 낮은 은행", "신용대출 은행 금리"]) expect(own(q), q).toContain("portal.kfb.or.kr");
+    for (const q of ["8억 아파트 사면 대출 얼마 나와", "수지 규제지역이야?", "주담대 대출 한도 계산", "LTV 서울"]) expect(own(q), q).toContain("naverland_loan_limit(");
     for (const q of ["주담대 한도 계산", "가계대출 잔액 추이"]) expect(own(q), q).not.toContain("portal.kfb.or.kr");
     for (const q of ["요즘 독감 유행", "인플루엔자 독감 환자수 감시", "influenza Korea weekly"]) expect(own(q), q).toContain("influChartAjax.do");
     expect(own("독감 예방접종 비용")).not.toContain("influChartAjax.do");
@@ -186,6 +193,14 @@ describe("connector API catalogs", () => {
     expect(own("공모주 청약 조건")).not.toContain("투기과열지구지정");
     for (const q of ["서울 집 사면 실거주 해야 하나", "토지거래허가구역", "부동산 거래신고 등에 관한 법률 토지거래허가 실거주 의무 2년 거주"]) expect(own(q), q).toContain("토지거래허가구역 연장");
     expect(own("양도세 비과세 거주 요건")).not.toContain("토지거래허가구역 연장");
+    expect(own("부산 재개발 관리처분인가 구역")).toContain("naverland_redevelopment_areas(");
+    for (const q of ["서울 재건축 단지 진행 단계", "강남구 재개발 구역", "seoul reconstruction projects"]) expect(own(q), q).toContain("cleanup.seoul.go.kr/cleanup/bsnssttus");
+    expect(own("서울 아파트 실거래가")).not.toContain("cleanup.seoul");
+    for (const q of ["길음뉴타운 매물 한 달 전보다 늘었어?", "아파트 매물 증감", "매물 수 추이"]) expect(own(q), q).toContain("asil_listing_change");
+    expect(own("잠실엘스 전세 매물")).not.toContain("asil_listing_change");
+    for (const q of ["해운대구 신고가 나온 아파트", "최근 아파트 신고가"]) expect((await top(q)).slice(0, 2), q).toContain("asil_new_highs");
+    for (const q of ["52주 신고가 종목", "코스닥 신저가 종목"]) expect(own(q), q).toContain("ranking/near-new-highlow");
+    expect(own("해운대구 신고가 나온 아파트")).not.toContain("near-new-highlow");
     for (const q of ["비트코인 도미넌스", "bitcoin dominance history"]) expect(ownTools(q, () => true).join(" "), q).toContain("global-metrics/quotes/historical");
     expect(ownTools("비트코인 도미넌스", (id) => id !== "cmc").join(" ")).not.toContain("global-metrics");
     // A model puts a Korean question into English before it searches: the same hints must come.

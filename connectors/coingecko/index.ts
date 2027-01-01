@@ -35,4 +35,25 @@ async function prepare(req: CallerRequest, ctx: ConnectorContext): Promise<Prepa
   };
 }
 
-export const coingecko: ConnectorModule = { prepare };
+type Pairs = Array<[number, number | null]>;
+/** One row for each time. CoinGecko gives three lists of [epoch ms, value]: 720 hours were 74,000 characters of digits no filter worked on. */
+export function chartRows(data: unknown): Array<Record<string, unknown>> | undefined {
+  const d = data as { prices?: Pairs; market_caps?: Pairs; total_volumes?: Pairs } | null | undefined;
+  if (!Array.isArray(d?.prices) || !d.prices.every((p) => Array.isArray(p) && typeof p[0] === "number")) return undefined;
+  const of = (list: Pairs | undefined): Map<number, number | null> => new Map(Array.isArray(list) ? list : []), caps = of(d.market_caps), volumes = of(d.total_volumes);
+  // A day's point stands at its midnight, UTC; the last one is the moment of the call.
+  return d.prices.map(([t, price]) => ({ date: t % 86_400_000 === 0 ? new Date(t).toISOString().slice(0, 10) : `${new Date(t).toISOString().slice(0, 16)}Z`, price, market_cap: caps.get(t) ?? null, volume_24h: volumes.get(t) ?? null }));
+}
+
+/** 73,059 dollars stood beside 2026-02-05, when every exchange closed that day at 62,900: it was the close of the 4th. */
+export const AT_MIDNIGHT = "a row with a day alone is the price at 00:00 UTC of that day, when it began: what an exchange's daily chart calls the close of the day BEFORE";
+
+export const coingecko: ConnectorModule = {
+  prepare,
+  around: {
+    market_chart: async (run, args) => {
+      const r = await run(args), rows = r.ok ? chartRows(r.data) : undefined;
+      return rows === undefined ? r : { ...r, data: rows, unit: `price and market_cap in ${String(args.vs_currency ?? "usd").toUpperCase()}; ${AT_MIDNIGHT}` };
+    },
+  },
+};

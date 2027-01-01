@@ -90,6 +90,16 @@ function routes(o: { A: string; B: string; C: string; pages: ToolPages }): Recor
 <p>Saved</p><button id="twin" onclick="saved.textContent = 'Saved'">Keep it</button><p id="saved"></p> <canvas id="drawn" width="60" height="30"></canvas> <a id="tab" href="/way-map" target="_blank">Map in a tab</a> <a id="away" href="/way">Elsewhere</a> <span id="n">1</span><div id="cart"></div>
 <script>let n = 1; const draw = () => { cart.innerHTML = '<p>' + n + ' in the cart</p><button onclick="n++; draw()">Add one</button>'; }; draw();
 let t = 0; setInterval(() => { t++; clock.textContent = '10:00:' + String(t % 60).padStart(2, '0'); }, 400);</script>`),
+    // Prices, a banner and a chat that change by themselves, beside buttons that do nothing, fail for a moment, add a line
+    // or answer in the chat.
+    "/busy": () => html("Busy", `<h1>Market</h1><ul id="prices"><li>-</li><li>-</li><li>-</li></ul><table><tbody id="rare">${"<tr><td><div><p><i><u><b>0</b></u></i></p></div></td></tr>".repeat(40)}</tbody></table><div id="chat"></div><button id="dead">Save</button>
+<button id="fail" onclick="const d = document.createElement('div'); d.textContent = 'You may not delete this'; document.body.append(d); setTimeout(() => d.remove(), 300)">Delete</button>
+<button id="add" onclick="said.textContent = 'Added'">Add</button><p id="said"></p><button id="talk" onclick="line('my own words')">Say</button>
+<script>const line = (t) => { const p = document.createElement('p'); p.textContent = t; chat.append(p); while (chat.children.length > 6) chat.firstChild.remove(); };
+let n = 0; setInterval(() => { n++; prices.querySelectorAll('li').forEach((l, i) => { l.textContent = 'Stock ' + i + ' at ' + (50000 + (n * 7919 + i * 131) % 9000); l.className = n % 2 ? 'up' : 'down'; }); }, 250);
+let r = 0; setInterval(() => { r = (r + 7) % 40; rare.rows[r].querySelector('b').textContent = 'rare ' + n; }, 350);
+setInterval(() => line('guest ' + n + ' says hello'), 400);
+setInterval(() => { const d = document.createElement('div'); d.textContent = 'Big sale today'; document.body.append(d); setTimeout(() => d.remove(), 300); }, 700);</script>`),
     // An old site's own Map in the place of the browser's (www.nl.go.kr).
     "/old-map": () => html("Old Map", `<h1>Old Map</h1><ul><li><a href="#1">One</a></li><li><a href="#2" onclick="document.getElementById('status').textContent='pressed two'">Two</a></li></ul>${status}
       <script>Map = function () { this.map = new Object(); }; Map.prototype = { put: function (k, v) { this.map[k] = v; }, get: function (k) { return this.map[k]; }, containsKey: function (k) { return k in this.map; }, size: function () { return 0; } };</script>`),

@@ -1,6 +1,7 @@
 // Durable state files: write to a temp file, fsync, rename over the target, fsync the folder, optionally keep a .bak.
 // The repairing read turns a damaged file (empty, zero-filled, unparsable) into a restore from .bak or an explicit reset.
 import * as nodeFs from "node:fs";
+import { open, readFile, unlink } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { BRAND } from "../brand.js";
@@ -122,6 +123,31 @@ export function writeDurable(path: string, data: string | Uint8Array, o: WriteDu
   const tmp = writeTemp(fs, path, data, o.mode);
   renameRetrying(fs, tmp, path);
   syncFolder(fs, dirname(path));
+}
+
+/**
+ * The same without holding up the process: the waits for the disk are awaited. For what may be lost in a crash and is written all
+ * the time. `current` is asked right before the file is put in place: false when a newer version was written meanwhile.
+ */
+export async function writeDurableSoon(path: string, data: string, o: { backup: boolean; valid: (current: Buffer) => boolean; current: () => boolean }): Promise<void> {
+  const put = async (to: string, bytes: string | Uint8Array): Promise<void> => {
+    const tmp = tmpName(to);
+    try {
+      const f = await open(tmp, "w");
+      try { await f.writeFile(bytes); if (!testsSkipSync()) await f.sync(); } finally { await f.close(); }
+      if (o.current()) { nodeFs.renameSync(tmp, to); return; }
+    } catch (e) { await unlink(tmp).catch(() => undefined); throw e; }
+    await unlink(tmp).catch(() => undefined);
+  };
+  if (o.backup) {
+    const now = await readFile(path).catch(() => undefined);
+    if (now !== undefined && o.valid(now)) await put(`${path}.bak`, now).catch(() => undefined);   // the previous .bak stays
+  }
+  await put(path, data);
+  if (testsSkipSync()) return;
+  const dir = await open(dirname(path), "r").catch(() => undefined);   // Windows refuses to open a folder
+  await dir?.sync().catch(() => undefined);
+  await dir?.close();
 }
 
 export type RepairKind = "restored" | "reset";

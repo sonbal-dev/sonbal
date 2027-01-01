@@ -23,6 +23,10 @@ const CODE_LENGTH = 8;
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const SEEN_WRITE_MS = 60_000;
+/** The programs of a PC shown to the owner: the ones used last, forgotten after three months. */
+const PROGRAMS_MAX = 30, PROGRAM_KEEP_MS = 90 * 86_400_000, PROGRAM_NAME_MAX = 80;
+/** A program on the PC that uses the hub through it (Claude Code, an agent of another make): it needed no approval of its own. */
+export interface NodeProgram { name: string; last: number }
 
 export interface NodeRecord {
   id: string;
@@ -35,6 +39,7 @@ export interface NodeRecord {
   version: string;
   /** The hub's address as this PC uses it (its hub.url, sent at pairing); links for the PC are built on it. */
   hub_url?: string;
+  programs?: NodeProgram[];
 }
 
 const isStr = (v: unknown): v is string => typeof v === "string";
@@ -45,7 +50,8 @@ const asNode = (v: unknown): NodeRecord | undefined => {
   if (v.last_seen !== undefined && typeof v.last_seen !== "number") return undefined;
   if (v.last_request !== undefined && !isStr(v.last_request)) return undefined;
   if (v.hub_url !== undefined && !isStr(v.hub_url)) return undefined;
-  return v as unknown as NodeRecord;
+  const programs = Array.isArray(v.programs) ? v.programs.flatMap((p) => (isRecord(p) && isStr(p.name) && typeof p.last === "number" ? [{ name: p.name, last: p.last }] : [])) : undefined;
+  return { ...v, ...(programs !== undefined ? { programs } : {}) } as unknown as NodeRecord;
 };
 
 function newCode(): string {
@@ -140,6 +146,18 @@ export class NodeStore {
     const n = this.nodes.get(id);
     if (!n) return;
     Object.assign(n, patch, patch.capabilities ? { capabilities: [...patch.capabilities] } : {});
+    this.moved();
+  }
+
+  /** Notes that a program on the PC connected (`called` false) or called a tool. A new connection of a known one is no use of it: a restart of the hub makes all of them connect again. */
+  used(id: string, program: string, called: boolean): void {
+    const n = this.nodes.get(id), name = program.trim().slice(0, PROGRAM_NAME_MAX), now = this.clock.now(); if (!n || name === "") return;
+    const known = n.programs?.find((p) => p.name === name); if (known !== undefined && !called) return;
+    n.programs = [{ name, last: now }, ...(n.programs ?? []).filter((p) => p.name !== name && now - p.last < PROGRAM_KEEP_MS)].slice(0, PROGRAMS_MAX);
+    this.moved();
+  }
+
+  private moved(): void {
     this.dirty = true;
     if (this.clock.now() - this.lastWrite < SEEN_WRITE_MS) return;
     try {
@@ -151,7 +169,7 @@ export class NodeStore {
   }
 
   list(): NodeRecord[] {
-    return [...this.nodes.values()].map((n) => ({ ...n, capabilities: [...n.capabilities] }));
+    return [...this.nodes.values()].map((n) => ({ ...n, capabilities: [...n.capabilities], ...(n.programs ? { programs: n.programs.map((p) => ({ ...p })) } : {}) }));
   }
 
   revoke(id: string): boolean {

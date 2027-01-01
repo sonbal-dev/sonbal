@@ -18,6 +18,8 @@ const SITES: ReadonlyArray<readonly [RegExp, string, string?]> = [
   [/\bmuse\b|\bmeta ai\b|뮤즈/i, "muse.ai"],
   [/\bpickle\b|피클/i, "pickle.com", "id=6795790129&country=kr"],
   [/^bird$|^버드$/i, "bird.naver.com"],
+  [/\bhark\b|하크/i, "hark.com"],
+  [/\bdeepseek\b|딥시크/i, "www.deepseek.com"],
   [/\bcopilot\b|코파일럿/i, "copilot.microsoft.com"],
   [/\bperplexity\b|퍼플렉시티/i, "www.perplexity.ai"],
   [/\bcursor\b/i, "cursor.com"],

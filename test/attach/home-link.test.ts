@@ -124,6 +124,16 @@ describe("home link", () => {
     await vi.waitFor(() => expect(l.state).toBe("up"), { timeout: 5_000 });
   });
 
+  it("one connection that is slow while others get through does not take the link down; silence for a while does", async () => {
+    const h = await hub(), l = h.link(); await l.start();
+    await (await l.fetch(`${h.base}/node/a`, { method: "POST", body: "1" })).text(); expect(l.state).toBe("up");
+    // From here the port takes connections and says nothing, as a computer does that is too busy.
+    h.lan.closeAllConnections(); await new Promise((r) => h.lan.close(r));
+    const silent = createNet(() => {}); await new Promise<void>((r) => silent.listen(h.lanPort, "127.0.0.1", () => r())); closers.push(() => { silent.close(); });
+    expect(await (await l.fetch(`${h.base}/node/b`, { method: "POST", body: "1" })).json()).toMatchObject({ way: "public" }); expect(l.state).toBe("up");
+    const real = Date.now, late = vi.spyOn(Date, "now").mockImplementation(() => real() + 10_000);
+    expect(await (await l.fetch(`${h.base}/node/c`, { method: "POST", body: "1" })).json()).toMatchObject({ way: "public" }); late.mockRestore(); expect(l.state).toBe("down"); l.stop();
+  }, 15_000);
   it("a hub that restarted gets a new key", async () => {
     const h = await hub();
     const l = h.link(); await l.start();

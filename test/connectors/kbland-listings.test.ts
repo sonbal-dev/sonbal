@@ -16,7 +16,7 @@ const ROW = { 매물일련번호: 1, 매물거래구분명: "매매", 매매가:
 async function core(reply: (r: SiteRequest) => SiteAnswer | Promise<SiteAnswer> = () => page({ dataHeader: { resultCode: "10000", message: "NO_ERROR" }, dataBody: { data: { 페이지번호: 1, 페이지개수: 24, propertyList: [ROW] } } })) {
   const c = await testCore({
     builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES,
-    respond: (r) => (r.url.pathname.endsWith("/preSaleChart") ? { status: 200, json: { dataHeader: { resultCode: "10000" }, dataBody: { data: { 차트: [] } } } } : undefined),
+    respond: (r) => (r.url.pathname.endsWith("/preSaleChart") ? { status: 200, json: { dataHeader: { resultCode: "10000" }, dataBody: { data: { 차트: [] } } } } : r.url.pathname.endsWith("/mpriByType") ? { status: 200, json: { dataHeader: { resultCode: "10000" }, dataBody: { data: [52511, 182].map((id) => ({ 면적일련번호: id, 공급면적: 112, 전용면적: 84.4, 세대수: 9 })) } } } : undefined),
   });
   const seen: SiteRequest[] = [];
   c.siteSender = { send: async (r) => { seen.push(r); return reply(r); } };
@@ -68,10 +68,19 @@ describe("kbland_asking_chart", () => {
     const r = c.requests.at(-1)!;   // after the complex's own types
     expect(r.url.pathname).toBe("/land-price/price/complex/preSaleChart");
     expect(Object.fromEntries(r.url.searchParams)).toEqual({
-      단지기본일련번호: "186", 거래구분: "0", 조회구분: "2", 면적그룹여부: "0", 면적일련번호: "182", 조회시작일: "20250101", 조회종료일: "20261218",
+      단지기본일련번호: "186", 거래구분: "0", 조회구분: "0", 면적그룹여부: "0", 면적일련번호: "182", 조회시작일: "20250101", 조회종료일: "20261218",
     });
     expect(r.headers.webservice).toBe("1");
-    const missing = await tool(c, "asking_chart", { complex: 186, from: "20250101", to: "20261218" });
-    expect(missing).toMatchObject({ ok: false, cause: "bad_request" });
+    const main = await tool(c, "asking_chart", { complex: 186, from: "20250101", to: "20261218" });
+    expect(main).toMatchObject({ ok: true, note: expect.stringContaining("no size was given") });
   });
+});
+
+it("sort rentA reads the pages and puts the lowest 월세 first; it is for 월세 alone", async () => {
+  const RENTS = [[60, 70], [250, 40], [300, 90]];
+  const c = await core((r) => { const b = JSON.parse(r.body!) as Record<string, number>; return page({ dataHeader: { resultCode: "10000", message: "NO_ERROR" }, dataBody: { data: { 총조회수: 6, 페이지번호: b.페이지번호, 페이지개수: 3, propertyList: RENTS[b.페이지번호! - 1]!.map((월세가) => ({ 월세가 })) } } }); });
+  const env = await tool(c, "listings", { complex: 1, trade: "3", sort: "rentA", size: 3 });
+  expect((env.data as { rows: Array<{ 월세가: number }> }).rows.map((r) => r.월세가)).toEqual([40, 60, 70]);
+  expect(env.note).toContain("lowest 월세 first of all 6"); expect(c.seen).toHaveLength(3);
+  expect(await tool(c, "listings", { complex: 1, trade: "1", sort: "rentA" })).toMatchObject({ ok: false, cause: "bad_request" });
 });

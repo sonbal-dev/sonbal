@@ -16,7 +16,7 @@ export function readImageTool(core: Core): ToolSpec {
     auditArgs: ["url"],
     async handler(a, t) {
       try {
-        const i = await fetchImage(core, String(a.url), t.session.info);
+        const i = await fetchImage(core, String(a.url), t.session.info, { browser: true });
         return {
           ok: true, source: "web", final_url: i.final_url, retrieved_at: stamp(core.clock.now(), core.config.get().timezone), steps: i.steps,
           data: `${i.mime}, ${i.bytes.length} bytes`,

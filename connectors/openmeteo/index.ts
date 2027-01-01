@@ -1,6 +1,7 @@
 // openmeteo_place: the place search, asked in a way that finds Korean cities. The service keeps them under their full
 // names only (부산광역시, 강릉시): 부산 finds a hill and two hamlets, 서울 nothing, 강릉 a village in the North. So a short
 // Korean name is looked up with its endings as well, and places with people in them come first, the largest on top.
+import { inKorea, kmBetween, koreanPlace } from "../../src/connectors/place-name.js";
 import type { ConnectorContext, ConnectorModule } from "../../src/connectors/api.js";
 import type { Envelope } from "../../src/core/types.js";
 import { validateInput } from "../../src/connectors/input.js";
@@ -11,7 +12,7 @@ const INPUT: Record<string, InputField> = {
   count: { type: "integer", default: 5 },
   language: { type: "string", default: "ko", description: "Language of the returned names" },
 };
-const FIELDS = ["name", "country", "country_code", "admin1", "latitude", "longitude", "timezone", "population", "feature_code"];
+const FIELDS = ["name", "country", "country_code", "admin1", "latitude", "longitude", "timezone", "population", "feature_code", "english", "from"];
 
 /** Cities whose full name does not end in a plain 시. 세종 is known by its English name only. */
 const FULL: Record<string, string> = {
@@ -30,20 +31,26 @@ type Place = Record<string, unknown>;
 const people = (p: Place): number => (typeof p.population === "number" ? p.population : 0);
 
 /** The places of a name, the most people first where several names were asked for; or the failed answer. */
-async function lookUp(ctx: ConnectorContext, name: string, count: number, language: string): Promise<{ first: Envelope; places: Place[] } | { failed: Envelope }> {
+async function lookUp(ctx: ConnectorContext, name: string, count: number, language: string): Promise<{ first: Envelope; places: Place[]; unsure?: string } | { failed: Envelope }> {
   const names = namesToAsk(name);
-  const answers = await Promise.all(names.map((n) => ctx.get("openmeteo", "/v1/search", { params: { name: n, count: String(count), language, format: "json" } })));
+  const [known, ...answers] = await Promise.all([koreanPlace(ctx, name), ...names.map((n) => ctx.get("openmeteo", "/v1/search", { params: { name: n, count: String(count), language, format: "json" } }))]);
   const first = answers.find((a) => a.ok);
   if (first === undefined) return { failed: answers[0]! };
   const found = answers.flatMap((a) => (a.ok ? ((a.data as { results?: Place[] } | undefined)?.results ?? []) : []));
   const places = [...new Map(found.map((p) => [`${p.latitude},${p.longitude}`, p])).values()];
   // With one name asked the service's own order stands; with several the lists are joined by size.
   if (names.length > 1) places.sort((a, b) => people(b) - people(a));
-  return { first, places };
+  if (known === undefined) return { first, places };
+  if (known === "unanswered") return { first, places, ...(places.length > 0 ? { unsure: UNSURE } : {}) };
+  // The place everyone means by the name comes first: the service's own entry of it when it has one, else the point itself.
+  const near = (p: Place): boolean => kmBetween(known, { latitude: Number(p.latitude), longitude: Number(p.longitude) }) < 60, own = places.filter(near);
+  const point: Place = { name: known.title, ...(known.english !== undefined ? { english: known.english } : {}), ...(inKorea(known) ? { country: "대한민국", country_code: "KR" } : {}), latitude: known.latitude, longitude: known.longitude, from: "Wikipedia and Wikidata" };
+  return { first, places: [...(own.length > 0 && !own.every((p) => people(p) === 0) ? own : [point, ...own]), ...places.filter((p) => !near(p))].slice(0, Math.max(count, 1)) };
 }
+const UNSURE = "the source that knows Korean names of places did not answer just now, so this may be another place of a like name (강남구 found a hill in 충남): check admin1 and the coordinates, or give latitude and longitude, or ask again in a minute";
 const NO_PLACE = "no place has this name: try its English or local spelling (Seoul, Da Nang), or a larger place nearby";
 const ONLY_SMALL = "no town of any size has this name, only small places or landmarks: check admin1, or try the English spelling or the city it is in";
-const onlySmall = (name: string, places: Place[]): boolean => /[가-힣]/.test(name) && places.every((p) => people(p) === 0);
+const onlySmall = (name: string, places: Place[]): boolean => /[가-힣]/.test(name) && places[0]?.from === undefined && places.every((p) => people(p) === 0);
 const shown = (p: Place): Place => Object.fromEntries(FIELDS.filter((f) => p[f] !== undefined).map((f) => [f, p[f]]));
 
 const WHERE: Record<string, InputField> = {
@@ -73,7 +80,7 @@ async function whereabouts(v: Record<string, unknown>, ctx: ConnectorContext): P
   if ("failed" in r) return r;
   const p = r.places[0];
   if (p === undefined) return { failed: { ok: false, cause: "bad_request", error: `"${name}": ${NO_PLACE}` } };
-  return { latitude: String(p.latitude), longitude: String(p.longitude), place: shown(p), ...(onlySmall(name, r.places) ? { note: ONLY_SMALL } : {}) };
+  return { latitude: String(p.latitude), longitude: String(p.longitude), place: shown(p), ...(r.unsure !== undefined ? { note: r.unsure } : onlySmall(name, r.places) ? { note: ONLY_SMALL } : {}) };
 }
 const withPlace = (env: Envelope, at: At): Envelope => ({
   ...env, ...(at.place !== undefined ? { place: at.place } : {}), ...(at.note !== undefined ? { note: [env.note, at.note].filter(Boolean).join("; ") } : {}),
@@ -153,23 +160,70 @@ function airDays(hours: readonly Place[]): Place[] {
   });
 }
 
+/** Codes of the 동 change with the districts, seldom. */
+const ZONE_TTL = 30 * 86_400;
+interface Zone { code: string; latitude: number; longitude: number }
+
+/** The code of the 동 nearest to a point, by the lists the weather office's own page asks: provinces, their cities, their 동. */
+async function dongOf(ctx: ConnectorContext, at: { latitude: number; longitude: number }): Promise<string | undefined> {
+  const list = async (params: Record<string, string>): Promise<Zone[]> => {
+    const r = await ctx.get("openmeteo", "/w/rest/zone/dong.do", { params, cacheTtl: ZONE_TTL });
+    return (r.ok && Array.isArray(r.data) ? r.data as Place[] : []).map((z) => ({ code: String(z.code), latitude: Number(z.lat), longitude: Number(z.lon) }))
+      .filter((z) => /^\d{10}$/.test(z.code) && Number.isFinite(z.latitude) && Number.isFinite(z.longitude)).sort((a, b) => kmBetween(at, a) - kmBetween(at, b));
+  };
+  // A province's own point can lie further than its neighbour's: the cities of the nearest three are looked at.
+  const near = (await list({ type: "WIDE" })).slice(0, 3);
+  const cities = (await Promise.all(near.map((w) => list({ type: "CITY", wideCode: w.code })))).flat().sort((a, b) => kmBetween(at, a) - kmBetween(at, b)).slice(0, 2);
+  const dongs = (await Promise.all(cities.map((c) => list({ type: "DONG", wideCode: `${c.code.slice(0, 2)}00000000`, cityCode: c.code })))).flat();
+  return dongs.sort((a, b) => kmBetween(at, a) - kmBetween(at, b))[0]?.code;
+}
+
+/** What the station of that 동 measured last (한국환경공단, as the weather office shows it). */
+export function stationAir(html: string, now: string): Place | undefined {
+  const value = (key: string): number | undefined => {
+    const m = new RegExp(`\\(${key}\\)</small>[\\s\\S]{0,300}?class="air-lvv">\\s*([\\d.]+)\\s*<`).exec(html);
+    return m === null ? undefined : Number(m[1]);
+  };
+  const at = />\s*([^<>]*?측정소)\s*(?:\(([^)<]*)\))?\s*(\d{2})\.(\d{2})\.\s*\([^)]*\)\s*(\d{2}):(\d{2})\s*기준/.exec(html);
+  const pm10 = value("PM10"), pm25 = value("PM2\\.5");
+  if (at === null || (pm10 === undefined && pm25 === undefined)) return undefined;
+  // The page leaves the year out: in the first days of January a reading of December is last year's.
+  const year = Number(now.slice(0, 4)) - (Number(at[3]) > Number(now.slice(5, 7)) ? 1 : 0);
+  return {
+    station: at[1], ...(at[2] ? { kind: at[2] } : {}), measured_at: `${year}-${at[3]}-${at[4]}T${at[5]}:${at[6]}`,
+    ...(pm10 !== undefined ? { pm10, pm10_grade: grade(pm10, PM10) } : {}), ...(pm25 !== undefined ? { pm2_5: pm25, pm2_5_grade: grade(pm25, PM25) } : {}),
+  };
+}
+async function measuredAir(ctx: ConnectorContext, at: { latitude: number; longitude: number }, now: string): Promise<Place | undefined> {
+  const code = await dongOf(ctx, at);
+  if (code === undefined) return undefined;
+  const r = await ctx.get("openmeteo", "/w/wnuri-fct2021/main/current-weather.do", { params: { code, unit: "m/s" } });
+  const got = r.ok && typeof r.data === "string" ? stationAir(r.data, now) : undefined;
+  const old = got === undefined ? 0 : Math.floor((Date.parse(`${now.slice(0, 16)}:00Z`) - Date.parse(`${got.measured_at}:00Z`)) / 3_600_000);
+  return got !== undefined && old >= 3 ? { ...got, hours_old: old } : got;
+}
+const KOREAN_AIR = "In Korea the model is often too high: in Seoul in December 2026 its PM2.5 had the measured grade on 21 of 31 days and said 나쁨 on 8 days measured 좋음 or 보통. For now give station, and with hours_old say that it is old (a measurement, with the station's name and measured_at; it is the station the weather office names for that 동, at times one of the next town); for today and tomorrow the official forecast by region: read_url({url: \"https://www.airkorea.or.kr/web/dustForecast?pMENU_NO=113\", table: \"인천\"}) (the first table is today, the second tomorrow)";
+
 export const openmeteo: ConnectorModule = {
   tools: {
     air: {
-      description: "Fine dust and air quality at a place, now and for the next 24 hours per hour, and for today and the next three days (days: average, highest and when, for '내일 미세먼지'): PM10 (미세먼지) and PM2.5 (초미세먼지) in µg/m³ with the grade Korea uses (좋음, 보통, 나쁨, 매우 나쁨) already worked out. From a weather model, not a measuring station.",
+      description: "Fine dust and air quality at a place, now and for the next 24 hours per hour, and for today and the next three days (days: average, highest and when, for '내일 미세먼지'): PM10 (미세먼지) and PM2.5 (초미세먼지) in µg/m³ with the grade Korea uses (좋음, 보통, 나쁨, 매우 나쁨) already worked out. In Korea also what the nearest station measured last (station). The rest is from a weather model, not measured.",
       input: WHERE,
       names: { name: "place" },
       handler: weather(WHERE, async (_v, at, ctx) => {
+        const here = { latitude: Number(at.latitude), longitude: Number(at.longitude) }, korean = inKorea(here);
         const r = await ctx.get("openmeteo", "/v1/air-quality", { params: { latitude: at.latitude, longitude: at.longitude, current: "pm10,pm2_5", hourly: "pm10,pm2_5", forecast_days: "4", timezone: "auto" } });
         const d = r.data as { current?: Record<string, unknown>; hourly?: Record<string, unknown[]>; timezone?: string } | undefined;
         if (!r.ok || d?.current === undefined) return r;
         const row = (time: unknown, pm10: unknown, pm25: unknown): Place => ({ time, pm10, pm10_grade: grade(pm10, PM10), pm2_5: pm25, pm2_5_grade: grade(pm25, PM25) });
         const h = d.hourly ?? {}, hour = String(d.current.time).slice(0, 13);
+        const station = korean ? await measuredAir(ctx, here, String(d.current.time)) : undefined;
         const all = (h.time ?? []).map((t, i) => row(t, h.pm10?.[i], h.pm2_5?.[i])).filter((x) => String(x.time).slice(0, 13) >= hour);
         return {
-          ...r, data: { now: row(d.current.time, d.current.pm10, d.current.pm2_5), days: airDays(all), next_24_hours: all.slice(0, 24) },
+          ...r, data: { ...(station !== undefined ? { station } : {}), [korean ? "model_now" : "now"]: row(d.current.time, d.current.pm10, d.current.pm2_5), days: airDays(all), next_24_hours: all.slice(0, 24) },
           unit: "µg/m³", timezone: d.timezone,
-          note: "use the grades as given. They are Korea's (PM10 0-30, 31-80, 81-150, over; PM2.5 0-15, 16-35, 36-75, over). A model's value for the area: the nearest station (airkorea.or.kr) can differ",
+          note: "use the grades as given. They are Korea's (PM10 0-30, 31-80, 81-150, over; PM2.5 0-15, 16-35, 36-75, over). A model's value for the area: a station can differ"
+            + (korean ? `. ${KOREAN_AIR}${station === undefined ? ". The station's value did not come just now" : ""}` : ""),
         };
       }),
     },
@@ -206,7 +260,7 @@ export const openmeteo: ConnectorModule = {
         const r = await lookUp(ctx, name, count, String(v.value.language));
         if ("failed" in r) return r.failed;
         const data = r.places.slice(0, count).map(shown);
-        const note = data.length === 0 ? NO_PLACE : onlySmall(name, r.places) ? ONLY_SMALL : undefined;
+        const note = data.length === 0 ? NO_PLACE : r.unsure !== undefined ? r.unsure : onlySmall(name, r.places) ? ONLY_SMALL : undefined;
         return { ...r.first, data, ...(note !== undefined ? { note } : {}) };
       },
     },

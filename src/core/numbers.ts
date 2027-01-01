@@ -57,9 +57,12 @@ export function overTime(cells: ReadonlyArray<{ v: number; row: Row }>, label: s
 export function numbersOf(rows: readonly Row[], most = 12): Record<string, ColumnNumbers> | undefined {
   if (rows.length < 2) return undefined;
   const columns = [...new Set(rows.flatMap((r) => Object.keys(r)))];
-  // Where the lowest and highest stand is told by the row's time, else by its first text (a name).
-  const label = columns.find((c) => TIME.test(c) && rows.every((r) => typeof r[c] === "string" || typeof r[c] === "number"))
-    ?? columns.find((c) => rows.every((r) => typeof r[c] === "string" && r[c] !== "" && !GIVEN.test(r[c])));
+  // Where the lowest and highest stand is told by the row's time, else by its first text (a name) that is another in each row, else
+  // in some: of 54 indices of one day both stood at "KOSPI", the family they are all of.
+  const differ = (c: string): number => new Set(rows.map((r) => r[c])).size;
+  const texts = columns.filter((c) => rows.every((r) => typeof r[c] === "string" && r[c] !== "" && !GIVEN.test(r[c])));
+  const label = columns.find((c) => TIME.test(c) && differ(c) > 1 && rows.every((r) => typeof r[c] === "string" || typeof r[c] === "number"))
+    ?? texts.find((c) => differ(c) === rows.length) ?? texts.find((c) => differ(c) > 1);
   const out: Array<[string, ColumnNumbers]> = [];
   for (const c of columns) {
     if (out.length === most) break;

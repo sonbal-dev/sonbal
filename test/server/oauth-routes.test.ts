@@ -392,6 +392,10 @@ describe("OAuth code flow", () => {
     expect(part.status).toBe(200);
     expect(part.body).toContain(LOOPBACK_SENTENCE);
     expect((await get({ ...ok, client_id: codex, redirect_uri: "http://127.0.0.1:64236/callback/other" })).status).toBe(400);
+    // A program with a path of its own reaches the consent page too, on another port than it registered.
+    const own = `/mcp/oauth/callback/${"0f".repeat(32)}`, agent = await register(h, { client_name: "Agent", redirect_uris: [`http://127.0.0.1:18748${own}`] });
+    const page = await get({ ...ok, client_id: agent, redirect_uri: `http://127.0.0.1:18750${own}` }); expect(page.status).toBe(200); expect(page.body).toContain(LOOPBACK_SENTENCE);
+    expect((await get({ ...ok, client_id: agent, redirect_uri: "http://127.0.0.1:18748/other" })).status).toBe(400);
     // Korean: the same rule for trades and the same warning.
     const ko = await h.req("GET", authorizePath(ok), { headers: { cookie, "accept-language": "ko" } });
     expect(ko.status).toBe(200);
@@ -572,7 +576,7 @@ describe("OAuth clients and limits", () => {
 
   it("register refuses a bad redirect URI or a non-JSON body with RFC 7591 errors", async () => {
     const h = await hub();
-    const bad = await h.req("POST", "/oauth/register", { json: { redirect_uris: ["http://[::1]:5555/callback"] } });
+    const bad = await h.req("POST", "/oauth/register", { json: { redirect_uris: ["http://10.0.0.5:5555/callback"] } });
     expect(bad.status).toBe(400);
     expect(JSON.parse(bad.body).error).toBe("invalid_redirect_uri");
     const form = await h.req("POST", "/oauth/register", { form: { redirect_uris: CALLBACK } });

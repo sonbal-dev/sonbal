@@ -23,6 +23,7 @@ describe("imf_data", () => {
       { COUNTRY: "KOR", TIME_PERIOD: "2025", OBS_VALUE: 2.1 }, { COUNTRY: "KOR", TIME_PERIOD: "2026", OBS_VALUE: 2.7 }, { COUNTRY: "USA", TIME_PERIOD: "2025", OBS_VALUE: null },
     ]);
     expect(env.same_for_all).toEqual({ INDICATOR: "CPI", FREQUENCY: "A", SERIES_NAME: "Prices > all", UNIT: "PT" });
+    expect(env.note).toContain("values after 2025 are the IMF's estimates and forecasts");
     expect(env.series).toEqual([{ COUNTRY: "KOR", NOTE_DATE: "9/24", LATEST_ACTUAL_ANNUAL_DATA: "2025" }, { COUNTRY: "USA", NOTE_DATE: "9/30" }]);
     expect(env.dataset).toEqual({ UPDATE_DATE: "2026-10-13", LICENSE: "© IMF & co" });
   });

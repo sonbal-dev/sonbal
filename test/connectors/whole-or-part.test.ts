@@ -49,7 +49,7 @@ describe("rows of a provider that has more", () => {
   it("cancelled contracts that were left out are no missing rows", async () => {
     const item = [{ aptNm: "a", cdealType: "O" }, { aptNm: "b", cdealType: " " }, { aptNm: "c", cdealType: " " }];
     const core = await start(() => ({ status: 200, json: { response: { header: { resultCode: "000" }, body: { totalCount: 3, items: { item } } } } }), { "datagokr.default.service_key": "fakeServiceKey0123456789" });
-    const env = await call(core, "datagokr", "apt_trades", { region: "11680", month: "202610" });
+    const env = await call(core, "datagokr", "apt_trades", { region: "11680", month: "202310" });
     expect(env.ok, String(env.error)).toBe(true);
     expect(shown(env, { fmt: "table" }).page?.not_all).toBeUndefined();
   });
@@ -135,6 +135,12 @@ it("KB's search says that ten complexes are not all of a name", async () => {
   const found = (n: number, totcnt: string) => ({ data: many(n, (i) => ({ COMPLEX_NO: String(i), HSCM_NM: "래미안" })), totcnt });
   const core = await start(() => ({ status: 200, json: { dataHeader: { resultCode: "10000", message: "NO_ERROR" }, dataBody: { resultCode: 11000, data: { data: { HSCM: found(10, "322"), VILLA: found(4, "4") } } } } }));
   expect((await call(core, "kbland", "search", { query: "래미안" })).note).toMatch(/NOT all: 10 of 322 단지\. page: 2/);
+});
+
+it("the pre-sale search starts at the site's first page, 0: from 1 the first 20 were never seen", async () => {
+  const core = await start(() => ({ status: 200, json: { result: { hasNextPage: false, totalCount: 1, list: [{ preSaleComplexName: "철산역자이" }] } } }));
+  await call(core, "naverpresale", "search", { query: "철산" });
+  expect(JSON.parse(core.requests[0]!.body!)).toMatchObject({ keyword: "철산", page: 0 });
 });
 
 it("the pre-sale map answers a box whatever the zoom: from 12 down the site gave an empty list", async () => {

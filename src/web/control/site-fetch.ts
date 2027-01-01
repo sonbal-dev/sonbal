@@ -174,7 +174,7 @@ export class TabSiteSender implements SiteSender {
           url: req.url, method: req.method, headers: req.headers, maxBytes: req.maxBytes, templates: checkedTemplates(req.templates),
           ...(req.body !== undefined ? { body: req.body } : {}), ...(req.logged_in?.cookie !== undefined ? { loggedInCookie: req.logged_in.cookie } : {}),
         }, site, signal, deadline);
-        if (a.status === 401 && req.login !== undefined) throw needsSignIn(site, "the site answered 401");
+        if (a.status === 401) throw needsSignIn(site, "the site answered 401");
         const marker = req.login?.signed_out;
         if (marker !== undefined && a.status < 300 && Buffer.from(a.body_base64, "base64").toString("utf8").includes(marker)) {
           throw needsSignIn(site, `the answer says ${JSON.stringify(marker.slice(0, 60))}`);

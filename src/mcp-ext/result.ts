@@ -38,6 +38,14 @@ function saidError(structured: unknown): string | undefined {
   return typeof error === "string" && error.trim() !== "" && lists.length > 0 && lists.every((l) => l.length === 0) ? error : undefined;
 }
 
+/** What a server says in place of data while it calls the answer a success: {"error": "..."} alone, or {"status": "error", "message": "..."}. */
+function onlyError(data: unknown): string | undefined {
+  if (data === null || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const d = data as { error?: unknown; status?: unknown; message?: unknown };
+  const why = Object.keys(d).length === 1 ? d.error : d.status === "error" ? d.message : undefined;
+  return typeof why === "string" && why.trim() !== "" ? why : undefined;
+}
+
 /** `read`: a long text answer pages by characters (offset calls the tool again, which only a read may). */
 /**
  * What an answer's "call get_flight_results next" is called here: Sonbal lists that tool as letsfg_get_flight_results, and a
@@ -79,6 +87,8 @@ export function toEnvelope(r: CallToolResult, o: { connector: string; tool: stri
   const data = hollow ? text : structured;
   const failed = saidError(structured);
   if (failed !== undefined) return { ok: false, cause: "upstream_error", error: `the server found nothing because it failed: ${failed}`, ...source, data, ...(notes.length ? { notes } : {}) };
+  const instead = onlyError(structured);
+  if (instead !== undefined) return { ok: false, cause: "upstream_error", error: `the server answered no data, only this: ${instead}`, ...source, data, ...(notes.length ? { notes } : {}) };
   const twin = !hollow && wraps(text, structured);
   if (twin) notes.push(`the server also said the same in a text of ${text.length} characters, left out`);
   return {

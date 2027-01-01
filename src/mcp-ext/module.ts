@@ -65,7 +65,8 @@ export function mcpModule(def: ConnectorDef, core: () => Core | undefined): Conn
   };
 }
 
-const withThen = (schema: object): object => ({ ...schema, properties: { ...(schema as { properties?: object }).properties, [THEN]: THEN_SCHEMA } });
+// A server that names no inputs stays free in them: `then` alone would read as the only one, and every other be refused.
+const withThen = (schema: object): object => ({ ...schema, ...(Object.keys((schema as { properties?: object }).properties ?? {}).length === 0 ? { additionalProperties: true } : {}), properties: { ...(schema as { properties?: object }).properties, [THEN]: THEN_SCHEMA } });
 
 /** Whether a tool name matches a list or exclude entry (* matches any characters, as in effects). */
 export function toolMatches(patterns: readonly string[] | undefined, tool: string): boolean {

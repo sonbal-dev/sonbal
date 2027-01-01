@@ -12,6 +12,8 @@ oauth: { required: true }
 # The main search tools are listed; find and use reach every other tool of the server.
 list: ["search_flights", "search_hotels", "price_calendar"]
 notes: "SlickTrip's MCP server, signed in with the user's SlickTrip account (oauth_connect): flight search with flexible dates and multi-city, return-flight pairing, price calendar, hotel search, seat availability, and price-drop alerts (track_flight, track_hotel, bucket lists). Prices are USD unless currency is given (USD, CAD, EUR, GBP, ILS, INR, JPY)."
+# A Korean name is taken for another place (오사카: the airport of Busan); the hotel search does read Korean.
+hangul: { refuse: ["find_places.query", "search_flights.origin", "search_flights.destination", "price_calendar.origin", "price_calendar.destination", "explore_destinations.origin", "explore_destinations.country_or_region"] }
 limits:
   enforce: "5/s"
   documented: "No published limit for the MCP server (checked 2026-12-19); Sonbal spaces calls to 5 a second."

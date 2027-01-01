@@ -63,7 +63,7 @@ const routes: Record<string, Handler> = {
   "/rows.xlsx": send(200, { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, zipSync({
     "xl/workbook.xml": strToU8('<workbook xmlns:r="r"><sheets><sheet name="Big" sheetId="1" r:id="rId1"/></sheets></workbook>'),
     "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
-    "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${Array.from({ length: 5250 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i + 1}</v></c></row>`).join("")}</sheetData></worksheet>`),
+    "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${Array.from({ length: 30250 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i + 1}</v></c></row>`).join("")}</sheetData></worksheet>`),
   })),
   "/notice": send(200, { "content-type": "text/html; charset=utf-8" }, "<!DOCTYPE html><html><head><title>안내</title><script language='javascript'>\r\nalert('유효하지 않은 요청입니다.\\n다시 확인하세요');\r\nhistory.back();\r\n</script></head></html>"),
   "/waiting": send(200, { "content-type": "text/html; charset=utf-8" }, "<html><head><title>Waitingroom</title></head><body><h2>서비스 접속 대기 중입니다.</h2><p>지금은 사용자가 많아 접속이 지연되고 있습니다.</p></body></html>"),
@@ -373,7 +373,7 @@ browser:
     const e = await failure(readUrl(core, args(`${base}/blob`), TEST_SESSION));
     expect(e).toMatchObject({ cause: "bad_request", message: "this file type cannot be read as text (application/octet-stream, 8 bytes)" });
     expect(e.extra.steps).toContainEqual({ step: "convert", via: "binary", ok: false, cause: "bad_request", detail: e.message });
-    expect((await failure(readUrl(core, args(`${base}/old.xls`), TEST_SESSION))).message).toMatch(/^this is an old Office file \(\.xls, 12 bytes\), .*\.xlsx, \.csv/);
+    expect((await failure(readUrl(core, args(`${base}/old.xls`), TEST_SESSION))).message).toMatch(/^this is an old Office file \(\.xls, 12 bytes\), .*\.docx, \.pdf/);
     const kept = await readUrl(core, args(`${base}/blob`, { save_original: true }), TEST_SESSION);
     expect(kept.original).toMatchObject({ name: "blob", mime: "application/octet-stream" });
     expect(kept.markdown).toBe("> Note: this file type cannot be read as text (application/octet-stream, 8 bytes); the original file is kept for saving.");
@@ -384,8 +384,8 @@ browser:
     const core = await testCore({ fetch: siteFetch });
     const x = await readUrl(core, args(`${base}/rows.xlsx`), TEST_SESSION);
     expect(x.format).toBe("xlsx");
-    expect(x.notes).toEqual(["Big: 5250 rows in total, first 5000 shown (save_original keeps the whole file)"]);
-    expect(x.markdown.startsWith("> Note: Big: 5250 rows in total, first 5000 shown (save_original keeps the whole file).\n\n## Big\n\n")).toBe(true);
+    expect(x.notes).toEqual(["Big: 30250 rows in total, first 30000 shown (save_original keeps the whole file)"]);
+    expect(x.markdown.startsWith("> Note: Big: 30250 rows in total, first 30000 shown (save_original keeps the whole file).\n\n## Big\n\n")).toBe(true);
     const j = await readUrl(core, args(`${base}/bad.json`), TEST_SESSION);
     expect(j.markdown).toBe("> Note: the answer is not valid JSON; shown as text.\n\n{not json");
     await core.close();

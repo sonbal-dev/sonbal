@@ -7,7 +7,7 @@ import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StateRepair } from "../../src/core/durable.js";
 import { stuck } from "../helpers/stuck-state.js";
-import { Fallback, auditUploader, letGoOfTakenTabs, standaloneFile, standaloneNotice } from "../../src/attach/fallback.js";
+import { Fallback, auditUploader, keyIsOnHub, letGoOfTakenTabs, standaloneFile, standaloneNotice } from "../../src/attach/fallback.js";
 import { BRAND } from "../../src/brand.js";
 import type { AuditRecord } from "../../src/core/audit.js";
 import type { Core } from "../../src/core/index.js";
@@ -42,6 +42,21 @@ const S = { client: "Claude Code", id: "s1", route: "local" as const };
 describe("standalone notice", () => {
   it("is the spec's text with the cause", () => {
     expect(standaloneNotice("ECONNREFUSED 127.0.0.1:8080")).toBe("hub unreachable (ECONNREFUSED 127.0.0.1:8080); answered by this PC on its own");
+  });
+});
+
+describe("a key asked for while the hub is away", () => {
+  const signIn = { ok: false, cause: "not_configured", error: "slicktrip is not signed in", next_steps: ['oauth_connect("slicktrip") opens the server\'s sign-in page for the user; call again after they allow it.'] } as const;
+  it("is on the hub, whichever tool asks: the user is not sent to a sign-in page", () => {
+    const said = keyIsOnHub({ ...signIn, next_steps: [...signIn.next_steps] }, "the hub closed the stream");
+    expect(said).toMatchObject({ ok: false, cause: "unreachable", error: expect.stringContaining("on the hub, which cannot be reached right now (the hub closed the stream)") });
+    expect(JSON.stringify(said)).not.toMatch(/oauth_connect|not signed in/);
+  });
+  it("other settings that are missing stay as they are", () => {
+    const off = { ok: false, cause: "not_configured" as const, error: 'Connector "x" is disabled', next_steps: ['Remove "x" from connectors.disabled in the config file to use it.'] };
+    expect(keyIsOnHub(off, "x")).toBe(off);
+    const ok = { ok: true, data: 1 };
+    expect(keyIsOnHub(ok, "x")).toBe(ok);
   });
 });
 

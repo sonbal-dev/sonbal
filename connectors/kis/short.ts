@@ -6,10 +6,12 @@ import type { InputField } from "../../src/connectors/schema.js";
 import { withAmounts } from "../../src/core/amounts.js";
 import { parseDay } from "../../src/core/annotate.js";
 import type { Envelope } from "../../src/core/types.js";
+import { officialClose, saysClose } from "../../src/connectors/krx-day.js";
+import { stockCodeOf } from "../../src/connectors/stock-name.js";
 import { annotate, compact, DAY_MS, KST, type Params, todayKst } from "./common.js";
 
 export const SHORT_SALE: Record<string, InputField> = {
-  symbol: { type: "string", required: true, description: "6-digit stock code (005930)" },
+  symbol: { type: "string", required: true, description: "6-digit stock code (005930), or the company's name" },
   start: { type: "string", description: "first day, YYYY-MM-DD; default 30 days before end. At most 100 trading days come back, the newest" },
   end: { type: "string", description: "last day; default today in Korea" },
 };
@@ -20,8 +22,9 @@ export const SHORT_SALE_SAYS = "Short selling (공매도) of one Korean stock by
 const PATH = "/uapi/domestic-stock/v1/quotations/daily-short-sale", MOST = 100;
 
 export async function shortSale(a: Params, ctx: ConnectorContext): Promise<Envelope> {
-  const symbol = String(a.symbol).trim();
-  if (!/^[0-9][0-9A-Z]{5}$/i.test(symbol)) return bad(`symbol must be a 6-digit Korean stock code (005930), not "${symbol}"; opendart_company gives the code of a company name`);
+  const at = await stockCodeOf(ctx, String(a.symbol).trim());
+  if ("error" in at) return { ok: false, cause: "bad_request", ...at };
+  const symbol = at.code;
   const end = a.end !== undefined ? parseDay(String(a.end)) : todayKst(ctx);
   const start = a.start !== undefined ? parseDay(String(a.start)) : new Date(Date.parse(end) - 30 * DAY_MS).toISOString().slice(0, 10);
   const env = await ctx.get("kis", PATH, {
@@ -38,9 +41,11 @@ export async function shortSale(a: Params, ctx: ConnectorContext): Promise<Envel
   const note = data.length === 0
     ? `KIS has no short selling of ${symbol} from ${start} to ${end}: check the code (6 digits, a stock listed in Korea) and that the days are trading days.`
     : data.length >= MOST && data.at(-1)!.date > start ? `KIS gives ${MOST} trading days at most: for the days before ${data.at(-1)!.date} call again with end set to the day before it.` : undefined;
-  return annotate({ ...env, data, ...(note ? { note } : {}) }, {
+  const said = annotate({ ...env, data, ...(note ? { note } : {}) }, {
     asOf: { latest_bar: data[0]?.date.replaceAll("-", "") ?? null, timezone: KST }, frequency: "daily", unit: "shares; close and short_value in KRW; short_pct and short_value_pct in %",
   });
+  const newest = data[0], official = newest !== undefined ? await officialClose(ctx, symbol.toUpperCase()) : undefined;
+  return official !== undefined && official.date === newest!.date ? saysClose(said, ctx, { code: symbol.toUpperCase(), price: newest!.close }) : said;
 }
 
 /** The stocks sold short most on the last trading day (kis_ranking by short_sale). market: KIS's code of KOSPI, KOSDAQ or both. */
@@ -63,7 +68,7 @@ export async function shortRanking(market: string, limit: number, ctx: Connector
   const day = output.map((r) => String(r.stnd_date2)).find((d) => /^\d{8}$/.test(d))?.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
   const note = rows.length === 0 ? "KIS has no short selling to rank now: try again after the market opens"
     : `short selling of ${day ?? "the last trading day"}, the most shares first; short_pct is its share of the day's volume. Not the open balance (공매도 잔고), which KIS does not give${market === "0000" ? "; KOSPI and KOSDAQ are mixed and the rows do not say which: ask for one of them" : ""}`;
-  return annotate({ ...env, data: withAmounts(rows, { short_value: 1 }), note }, {
+  return saysClose(annotate({ ...env, data: withAmounts(rows, { short_value: 1 }), note }, {
     asOf: { latest_bar: day?.replaceAll("-", "") ?? null, timezone: KST }, frequency: "daily", unit: "shares; price and short_value in KRW; short_pct and change_pct in %",
-  });
+  }), ctx);
 }

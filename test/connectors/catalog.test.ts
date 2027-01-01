@@ -61,7 +61,7 @@ function sampleArgs(input: Record<string, InputField> | undefined): Record<strin
   for (const [name, f] of Object.entries(input ?? {})) {
     if (!f.required) continue;
     if (f.enum) { out[name] = f.enum[0]; continue; }
-    if (f.pattern) { out[name] = ["JP", "11680", "20261222"].find((x) => new RegExp(f.pattern!, "u").test(x)); expect(out[name], `${name}: a value for ${f.pattern}`).toBeDefined(); continue; }
+    if (f.pattern) { out[name] = ["JP", "11680", "20261222", "202301"].find((x) => new RegExp(f.pattern!, "u").test(x)); expect(out[name], `${name}: a value for ${f.pattern}`).toBeDefined(); continue; }
     const t = Array.isArray(f.type) ? f.type[0] : f.type;
     out[name] = t === "integer" || t === "number" ? 1 : t === "boolean" ? true : t === "object" ? {} : t === "array" ? [] : "X1";
   }
@@ -134,7 +134,7 @@ describe.each(CATALOG)("built-in catalog connector %s", (id) => {
     // Declared writes (openrouter_chat) are no reads; their request shape has its own test.
     // These read several pages or tables for one answer: test/connectors/ecos-change.test.ts, opendart-holders.test.ts, opendart-quarters.test.ts, skopenapi-transit.test.ts and datagokr*.test.ts.
     // law_tables sends nothing without a law or words: test/connectors/law.test.ts.
-    const SEVERAL = new Set(["law_tables", "datagokr_stock_movers", "datagokr_apt_volume", "datagokr_home_deals", "datagokr_benefits", "ecos_change", "opendart_holder_changes", "opendart_quarters", "skopenapi_transit_routes", "skopenapi_travel_time"]);
+    const SEVERAL = new Set(["law_tables", "datagokr_stock_movers", "datagokr_apt_volume", "datagokr_apt_moves", "datagokr_rent_yield", "datagokr_home_deals", "datagokr_land_trades", "datagokr_shop_trades", "datagokr_benefits", "ecos_change", "opendart_holder_changes", "opendart_quarters", "skopenapi_transit_routes", "skopenapi_travel_time"]);
     const writes = new Set((loaded.def.tools ?? []).filter((t) => t.effect !== undefined && t.effect !== "read").map((t) => t.name));
     const tools = Object.entries(loaded.module.tools ?? {}).filter(([name]) => !(KEYED.includes(id) && PRIVATE.has(name)) && !signIn.has(name) && !writes.has(name) && !SEVERAL.has(`${id}_${name}`));
     const runs: Array<{ label: string; run: () => Promise<Record<string, unknown>> }> = tools.map(([name, t]) => ({
@@ -152,7 +152,8 @@ describe.each(CATALOG)("built-in catalog connector %s", (id) => {
       const before = c.requests.length;
       const env = await run();
       if (env.cached === true) continue;   // the same read as an earlier tool (e.g. defillama health = defillama_chains)
-      expect(c.requests.length - before, label).toBe(1);
+      // The advisory levels and the special advisories are two lists of the ministry.
+      expect(c.requests.length - before, label).toBe(label.startsWith("datagokr_travel_alert") ? 2 : 1);
       const r = c.requests.at(-1)!;
       expect(origins, label).toContain(originOf(r.url.toString()));
       expect(env.effect, label).toBe("read");
@@ -508,16 +509,18 @@ describe("built-in catalog: request shapes", () => {
       : { status: 200, json: { timeseries: { result: [
         { meta: { type: ["annualNetIncome"] }, annualNetIncome: [pt("2025-12-31", 3), pt("2024-12-31", 2)] },
         { meta: { type: ["annualTotalRevenue"] }, annualTotalRevenue: [null, pt("2025-12-31", 30)] },
-        { meta: { type: ["annualGrossProfit"] }, annualGrossProfit: [pt("2024-12-31", 9)] }, { meta: { type: ["annualCostOfRevenue"] }, annualCostOfRevenue: [pt("2024-12-31", 11)] }] } } } });
+        { meta: { type: ["annualGrossProfit"] }, annualGrossProfit: [pt("2024-12-31", 9)] }, { meta: { type: ["annualCostOfRevenue"] }, annualCostOfRevenue: [pt("2024-12-31", 11)] },
+        { meta: { type: ["annualOperatingIncome"] }, annualOperatingIncome: [pt("2024-12-31", 5), pt("2025-12-31", 6)] }, { meta: { type: ["annualTotalOperatingIncomeAsReported"] }, annualTotalOperatingIncomeAsReported: [pt("2024-12-31", -4)] }] } } } });
     const t = c.registry.get("yahoo")!.module.tools!, ctx = c.pipeline.context("yahoo", undefined, GET);
     const top = await t.ranking!.handler({ limit: 3 }, ctx) as unknown as { data: Array<Record<string, unknown>> };
     expect(top.data.map((x) => x.symbol)).toEqual(["AAPL", "GOOGL", "MSFT"]);
     expect(top.data[1]!.other_symbols).toEqual(["GOOG"]);
     expect(c.requests[0]!.url.searchParams.get("scrIds")).toBe("largest_market_cap");
-    const fin = await t.financials!.handler({ symbol: "005930.ks", period: "annual" }, ctx) as unknown as { data: unknown; unit: string };
+    const fin = await t.financials!.handler({ symbol: "005930.ks", period: "annual" }, ctx) as unknown as { data: unknown; unit: string; note: string };
     expect(fin.data).toEqual([
-      { period_end: "2024-12-31", revenue: 20, gross_profit: 9, operating_income: null, net_income: 2 },
-      { period_end: "2025-12-31", revenue: 30, gross_profit: null, operating_income: null, net_income: 3 }]);
+      { period_end: "2024-12-31", revenue: 20, gross_profit: 9, operating_income: -4, operating_income_without_one_offs: 5, net_income: 2 },
+      { period_end: "2025-12-31", revenue: 30, gross_profit: null, operating_income: 6, net_income: 3 }]);
+    expect(fin.note).toContain("for 2025-12-31 Yahoo has only its own");
     expect(fin.unit).toBe("KRW");
     expect(c.requests[1]!.url.pathname).toMatch(/timeseries\/005930\.KS$/);
   });
@@ -555,9 +558,9 @@ describe("built-in catalog: HTTP-200 errors", () => {
     ["bea", "/api/data", { status: 200, json: { BEAAPI: { Results: { Error: { APIErrorCode: "3" } } } } }, /BEA error: .*APIErrorCode/],
     ["bls", "/publicAPI/v2/timeseries/data/X", { status: 200, json: { status: "REQUEST_NOT_PROCESSED", message: ["daily threshold"] } }, /BLS REQUEST_NOT_PROCESSED: .*daily threshold/],
     ["cmc", "/v1/key/info", { status: 200, json: { status: { error_code: 1002, error_message: "API key missing." } } }, /CoinMarketCap 1002: API key missing/],
-    ["datagokr", "/1160100/x", { status: 200, text: "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>" }, /data\.go\.kr error/],
+    ["datagokr", "/1160100/x", { status: 200, text: "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>05</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>" }, /data\.go\.kr (?:error|05: SERVICETIMEOUT_ERROR\. The agency)/],
     ["datagokr", "/1160100/x", { status: 200, text: "<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>" }, /not approved for this service.*활용신청/],
-    ["datagokr", "/1160100/x", { status: 200, json: { response: { header: { resultCode: "22", resultMsg: "LIMITED" } } } }, /data\.go\.kr 22: LIMITED/],
+    ["datagokr", "/1160100/x", { status: 200, json: { response: { header: { resultCode: "10", resultMsg: "INVALID" } } } }, /data\.go\.kr 10: INVALID/],
     ["ecos", "/api/StatisticSearch/{key}/json/kr/1/1/X", { status: 200, json: { RESULT: { CODE: "ERROR-100", MESSAGE: "bad key" } } }, /ECOS ERROR-100: bad key/],
     ["finnhub", "/api/v1/quote", { status: 200, json: { error: "You don't have access to this resource." } }, /Finnhub: You don't have access/],
     ["massive", "/v1/marketstatus/now", { status: 200, json: { status: "NOT_AUTHORIZED", message: "Your plan doesn't include this data timeframe" } }, /Massive NOT_AUTHORIZED: Your plan/],
@@ -635,5 +638,17 @@ describe("built-in catalog: effects", () => {
     const trade = await c.pipeline.call({ connector: "hyperliquid", method: "POST", path: "/exchange", body: { action: {} } }, SEND);
     expect(trade).toMatchObject({ ok: false, cause: "needs_approval", effect: "trade" });
     expect(c.requests.map((r) => r.url.pathname)).toEqual(["/info"]);
+  });
+});
+
+describe("the inputs of the built-in tools", () => {
+  it("none has the name of an option every answer takes: both would act on it", async () => {
+    // valuemap_trades({offset: 200}) left out 200 sales itself, then 200 of the rest were left out of its answer: nothing was left.
+    const c = await core({}), taken = ["offset", "fields", "where", "fmt", "max_chars", "save", "all", "max_pages"], both: string[] = [];
+    for (const id of ALL_IDS) {
+      const loaded = c.registry.get(id); if (loaded === undefined) continue;
+      for (const [name, t] of Object.entries(loaded.module.tools ?? {})) for (const k of Object.keys(t.input ?? {})) if (taken.includes(k)) both.push(`${id}_${name}.${k}`);
+    }
+    expect(both).toEqual([]);
   });
 });

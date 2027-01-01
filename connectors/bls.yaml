@@ -34,7 +34,7 @@ tools:
     description: "Observations of one BLS series, newest first (rows: year, period, periodName, value, latest, footnotes). When the next figure comes out: read_url(\"https://www.bls.gov/schedule/news_release/cpi.htm\"); empsit.htm there for jobs."
     input:
       series_id: { type: string, required: true, description: "e.g. CUUR0000SA0 (CPI-U), LNS14000000 (unemployment rate), CES0000000001 (nonfarm payrolls)" }
-      start_year: { type: integer, description: "e.g. 2020 (at most 20 years per query)" }
+      start_year: { type: integer, description: "e.g. 2020; more than 20 years are read in several requests" }
       end_year: { type: integer, default_days: { days: 0, with: start_year }, description: "e.g. 2026; this year when only start_year is given" }
     request:
       path: "/publicAPI/v2/timeseries/data/{{series_id|upper}}"

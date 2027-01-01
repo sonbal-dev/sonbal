@@ -21,6 +21,15 @@ describe("dates and columns, in whatever shape a provider sends", () => {
     expect(pts({ prices: [[1797897600000, 48000]] })).toBe("0 1 2026-12-22=48000");
     expect(pts({ chart: { result: [{ meta: { gmtoffset: 32400 }, timestamp: [1797865200, 1797951600], indicators: { quote: [{ close: [10, null] }], adjclose: [{ adjclose: [9, null] }] } }] } })).toBe("timestamp adjclose 2026-12-22=9");
   });
+  it("reads CSV, IMF months, a year and a period in two columns, and Bybit's and Massive's names", () => {
+    expect(pts("KEY,FREQ,TIME_PERIOD,OBS_VALUE\r\nEXR.D.USD,D,2026-12-01,1.0907\r\nEXR.D.USD,D,2026-12-02,1.0856\r\n")).toBe("TIME_PERIOD OBS_VALUE 2026-12-01=1.0907 2026-12-02=1.0856");
+    expect(pts([{ TIME_PERIOD: "2024-M01", OBS_VALUE: 113.17 }, { TIME_PERIOD: "2024-M02", OBS_VALUE: 113.78 }])).toBe("TIME_PERIOD OBS_VALUE 2024-01-01=113.17 2024-02-01=113.78");
+    expect(pts([{ year: "2026", period: "M11", periodName: "November", value: "336.040", latest: "true" }, { year: "2025", period: "M13", value: "1" }, { year: "2025", period: "M12", value: "330" }])).toBe("date value 2026-11-01=336.04 2025-12-01=330");
+    expect(pts([{ year: "2026", period: "Q02", value: "5" }])).toBe("date value 2026-04-01=5");
+    expect(pts([{ symbol: "BTCUSDT", fundingRate: "0.0001", fundingRateTimestamp: "1798732800000" }])).toBe("fundingRateTimestamp fundingRate 2026-12-31=0.0001");
+    expect(pts([{ date: "2026-12-21", v: 9, vw: 2, o: 1, c: 1.5, h: 3, l: 0, t: 1797818400000, n: 5 }])).toBe("date c 2026-12-21=1.5");
+    expect(pts("just a sentence")).toContain("no list of rows");
+  });
   it("does not guess: several rows a date, no clear value, a wrong name", () => {
     expect(pts([{ date: "20260101", value: 1, region: "a" }, { date: "20260101", value: 2, region: "b" }])).toContain("several rows for 2026-01-01");
     expect(pts([{ date: "20260101", long: 1, short: 2 }])).toMatch(/value cannot be told; its columns are date, long, short/);

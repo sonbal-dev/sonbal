@@ -228,6 +228,23 @@ describe("equity_ohlcv", () => {
     expect(q(mreq)).toEqual({ adjusted: "true", sort: "asc", limit: "50000" });
   });
 
+  it("massive: a bar that begins at 21:00 of the evening before is of the next day", async () => {
+    const core = await equity({ respond: (r) => (r.url.hostname === "api.massive.com" ? { status: 200, json: { status: "OK", results: [{ t: Date.UTC(2026, 11, 30, 2), o: 1, h: 2, l: 0.5, c: 136.67, v: 300 }] } } : undefined) });
+    expect((await run(core, { symbol: "NVDA", provider: "massive", start: "2026-12-29", end: "2026-12-31" })).data).toMatchObject([{ date: "2026-12-30", close: 136.67 }]);
+  });
+
+  it("a symbol two sources do not know and the last has no bars of is a wrong symbol, not an empty history", async () => {
+    const all = (bars: unknown[]) => equity({ respond: (r) => {
+      if (r.url.hostname === YAHOO) return { status: 404, json: { chart: { result: null, error: { code: "Not Found", description: "No data found, symbol may be delisted" } } } };
+      if (r.url.hostname === "api.tiingo.com") return { status: 404, json: { detail: "Error: Ticker 'ZZZQX' not found" } };
+      if (r.url.hostname === "api.twelvedata.com") return { status: 404, json: { code: 404, message: "**symbol** or **figi** parameter is missing or invalid.", status: "error" } };
+      if (r.url.hostname === "api.massive.com") return { status: 200, json: { ticker: "ZZZQX", resultsCount: bars.length, status: "OK", ...(bars.length ? { results: bars } : {}) } };
+      return undefined;
+    } });
+    const none = await run(await all([]), { symbol: "ZZZQX" });
+    expect(none).toMatchObject({ ok: false, cause: "bad_request" }); expect(none.error).toContain("no source has prices for the symbol ZZZQX"); expect(none.error).toContain("massive has no bars"); expect(none.data).toBeUndefined();
+    expect((await run(await all([{ t: Date.parse("2026-01-02T05:00:00Z"), o: 1, h: 2, l: 1, c: 2, v: 3 }]), { symbol: "ZZZQX", start: "2026-01-01", end: "2026-01-05" })).data).toHaveLength(1);
+  });
   it("auto falls back to the next source and says so in tried", async () => {
     const core = await equity({
       respond: (r) => {
@@ -265,6 +282,29 @@ describe("equity_ohlcv", () => {
     const daily = core.requests.filter((r) => r.url.pathname.endsWith("/inquire-daily-itemchartprice"));
     expect(daily).toHaveLength(1);
     expect(q(daily[0]!)).toMatchObject({ FID_INPUT_ISCD: "005930", FID_INPUT_DATE_1: "20260102", FID_INPUT_DATE_2: "20260105", FID_ORG_ADJ_PRC: "0" });
+  });
+  it("the newest bar closes at the official price of 15:30, not at the last one of the after-market", async () => {
+    const row = (d: string, c: string) => ({ stck_bsop_date: d, stck_oprc: "177300", stck_hgpr: "177600", stck_lwpr: "175100", stck_clpr: c, acml_vol: "1" });
+    const core = await equity({
+      secrets: { ...KEYS, ...FAKE_KIS }, clock: fakeClock(Date.parse("2026-12-30T21:00:00+09:00")),
+      respond: (r) => (r.url.pathname.endsWith("/inquire-daily-itemchartprice") ? { status: 200, json: { rt_cd: "0", output1: {}, output2: [row("20261230", "176500"), row("20261229", "181100")] } }
+        : r.url.pathname.endsWith("/inquire-time-dailychartprice") ? { status: 200, json: { rt_cd: "0", output1: {}, output2: [{ stck_bsop_date: "20261230", stck_cntg_hour: "153000", stck_prpr: "176100" }] } }
+        : r.url.hostname === "date.nager.at" ? { status: 200, json: [] } : undefined),
+    });
+    const env = await run(core, { symbol: "005930", provider: "kis", start: "2026-12-29" });
+    expect(env.data.map((b: { close: number }) => b.close)).toEqual([181100, 176100]);
+    expect(env.note).toContain("KIS gives 176500, the last price of the after-market");
+  });
+  it("an ETF: its payouts inside the adjusted prices are said", async () => {
+    const row = (d: string, c: string) => ({ stck_bsop_date: d, stck_oprc: "70000", stck_hgpr: "71000", stck_lwpr: "69000", stck_clpr: c, acml_vol: "1234567" });
+    const core = await equity({
+      secrets: { ...KEYS, ...FAKE_KIS },
+      respond: (r) => (r.url.pathname.endsWith("/inquire-daily-itemchartprice")
+        ? { status: 200, json: { rt_cd: "0", msg1: "OK", output1: {}, output2: [{ ...row("20260105", "70500"), flng_cls_code: "03", prtt_rate: "-1.16" }, row("20260102", "70100")] } }
+        : undefined),
+    });
+    const env = await run(core, { symbol: "005930", start: "2026-01-02", end: "2026-01-05" });
+    expect(String(env.adjustment)).toMatch(/payouts are in it \(분배락: 2026-01-05 1\.16%\).*As traded: adjusted: false/);
   });
 
   it("an index comes 50 bars a call: all of them are read, back to start", async () => {
@@ -573,6 +613,23 @@ describe("equity_ohlcv", () => {
     const env = await run(core, { symbol: "tsla", provider: "kis", exchange: "nys", start: "2026-01-02", end: "2026-01-05" });
     expect(env).toMatchObject({ ok: true, exchange: "NYS", timezone: "America/New_York", data: [{ date: "2026-01-05", close: 1.5, volume: 10 }] });
     expect(core.requests.find((r) => r.url.pathname.endsWith("/dailyprice"))!.url.searchParams.get("EXCD")).toBe("NYS");
+  });
+
+  it("kis leaves the volume of a foreign stock before a split as traded: it is adjusted with the prices", async () => {
+    const day = (xymd: string, clos: string, tvol: string, tamt: string) => ({ xymd, open: clos, high: clos, low: clos, clos, tvol, tamt });
+    const answer = (raw: boolean) => ({ status: 200, json: { rt_cd: "0", output2: [day("20261120", "79.24", "127860864", "10475818115"), day("20261119", raw ? "755.16" : "94.395", "15399591", "12138072363")] } });
+    const start = (rawWorks: boolean) => equity({ secrets: { ...KEYS, ...FAKE_KIS }, respond: (r) => {
+      if (!r.url.pathname.endsWith("/dailyprice")) return undefined;
+      const raw = r.url.searchParams.get("MODP") === "0";
+      return raw && !rawWorks ? { status: 200, json: { rt_cd: "1", msg_cd: "X", msg1: "no" } } : answer(raw);
+    } });
+    const ask = { symbol: "SNDK", provider: "kis", exchange: "NAS", start: "2026-11-19", end: "2026-11-20" };
+    const env = await run(await start(true), ask);
+    expect(env.data).toMatchObject([{ date: "2026-11-19", close: 94.395, volume: 123196728 }, { date: "2026-11-20", close: 79.24, volume: 127860864 }]);
+    expect(env.adjustment).toContain("multiplied by the same ratio");
+    const failed = await run(await start(false), ask);
+    expect(failed.data[0].volume).toBe(15399591);
+    expect(failed.adjustment).toContain("NOT adjusted");
   });
 
   it("a symbol with its .KQ suffix goes to Yahoo as given, without the board lookup", async () => {

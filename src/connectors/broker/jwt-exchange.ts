@@ -2,6 +2,7 @@
 // (ctx.sign; this code never holds it), carrying the access key, a nonce and, when the request has parameters, the
 // SHA-512 hash of its query string (a JSON body is hashed as the query string of its fields). Public quotation paths
 // go out unsigned and need no key. Withdrawals are refused; orders, cancels, KRW deposits and deposit addresses are trades.
+import { changeSince } from "./tickers.js";
 import { askKey } from "../../core/ask-key.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../api.js";
@@ -52,7 +53,7 @@ async function ranking(id: string, args: Record<string, unknown>, ctx: Connector
   }));
   rows.sort((a, b) => (by === "gainers" ? b.change_pct - a.change_pct : by === "losers" ? a.change_pct - b.change_pct : b.value_24h - a.value_24h));
   const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 300));
-  return { ...answers[0]!, data: rows.slice(0, limit), note: `${Math.min(limit, rows.length)} of all ${rows.length} ${quote} markets, by ${by === "value" ? "24 h traded value" : by}; value_24h is in ${quote}` };
+  return { ...answers[0]!, data: rows.slice(0, limit), note: `${Math.min(limit, rows.length)} of all ${rows.length} ${quote} markets, by ${by === "value" ? "24 h traded value" : by}; value_24h is in ${quote}; ${changeSince(id)}` };
 }
 
 const PUBLIC = [/^\/v1\/market\//, /^\/v1\/ticker(\/|$)/, /^\/v1\/orderbook(\/|$)/, /^\/v1\/trades\//, /^\/v1\/candles\//];

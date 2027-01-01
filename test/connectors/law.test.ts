@@ -139,9 +139,12 @@ it("law_get takes a statute's name for its ID, and names the laws near it when t
   const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "law.default.oc": "fakeLawOcValue0000001" }, respond: (q) => (q.url.pathname.endsWith("lawSearch.do")
     ? { status: 200, json: { LawSearch: { totalCnt: "2", law: [{ 법령명한글: "근로기준법", 법령ID: "001872", 법령약칭명: "" }, { 법령명한글: "근로기준법 시행령", 법령ID: "003058" }] } } }
     : { status: 200, json: { 법령: { 기본정보: { 시행일자: "20261210" } } } }) });
-  const get = (id: string) => core.registry.get("law")!.module.tools!.get!.handler({ id, article: "010100" }, core.pipeline.context("law", undefined, GET));
+  const get = (id: string, target?: string) => core.registry.get("law")!.module.tools!.get!.handler({ id, article: "010100", ...(target !== undefined ? { target } : {}) }, core.pipeline.context("law", undefined, GET));
   expect((await get("근로 기준법 시행령")).ok).toBe(true);
   expect(Object.fromEntries(core.requests.at(-1)!.url.searchParams)).toMatchObject({ target: "eflaw", ID: "003058", JO: "010100" });
+  core.requests.length = 0;   // by its name eflaw answered 500
+  expect((await get("근로기준법", "eflaw")).ok).toBe(true);
+  expect(Object.fromEntries(core.requests.at(-1)!.url.searchParams)).toMatchObject({ target: "eflaw", ID: "001872" });
   expect(String((await get("근로법")).next_steps)).toContain("근로기준법 (001872)");
 });
 
@@ -223,4 +226,31 @@ it("a ministry's notice found by name leads to its tables, where the amounts sta
     { status: 200, json: { AdmRulSearch: { totalCnt: "1", admrul: { 행정규칙명: "소비자분쟁해결기준", 행정규칙일련번호: "21" } } } }) });
   const r = await core.registry.get("law")!.module.tools!.search!.handler({ query: "소비자분쟁해결기준", target: "admrul" }, core.pipeline.context("law", undefined, GET));
   expect(String(r.hints)).toContain('law_tables({law: "소비자분쟁해결기준"})');
+});
+
+it("law_articles asked for one article by its number says where that very article is, and that the others are not it", async () => {
+  const row = (법령명: string, 조문번호: string, 조문가지번호 = "00") => ({ 법령명, 법령ID: "001", 조문번호, 조문가지번호, 조문제목: "t", 조문내용: "본문", 시행일자: "20260101" });
+  const rows = [row("노후계획도시 정비 및 지원에 관한 특별법", "0026", "03"), row("주택임대차보호법", "0006", "03")];
+  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "law.default.oc": "fakeLawOcValue0000001" }, respond: (q) => ({ status: 200, json: q.url.searchParams.get("target") === "aiSearch" ? { aiSearch: { 법령조문: rows } } : { LawSearch: { law: [{ 법령ID: "001", 시행일자: "20260101" }] } } }) });
+  const first = async (query: string) => String(((await core.registry.get("law")!.module.tools!.articles!.handler({ query }, core.pipeline.context("law", undefined, GET))).hints as string[] | undefined)?.[0]);
+  expect(await first("도시정비법 제39조")).toMatch(/^도시정비법 제39조 is NOT among these.*법령\/도시정비법\/제39조"/);
+  expect(await first("도시 및 주거환경정비법 39조 조합원 자격")).toContain("법령/도시및주거환경정비법/제39조");
+  expect(await first("소득세법 시행령 제155조")).toContain("법령/소득세법시행령/제155조");
+  const there = await first("세입자 주택임대차보호법 제6조의3"); expect(there).toContain("법령/주택임대차보호법/제6조의3"); expect(there).not.toContain("NOT among");
+  for (const q of ["계약갱신요구권 거절 사유", "이 법 제3조"]) expect(await first(q), q).not.toContain("The very article");
+});
+
+it("a 404 of the law service is asked once more, and one that stays is not told as a law that does not exist", async () => {
+  let fails = 1, calls = 0;
+  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "law.default.oc": "fakeLawOcValue0000001" }, respond: () => { calls++; return fails-- > 0 ? { status: 404, text: "Not Found" } : { status: 200, json: { LawSearch: { totalCnt: "0" } } }; } });
+  const ask = (query: string) => core.pipeline.context("law", undefined, GET).get("law", "/DRF/lawSearch.do", { params: { target: "law", query } });
+  expect((await ask("민법")).ok).toBe(true); expect(calls).toBe(2);
+  fails = 9; calls = 0;
+  const r = await ask("형법"); expect(r.ok).toBe(false); expect(calls).toBe(2); expect(r.error).toContain("does not mean that there is no such law");
+});
+
+it("law_search puts the law of the very name first", async () => {
+  const core = await testCore({ builtinDir: REPO_CONNECTORS, builtinModules: BUILTIN_MODULES, secrets: { "law.default.oc": "fakeLawOcValue0000001" }, respond: () => ({ status: 200, json: { LawSearch: { totalCnt: "3", law: ["난민법", "난민법 시행령", "민법"].map((n, i) => ({ 법령명한글: n, 법령ID: String(i), 법령약칭명: "" })) } } }) });
+  const r = await core.registry.get("law")!.module.tools!.search!.handler({ query: "민법" }, core.pipeline.context("law", undefined, GET));
+  expect(JSON.stringify(r.data).match(/난민법 시행령|난민법|민법/g)).toEqual(["민법", "난민법", "난민법 시행령"]);
 });

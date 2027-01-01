@@ -15,6 +15,7 @@ export function nodesView(srv: Hub, local: AdminContext["local"]): NodesView {
     nodes: (store?.list() ?? []).map((n) => ({
       id: n.id, name: n.name, version: n.version, paired: local(n.paired_at),
       ...(n.last_seen === undefined ? {} : { last_signal: local(n.last_seen) }), connected: srv.nodes?.jobs?.connected(n.id) ?? false,
+      programs: (n.programs ?? []).map((p) => ({ name: p.name, last: local(p.last) })),
     })),
   };
 }

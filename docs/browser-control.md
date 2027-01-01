@@ -168,7 +168,8 @@ A session runs in your own browser through the extension when it is connected, o
   debugged" bar on the tabs a session holds, and only on them: the extension never attaches to a tab no session opened
   or took.
 - **The dedicated window** is a browser profile of Sonbal's own (sign-ins you make there stay there). It is used when no
-  extension is connected, and for the steps that need a browser process Sonbal started itself (picking one of several
+  extension is connected (where one is paired, only after two waits in vain: the first answers `no_browser` and opens
+  nothing, and the session says that it is not your own Chrome), and for the steps that need a browser process Sonbal started itself (picking one of several
   saved accounts and answering Chrome's save-password bubble, through Windows UI Automation). When Sonbal has to start
   it visibly it may come up in front for a moment; it is then sent behind your windows without taking the focus.
 - **Covered and background windows.** Calls turn focus emulation on in the session's tabs, so a covered window still
@@ -257,6 +258,8 @@ applies only after that reload; until then the features that need it fail (a pas
   the page (`browser_shot` says how to turn image pixels into them).
   - `mouse {x, y, action}`: `click` (held 120 ms by default, `hold_ms` changes it; a remote desktop often ignores a press
     that is shorter), `down`, `up`, `move`, `wheel` (`dx`, `dy`) and `drag` (`to`, 10 moves 16 ms apart by default).
+    A click says what stood at the point (`hit`) and what it brought (`after`). With `expect: "<name>"` nothing is clicked
+    when another thing is there, and the answer says where the named one is.
     A button left down by `down` is let go of when the session ends, a dialog opens, the tab closes or a later call fails.
   - `keys {text | combo, mode}`: `mode: "text"` types characters as the page's own text input would receive them;
     `mode: "physical"` presses the US-layout keys one by one with real key codes, which is what a remote desktop client

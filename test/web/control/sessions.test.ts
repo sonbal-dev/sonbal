@@ -1310,14 +1310,21 @@ describe("opening a session starts the user's browser when its extension is away
     expect(holdLog).toEqual([]);
   });
 
-  it("never connected with use: auto: the dedicated window is the fallback (and without one, no_browser with the reason)", async () => {
+  it("never connected with use: auto: the first wait opens no other profile, the second goes on in the dedicated window and says so", async () => {
     await boot();
     dedicated = new FakeBackend();
     dedicated.kind = "pipe";
+    const first = s2.open(KEY_A).catch((x: unknown) => x);
+    await vi.waitFor(() => expect(away.waits).toHaveLength(1));
+    away.timeOut();
+    expect(await first).toMatchObject({ cause: "no_browser", message: expect.stringContaining("No other browser was opened"), extra: { next_steps: expect.arrayContaining([expect.stringContaining("again in 30 seconds")]) } });
+    expect(holdLog).toEqual([]);
     const opening = s2.open(KEY_A);
     await vi.waitFor(() => expect(away.waits).toHaveLength(1));
     away.timeOut();
-    expect((await opening).backend).toBe(dedicated);
+    const s = await opening;
+    expect(s.backend).toBe(dedicated);
+    expect(JSON.stringify(s.takeNotes())).toContain("NOT the user's own Chrome");
     dedicated = undefined;
     const next = s2.open(KEY_B).catch((x: unknown) => x);
     // Within 35 s of the last start the browser is not started again; the wait is.

@@ -2,7 +2,7 @@
 // so summarises the title. The note names the file to read.
 
 /** Kinds of file read_url turns into text, those that keep tables and order best first. */
-const KINDS = ["hwpx", "docx", "pdf", "xlsx", "hwp"];
+const KINDS = ["hwpx", "docx", "odt", "pdf", "pptx", "xlsx", "hwp"];
 const KIND = new RegExp(`\\.(${KINDS.join("|")})(?=$|[?#&\\s)\\]"'(])`, "i");
 /** More files than this are a shelf to choose from, not one notice's attachments. */
 const FILES_MAX = 10;

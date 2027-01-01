@@ -56,13 +56,36 @@ export function cutsOf(html: string): Cut[] {
 const dash = (d: string): string => d.replace(/^(\d{4})\D?(\d{2})\D?(\d{2}).*$/, "$1-$2-$3");
 const lastSurvey = (html: string): string | undefined => { const m = /최근 조사일은\s*(?:<[^>]*>\s*)*(\d{4}[.-]\d{2}[.-]\d{2})/.exec(html); return m === null ? undefined : dash(m[1]!); };
 
+/**
+ * The page leaves out the column of a day without a survey, and counted by place the prices of two weeks ago stood as "a day before" and those of
+ * last year as "a week ago" on 2027-01-01 (apples 38% cheaper in a week). So each price is taken by its column's title.
+ */
+const COLUMNS = [/^당일/, /^1일\s*전/, /^1주일\s*전/, /^2주일\s*전/, /^1년\s*전/, /평년/];
+function byTitle(table: string): { rows: string[][]; head?: string[] } {
+  const rows = tableRows(table), head = rows.find((r) => r.some((c) => /평년/.test(c)) && r.some((c) => /일\s*전/.test(c)));
+  if (head === undefined) return { rows: [] };
+  const lead = head.findIndex((c) => COLUMNS.some((x) => x.test(c))), at = COLUMNS.map((x) => head.findIndex((c) => x.test(c)));
+  return { head, rows: rows.filter((r) => r !== head && r.length >= head.length).map((r) => [...r.slice(0, lead), ...at.map((i) => (i < 0 ? "" : r[i]!))]) };
+}
+/** The day before of a page that has no column of its own day: the last survey ("1일전 (12/31)" on 2027-01-01 is 2026-12-31). */
+function dayBefore(head: string[] | undefined, day: string): string | undefined {
+  if (head === undefined || head.some((c) => COLUMNS[0]!.test(c))) return undefined;
+  const m = head.map((c) => /^1일\s*전\s*\((\d\d)\/(\d\d)\)/.exec(c)).find((x) => x !== null); if (m == null) return undefined;
+  const year = Number(day.slice(0, 4)), at = `${m[1]}-${m[2]}`;
+  return `${at > day.slice(5) ? year - 1 : year}-${at}`;
+}
+
 /** One page of a day's prices; asked again for the last survey day when that day has none. */
 async function dayPage(ctx: ConnectorContext, path: string, day: string, exact: boolean): Promise<{ env: Envelope; rows: string[][]; day: string; last?: string }> {
   const ask = (regday: string): Promise<Envelope> => ctx.get("kamis", path, { params: { action: "daily", regday, ...(path === FISH ? { itemcategorycode: "600" } : {}) } });
-  let env = await ask(day), html = String(env.data ?? "");
-  const last = lastSurvey(html);
-  if (env.ok && last !== undefined && last !== day && !exact) { env = await ask(last); html = String(env.data ?? ""); day = last; }
-  return { env, rows: tableRows((html.match(TABLE) ?? []).join("")).filter((r) => r.length >= 8 && !/^(?:품목|구분)$/.test(r[0]!)), day, ...(last !== undefined ? { last } : {}) };
+  const read = (html: string): { rows: string[][]; head?: string[] } => { const all = (html.match(TABLE) ?? []).map(byTitle), head = all.find((x) => x.head !== undefined)?.head; return { rows: all.flatMap((x) => x.rows), ...(head !== undefined ? { head } : {}) }; };
+  let env = await ask(day), html = String(env.data ?? ""), got = read(html);
+  const last = lastSurvey(html) ?? dayBefore(got.head, day);
+  if (env.ok && last !== undefined && last !== day) {
+    if (exact) got = { rows: [] };
+    else { env = await ask(last); html = String(env.data ?? ""); day = last; got = read(html); }
+  }
+  return { env, rows: got.rows, day, ...(last !== undefined ? { last } : {}) };
 }
 
 async function prices(a: Record<string, unknown>, ctx: ConnectorContext): Promise<Envelope> {
@@ -76,11 +99,11 @@ async function prices(a: Record<string, unknown>, ctx: ConnectorContext): Promis
   if (failed !== undefined) return failed.env;
   const all: Price[] = pages.flatMap((p, i) => p.rows.map((r): Price => (i === 0
     ? { item: r[0]!, kind: r[1]!, unit: r[2]!, grade: r[3]!, won: won(r[4]), day_before: won(r[5]), week_ago: won(r[6]), two_weeks_ago: won(r[7]), year_ago: won(r[8]), usual_year: won(r[9]) }
-    : { item: r[0]!, kind: r[1]!.replace(/\(([^()]*)\)$/, ""), unit: /\(([^()]*)\)$/.exec(r[1]!)?.[1] ?? "", grade: r[2]!, won: won(r[3]), day_before: won(r[4]), week_ago: won(r[5]), two_weeks_ago: won(r[6]), year_ago: null, usual_year: won(r[7]) })));
+    : { item: r[0]!, kind: r[1]!.replace(/\(([^()]*)\)$/, ""), unit: /\(([^()]*)\)$/.exec(r[1]!)?.[1] ?? "", grade: r[2]!, won: won(r[3]), day_before: won(r[4]), week_ago: won(r[5]), two_weeks_ago: won(r[6]), year_ago: won(r[7]), usual_year: won(r[8]) })));
   const wanted = asked.filter((w) => !CUTS.some((c) => c.words.test(w)));
   const fits = (p: Price, w: string): boolean => { const n = tight(w); return tight(p.item) === (ALIAS[n] ?? n) || (n.length > 1 && tight(p.item + p.kind).includes(n)); };
   const rows = asked.length === 0 ? all : all.filter((p) => wanted.some((w) => fits(p, w)));
-  const missing = wanted.filter((w) => !all.some((p) => fits(p, w)));
+  const missing = all.length === 0 ? [] : wanted.filter((w) => !all.some((p) => fits(p, w)));
   const back = (d: string, n: number): string => new Date(Date.parse(`${d}T00:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
   const cutPage = (c: { item: string; kind: string }, end: string, days: number): Promise<Envelope> =>
     ctx.get("kamis", MEAT, { params: { action: "daily", itemcategorycode: "500", period: "-10", startday: back(end, days), endday: end, itemcode: c.item, kindcode: c.kind, productrankcode: "0" } });
@@ -103,7 +126,7 @@ async function prices(a: Record<string, unknown>, ctx: ConnectorContext): Promis
   return {
     ...rest, data: rows, unit: "KRW", survey_day: survey,
     note: [
-      `average retail price in Korean won for the unit in each row${shelf ? `, surveyed on ${survey}${survey !== day ? ` (the last survey; ${day} has none)` : ""}` : ""}${meatDay !== "" ? `; meat and eggs as of ${meatDay}` : ""}`,
+      `average retail price in Korean won for the unit in each row${shelf && all.length > 0 ? `, surveyed on ${survey}${survey !== day ? ` (the last survey; ${day} has none)` : ""}` : ""}${meatDay !== "" ? `; meat and eggs as of ${meatDay}` : ""}`,
       "a season's kinds have their own rows: a row without won is not sold now; usual_year is the average of ordinary years",
       "from the pages of kamis.or.kr, not its open API",
     ].join("; ") + ".",

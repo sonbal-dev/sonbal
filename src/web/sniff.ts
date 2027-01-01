@@ -1,13 +1,17 @@
 // Format detection: magic bytes first, then Content-Type, then the file name or URL path extension.
+import { isCfb, openCfb, workbookStream } from "./convert/cfb.js";
 import { unzipSync, strFromU8 } from "./deps-zip.js";
 
-export type WebFormat = "html" | "pdf" | "hwp" | "hwpx" | "docx" | "xlsx" | "image" | "json" | "text" | "binary";
+export type WebFormat = "html" | "pdf" | "hwp" | "hwpx" | "docx" | "odt" | "pptx" | "xls" | "xlsx" | "image" | "json" | "text" | "binary";
 export interface SniffInput { bytes: Uint8Array; contentType: string; filename?: string; url: string }
 export interface SniffResult { format: WebFormat; mime: string }
 
 const MIME: Record<WebFormat, string> = {
   html: "text/html", pdf: "application/pdf", hwp: "application/x-hwp", hwpx: "application/hwp+zip",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  odt: "application/vnd.oasis.opendocument.text",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  xls: "application/vnd.ms-excel",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   image: "application/octet-stream", json: "application/json", text: "text/plain", binary: "application/octet-stream",
 };
@@ -16,7 +20,7 @@ const res = (format: WebFormat, mime?: string): SniffResult => ({ format, mime: 
 export const formatMime = (format: WebFormat): string => MIME[format];
 
 const FORMAT_EXT: Record<WebFormat, string> = {
-  html: ".html", pdf: ".pdf", hwp: ".hwp", hwpx: ".hwpx", docx: ".docx", xlsx: ".xlsx", json: ".json", text: ".txt", image: ".bin", binary: ".bin",
+  html: ".html", pdf: ".pdf", hwp: ".hwp", hwpx: ".hwpx", docx: ".docx", odt: ".odt", pptx: ".pptx", xls: ".xls", xlsx: ".xlsx", json: ".json", text: ".txt", image: ".bin", binary: ".bin",
 };
 const MIME_EXT: Record<string, string> = {
   "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif", "image/bmp": ".bmp",
@@ -53,8 +57,10 @@ function zipKind(bytes: Uint8Array): WebFormat | undefined {
     if (out["mimetype"]) mimetype = strFromU8(out["mimetype"]).trim();
   } catch { return undefined; }
   if (mimetype === "application/hwp+zip" || names.includes("Contents/section0.xml")) return "hwpx";
+  if (mimetype === MIME.odt) return "odt";
   if (names.includes("word/document.xml")) return "docx";
   if (names.includes("xl/workbook.xml")) return "xlsx";
+  if (names.includes("ppt/presentation.xml")) return "pptx";
   return undefined;
 }
 
@@ -69,7 +75,7 @@ function hasHwpStream(b: Uint8Array): boolean {
 }
 
 const EXT: Record<string, WebFormat> = {
-  html: "html", htm: "html", xhtml: "html", pdf: "pdf", hwp: "hwp", hwpx: "hwpx", docx: "docx", xlsx: "xlsx",
+  html: "html", htm: "html", xhtml: "html", pdf: "pdf", hwp: "hwp", hwpx: "hwpx", docx: "docx", odt: "odt", pptx: "pptx", xlsx: "xlsx",
   json: "json", txt: "text", md: "text", csv: "text", xml: "text",
   svg: "text", png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image", avif: "image",
 };
@@ -90,7 +96,9 @@ function fromContentType(ct: string): SniffResult | undefined {
   if (t === "application/vnd.hancom.hwpx" || t === "application/hwp+zip") return res("hwpx");
   if (t === "application/x-hwp" || t === "application/vnd.hancom.hwp" || t === "application/haansofthwp") return res("hwp");
   if (t === MIME.docx) return res("docx");
+  if (t === MIME.odt) return res("odt");
   if (t === MIME.xlsx) return res("xlsx");
+  if (t === MIME.pptx) return res("pptx");
   if (t.startsWith("text/")) return res("text", t);
   return undefined;
 }
@@ -136,6 +144,11 @@ function hasPdfMagic(b: Uint8Array): boolean {
   return false;
 }
 
+function isOldWorkbook(b: Uint8Array): boolean {
+  if (!isCfb(b)) return false;
+  try { return workbookStream(openCfb(b)) !== undefined; } catch { return false; }
+}
+
 export function sniff(r: SniffInput): SniffResult {
   const { bytes } = r;
   // %PDF at the very start is a PDF whatever the header says. Further in (some servers put junk first) it counts only
@@ -145,6 +158,8 @@ export function sniff(r: SniffInput): SniffResult {
   if (declared !== "html" && declared !== "text" && hasPdfMagic(bytes)) return res("pdf");
   if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) { const k = zipKind(bytes); if (k) return res(k); }
   if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0]) && (/\.hwp$/i.test(r.filename ?? "") || hasHwpStream(bytes))) return res("hwp");
+  // By what it holds, never by name or type: many servers call an HTML table .xls and application/vnd.ms-excel.
+  if (isOldWorkbook(bytes)) return res("xls");
   const img = imageMime(bytes);
   if (img) return res("image", img);
 

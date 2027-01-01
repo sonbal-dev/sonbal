@@ -100,3 +100,34 @@ it("a symbol Yahoo has not: an expired futures contract names the one traded now
   expect(otherSymbol("005930", now)).toContain("005930.KS");
   expect(otherSymbol("AAPL", now)).toBeUndefined();
 });
+
+it("the day just over, whose bar has no close yet, closes at the price of the close", async () => {
+  const at = (t: string): number => Date.parse(t) / 1000, end = at("2026-12-31T21:00:00Z");
+  const bars = (time: number) => ({ meta: { exchangeTimezoneName: "America/New_York", dataGranularity: "1d", regularMarketPrice: 34.52, regularMarketTime: time, currentTradingPeriod: { regular: { end } } },
+    timestamp: [at("2026-12-29T14:30:00Z"), at("2026-12-30T14:30:00Z"), at("2026-12-31T14:30:00Z")], indicators: { quote: [{ close: [34.97, 34.71, null] }], adjclose: [{ adjclose: [34.97, 34.71, null] }] } });
+  const { env } = await chart(bars(end), { symbol: "SCHD" });
+  expect(env.summary).toMatchObject({ bars: 3, last_close: { value: 34.52, at: "2026-12-31" }, change_pct: -1.29, last_day: { change_pct: -0.55 } });
+  expect(env.data.chart.result[0].indicators.quote[0].close).toEqual([34.97, 34.71, null]);
+  // While the session runs the price is no close.
+  expect((await chart(bars(end - 3600), { symbol: "SCHD" })).env.summary).toMatchObject({ bars: 2, last_close: { at: "2026-12-30" } });
+});
+
+it("the last day asked for is the last bar, where a day begins at 00:00 UTC or before it", async () => {
+  // Real: Toyota asked until 2026-12-23 came with the 24th, and its change was told up to there.
+  const times = ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"].map(day), of = (tz: string, shift = 0) => ({
+    meta: { exchangeTimezoneName: tz, dataGranularity: "1d", chartPreviousClose: 3440 }, timestamp: times.map((t) => t + shift), indicators: { quote: [{ close: [3440, 3573, 3595, 3551], high: [1, 2, 3, 4] }], adjclose: [{ adjclose: [3440, 3573, 3595, 3551] }] } });
+  for (const [tz, shift] of [["Asia/Tokyo", 0], ["UTC", 0], ["Australia/Sydney", -3600]] as const) {
+    const { env } = await chart(of(tz, shift), { range: undefined, start: "2026-12-21", end: "2026-12-23" });
+    expect(env.summary, tz).toMatchObject({ bars: 3, last_close: { value: 3595, at: "2026-12-23" }, change_pct: 4.51 });
+    expect(env.summary.close_before_first_bar, "the first bar's own close is not the one before it").toBeUndefined();
+    const c = env.data.chart.result[0];
+    expect([c.timestamp.length, c.indicators.quote[0].close.length, c.indicators.quote[0].high.length, c.indicators.adjclose[0].adjclose.length]).toEqual([3, 3, 3, 3]);
+  }
+  const open = await chart(of("Asia/Tokyo"), { range: undefined, start: "2026-12-21" });
+  expect(open.env.summary.bars).toBe(4);
+});
+
+it("says so when the newest day has no close yet", async () => {
+  const { env } = await chart({ meta: { exchangeTimezoneName: "UTC", dataGranularity: "1d" }, timestamp: ["2026-12-29", "2026-12-30", "2026-12-31"].map(day), indicators: { quote: [{ close: [48033, 49938, null] }] } }, { symbol: "BTC-USD" });
+  expect(env.summary.no_close_yet).toBe("Yahoo has no close for 2026-12-31: last_close and every change end at 2026-12-30");
+});

@@ -18,6 +18,7 @@ async function ask(args: Record<string, unknown>, known = "at once") {
     if (new URL(r.url).pathname.endsWith("/oprnAlcnInqr.ajax")) return answer({ len: ROUTES.length, rotInfList: ROUTES });
     if (r.method === "GET") { opened = true; return answer("<html></html>"); }
     const f = new URLSearchParams(String(r.body)); sent.push(`${f.get("deprCd")}>${f.get("arvlCd")} ${f.get("deprDtm")}`);
+    if (known === "one late" && f.get("deprCd") === "032" && sent.filter((x) => x.startsWith("032")).length < 2) return answer({ rotVldChc: "F" });
     if (known === "never" || (known === "after the page" && !opened)) return answer({ rotVldChc: "F" });
     return answer({ rotVldChc: "Y", alcnAllList: f.get("deprCd") === "032" ? [bus("093000")] : [bus("060000"), bus("240000", { BUS_CLS_NM: "심야우등" }), bus("010000")] });
   } };
@@ -41,6 +42,12 @@ describe("kobus_timetable", () => {
     expect([late.env.ok, late.sent.length, (late.env.data as unknown[]).length]).toEqual([true, 2, 1]);
     const never = await ask({ from: "동서울", to: "부산", date: DAY }, "never");
     expect(never.env).toMatchObject({ ok: false, cause: "upstream_error", error: "the site did not take the route: this says nothing about its buses" });
+  });
+
+  it("one route refused beside others that are answered is asked once more", async () => {
+    const { env, sent } = await ask({ from: "서울", to: "부산", date: DAY }, "one late");
+    expect(sent.filter((x) => x.startsWith("032"))).toHaveLength(2);
+    expect(env.note).toContain("동서울 → 부산: 1 bus"); expect(env.note).not.toContain("not answered");
   });
 
   it("one terminal by its name is one route", async () => {

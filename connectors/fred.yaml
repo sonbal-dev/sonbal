@@ -10,6 +10,8 @@ notes: "Paths like /fred/series/observations?series_id=DGS10. Missing observatio
 hosts:
   default: https://api.stlouisfed.org
 
+times:
+  - { day: [observation_start, observation_end, realtime_start, realtime_end] }
 credentials:
   api_key:
     label: API key
@@ -29,6 +31,7 @@ limits:
   documented: "120 requests/minute; repeated violations lead to a temporary block (429). fred.stlouisfed.org/docs/api/fred/errors.html (checked 2026-11-17)"
 errors:
   - { when: { exists: error_code }, message: "FRED {{error_code}}: {{error_message}}" }
+paginate: { type: offset, param: offset, size_param: limit, size: 100000, start: 0, items: observations, total: count, paths: [/fred/series/observations] }
 health: { path: /fred/series, params: { series_id: DGS10 } }
 
 tools:

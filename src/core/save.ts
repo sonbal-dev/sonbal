@@ -2,7 +2,7 @@
 // pass through the AI's context. The format follows the file extension. Nothing is overwritten (name-1.ext,
 // name-2.ext, ...), the text is redacted before it is written, and the file is put in place atomically.
 // saveOriginal writes a file read from the web byte for byte (read_url save_original), under the same rules.
-import { closeSync, constants, copyFileSync, linkSync, mkdirSync, openSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, copyFileSync, linkSync, mkdirSync, openSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Config } from "./config.js";
 import type { Paths } from "./paths.js";
@@ -14,7 +14,9 @@ import { SonbalError } from "./types.js";
 
 export interface SaveResult { saved: string; rows: number; columns: string[]; head: unknown[]; numbers?: Record<string, ColumnNumbers>; whole_answer?: string;
   /** A text answer saved as rows: which part of it. */
-  rows_from?: string }
+  rows_from?: string;
+  /** A .csv with letters that Excel may show garbled: how to open it there. */
+  in_excel?: string }
 /** A text answer saved as .md or .txt. */
 export interface TextSaveResult { saved: string; chars: number }
 /** A received file saved as it came. */
@@ -52,12 +54,15 @@ export function boundedHead(rows: unknown[]): unknown[] {
   }
   return out;
 }
-const FORMATS = [".csv", ".json", ".ndjson", ".md", ".txt"];
+/** .jsonl is .ndjson by its other name. */
+const FORMATS = [".csv", ".json", ".ndjson", ".jsonl", ".md", ".txt"];
+/** No byte order mark is written, as programs would read it into the first column's name; Excel then guesses a Korean PC's own code page. */
+const IN_EXCEL = "UTF-8 without a byte order mark: a double click in Excel can show Korean and other non-Latin letters garbled. In Excel use Data > From Text/CSV and choose 65001: Unicode (UTF-8); tell the user when they will open it there";
 /** The formats that hold text as it is: .md a text answer only (read_url's), .txt any value (a text as it is, else its JSON). */
 const TEXT_FORMATS = [".md", ".txt"];
 /** The extensions a saved original may have: those of the formats the web reader tells apart (src/web/sniff.ts). */
 export const ORIGINAL_EXTENSIONS: readonly string[] = [
-  ".html", ".pdf", ".hwp", ".hwpx", ".docx", ".xlsx", ".json", ".txt", ".csv", ".md", ".xml", ".svg",
+  ".html", ".pdf", ".hwp", ".hwpx", ".docx", ".odt", ".pptx", ".xlsx", ".json", ".txt", ".csv", ".md", ".xml", ".svg",
   ".png", ".jpg", ".gif", ".webp", ".avif", ".bmp", ".ico", ".tif", ".bin",
 ];
 const NOT_TEXT = "A .md file holds a text answer (read_url); this answer is data: save it as .json, .csv or .ndjson.";
@@ -184,6 +189,24 @@ function targetOf(name: string, paths: Paths, config: Config): string {
   return target;
 }
 
+/** Names tried one by one before the folder is read for the highest number taken. */
+const NAMES_TRIED = 5;
+/** The last number given to a name, so that the next file of it need not look at all. */
+const lastNumber = new Map<string, number>();
+const LAST_NUMBERS_MAX = 1_000;
+/** The highest N of stem-N.ext in the folder, 0 without one. */
+function highestNumber(stem: string, ext: string): number {
+  const before = `${basename(stem)}-`.toLowerCase(), after = ext.toLowerCase();
+  let highest = 0;
+  for (const given of readdirSync(dirname(stem))) {
+    const name = given.toLowerCase();
+    if (!name.startsWith(before) || !name.endsWith(after)) continue;
+    const n = name.slice(before.length, name.length - after.length);
+    if (/^[1-9]\d{0,8}$/.test(n)) highest = Math.max(highest, Number(n));
+  }
+  return highest;
+}
+
 /** Writes `content` to a new file next to `target` (name-1, name-2, ... when taken) and returns its path. Never overwrites. */
 function writeNew(target: string, content: string | Uint8Array): string {
   mkdirSync(dirname(target), { recursive: true });
@@ -193,18 +216,27 @@ function writeNew(target: string, content: string | Uint8Array): string {
   const fd = openSync(tmp, "wx", 0o600);   // results may hold account data: owner-only where the OS has modes
   try {
     try { if (typeof content === "string") writeFileSync(fd, content, "utf8"); else writeFileSync(fd, content); } finally { closeSync(fd); }
+    // A program that saved each part of a long collection under one name had 1,400 of them: every save tried them all, and the
+    // daemon stood still for 3 to 4 s each time (2027-01-01).
+    const done = (dest: string, n: number): string => {
+      if (n > 0) { lastNumber.delete(target); lastNumber.set(target, n); if (lastNumber.size > LAST_NUMBERS_MAX) lastNumber.delete(lastNumber.keys().next().value!); }
+      return dest;
+    };
+    let looked = false;
     for (let n = 0; ; n++) {
+      if (n === 1) n = (lastNumber.get(target) ?? 0) + 1;
+      else if (n > NAMES_TRIED && !looked) { looked = true; n = Math.max(n, highestNumber(stem, ext) + 1); }
       const dest = n === 0 ? target : `${stem}-${n}${ext}`;
       try {
         linkSync(tmp, dest);                // fails when dest exists, so a file is never replaced
-        return dest;
+        return done(dest, n);
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code;
         if (code === "EEXIST") continue;
         // The file system has no hard links (some network or FAT volumes): a copy that fails when the name is taken.
         try {
           copyFileSync(tmp, dest, constants.COPYFILE_EXCL);
-          return dest;
+          return done(dest, n);
         } catch (c) {
           if ((c as NodeJS.ErrnoException).code !== "EEXIST") throw c;
         }
@@ -231,7 +263,7 @@ export function checkSaveFormat(name: string): { ext: string } {
   const ext = extname(name).toLowerCase();
   if (!FORMATS.includes(ext)) {
     throw new SonbalError("bad_request", `Cannot save as "${ext || name}": the file name must end in ${FORMATS.join(", ")}.`, {
-      next_steps: ["Name the file rates.csv, rates.json or rates.ndjson (a text answer such as read_url's: page.md; any value as text: out.txt)."],
+      next_steps: [...(/^\.xls[xm]?$/.test(ext) ? ["For Excel name it .csv: Excel opens that."] : []), "Name the file rates.csv, rates.json or rates.ndjson (a text answer such as read_url's: page.md; any value as text: out.txt)."],
     });
   }
   return { ext };
@@ -334,5 +366,5 @@ export function saveData(o: SaveOptions): SaveResult {
   // The .json holds the whole answer; the length and head of a bare list inside it (timestamps) read as if only that were saved.
   if (ext === ".json" && rows !== null && !rows.every(isObj) && isObj(o.data)) return { saved, rows: 0, columns: Object.keys(o.data), head: [], whole_answer: "the whole answer as it came, not only one list of it" };
   const numbers = rows !== null && rows.every(isObj) ? numbersOf(rows) : undefined;
-  return { saved, rows: rows?.length ?? 0, columns: rows ? columnsOf(rows) : [], head: rows ? boundedHead(rows) : [], ...(numbers !== undefined ? { numbers } : {}), ...(inText !== undefined ? { rows_from: inText.from } : {}) };
+  return { saved, rows: rows?.length ?? 0, columns: rows ? columnsOf(rows) : [], head: rows ? boundedHead(rows) : [], ...(numbers !== undefined ? { numbers } : {}), ...(ext === ".csv" && /[^\u0000-\u024f\u2000-\u22ff]/.test(text) ? { in_excel: IN_EXCEL } : {}), ...(inText !== undefined ? { rows_from: inText.from } : {}) };
 }

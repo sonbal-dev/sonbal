@@ -1,6 +1,7 @@
 // Kiwoom Securities REST API code module (design 8 section 5.3): every call is a POST with headers api-id (the
 // function) and a bearer token issued from the profile's app key and secret key (kept in the vault, reused). The
 // api-id decides the effect (connector.yaml); prepare lower-cases it so the rules always see it as written there.
+import { saysClose, saysWhichDay } from "../../src/connectors/krx-day.js";
 import { INVESTOR_RANKING, INVESTOR_RANKING_SAYS, investorRanking } from "./investors.js";
 import { kiwoomRealtime } from "./realtime.js";
 import type { ConnectorContext, ConnectorModule, PrepareResult, SoftError } from "../../src/connectors/api.js";
@@ -12,6 +13,7 @@ import type { TradeDescription } from "../../src/core/trade-describe.js";
 import { CAUSES, SonbalError } from "../../src/core/types.js";
 import type { CallerRequest, Cause, Envelope, PreparedRequest } from "../../src/core/types.js";
 import { asObject, canonicalPath, field, stockCode, tool } from "../../src/connectors/helpers.js";
+import { koreanQuote } from "../../src/connectors/stock-name.js";
 
 const ID = "kiwoom";
 const TOKEN_ERRORS = new Set([8005, 8031, 8103]);
@@ -128,10 +130,12 @@ const whole = (name: string, v: unknown): string => {
 };
 const VENUE: InputField = { type: "string", enum: ["KRX", "NXT", "SOR"], description: "Exchange: KRX (default), NXT, or SOR (smart routing)." };
 
-const quote: Handler = (a, ctx) => {
+const quote: Handler = koreanQuote("Kiwoom", (d) => asObject(d).cur_prc, async (a, ctx) => {
   const suffix = { KRX: "", NXT: "_NX", SOR: "_AL" }[String(a.venue ?? "KRX")] ?? "";
-  return ctx.get(ID, "/api/dostk/stkinfo", { headers: { "api-id": "ka10001" }, params: { stk_cd: code6(a.symbol) + suffix } });
-};
+  const env = await saysWhichDay(await ctx.get(ID, "/api/dostk/stkinfo", { headers: { "api-id": "ka10001" }, params: { stk_cd: code6(a.symbol) + suffix } }), ctx, suffix === "");
+  const d = asObject(env.data);
+  return suffix === "" ? saysClose(env, ctx, { code: code6(a.symbol), price: Math.abs(Number(d.cur_prc)), base: Number(d.base_pric) }) : env;
+});
 /** An account's list to its end: Kiwoom says in the headers cont-yn and next-key that more follows. */
 const account = (ctx: ConnectorContext, list: string, o: { headers: Record<string, string>; params: Record<string, unknown> }): Promise<Envelope> =>
   everyPart<string>(list, (key) => ctx.get(ID, "/api/dostk/acnt", key === undefined ? o : { ...o, headers: { ...o.headers, "cont-yn": "Y", "next-key": key } }), (env) => {
@@ -201,7 +205,7 @@ export const kiwoom: ConnectorModule = {
     return { ...(yn ? { "cont-yn": yn } : {}), ...(key ? { "next-key": key } : {}), ...(yn === "Y" ? { more_follows: "Kiwoom has more rows: the same call again with headers cont-yn Y and next-key as given here" } : {}) };
   },
   tools: {
-    quote: tool({ symbol: { type: "string", required: true, description: "6-digit stock code." }, venue: VENUE }, "Basic info and current price of a domestic stock (ka10001).", quote),
+    quote: tool({ symbol: { type: "string", required: true, description: "6-digit stock code, or the company's name." }, venue: VENUE }, "Basic info and current price of a domestic stock (ka10001).", quote),
     investor_ranking: tool(INVESTOR_RANKING, INVESTOR_RANKING_SAYS, investorRanking),
     balance: tool({ venue: { type: "string", enum: ["KRX", "NXT"], description: "Whose price values the shares: KRX (default) or NXT." } }, "Account evaluation and positions (kt00018) of the account the profile's app key belongs to. Never places orders.", balance),
     order_status: tool({ symbol: { type: "string", description: "Only this stock (6-digit code)." } }, "Open (unfilled) orders of the profile's account (ka10075). Check it after an unclear order before ordering again.", orderStatus),

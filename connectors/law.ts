@@ -143,7 +143,25 @@ export function tablesNamed(rows: Rec[], query: string): string[] {
   return calls.size === 0 ? [] : [`An article gives the limit; the amounts case by case stand in the law's tables (별표): ${[...calls].slice(0, TABLE_HINTS).join("; ")}.`];
 }
 
+/** "도시정비법 제39조": the search is by meaning and answered with articles of other laws. The site reads the very article by its address, short names too. */
+function thatArticle(query: string, rows: ReadonlyArray<Record<string, unknown>>): string[] {
+  const m = /([가-힣ㆍ·\s]*(?:법률|법령|법|시행령|시행규칙|규칙|규정))\s*(?:제\s*)?(\d+)\s*조(?:\s*의\s*(\d+))?/.exec(query); if (m === null) return [];
+  // Words before the name ("세입자 주택임대차보호법 제6조") are taken off by the name of a law that was found.
+  const said = m[1]!.replace(/\s/g, ""), found = rows.map((r) => String(r.법령명 ?? "").replace(/\s/g, "")).filter((x) => x !== "" && said.endsWith(x)).sort((x, y) => y.length - x.length)[0], name = found ?? said; if (name.length < 3) return [];
+  const no = `제${Number(m[2])}조${m[3] !== undefined ? `의${Number(m[3])}` : ""}`;
+  const has = rows.some((r) => String(r.법령명 ?? "").replace(/\s/g, "") === name && Number(r.조문번호) === Number(m[2]) && Number(r.조문가지번호 ?? 0) === Number(m[3] ?? 0));
+  return [`${has ? "" : `${name} ${no} is NOT among these: they are articles near in meaning, of other laws too. `}The very article, as in force today: read_url({url: "https://www.law.go.kr/법령/${name}/${no}"})`];
+}
+
 export const law: ConnectorModule = {
+  // Its two fixed addresses answer 404 now and then for some seconds (민법 and 소득세법, 12 times in two days; 167 calls right after had none).
+  // Something not found is an answer of 200 there, so a 404 is never "no such law": asked once more after a moment.
+  async retryHint(prepared, res) {
+    if (res.status !== 404 || !/^\/DRF\/law(?:Search|Service)\.do$/.test(prepared.path)) return false;
+    await new Promise((r) => setTimeout(r, 800));
+    return true;
+  },
+  softError: (_data, res) => (res.status === 404 ? { cause: "upstream_error", message: "law.go.kr answered 404 twice. It does so for some seconds at times; it does not mean that there is no such law. Call again in a minute, or read_url({url: \"https://www.law.go.kr/법령/<name>/제N조\"})" } : undefined),
   tools: {
     tables: tool(TABLES, "The tables attached to Korean laws and ministries' notices (별표), such as the refund rules by trade in 소비자분쟁해결기준: fines and penalty points by offence (범칙금, 과태료, 벌점), fees, standards, rates. Lists them by law or by words of the title, each with file_url to read with read_url. Use it when an article says 별표, or when the question is how much a fine is.", tables),
   },
@@ -153,12 +171,15 @@ export const law: ConnectorModule = {
       if (!r.ok || !Array.isArray(r.data)) return r;
       const rows = r.data.map((x) => ({ ...obj(x) })), query = String(args.query ?? "");
       // What find would have said of the question (a tax on top of the tax): many come here without having asked it.
-      const hints = [...await inForce(rows, ctx), ...ownTools(query, (id) => ctx.usable(id)).slice(0, 1), ...tablesNamed(rows, query), ...inPractice(r)];
+      const hints = [...thatArticle(query, rows), ...await inForce(rows, ctx), ...ownTools(query, (id) => ctx.usable(id)).slice(0, 1), ...tablesNamed(rows, query), ...inPractice(r)];
       return { ...r, data: rows, ...(hints.length > 0 ? { hints: [...said(r), ...hints] } : {}) };
     },
     get: async (run, raw, ctx) => {
-      const given = raw.article === undefined ? raw : { ...raw, article: articleNo(String(raw.article)) };
-      const statute = String(given.target ?? "law") === "law", asked = String(given.id ?? "").trim();
+      const given: Record<string, unknown> = raw.article === undefined ? { ...raw } : { ...raw, article: articleNo(String(raw.article)) };
+      const asked = String(given.id ?? "").trim();
+      // By a name eflaw answers with an error 500; the law found by its name is read as in force today below, which is the same.
+      if (given.target === "eflaw" && given.mst === undefined && /[가-힣]/.test(asked)) given.target = "law";
+      const statute = String(given.target ?? "law") === "law";
       let args = given;
       if (statute && /[가-힣]/.test(asked)) {
         const found = await byName(asked, ctx);
@@ -187,6 +208,9 @@ export const law: ConnectorModule = {
         const more = await byName(query, ctx), own = more.ok ? called(list(obj(obj(more.data).LawSearch).law), query) : undefined;
         if (own !== undefined) { laws = [own, ...laws]; r = { ...r, data: { ...obj(r.data), LawSearch: { ...obj(obj(r.data).LawSearch), law: laws } } }; }
       }
+      // By the alphabet 난민법 stands before 민법, and 군형법 before 형법: the law of that very name is the first.
+      const very = r.ok && statutes ? called(laws, query) : undefined;
+      if (very !== undefined && laws[0] !== very) { laws = [very, ...laws.filter((x) => x !== very)]; r = { ...r, data: { ...obj(r.data), LawSearch: { ...obj(obj(r.data).LawSearch), law: laws } } }; }
       if (r.ok && laws.length > 0 && query !== "" && query !== "*" && ["law", "eflaw"].includes(String(args.target ?? "law"))) {
         const name = String((called(laws, query) ?? laws[0]!).법령명한글 ?? "").replace(/<[^>]*>/g, "");
         return { ...r, hints: [...said(r), `These are laws, not their text: do not answer from memory. law_articles({query: "${name} <what is asked>"}) finds the article; read_url({url: "https://www.law.go.kr/법령/${name.replace(/\s/g, "")}", search: "<a word of it>"}) searches the whole law.`,

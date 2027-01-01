@@ -35,8 +35,8 @@ import { webRuleAddTool, webRuleRemoveTool } from "./web-rule.js";
 export type { AdminLinks, DaemonInfo } from "./common.js";
 
 export function registerCoreTools(toolset: Toolset, core: Core, links: AdminLinks, daemon: DaemonInfo): void {
-  toolset.register(findTool(core));
-  toolset.register(describeTool(core));
+  toolset.register(findTool(core, toolset));
+  toolset.register(describeTool(core, toolset));
   toolset.register(getTool(core));
   toolset.register(sendTool(core));
   toolset.register(useTool(toolset));

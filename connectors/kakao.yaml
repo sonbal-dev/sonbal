@@ -63,6 +63,7 @@ limits:
   documented: "Daily per app (Kakao Developers 쿼터, checked 2026-12-21): local REST APIs (address, coordinates, keyword and category search) 100,000 each; talk calendar 30,000; KakaoTalk message 30,000, at most 100 per sender and 100 per recipient a day; Daum search 30,000 each; 3,000,000 a month across APIs. Map quotas are free only on the first app that enabled Kakao Map. No per-second limit published; Sonbal spaces calls at 10/s."
 errors:
   - { when: { exists: errorType }, message: "Kakao {{errorType}}: {{message}}" }
+paginate: { type: page, param: page, size_param: size, start: 1, items: documents, total: meta.pageable_count, paths: [/v2/local/search/*, /v2/search/*] }
 health: { path: /v2/search/web, params: { query: "코스피", size: "1" } }
 
 tools:
